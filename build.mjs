@@ -26,23 +26,31 @@ function inline(s) {
   return esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, u) => `<a href="${u}">${t}</a>`);
 }
+// Tables: GitHub-style pipe tables. A line "Table: …" right before a table becomes its <caption>; the first
+// row is the header (th scope=col), the first cell of each row is its row header (th scope=row), and cells that
+// are only a number (with an optional unit) are right-aligned. The wrapper scrolls sideways on narrow screens;
+// a captioned one is a named, focusable region so keyboard users can scroll it (axe scrollable-region-focusable).
+let tableNo = 0;
+const NUM = /^[~≈<>]?\s?-?[\d.,]+(\s?(%|KB|MB|GB|dB|px|bytes|B|pt|ms|x|×))?$/;
 function md(text) {
-  const out = []; let para = []; let list = null; let table = null;
+  const out = []; let para = []; let list = null; let table = null; let caption = null;
   const cells = (l) => l.replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
   const flush = () => {
     if (para.length) { out.push(`<p>${inline(para.join(' '))}</p>`); para = []; }
     if (list) { out.push(`<${list.tag}>${list.items.map((i) => `<li>${inline(i)}</li>`).join('')}</${list.tag}>`); list = null; }
     if (table) { // first row is the header, the |---| row is skipped; the first cell of each row is its row header
       const [head, ...rows] = table.filter((r) => !/^\|[\s:|-]+\|$/.test(r)).map(cells);
-      out.push(`<div class="table-wrap"><table><thead><tr>${head.map((c) => `<th scope="col">${inline(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => (i ? `<td>${inline(c)}</td>` : `<th scope="row">${inline(c)}</th>`)).join('')}</tr>`).join('')}</tbody></table></div>`);
-      table = null;
+      const id = `tbl-${++tableNo}`;
+      const wrap = caption ? `<div class="table-wrap" role="region" aria-labelledby="${id}" tabindex="0">` : '<div class="table-wrap">';
+      out.push(`${wrap}<table>${caption ? `<caption id="${id}">${inline(caption)}</caption>` : ''}<thead><tr>${head.map((c, i) => `<th scope="col"${i && rows.every((r) => NUM.test(r[i] || '')) ? ' class="n"' : ''}>${inline(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => (i ? `<td${NUM.test(c) ? ' class="n"' : ''}>${inline(c)}</td>` : `<th scope="row">${inline(c)}</th>`)).join('')}</tr>`).join('')}</tbody></table></div>`);
+      table = null; caption = null;
     }
   };
   for (const raw of text.split('\n')) {
     const line = raw.trimEnd();
     let m;
     if (!line.trim()) { flush(); continue; }
-    if (/^\|.*\|$/.test(line)) { if (!table) { flush(); table = []; } table.push(line); continue; }
+    if (/^\|.*\|$/.test(line)) { if (!table) { const c = para.length === 1 && /^Table:\s+/.test(para[0]) ? para[0].replace(/^Table:\s+/, '') : null; if (c) para = []; flush(); caption = c; table = []; } table.push(line); continue; }
     if (table) flush();
     if ((m = line.match(/^(#{2,3})\s+(.*)$/))) { flush(); const lvl = m[1].length; out.push(`<h${lvl}>${inline(m[2])}</h${lvl}>`); continue; }
     if ((m = line.match(/^-\s+(.*)$/))) { if (para.length) flush(); if (!list || list.tag !== 'ul') { flush(); list = { tag: 'ul', items: [] }; } list.items.push(m[1]); continue; }
@@ -76,6 +84,7 @@ function alternates(slug) {
     `\n<link rel="alternate" hreflang="x-default" href="${url('en', slug)}">`;
 }
 const OG_IMAGE = `${SITE_URL}/assets/og.png`;
+const SOURCE_URL = 'https://github.com/CertainAmount/tabgarden'; // public copy of src/, build.mjs, tools.mjs, tests/ (publish-engine.sh)
 const OG_ALT = 'TabGarden logo, a seedling inside a browser tab, with the words: PDF and image tools that run in your browser.';
 const ORG = { '@type': 'Organization', name: SITE_NAME, url: SITE_URL + '/' };
 const ld = (obj) => `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', ...obj }).replace(/</g, '\\u003c')}</script>`;
@@ -149,7 +158,7 @@ ${adHead}
 <a class="skip" href="#main">${esc(t.skip)}</a>
 <header class="top"><a class="brand" href="${homePath(lang)}">${esc(SITE_NAME)}</a><nav class="tools-nav" aria-label="${esc(t.allTools)}">${nav}</nav>${langLinks}</header>
 <main id="main" tabindex="-1">${body}</main>
-<footer><a href="/${lang}/about/">${t.about}</a> · <a href="/${lang}/privacy/">${t.privacyPolicy}</a> · <a href="/${lang}/contact/">${t.contact}</a> · <a href="/${lang}/terms/">${t.terms}</a>${t.howWeMeasure ? ` · <a href="/${lang}/how-we-measure/">${t.howWeMeasure}</a>` : ''}<p>${esc(t.tagline)}</p></footer>
+<footer><a href="/${lang}/about/">${t.about}</a> · <a href="/${lang}/privacy/">${t.privacyPolicy}</a> · <a href="/${lang}/contact/">${t.contact}</a> · <a href="/${lang}/terms/">${t.terms}</a>${t.howWeMeasure ? ` · <a href="/${lang}/how-we-measure/">${t.howWeMeasure}</a>` : ''} · <a href="${SOURCE_URL}">${t.sourceCode}</a><p>${esc(t.tagline)}</p></footer>
 ${script ? `<script type="module" src="${script}"></script>` : ''}
 </body>
 </html>
@@ -165,13 +174,34 @@ function addUrl(slug) {
   for (const l of LANGS) sitemap.push(`<url><loc>${url(l, slug)}</loc>${LANGS.map((x) => `<xhtml:link rel="alternate" hreflang="${x}" href="${url(x, slug)}"/>`).join('')}</url>`);
 }
 
+// Raw data behind the guides: research/<slug>/ holds the CSV files, the measuring scripts and SOURCES.md
+// (credits and method). Those text files are published at /research/<slug>/; the test photos and generated
+// test files (inputs/, crops/) are not, nor is anything over 200 KB. A guide links them with {{RESEARCH}}.
+const RESEARCH_EXT = /\.(csv|md|cjs|mjs|py)$/;
+const RESEARCH_MAX = 200 * 1024;
+const kb = (n) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`);
+function researchFiles(slug) {
+  const dir = path.join(ROOT, 'research', slug);
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && RESEARCH_EXT.test(e.name))
+    .map((e) => ({ name: e.name, size: fs.statSync(path.join(dir, e.name)).size })).filter((f) => f.size <= RESEARCH_MAX)
+    .sort((a, b) => (a.name === 'SOURCES.md' ? -1 : b.name === 'SOURCES.md' ? 1 : a.name.localeCompare(b.name)));
+}
+const researchUsed = new Set();
+function researchLinks(slug) {
+  const files = researchFiles(slug);
+  if (!files.length) { console.error('{{RESEARCH}} but no research files for ' + slug); process.exit(1); }
+  researchUsed.add(slug);
+  return files.map((f) => `[${f.name}](/research/${slug}/${f.name}) (${kb(f.size)})`).join(', ');
+}
+
 // guides: content/<lang>/guides/<slug>.md, first line "# Title", second line "description: …"
 function loadGuides(lang) {
   const dir = path.join(ROOT, 'content', lang, 'guides');
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir).filter((x) => x.endsWith('.md')).sort().map((f) => {
     const slug = f.replace(/\.md$/, '');
-    const [first, second, ...rest] = readContent(lang, 'guides/' + slug).split('\n');
+    const [first, second, ...rest] = readContent(lang, 'guides/' + slug).replace(/\{\{RESEARCH\}\}/g, () => researchLinks(slug)).split('\n');
     const title = first.replace(/^#\s*/, '').trim();
     const description = ((second || '').match(/^description:\s*(.*)$/) || [, ''])[1].trim();
     if (!title || !description) { console.error('guide needs "# Title" and "description:" lines: ' + f); process.exit(1); }
@@ -180,7 +210,7 @@ function loadGuides(lang) {
 }
 // only the strings the browser code reads (src/common.js, src/tools/*.js) go into each tool page
 const JS_KEYS = ['a4', 'letter', 'orientation', 'portrait', 'landscape', 'orientAuto', 'margin', 'marginNone', 'marginNarrow', 'marginWide', 'noEnlarge', 'warnNotEnlarged', 'warnAnimated', 'needFiles', 'needFile', 'needTwo', 'errWidth', 'errPercent', 'errRange', 'errRangeOut', 'errFirstPage', 'errFirstPageLow', 'errEngine', 'startDisabled', 'warnFontData', 'after', 'before', 'choose', 'chooseOne', 'done', 'download', 'downloadAll', 'eachPage', 'error', 'fit', 'format', 'height', 'keepRatio', 'moveDown', 'moveUp', 'pageSize', 'pages', 'percent', 'quality', 'remove', 'scale', 'selected', 'unit', 'width', 'working',
-  'doneNotes', 'moreNotes', 'details', 'skippedPdf', 'skippedImage', 'warnTruncated', 'warnKeptOriginal', 'warnKeptFormat', 'errEmpty', 'errEncrypted', 'errPassword', 'errBadPdf', 'errBadImage', 'errMemory', 'errUnknownFile', 'errUnknown', 'errCanvas', 'hintCanvasImage', 'errCanvasTarget', 'errPageTooBig', 'tryDpi', 'noDpiFits', 'errTooMuch', 'errStopped', 'zipTooBig'];
+  'doneNotes', 'moreNotes', 'details', 'skippedPdf', 'skippedImage', 'warnTruncated', 'warnKeptOriginal', 'warnKeptFormat', 'errEmpty', 'errEncrypted', 'errPassword', 'errBadPdf', 'errBadImage', 'errMemory', 'errUnknownFile', 'errUnknown', 'errCanvas', 'hintCanvasImage', 'errCanvasTarget', 'errPageTooBig', 'tryDpi', 'noDpiFits', 'errTooMuch', 'errStopped', 'zipTooBig', 'pagesHint', 'autoSaved', 'errNoPages'];
 const jsStrings = (t) => Object.fromEntries(JS_KEYS.map((k) => [k, t[k]]));
 const guideCards = (lang, list) => list.map((g) => `<li class="card"><a href="/${lang}/guides/${g.slug}/"><strong>${esc(g.title)}</strong><span>${esc(g.description)}</span></a></li>`).join('');
 
@@ -261,6 +291,8 @@ addUrl(''); addUrl('about'); addUrl('privacy'); addUrl('contact'); addUrl('terms
 write('_redirects', '/en/ / 301\n/en / 301\n');
 // Response headers (Cloudflare Pages `_headers`, developers.cloudflare.com/pages/configuration/headers/).
 // HSTS starts without includeSubDomains or preload (those are hard to undo); a year is the usual max-age.
+// /research/ (raw CSV, scripts, notes) is served as plain text so every file opens in the browser instead of
+// downloading, and is kept out of search results: the guides are the pages meant to be found.
 // X-Content-Type-Options and Referrer-Policy repeat the values Pages already sends (measured with curl -I,
 // 2026-11-28), so the site keeps them if the platform default changes. Permissions-Policy only turns off
 // device features no tool uses; it names nothing ads might need. The pages.dev copies (production and every
@@ -270,6 +302,10 @@ write('_headers', `/*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+
+/research/*
+  Content-Type: text/plain; charset=utf-8
+  X-Robots-Tag: noindex
 
 https://:project.pages.dev/*
   X-Robots-Tag: noindex
@@ -309,5 +345,35 @@ copy('node_modules/pdfjs-dist/standard_fonts', 'vendor/pdfjs/standard_fonts');
 copy('node_modules/pdfjs-dist/LICENSE', 'vendor/LICENSE-pdfjs.txt');
 copy('node_modules/fflate/esm/browser.js', 'vendor/fflate.mjs');
 copy('node_modules/fflate/LICENSE', 'vendor/LICENSE-fflate.txt');
+// research files (see researchFiles) plus the shared harness the scripts load as ../_harness.cjs
+for (const slug of researchUsed) for (const f of researchFiles(slug)) copy(`research/${slug}/${f.name}`, `research/${slug}/${f.name}`);
+if (researchUsed.size) {
+  copy('research/_harness.cjs', 'research/_harness.cjs');
+  write('research/README.txt', `Raw data and scripts behind the guides on ${SITE_NAME} (${SITE_URL}/en/guides/).
+Each folder holds the CSV results, the script that measured them and SOURCES.md (method, versions, credits).
+Not published here: the test photos and generated test files (inputs/, crops/). The photos are CC0 or public
+domain files from Wikimedia Commons; SOURCES.md links each file page and its license.
+The scripts were run with headless Chromium 129 (Playwright build 1134). To run them, set PW_CORE to a
+playwright-core folder and CHROME_BIN to a Chromium binary, and put the built site in ../dist/.
+Text, data and scripts in this folder: (c) ${SITE_NAME}. The photos keep their own licenses.
+`);
+}
+// Nothing private in what is published: no local paths, e-mail addresses, keys or tokens, no internal notes.
+{
+  const PRIVATE = [/\/home\/[a-z]/i, /\/Users\/[A-Za-z]/, /[A-Z]:\\Users\\/, /[a-z0-9._%+-]+@[a-z0-9-]+\.[a-z]{2,}/i, /research_notes|ledger\//i,
+    // extra operator-specific words live outside the repository (one regex per line), never in this file
+    ...(process.env.PRIVATE_PATTERNS_FILE && fs.existsSync(process.env.PRIVATE_PATTERNS_FILE) ? fs.readFileSync(process.env.PRIVATE_PATTERNS_FILE, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => new RegExp(l, 'i')) : []),
+    /coordinator|scratchpad|spoof|our rules|(?<!user[- ])\bagents?\b|\bclaude\b|venture-lab|\b(builder|reviewer|strategist)\b/i,
+    /CLOUDFLARE_API|api[_-]?key\s*[:=]|secret\s*[:=]|token\s*[:=]\s*['"][^'"]{8,}/i, /gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY/];
+  const bad = [];
+  const dir = path.join(OUT, 'research');
+  if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir, { recursive: true }).map(String)) {
+    const p = path.join(dir, f);
+    if (!fs.statSync(p).isFile()) continue;
+    const txt = fs.readFileSync(p, 'utf8');
+    for (const re of PRIVATE) { const m = txt.match(re); if (m) bad.push(`research/${f}: ${m[0]}`); }
+  }
+  if (bad.length) { console.error('private-looking text in published research files:\n  ' + bad.join('\n  ')); if (RELEASE) process.exit(1); }
+}
 if (RELEASE) { for (const f of fs.readdirSync(OUT, { recursive: true })) { if (String(f).endsWith('.html') && /contact address pending|\{\{[A-Z_]+\}\}/.test(fs.readFileSync(path.join(OUT, String(f)), 'utf8'))) { console.error('placeholder left in ' + f); process.exit(1); } } }
 console.log(`built ${TOOLS.length * LANGS.length} tool pages, ${LANGS.length} languages -> ${path.relative(ROOT, OUT) || '.'}/ (${RELEASE ? 'release' : 'preview'}${ADSENSE ? ', ads on' : ''})`);

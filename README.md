@@ -25,4 +25,4 @@ Vendored at build time from npm: [pdf-lib](https://github.com/Hopding/pdf-lib) (
 
 ## License
 
-Code: MIT (see `LICENSE`). Site text, guides and measurement data: not covered by this license.
+Code: MIT (see `LICENSE`). Site text, guides and measurement data: not covered by this license. The CSV files and measuring scripts behind the guides are published on the site itself (each guide links its files under `https://tabgarden.com/research/`), © TabGarden.

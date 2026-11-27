@@ -1,4 +1,4 @@
-import { T, el, fmt, filePicker, run, addDownload, loadImage, canvasToBlob, makeCanvas, freeCanvas, sniff, isCutOff, isAnimated, withFile, progress, UserError } from '../common.js';
+import { T, el, fmt, filePicker, run, addDownload, baseName, loadImage, canvasToBlob, makeCanvas, freeCanvas, sniff, isCutOff, isAnimated, withFile, progress, UserError } from '../common.js';
 import { PDFDocument } from '../../vendor/pdf-lib.esm.min.js';
 
 // Page sizes in PDF points (1/72 inch), portrait. A4 = 210 × 297 mm, US Letter = 8.5 × 11 in.
@@ -104,5 +104,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
     doc.addPage([L.W, L.H]).drawImage(im, { x: L.x, y: L.y, width: L.w, height: L.h });
   }
   const bytes = await doc.save();
-  addDownload(new Blob([bytes], { type: 'application/pdf' }), 'images.pdf');
+  // named after the first image: one image gives photo.pdf, several give photo-images.pdf
+  const stem = baseName(files[0].name);
+  addDownload(new Blob([bytes], { type: 'application/pdf' }), files.length === 1 ? `${stem}.pdf` : `${stem}-images.pdf`);
 }));

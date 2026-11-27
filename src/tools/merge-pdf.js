@@ -1,4 +1,4 @@
-import { T, filePicker, run, addDownload, withFile, progress, UserError } from '../common.js';
+import { T, filePicker, run, addDownload, baseName, withFile, progress, UserError } from '../common.js';
 import { PDFDocument } from '../../vendor/pdf-lib.esm.min.js';
 
 const picker = filePicker({ accept: 'application/pdf', multiple: true, reorder: true, onChange: () => {} });
@@ -16,5 +16,6 @@ document.getElementById('run').addEventListener('click', () => run(async () => {
       pages.forEach((p) => out.addPage(p));
     });
   }
-  addDownload(new Blob([await out.save()], { type: 'application/pdf' }), 'merged.pdf');
+  // named after the first file, so several merges in one download folder can be told apart
+  addDownload(new Blob([await out.save()], { type: 'application/pdf' }), `${baseName(files[0].name)}-merged.pdf`);
 }));

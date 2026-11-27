@@ -180,7 +180,8 @@ async function fixtures(browser) {
     const hdr = fs.readFileSync(path.join(DIST, '_headers'), 'utf8');
     for (const line of ['/*', '  Strict-Transport-Security: max-age=31536000', '  X-Content-Type-Options: nosniff', '  Referrer-Policy: strict-origin-when-cross-origin', '  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()',
       'https://:project.pages.dev/*', 'https://:version.:project.pages.dev/*']) assert.ok(hdr.split('\n').includes(line), '_headers line: ' + line);
-    assert.equal((hdr.match(/^\s+X-Robots-Tag: noindex$/gm) || []).length, 2, '_headers: noindex for both pages.dev rules only');
+    assert.equal((hdr.match(/^\s+X-Robots-Tag: noindex$/gm) || []).length, 3, '_headers: noindex for both pages.dev rules and /research/');
+    assert.ok(/^\/research\/\*\n  Content-Type: text\/plain; charset=utf-8\n  X-Robots-Tag: noindex$/m.test(hdr), '_headers: /research/ as plain text, noindex');
     assert.ok(!/includeSubDomains|preload/.test(hdr), 'HSTS starts without includeSubDomains/preload');
     const hres = await fetch(base + '/en/merge-pdf/');
     assert.equal(hres.headers.get('strict-transport-security'), 'max-age=31536000'); assert.equal(hres.headers.get('x-robots-tag'), null, 'no noindex on the main host');
@@ -189,10 +190,15 @@ async function fixtures(browser) {
     assert.ok(/<section class="measured"[^>]*>[\s\S]*all 6 tools still finished[\s\S]*href="\/en\/how-we-measure\/"/.test(home), 'home measured block');
     for (const id of TOOL_IDS) assert.ok(/<p class="measured">[^<]*0 network requests[^<]*<a href="\/en\/how-we-measure\/">/.test((await get(`/en/${id}/`)).text), id + ' measured line');
     assert.ok(locs.includes('/en/how-we-measure/'), 'method page in sitemap');
-    assert.ok(/local copy of this version/.test(home) && /Five of our six tool pages/.test(home) && /536 KB/.test(home), 'home says which figures are local and gives PDF to Images its own weight');
+    assert.ok(!/local copy/.test(home) && /on the live site/.test(home) && /Five of our six tool pages/.test(home) && /55 to 237 KB/.test(home) && /551 KB/.test(home), 'home: live-site figures, PDF to Images with its own weight');
     assert.ok(/font data/.test((await get('/en/pdf-to-images/')).text.match(/<p class="measured">[^]*?<\/p>/)[0]), 'pdf-to-images line names the font-data exception');
     const hm = (await get('/en/how-we-measure/')).text;
-    assert.ok(/before any advertising/.test(hm) && /6 of 6 tools finished/.test(hm) && /local copy/.test(hm) && /5 to 22/.test(hm) && /98 to 100/.test(hm) && (hm.match(/<table>/g) || []).length === 2 && /<th scope="row">/.test(hm), 'method page content');
+    assert.ok(/before any advertising/.test(hm) && /6 of 6 tools finished/.test(hm) && !/local copy|local test/.test(hm) && /5 to 22/.test(hm) && /97 to 100/.test(hm) && /551 KB/.test(hm) && (hm.match(/<table>/g) || []).length === 2 && /<th scope="row">/.test(hm), 'method page content');
+    // source code link: footer of every page, about and method page, with the verify-live.sh note
+    const SRC = 'href="https://github.com/CertainAmount/tabgarden"';
+    for (const p of locs) assert.ok(/<footer>[\s\S]*href="https:\/\/github\.com\/CertainAmount\/tabgarden"[\s\S]*<\/footer>/.test((await get(p)).text), p + ' footer source link');
+    const about = (await get('/en/about/')).text;
+    for (const [n, h] of [['about', about], ['how-we-measure', hm]]) assert.ok(h.includes(SRC) && /verify-live\.sh/.test(h), n + ': source link and verify-live.sh');
     assert.ok(!/iLovePDF|Smallpdf|PDF24|iLoveIMG/i.test(hm + home), 'other sites are not named on the site');
     // release and ad-mode builds, written to a temp dir (dist/ stays the preview build that was tested)
     const { execFileSync } = require('child_process'); const os = require('os');
@@ -276,7 +282,7 @@ async function fixtures(browser) {
     assert.ok(/^A#\.dl/.test(await active()), 'next Tab reaches the download link');
     const dl = pg.waitForEvent('download');
     await pg.keyboard.press('Enter');
-    assert.equal((await dl).suggestedFilename(), 'merged.pdf');
+    assert.equal((await dl).suggestedFilename(), 'three-merged.pdf', 'named after the first file in the list');
     await ctx.close();
     results.push(`a11y: axe 0 violations (all pages x light/dark); keyboard: skip link, file input after ${reached} Tab(s), Enter/Space open picker, named row buttons, focus kept, status focused, download by Enter`);
   }
@@ -469,6 +475,167 @@ async function fixtures(browser) {
     }
   }
 
+  // ---------- round 3 (2026-11-28): research files, guide openings, tables, split default, auto-save, drop anywhere, names ----------
+  async function r3Checks() {
+    const get = async (p) => { const r = await fetch(base + p); return { status: r.status, type: r.headers.get('content-type') || '', text: await r.text() }; };
+    const guides = fs.readdirSync(path.join(DIST, 'en/guides'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+    assert.equal(guides.length, 10, 'ten guides');
+    let links = 0, tables = 0;
+    const PRIVATE = /\/home\/[a-z]|\/Users\/[A-Za-z]|[a-z0-9._%+-]+@[a-z0-9-]+\.[a-z]{2,}|research_notes|ledger|coordinator|scratchpad|spoof|our rules|(?<!user[- ])\bagents?\b|\bclaude\b|venture-lab|\b(builder|reviewer|strategist)\b/i;
+    for (const g of guides) {
+      const html = (await get(`/en/guides/${g}/`)).text;
+      const art = html.match(/<article class="article">([\s\S]*?)<\/article>/)[1];
+      // research links: each guide links its own files, every one answers 200 as plain text with nothing private in it
+      const hrefs = [...new Set([...art.matchAll(/href="(\/research\/[^"]+)"/g)].map((m) => m[1]))];
+      assert.ok(hrefs.some((h) => h === `/research/${g}/SOURCES.md`) && hrefs.some((h) => /\.csv$/.test(h)), `${g}: links its SOURCES.md and a CSV`);
+      for (const h of hrefs) { const r = await get(h); assert.equal(r.status, 200, h); assert.ok(/^text\/plain/.test(r.type), h + ' ' + r.type); assert.ok(!PRIVATE.test(r.text), h + ': private-looking text'); links++; }
+      // the first 100 words carry a measured number and no stock opening
+      const words = art.replace(/<[^>]+>/g, ' ').replace(/&[a-z]+;/g, ' ').split(/\s+/).filter(Boolean);
+      const first = words.slice(0, 100).join(' ');
+      assert.ok(/^Short answer:/.test(first) && /\d/.test(first.replace(/^Short answer:/, '')), `${g}: no measured number in the first 100 words: ${first.slice(0, 120)}`);
+      assert.ok(/November 28, 2026,? \(?Korea time/.test(first), `${g}: date (Korea time) of the measurement in the first 100 words`);
+      assert.ok(!/This guide (explains|shows|answers|walks|covers|compares|reports)|sounds like|sounds trivial/i.test(art), `${g}: stock phrase`);
+      // tables: caption, column and row headers, a named focusable scroll region
+      for (const t of art.matchAll(/<div class="table-wrap"([^>]*)><table>([\s\S]*?)<\/table>/g)) {
+        tables++;
+        assert.ok(/<caption id="tbl-\d+">/.test(t[2]) && /<th scope="col"/.test(t[2]) && /<th scope="row">/.test(t[2]), `${g}: table headers/caption`);
+        assert.ok(/role="region" aria-labelledby="tbl-\d+" tabindex="0"/.test(t[1]), `${g}: table region`);
+      }
+    }
+    assert.ok(tables >= 15, 'measured results shown as tables: ' + tables);
+    assert.ok(/\(not in the tool\)/.test((await get('/en/guides/pdf-page-size-and-dpi/')).text), 'dpi guide: 300 dpi column marked as not in the tool');
+    assert.ok(!/cannot tell the difference/.test((await get('/en/compress-image/')).text), 'compress: no unsupported "cannot tell" claim');
+    assert.equal((await get('/research/README.txt')).status, 200);
+    assert.ok(/Do not enlarge smaller images<\/strong> is ticked from the start/.test((await get('/en/guides/resize-images-without-losing-quality/')).text), 'resize guide: no-enlarge default');
+    assert.ok(/four of the most detailed photos came out larger as WebP than as JPG \(the sizes for every setting are in <a href="\/en\/guides\/image-quality-vs-file-size\/">/.test((await get('/en/guides/jpg-png-webp/')).text), 'jpg-png-webp FAQ links the quality guide');
+    for (const id of TOOL_IDS) assert.ok(!/saves (it|the PDF|the result) (right|straight) away|is saved by your browser/.test((await get(`/en/${id}/`)).text), id + ': auto-save described without promising it');
+    for (const f of fs.readdirSync(path.join(DIST, 'research'), { recursive: true }).map(String)) {
+      if (/(^|\/)(inputs|crops)(\/|$)|\.(jpe?g|png|pdf)$/i.test(f)) assert.fail('test files published: research/' + f);
+      if (fs.statSync(path.join(DIST, 'research', f)).isFile()) assert.ok(!PRIVATE.test(fs.readFileSync(path.join(DIST, 'research', f), 'utf8')), 'private text in research/' + f);
+    }
+    { // a guide with tables at 360 px: no sideways page scroll (the table scrolls inside its own box)
+      const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true }); const pg = await ctx.newPage();
+      for (const g of ['image-quality-vs-file-size', 'shrink-photos-for-upload-limits', 'pdf-page-size-and-dpi']) {
+        await pg.goto(`${base}/en/guides/${g}/`, { waitUntil: 'load' });
+        assert.equal(await pg.evaluate(() => document.scrollingElement.scrollWidth - innerWidth), 0, g + ': sideways scroll at 360 px');
+      }
+      await ctx.close();
+    }
+    results.push(`guides: ${links} research links answer 200 as text/plain, nothing private; Short answer with a number and the date in the first 100 words (10/10); ${tables} captioned tables with th scope; 360 px no sideways scroll`);
+    // split: nothing typed -> every page as its own PDF plus a ZIP (no copy of the whole file)
+    await tool('en', 'split-pdf', ['three.pdf'], null, async (b) => {
+      assert.deepEqual(b.map((x) => x.name), ['three-pages.zip', 'three-p001.pdf', 'three-p002.pdf', 'three-p003.pdf']);
+      for (const x of b.slice(1)) assert.equal(await pdfPages(x.buf), 1);
+    });
+    // a typed list without the box: one PDF; the box with a typed list: one PDF per listed page
+    await tool('en', 'split-pdf', ['three.pdf'], async (pg) => { await pg.fill('#ranges', '3, 1'); await pg.check('#each'); }, async (b) => assert.deepEqual(b.map((x) => x.name), ['three-pages.zip', 'three-p003.pdf', 'three-p001.pdf']));
+    // names after the first file
+    await tool('en', 'images-to-pdf', ['a.jpg', 'b.png', 'c.webp'], null, async (b) => assert.deepEqual(b.map((x) => x.name), ['a-images.pdf']));
+    await tool('en', 'images-to-pdf', ['b.png'], null, async (b) => assert.deepEqual(b.map((x) => x.name), ['b.pdf']));
+    await tool('en', 'merge-pdf', ['two.pdf', 'three.pdf'], null, async (b) => assert.deepEqual(b.map((x) => x.name), ['two-merged.pdf']));
+    // resize: "Do not enlarge" is on by default, so a 400 px image stays 400 px at the default width 1200
+    await tool('en', 'resize-image', ['b.png'], async (pg) => assert.equal(await pg.isChecked('#noup'), true), async (b, st) => { assert.deepEqual(pngSize(b[0].buf), [400, 900]); assert.ok(/b\.png is already smaller/.test(st), st); });
+    { // one result is saved as soon as it is ready (a download event without clicking), and its link stays
+      const ctx = await browser.newContext({ acceptDownloads: true }); const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => errors.push(`autosave: ${e}`));
+      const seen = [];
+      for (const [id, files, setup, want] of [['merge-pdf', ['three.pdf', 'two.pdf'], null, 'three-merged.pdf'], ['split-pdf', ['three.pdf'], (p) => p.fill('#ranges', '2'), 'three-extract.pdf'], ['compress-image', ['a.jpg'], null, 'a-small.jpg'], ['pdf-to-images', ['three.pdf'], null, null]]) {
+        await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
+        await pg.setInputFiles('#file', files.map((f) => path.join(FIX, f)));
+        if (setup) await setup(pg);
+        const dls = []; const onDl = (d) => dls.push(d); pg.on('download', onDl);
+        await pg.click('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+        await pg.waitForTimeout(want ? 1500 : 800);
+        pg.off('download', onDl);
+        const linkNames = await pg.$$eval('#output a.dl', (as) => as.map((a) => a.getAttribute('download')));
+        if (want) {
+          assert.equal(dls.length, 1, `${id}: one automatic download`); assert.equal(dls[0].suggestedFilename(), want);
+          assert.ok(fs.statSync(await dls[0].path()).size > 0, id + ': saved file not empty');
+          assert.deepEqual(linkNames, [want], id + ': link kept');
+          assert.equal(await pg.$eval('#status', (e) => e.textContent), `Done. Your browser usually starts saving ${want} now; if it does not, use the link below.`, id + ' status');
+        } else assert.equal(dls.length, 0, `${id}: several results are not saved automatically (${linkNames.length} links)`);
+        seen.push(`${id}:${dls.length}`);
+      }
+      await ctx.close();
+      results.push('auto-save: one result -> download event without a click, link kept (' + seen.join(', ') + ')');
+    }
+    // a note and the automatic save in the same status line
+    await tool('en', 'compress-image', ['trunc.jpg'], null, async (b, st) => { assert.ok(/Done\. Please note: trunc\.jpg ends early.*Your browser usually starts saving trunc-small\.jpg now/.test(st), st); });
+    // output names: characters that file systems refuse become _, long stems are cut to 100 characters
+    { const buf = fs.readFileSync(path.join(FIX, 'two.pdf'));
+      const ctx = await browser.newContext({ acceptDownloads: true }); const pg = await ctx.newPage();
+      await pg.goto(`${base}/en/merge-pdf/`, { waitUntil: 'networkidle' });
+      await pg.setInputFiles('#file', [{ name: 'a:b*c?"d<e>f|g\u0001.pdf', mimeType: 'application/pdf', buffer: buf }, { name: 'two.pdf', mimeType: 'application/pdf', buffer: buf }]);
+      await pg.click('#run'); await pg.waitForSelector('#status.ok');
+      assert.equal(await pg.getAttribute('#output a.dl', 'download'), 'a_b_c__d_e_f_g_-merged.pdf');
+      await pg.goto(`${base}/en/split-pdf/`, { waitUntil: 'networkidle' });
+      await pg.setInputFiles('#file', [{ name: 'x'.repeat(150) + '.pdf', mimeType: 'application/pdf', buffer: buf }]);
+      await pg.fill('#ranges', '1'); await pg.click('#run'); await pg.waitForSelector('#status.ok');
+      assert.equal(await pg.getAttribute('#output a.dl', 'download'), 'x'.repeat(100) + '-extract.pdf');
+      await pg.goto(`${base}/en/compress-image/`, { waitUntil: 'networkidle' });
+      await pg.setInputFiles('#file', [{ name: '???.jpg', mimeType: 'image/jpeg', buffer: fs.readFileSync(path.join(FIX, 'a.jpg')) }, { name: '...jpg', mimeType: 'image/jpeg', buffer: fs.readFileSync(path.join(FIX, 'a.jpg')) }]);
+      await pg.click('#run'); await pg.waitForSelector('#status.ok');
+      const names = await pg.$$eval('#output a.dl', (as) => as.map((a) => a.getAttribute('download')));
+      assert.ok(names.includes('___-small.jpg') && names.includes('file-small.jpg'), 'names ' + names);
+      await ctx.close();
+      results.push('file names: forbidden characters -> _, stem cut to 100, empty stem -> file');
+    }
+    // split: a list with no page (only commas) is an error in words, not an empty PDF
+    await toolErr('en', 'split-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', ' , ,'), /^The task did not finish\. The page list ", ," names no pages\. Type page numbers such as 1-3, 5, or leave the field empty to save every page\.$/);
+    { // split hint names the ZIP only for files of more than one page; a wrong file dropped on a single-file tool keeps the chosen PDF
+      const ctx = await browser.newContext(); const pg = await ctx.newPage();
+      await pg.goto(`${base}/en/split-pdf/`, { waitUntil: 'networkidle' });
+      assert.equal(await pg.$eval('#pages-hint', (e) => e.textContent), 'Leave Pages empty to save every page as its own PDF (with a ZIP of all of them when the PDF has more than one page).');
+      assert.equal(await pg.getAttribute('#ranges', 'aria-describedby'), 'pages-hint');
+      await pg.setInputFiles('#file', [path.join(FIX, 'three.pdf')]);
+      await pg.setInputFiles('#file', [path.join(FIX, 'a.jpg')]);
+      assert.deepEqual(await pg.$$eval('#filelist .fname', (l) => l.map((e) => e.textContent.split(' · ')[0])), ['three.pdf'], 'chosen PDF kept');
+      assert.ok(/Files selected: 1 Skipped, not a PDF.*a\.jpg/.test(await pg.$eval('#status', (e) => e.textContent)));
+      assert.equal(await pg.getAttribute('#run', 'aria-disabled'), null, 'Start still available');
+      await ctx.close();
+      results.push('split: hint conditional on page count; a wrong file keeps the chosen PDF');
+    }
+    await tool('en', 'split-pdf', ['two.pdf'], (pg) => pg.evaluate(() => 0), async (b) => { assert.ok(b.length === 3, 'two pages: 2 + zip'); });
+    { // files dropped anywhere on the page are taken (not opened by the browser); a text drag is left alone
+      const ctx = await browser.newContext(); const pg = await ctx.newPage();
+      await pg.goto(`${base}/en/compress-image/`, { waitUntil: 'networkidle' });
+      const b64 = fs.readFileSync(path.join(FIX, 'a.jpg')).toString('base64');
+      const r = await pg.evaluate((b64) => {
+        const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        const dt = new DataTransfer(); dt.items.add(new File([bin], 'a.jpg', { type: 'image/jpeg' }));
+        const over = new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true });
+        document.querySelector('h1').dispatchEvent(over);
+        const lit = document.getElementById('drop').classList.contains('over');
+        const ev = new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true });
+        document.querySelector('footer').dispatchEvent(ev);
+        const t = new DataTransfer(); t.setData('text/plain', 'x');
+        const tev = new DragEvent('drop', { dataTransfer: t, bubbles: true, cancelable: true });
+        document.querySelector('h1').dispatchEvent(tev);
+        return { overPrevented: over.defaultPrevented, lit, dropPrevented: ev.defaultPrevented, textPrevented: tev.defaultPrevented };
+      }, b64);
+      assert.deepEqual(r, { overPrevented: true, lit: true, dropPrevented: true, textPrevented: false });
+      assert.deepEqual(await pg.$$eval('#filelist .fname', (l) => l.map((e) => e.textContent.split(' · ')[0])), ['a.jpg']);
+      assert.equal(await pg.$eval('#drop', (e) => e.classList.contains('over')), false, 'highlight removed after the drop');
+      await ctx.close();
+      results.push('drop anywhere: a file dropped on the footer is listed (dragover and drop prevented, box highlighted); a text drop is left alone');
+    }
+    { // phone: after choosing files, Start is on screen without scrolling
+      const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }); const pg = await ctx.newPage();
+      const out = [];
+      for (const [id, f] of [['images-to-pdf', ['a.jpg', 'b.png', 'c.webp']], ['compress-image', ['a.jpg', 'b.png', 'c.webp']], ['resize-image', ['a.jpg']]]) {
+        await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
+        const [fc] = await Promise.all([pg.waitForEvent('filechooser'), pg.tap('label.picker')]);
+        await fc.setFiles(f.map((x) => path.join(FIX, x)));
+        await pg.waitForTimeout(300);
+        const r = await pg.$eval('#run', (e) => { const b = e.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; });
+        assert.ok(r, id + ': Start below the fold after choosing files');
+        out.push(id);
+      }
+      await ctx.close();
+      results.push('mobile: Start in view right after choosing files (' + out.join(', ') + ')');
+    }
+  }
+
   const pdfPages = async (buf) => (await PDFDocument.load(buf)).getPageCount();
   const pngSize = (buf) => [buf.readUInt32BE(16), buf.readUInt32BE(20)];
 
@@ -502,6 +669,7 @@ async function fixtures(browser) {
     // a cut-off JPG goes through the canvas (drawn like a viewer shows it) and is still a JPG inside the PDF
     await tool('en', 'images-to-pdf', ['trunc.jpg'], null, async (b, st) => { assert.ok(/trunc\.jpg ends early/.test(st), st); assert.ok(b[0].buf.includes(Buffer.from('/DCTDecode')), 'embedded as JPEG'); });
     await r2Checks();
+    await r3Checks();
     // errors written for people, naming the file
     await toolErr('en', 'merge-pdf', ['two.pdf', 'enc.pdf'], null, /enc\.pdf is encrypted/);
     await toolErr('en', 'split-pdf', ['enc.pdf'], null, /enc\.pdf is encrypted/);
@@ -510,7 +678,7 @@ async function fixtures(browser) {
     await toolErr('en', 'split-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', '2-9'), /The page range "2-9" is outside this PDF, which has pages 1 to 3\./);
     await toolErr('en', 'resize-image', ['a.jpg'], (pg) => pg.fill('#width', '0'), /^The task did not finish\. Enter a width of at least 1 pixel\.$/);
     await toolErr('en', 'images-to-pdf', ['zero.jpg'], null, /zero\.jpg is empty/);
-    await toolErr('en', 'resize-image', ['a.jpg'], (pg) => pg.fill('#width', '40000'), /40000 × 30000 pixels.*more than this browser can draw/);
+    await toolErr('en', 'resize-image', ['a.jpg'], async (pg) => { await pg.uncheck('#noup'); await pg.fill('#width', '40000'); }, /40000 × 30000 pixels.*more than this browser can draw/);
     await toolErr('en', 'pdf-to-images', ['poster.pdf'], (pg) => pg.selectOption('#scale', '3'), /Page 1 would be 43200 × 43200 pixels at 216 dpi.*Choose 72 dpi/);
     { // files of other types are named at pick time instead of vanishing
       const ctx = await browser.newContext(); const pg = await ctx.newPage();

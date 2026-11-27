@@ -25,7 +25,7 @@ function serve(dist, port = 0) {
   const extra = (p) => Object.assign({}, ...headerRules.filter((r) => r.re.test(p)).map((r) => r.h));
   const isFile = (p) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
   let reqPath = '/';
-  const send = (r, status, file) => { r.writeHead(status, { ...extra(reqPath), 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' }); r.end(fs.readFileSync(file)); };
+  const send = (r, status, file) => { r.writeHead(status, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', ...extra(reqPath) }); /* a Content-Type in _headers wins, as on Pages */ r.end(fs.readFileSync(file)); };
   return new Promise((res) => {
     const s = http.createServer((q, r) => {
       const pathname = decodeURIComponent(q.url.split('?')[0]);

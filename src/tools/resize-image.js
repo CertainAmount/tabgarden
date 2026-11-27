@@ -6,7 +6,7 @@ const w = el('input', { id: 'width', type: 'number', min: '1', value: '1200' });
 const h = el('input', { id: 'height', type: 'number', min: '1', value: '' , placeholder: 'auto' });
 const pct = el('input', { id: 'pct', type: 'number', min: '1', max: '400', value: '50' });
 const keep = el('input', { id: 'keep', type: 'checkbox', checked: 'checked' });
-const noUp = el('input', { id: 'noup', type: 'checkbox' });
+const noUp = el('input', { id: 'noup', type: 'checkbox', checked: 'checked' }); // on by default: a smaller image is not blown up to 1200 px
 opts.append(el('label', {}, T.unit + ' ', mode), el('label', {}, T.width + ' ', w), el('label', {}, T.height + ' ', h), el('label', {}, T.percent + ' ', pct), el('label', {}, keep, ' ' + T.keepRatio), el('label', {}, noUp, ' ' + T.noEnlarge));
 
 const picker = filePicker({ accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true, reorder: false, onChange: () => {} });

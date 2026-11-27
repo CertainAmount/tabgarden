@@ -86,7 +86,13 @@ export async function zipAndDownload(files, zipName, note) {
   return addDownload(z, zipName, T.downloadAll, true);
 }
 
-export function baseName(name) { return name.replace(/\.[^.]+$/, ''); }
+// The stem of an output file name: the input name without its extension, with characters that Windows and
+// macOS refuse in file names (\ / : * ? " < > |) and control characters replaced by _, cut to 100 characters
+// (with the suffix, ZIP entries and downloads stay well under the usual 255-byte limit); "file" if nothing is left.
+export function baseName(name) {
+  const s = String(name || '').replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '_').replace(/^[\s.]+|[\s.]+$/g, '');
+  return [...s].slice(0, 100).join('').trim() || 'file';
+}
 
 // ---------- file types ----------
 const EXT_TYPE = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', avif: 'image/avif' };
@@ -293,10 +299,19 @@ export function filePicker({ accept, multiple, reorder, onChange }) {
   const add = (fl) => {
     const ok = [];
     for (const f of fl) { if (accepts.includes(mimeOf(f))) ok.push(f); else skipped.push(f.name || '?'); }
-    files = multiple ? files.concat(ok) : ok.slice(0, 1);
+    // a single-file tool keeps its current file when nothing usable was added (the status line names what was skipped)
+    files = multiple ? files.concat(ok) : (ok.length ? ok.slice(0, 1) : files);
     changed();
   };
-  input.addEventListener('change', () => { add(input.files); input.value = ''; });
+  // After files are added (not after a move or removal, which keep focus on the row), Start is scrolled
+  // into view if it is below the fold, as it was on a 360 px phone with two or more files in the list.
+  // A 16 px gap is kept below it (scrollIntoView 'nearest' left it a fraction of a pixel under the edge).
+  const showStart = () => {
+    const r = document.getElementById('run'); if (!r || !files.length) return;
+    const b = r.getBoundingClientRect();
+    if (b.bottom > innerHeight - 16) scrollBy(0, Math.ceil(b.bottom - innerHeight) + 16); else if (b.top < 0) r.scrollIntoView({ block: 'nearest' });
+  };
+  input.addEventListener('change', () => { add(input.files); input.value = ''; showStart(); });
   // Ctrl+V / Cmd+V anywhere on the page adds files from the clipboard (a screenshot, or files copied in
   // a file manager). Plain text pastes are left alone, so typing in the option fields still works.
   let pasted = 0;
@@ -306,10 +321,19 @@ export function filePicker({ accept, multiple, reorder, onChange }) {
     e.preventDefault();
     // clipboard images often all arrive as "image.png"; give each one its own name
     add(fl.map((f) => (!f.name || /^image\.(png|jpe?g|gif|webp|bmp)$/i.test(f.name)) ? new File([f], `pasted-${++pasted}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: f.type }) : f));
+    showStart();
   });
-  zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
-  zone.addEventListener('dragleave', () => zone.classList.remove('over'));
-  zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('over'); add(e.dataTransfer.files); });
+  // Files dropped anywhere on the page are taken, not only on the dashed box: otherwise the browser opens a
+  // file dropped next to the box and the tool page is gone. Drags of text (into the Pages field) are left alone.
+  const hasFiles = (e) => !!e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
+  document.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); zone.classList.add('over'); });
+  document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) zone.classList.remove('over'); });
+  document.addEventListener('drop', (e) => {
+    zone.classList.remove('over');
+    if (!hasFiles(e) && !(e.dataTransfer && e.dataTransfer.files.length)) return;
+    e.preventDefault();
+    add(e.dataTransfer.files); showStart();
+  });
   return { get files() { return files; } };
 }
 
@@ -379,10 +403,16 @@ export async function run(fn) {
   const note = (m) => notes.push(m);
   try {
     await fn(note);
-    if (!notes.length) setStatus(T.done, 'ok');
+    // One result: the browser starts saving it at once (one click less); its link stays for saving it again.
+    // Several results are not saved automatically (browsers ask before a page saves many files).
+    const links = output.querySelectorAll('a.dl');
+    const auto = links.length === 1 ? links[0] : null;
+    if (auto) auto.click();
+    const saving = auto ? ' ' + fmt(T.autoSaved, { file: auto.getAttribute('download') }) : '';
+    if (!notes.length) setStatus(T.done + saving, 'ok');
     else {
       const shown = notes.slice(0, 3).join(' ');
-      setStatus(`${T.doneNotes} ${shown}${notes.length > 3 ? ' ' + fmt(T.moreNotes, { n: notes.length - 3 }) : ''}`, 'ok notes');
+      setStatus(`${T.doneNotes} ${shown}${notes.length > 3 ? ' ' + fmt(T.moreNotes, { n: notes.length - 3 }) : ''}${saving}`, 'ok notes');
       if (notes.length > 3) output.append(el('ul', { class: 'notes' }, ...notes.map((m) => el('li', {}, m))));
     }
   } catch (e) {

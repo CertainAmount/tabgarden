@@ -61,10 +61,10 @@ export const UI = {
   en: {
     siteName: 'TabGarden', tagline: 'Free file tools that run in your browser. Your files never leave your device.',
     choose: 'Choose files', chooseOne: 'Choose a file', drop: 'or drop or paste them here', dropOne: 'or drop or paste it here', run: 'Start', download: 'Download',
-    downloadAll: 'Download all (ZIP)', working: 'Working…', done: 'Done.', error: 'The task did not finish.',
+    downloadAll: 'Download all (ZIP)', working: 'Working…', done: 'Done.', autoSaved: 'Your browser usually starts saving {file} now; if it does not, use the link below.', error: 'The task did not finish.',
     privacy: 'Processed on your device. Nothing is uploaded.', moveUp: 'Up', moveDown: 'Down', remove: 'Remove',
     quality: 'Quality', width: 'Width', height: 'Height', keepRatio: 'Keep aspect ratio', unit: 'Size by', percent: 'Percent',
-    pages: 'Pages (e.g. 1-3, 5)', eachPage: 'Save every page as a separate PDF', format: 'Format', scale: 'Resolution',
+    pages: 'Pages (e.g. 1-3, 5)', eachPage: 'Save each listed page as a separate PDF', pagesHint: 'Leave Pages empty to save every page as its own PDF (with a ZIP of all of them when the PDF has more than one page).', errNoPages: 'The page list "{text}" names no pages. Type page numbers such as 1-3, 5, or leave the field empty to save every page.', format: 'Format', scale: 'Resolution',
     pageSize: 'Page size', fit: 'Same as image', a4: 'A4', letter: 'US Letter', before: 'Before', after: 'After',
     orientation: 'Orientation', portrait: 'Portrait', landscape: 'Landscape', orientAuto: 'Match each image', margin: 'Margin', marginNone: 'None', marginNarrow: 'Narrow', marginWide: 'Wide',
     noEnlarge: 'Do not enlarge smaller images', warnNotEnlarged: '{file} is already smaller than the size you chose, so it keeps its size of {w} × {h} pixels.',
@@ -100,19 +100,19 @@ export const UI = {
     errTooMuch: 'At this setting the {n} images would take about {size}, more than this tab can safely keep in memory ({limit}). Choose JPG or a lower resolution, or take out fewer pages first with Split PDF.',
     errStopped: 'Stopped after page {i} of {n}: the images so far take {size}, the most this tab can safely keep in memory ({limit}). The pages done so far are below. For the rest, choose JPG or a lower resolution, or take out the remaining pages first with Split PDF.',
     zipTooBig: 'No ZIP was made because it would be larger than 4 GB; download the files one by one.',
-    howWeMeasure: 'How we measure',
+    howWeMeasure: 'How we measure', sourceCode: 'Source code',
     // measured claims (improve/advantages.md; data in improve/data/round2-advantages = live site, round2-build = local
-    // copy of this version). Offline and 0-request figures are from a local copy with small sample files until the
-    // live site is measured again after deployment; re-measure everything when ads are added.
-    toolMeasured: 'Runs in this tab. In our test with sample files on a local copy of this version (November 28, 2026, before ads), it kept working after the network was cut, and starting a task made 0 network requests.',
+    // copy of this version). Offline, 0-request and page-weight figures: live site after the round 2 deploy
+    // (improve/data/round2-live); re-measure everything when ads are added.
+    toolMeasured: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and starting a task made 0 network requests.',
     toolMeasuredFonts: 'A PDF whose fonts are not stored inside the file (common for Chinese, Japanese and Korean text) makes this tool download font data from this site; offline, that text can be missing and the tool says so.',
     homeMeasured: {
       title: 'What we measured',
       items: [
-        ['Works offline.', 'Open a tool, then disconnect: all 6 tools still finished the job in our test with sample files, run on a local copy of this version.'],
+        ['Works offline.', 'Open a tool, then disconnect: all 6 tools still finished the job in our test with sample files on the live site.'],
         ['No network requests while your files are processed.', 'In the same test, starting a task made 0 requests on every tool. (PDF to Images may download font data for PDFs that do not include their fonts.)'],
         ['Accessible.', 'Lighthouse accessibility score 100 and 0 axe-core issues on the pages we tested, in light and dark mode.'],
-        ['Light pages.', 'Five of our six tool pages loaded with 7 to 8 requests and 46 to 227 KB on the live site. PDF to Images also downloads its PDF engine in the background so that it works offline: 7 requests and 536 KB in a local test. The 4 other PDF and image sites we compared loaded 43 to 259 requests and 745 to 1,841 KB.'],
+        ['Light pages.', 'Five of our six tool pages loaded with 7 to 8 requests and 55 to 237 KB on the live site. PDF to Images also downloads its PDF engine in the background so that it works offline: 9 requests and 551 KB. The 4 other PDF and image sites we compared loaded 43 to 259 requests and 745 to 1,841 KB.'],
         ['No cookies, one outside service.', 'Our only third-party request is Cloudflare Web Analytics, which sets no cookies.'],
         ['No sign-up, no login, no upgrade buttons.', ''],
       ],
@@ -132,10 +132,10 @@ export const UI = {
   ko: {
     siteName: 'TabGarden', tagline: '브라우저 안에서 도는 무료 파일 도구. 파일은 내 기기 밖으로 나가지 않습니다.',
     choose: '파일 선택', chooseOne: '파일 선택', drop: '또는 여기로 끌어 놓거나 붙여 넣기', dropOne: '또는 여기로 끌어 놓거나 붙여 넣기', run: '시작', download: '내려받기',
-    downloadAll: '모두 내려받기(ZIP)', working: '처리 중…', done: '완료했습니다.', error: '작업을 끝내지 못했습니다.',
+    downloadAll: '모두 내려받기(ZIP)', working: '처리 중…', done: '완료했습니다.', autoSaved: '보통 브라우저가 지금 {file} 파일을 저장하기 시작합니다. 저장되지 않으면 아래 링크를 누르세요.', error: '작업을 끝내지 못했습니다.',
     privacy: '내 기기에서 처리합니다. 아무것도 업로드하지 않습니다.', moveUp: '위로', moveDown: '아래로', remove: '빼기',
     quality: '화질', width: '가로', height: '세로', keepRatio: '비율 유지', unit: '크기 기준', percent: '퍼센트',
-    pages: '페이지 (예: 1-3, 5)', eachPage: '모든 페이지를 각각의 PDF로 저장', format: '형식', scale: '해상도',
+    pages: '페이지 (예: 1-3, 5)', eachPage: '적은 페이지를 각각의 PDF로 저장', pagesHint: '페이지 칸을 비워 두면 모든 페이지를 각각의 PDF로 저장합니다(2쪽 이상이면 전체 ZIP도 만듭니다).', errNoPages: '페이지 목록 "{text}"에 쪽 번호가 없습니다. 1-3, 5처럼 쪽 번호를 쓰거나, 칸을 비워 모든 쪽을 저장하세요.', format: '형식', scale: '해상도',
     pageSize: '페이지 크기', fit: '이미지와 같게', a4: 'A4', letter: 'US Letter', before: '전', after: '후',
     orientation: '방향', portrait: '세로', landscape: '가로', orientAuto: '이미지마다 맞춤', margin: '여백', marginNone: '없음', marginNarrow: '좁게', marginWide: '넓게',
     noEnlarge: '더 작은 이미지는 키우지 않기', warnNotEnlarged: '{file} 파일은 고른 크기보다 이미 작아서 {w} × {h} 픽셀 그대로 두었습니다.',
@@ -149,7 +149,7 @@ export const UI = {
     errEngine: '이 페이지의 PDF 엔진을 불러오지 못해 변환하지 않았습니다. 인터넷 연결을 확인한 뒤 시작을 다시 누르세요(또는 페이지를 새로 고치세요).',
     allTools: '모든 도구', about: '소개', privacyPolicy: '개인정보처리방침', contact: '문의', terms: '이용약관', guides: '가이드', guidesIntro: '이 도구들로 직접 시험해 보고 쓴 PDF·이미지 파일 가이드입니다.', language: '언어',
     related: '관련 도구', faq: '자주 묻는 질문', noJs: '이 도구는 브라우저에서 자바스크립트로 동작합니다.',
-    skip: '본문으로 건너뛰기', relatedGuides: '이 도구 관련 가이드', updated: '마지막 수정', home: '홈', selected: '선택한 파일:',
+    skip: '본문으로 건너뛰기', sourceCode: '소스 코드', relatedGuides: '이 도구 관련 가이드', updated: '마지막 수정', home: '홈', selected: '선택한 파일:',
     doneNotes: '완료했습니다. 확인하세요:', moreNotes: '(외 {n}건, 아래 목록)', details: '기술 정보',
     skippedPdf: '이름이나 형식이 PDF가 아니라 건너뜀: {files}. PDF가 맞다면 이름 끝을 .pdf로 바꾸세요.',
     skippedImage: 'JPG, PNG, WebP, GIF, BMP, AVIF 파일이 아니라 건너뜀: {files}.',

@@ -4,7 +4,8 @@ import { PDFDocument } from '../../vendor/pdf-lib.esm.min.js';
 const opts = document.getElementById('options');
 const ranges = el('input', { id: 'ranges', type: 'text', placeholder: '1-3, 5' });
 const each = el('input', { id: 'each', type: 'checkbox' });
-opts.append(el('label', {}, T.pages + ' ', ranges), el('label', {}, each, ' ' + T.eachPage));
+ranges.setAttribute('aria-describedby', 'pages-hint');
+opts.append(el('label', {}, T.pages + ' ', ranges), el('label', {}, each, ' ' + T.eachPage), el('p', { id: 'pages-hint', class: 'hint' }, T.pagesHint));
 
 const picker = filePicker({ accept: 'application/pdf', multiple: false, reorder: false, onChange: () => {} });
 
@@ -29,9 +30,13 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   if (!file) throw new UserError(T.needFile);
   const src = await withFile(file, 'pdf', async () => PDFDocument.load(await file.arrayBuffer()));
   const n = src.getPageCount();
-  const idx = ranges.value.trim() ? parseRanges(ranges.value, n) : [...Array(n).keys()];
+  // Empty Pages field: every page as its own PDF (plus a ZIP). A copy of the whole file is never the result.
+  // Pages listed: one PDF with those pages, or one PDF per listed page when the box is ticked.
+  const all = !ranges.value.trim();
+  const idx = all ? [...Array(n).keys()] : parseRanges(ranges.value, n);
+  if (!idx.length) throw new UserError(fmt(T.errNoPages, { text: ranges.value.trim() })); // e.g. only commas: no empty PDF
   const stem = baseName(file.name);
-  if (each.checked) {
+  if (all || each.checked) {
     const out = [];
     for (const [k, i] of idx.entries()) {
       progress(k + 1, idx.length);
