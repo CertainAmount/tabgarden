@@ -1,0 +1,313 @@
+// Static site builder: one HTML page per tool per language, pre-rendered article text, sitemap with hreflang.
+// Usage: node build.mjs            (local preview build)
+//        node build.mjs --release  (requires SITE_URL and CONTACT_EMAIL; refuses placeholder text)
+//        OUT_DIR=/tmp/x node build.mjs   (write somewhere other than dist/, used by tests/e2e.cjs)
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { LANGS, TOOLS, UI } from './tools.mjs';
+
+const RELEASE = process.argv.includes('--release');
+const SITE_URL = (process.env.SITE_URL || 'http://localhost:8080').replace(/\/$/, '');
+const SITE_NAME = process.env.SITE_NAME || UI.en.siteName;
+const ADSENSE = process.env.ADSENSE_CLIENT || ''; // ca-pub-…, set by the operator after approval request
+const CONTACT = process.env.CONTACT_EMAIL || '';
+if (RELEASE && (!process.env.SITE_URL || !CONTACT)) { console.error('release build needs SITE_URL and CONTACT_EMAIL'); process.exit(1); }
+
+const ROOT = path.dirname(new URL(import.meta.url).pathname);
+const OUT = process.env.OUT_DIR ? path.resolve(process.env.OUT_DIR) : path.join(ROOT, 'dist'); // OUT_DIR: tests build release/ad variants elsewhere
+fs.rmSync(OUT, { recursive: true, force: true });
+const write = (rel, s) => { const p = path.join(OUT, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, s); };
+const copy = (from, to) => { const p = path.join(OUT, to); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.cpSync(path.join(ROOT, from), p, { recursive: true }); };
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+// --- tiny markdown: ## / ### headings, paragraphs, - lists, 1. lists, **bold**, `code`, [text](url)
+function inline(s) {
+  return esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, u) => `<a href="${u}">${t}</a>`);
+}
+function md(text) {
+  const out = []; let para = []; let list = null; let table = null;
+  const cells = (l) => l.replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+  const flush = () => {
+    if (para.length) { out.push(`<p>${inline(para.join(' '))}</p>`); para = []; }
+    if (list) { out.push(`<${list.tag}>${list.items.map((i) => `<li>${inline(i)}</li>`).join('')}</${list.tag}>`); list = null; }
+    if (table) { // first row is the header, the |---| row is skipped; the first cell of each row is its row header
+      const [head, ...rows] = table.filter((r) => !/^\|[\s:|-]+\|$/.test(r)).map(cells);
+      out.push(`<div class="table-wrap"><table><thead><tr>${head.map((c) => `<th scope="col">${inline(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => (i ? `<td>${inline(c)}</td>` : `<th scope="row">${inline(c)}</th>`)).join('')}</tr>`).join('')}</tbody></table></div>`);
+      table = null;
+    }
+  };
+  for (const raw of text.split('\n')) {
+    const line = raw.trimEnd();
+    let m;
+    if (!line.trim()) { flush(); continue; }
+    if (/^\|.*\|$/.test(line)) { if (!table) { flush(); table = []; } table.push(line); continue; }
+    if (table) flush();
+    if ((m = line.match(/^(#{2,3})\s+(.*)$/))) { flush(); const lvl = m[1].length; out.push(`<h${lvl}>${inline(m[2])}</h${lvl}>`); continue; }
+    if ((m = line.match(/^-\s+(.*)$/))) { if (para.length) flush(); if (!list || list.tag !== 'ul') { flush(); list = { tag: 'ul', items: [] }; } list.items.push(m[1]); continue; }
+    if ((m = line.match(/^\d+\.\s+(.*)$/))) { if (para.length) flush(); if (!list || list.tag !== 'ol') { flush(); list = { tag: 'ol', items: [] }; } list.items.push(m[1]); continue; }
+    if (list) flush();
+    para.push(line.trim());
+  }
+  flush();
+  return out.join('\n');
+}
+
+function readContent(lang, name) {
+  const p = path.join(ROOT, 'content', lang, name + '.md');
+  if (!fs.existsSync(p)) { if (RELEASE) { console.error('missing content ' + p); process.exit(1); } return null; }
+  const raw = fs.readFileSync(p, 'utf8');
+  // <!-- … --> notes for editors are removed from the page. A [CHECK] inside one does not block a release
+  // (the visible text is what must be settled), but it is printed so it is not forgotten.
+  for (const m of raw.matchAll(/<!--([\s\S]*?)-->/g)) if (/\[CHECK\]/.test(m[1])) console.warn(`note: open [CHECK] in a comment in ${path.relative(ROOT, p)}: ${m[1].trim().slice(0, 120)}`);
+  const t = raw.replace(/<!--[\s\S]*?-->\n?/g, '');
+  if (RELEASE && /TODO|lorem ipsum|\[CHECK\]/i.test(t)) { console.error('placeholder text in ' + p); process.exit(1); }
+  return t.replace(/\{\{CONTACT_EMAIL\}\}/g, CONTACT ? `[${CONTACT}](mailto:${CONTACT})` : 'contact address pending').replace(/\{\{SITE_NAME\}\}/g, SITE_NAME);
+}
+
+// English is served at the domain root: `/` is the English home, other pages live under /en/.
+// (Round 1, 2026-11-28: the thin root chooser and the separate /en/ home were merged; /en/ now 301s to /.)
+const homePath = (lang) => (lang === 'en' ? '/' : `/${lang}/`);
+const relPath = (lang, slug = '') => (slug ? `/${lang}/${slug}/` : homePath(lang));
+const url = (lang, slug = '') => SITE_URL + relPath(lang, slug);
+function alternates(slug) {
+  return LANGS.map((l) => `<link rel="alternate" hreflang="${l}" href="${url(l, slug)}">`).join('\n') +
+    `\n<link rel="alternate" hreflang="x-default" href="${url('en', slug)}">`;
+}
+const OG_IMAGE = `${SITE_URL}/assets/og.png`;
+const OG_ALT = 'TabGarden logo, a seedling inside a browser tab, with the words: PDF and image tools that run in your browser.';
+const ORG = { '@type': 'Organization', name: SITE_NAME, url: SITE_URL + '/' };
+const ld = (obj) => `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', ...obj }).replace(/</g, '\\u003c')}</script>`;
+const breadcrumbs = (items) => ({ '@type': 'BreadcrumbList', itemListElement: items.map(([name, u], i) => ({ '@type': 'ListItem', position: i + 1, name, item: u })) });
+
+// dates for guides: first and last commit touching the file; a file with uncommitted changes counts as changed today
+const TODAY = new Date().toISOString().slice(0, 10);
+function gitDates(file) {
+  try {
+    const rel = path.relative(ROOT, file);
+    const log = execFileSync('git', ['log', '--follow', '--format=%cs', '--', rel], { cwd: ROOT, encoding: 'utf8' }).trim().split('\n').filter(Boolean);
+    const dirty = execFileSync('git', ['status', '--porcelain', '--', rel], { cwd: ROOT, encoding: 'utf8' }).trim();
+    if (!log.length) return { published: TODAY, modified: TODAY };
+    return { published: log[log.length - 1], modified: dirty ? TODAY : log[0] };
+  } catch { return { published: TODAY, modified: TODAY }; }
+}
+const longDate = (d, lang) => new Date(d + 'T00:00:00Z').toLocaleDateString(lang === 'ko' ? 'ko-KR' : 'en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+
+function page({ lang, slug = '', title, description, body, script, type = 'website', jsonld = [], noindex = false }) {
+  const t = UI[lang];
+  const adHead = ADSENSE ? `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${esc(ADSENSE)}" crossorigin="anonymous"></script>\n<meta name="google-adsense-account" content="${esc(ADSENSE)}">` : '';
+  // CSP stays a <meta> tag, not a _headers header: the same policy then applies on the live host, on
+  // *.pages.dev previews and on the local test server (tests/serve.cjs), and e2e checks it on every run.
+  // A header copy would add frame-ancestors only, which <meta> cannot carry; not needed while nothing frames us.
+  // Ad mode (ADSENSE_CLIENT set): the CSP is left out, as before. AdSense loads scripts, frames and beacons
+  // from a list of Google hosts that Google does not publish as fixed, and a missing host breaks ads silently.
+  // Before ads go live: build with a fake ca-pub value locally, record every host the ad script uses, and
+  // decide whether a tool-page CSP that keeps connect-src 'self' can coexist with ads. [plan, BET.md]
+  // Also in ad mode: no manual ad slots are built. During the AdSense review only Auto ads (the script in
+  // <head>) run; manual placements come after approval, away from the tool controls.
+  const csp = ADSENSE ? '' : `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self'; script-src 'self' https://static.cloudflareinsights.com; worker-src 'self' blob:; connect-src 'self' blob: data: https://cloudflareinsights.com; object-src 'none'; base-uri 'none'">`;
+  const nav = TOOLS.map((x) => `<a href="/${lang}/${x.id}/">${esc(x.name[lang])}</a>`).join('') + `<a href="/${lang}/guides/">${esc(t.guides)}</a>`;
+  // language switcher only when there is something to switch to (an empty labelled span was an axe violation)
+  const langLinks = LANGS.length < 2 ? '' : `<nav class="langs" aria-label="${esc(t.language)}">${LANGS.map((l) => l === lang ? `<strong>${l.toUpperCase()}</strong>` : `<a href="${relPath(l, slug)}" hreflang="${l}">${l.toUpperCase()}</a>`).join(' · ')}</nav>`;
+  const canonical = url(lang, slug);
+  const seoHead = noindex ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${canonical}">
+${alternates(slug)}
+<meta property="og:type" content="${type}">
+<meta property="og:site_name" content="${esc(SITE_NAME)}">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(description)}">
+<meta property="og:url" content="${canonical}">
+<meta property="og:locale" content="${lang === 'ko' ? 'ko_KR' : 'en_US'}">
+<meta property="og:image" content="${OG_IMAGE}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="${esc(OG_ALT)}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${esc(title)}">
+<meta name="twitter:description" content="${esc(description)}">
+<meta name="twitter:image" content="${OG_IMAGE}">
+<meta name="twitter:image:alt" content="${esc(OG_ALT)}">${jsonld.length ? '\n' + jsonld.map(ld).join('\n') : ''}`;
+  return emailOff(`<!doctype html>
+<html lang="${lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+${csp}
+<title>${esc(title)}</title>
+<meta name="description" content="${esc(description)}">
+${seoHead}
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#166534">
+<link rel="stylesheet" href="/assets/style.css">
+${adHead}
+</head>
+<body>
+<a class="skip" href="#main">${esc(t.skip)}</a>
+<header class="top"><a class="brand" href="${homePath(lang)}">${esc(SITE_NAME)}</a><nav class="tools-nav" aria-label="${esc(t.allTools)}">${nav}</nav>${langLinks}</header>
+<main id="main" tabindex="-1">${body}</main>
+<footer><a href="/${lang}/about/">${t.about}</a> · <a href="/${lang}/privacy/">${t.privacyPolicy}</a> · <a href="/${lang}/contact/">${t.contact}</a> · <a href="/${lang}/terms/">${t.terms}</a>${t.howWeMeasure ? ` · <a href="/${lang}/how-we-measure/">${t.howWeMeasure}</a>` : ''}<p>${esc(t.tagline)}</p></footer>
+${script ? `<script type="module" src="${script}"></script>` : ''}
+</body>
+</html>
+`);
+}
+// Cloudflare's Email Address Obfuscation (on for the zone) rewrites addresses into "[email protected]" plus a
+// decoding script, so without JavaScript the contact address is invisible. email_off comments turn it off
+// for these links only (developers.cloudflare.com/waf/tools/scrape-shield/email-address-obfuscation/).
+const emailOff = (html) => html.replace(/<a href="mailto:[^"]+">[^<]*<\/a>/g, (m) => `<!--email_off-->${m}<!--/email_off-->`);
+
+const sitemap = [];
+function addUrl(slug) {
+  for (const l of LANGS) sitemap.push(`<url><loc>${url(l, slug)}</loc>${LANGS.map((x) => `<xhtml:link rel="alternate" hreflang="${x}" href="${url(x, slug)}"/>`).join('')}</url>`);
+}
+
+// guides: content/<lang>/guides/<slug>.md, first line "# Title", second line "description: …"
+function loadGuides(lang) {
+  const dir = path.join(ROOT, 'content', lang, 'guides');
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter((x) => x.endsWith('.md')).sort().map((f) => {
+    const slug = f.replace(/\.md$/, '');
+    const [first, second, ...rest] = readContent(lang, 'guides/' + slug).split('\n');
+    const title = first.replace(/^#\s*/, '').trim();
+    const description = ((second || '').match(/^description:\s*(.*)$/) || [, ''])[1].trim();
+    if (!title || !description) { console.error('guide needs "# Title" and "description:" lines: ' + f); process.exit(1); }
+    return { slug, title, description, text: rest.join('\n'), ...gitDates(path.join(dir, f)) };
+  });
+}
+// only the strings the browser code reads (src/common.js, src/tools/*.js) go into each tool page
+const JS_KEYS = ['a4', 'letter', 'orientation', 'portrait', 'landscape', 'orientAuto', 'margin', 'marginNone', 'marginNarrow', 'marginWide', 'noEnlarge', 'warnNotEnlarged', 'warnAnimated', 'needFiles', 'needFile', 'needTwo', 'errWidth', 'errPercent', 'errRange', 'errRangeOut', 'errFirstPage', 'errFirstPageLow', 'errEngine', 'startDisabled', 'warnFontData', 'after', 'before', 'choose', 'chooseOne', 'done', 'download', 'downloadAll', 'eachPage', 'error', 'fit', 'format', 'height', 'keepRatio', 'moveDown', 'moveUp', 'pageSize', 'pages', 'percent', 'quality', 'remove', 'scale', 'selected', 'unit', 'width', 'working',
+  'doneNotes', 'moreNotes', 'details', 'skippedPdf', 'skippedImage', 'warnTruncated', 'warnKeptOriginal', 'warnKeptFormat', 'errEmpty', 'errEncrypted', 'errPassword', 'errBadPdf', 'errBadImage', 'errMemory', 'errUnknownFile', 'errUnknown', 'errCanvas', 'hintCanvasImage', 'errCanvasTarget', 'errPageTooBig', 'tryDpi', 'noDpiFits', 'errTooMuch', 'errStopped', 'zipTooBig'];
+const jsStrings = (t) => Object.fromEntries(JS_KEYS.map((k) => [k, t[k]]));
+const guideCards = (lang, list) => list.map((g) => `<li class="card"><a href="/${lang}/guides/${g.slug}/"><strong>${esc(g.title)}</strong><span>${esc(g.description)}</span></a></li>`).join('');
+
+for (const lang of LANGS) {
+  const t = UI[lang];
+  const guides = loadGuides(lang);
+  const guideBySlug = Object.fromEntries(guides.map((g) => [g.slug, g]));
+  const homeCrumb = [t.home, url(lang)];
+  // tool pages
+  for (const tool of TOOLS) {
+    const article = readContent(lang, tool.id);
+    const others = TOOLS.filter((x) => x.id !== tool.id);
+    const related = [...others.filter((x) => x.group === tool.group), ...others.filter((x) => x.group !== tool.group)].slice(0, Math.max(3, others.filter((x) => x.group === tool.group).length)).map((x) => `<li><a href="/${lang}/${x.id}/">${esc(x.name[lang])}</a> — ${esc(x.short[lang])}</li>`).join('');
+    const tg = (tool.guides || []).map((s) => { if (guides.length && !guideBySlug[s]) { console.error(`tools.mjs: ${tool.id} links missing guide ${s}`); process.exit(1); } return guideBySlug[s]; }).filter(Boolean);
+    const relatedGuides = tg.length ? `<aside class="related" aria-labelledby="related-guides"><h2 id="related-guides">${esc(t.relatedGuides)}</h2><ul>${tg.map((g) => `<li><a href="/${lang}/guides/${g.slug}/">${esc(g.title)}</a> — ${esc(g.description)}</li>`).join('')}</ul></aside>` : '';
+    const body = `
+<h1>${esc(tool.name[lang])}</h1>
+<p class="lead">${esc(tool.short[lang])}</p>
+<section class="tool" aria-label="${esc(tool.name[lang])}">
+  <p class="privacy-note">🔒 ${esc(t.privacy)}</p>
+  <div id="drop" class="drop"><label class="btn picker primary">${esc(tool.multiple ? t.choose : t.chooseOne)}<input id="file" class="vh" type="file" accept="${tool.accept}" ${tool.multiple ? 'multiple' : ''}></label> <span>${esc(tool.multiple ? t.drop : t.dropOne)}</span></div>
+  <ul id="filelist" class="filelist"></ul>
+  <div id="options" class="options"></div>
+  <button id="run" class="btn primary" type="button" aria-disabled="true" aria-describedby="run-hint">${esc(t.run)}</button>
+  <p id="run-hint" class="hint">${esc(t.startDisabled)}</p>
+  <p id="status" class="status" role="status" tabindex="-1"></p>
+  <div id="progress" class="progress" aria-hidden="true" hidden><progress max="1" value="0"></progress> <span></span></div>
+  <div id="output" class="output"></div>
+  <noscript>${esc(t.noJs)}</noscript>
+</section>
+${t.toolMeasured ? `<p class="measured">${esc(t.toolMeasured)}${tool.id === 'pdf-to-images' && t.toolMeasuredFonts ? ' ' + esc(t.toolMeasuredFonts) : ''} <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure)}</a></p>` : ''}
+<article class="article">${article ? md(article) : ''}</article>
+${relatedGuides}
+<aside class="related" aria-labelledby="related-tools"><h2 id="related-tools">${esc(t.related)}</h2><ul>${related}</ul></aside>
+<script id="ui-strings" type="application/json">${JSON.stringify(jsStrings(t)).replace(/</g, '\\u003c')}</script>`;
+    write(`${lang}/${tool.id}/index.html`, page({ lang, slug: tool.id, title: tool.title?.[lang] || `${tool.name[lang]} — ${SITE_NAME}`, description: tool.description?.[lang] || tool.short[lang], body, script: `/assets/tools/${tool.id}.js`,
+      jsonld: [breadcrumbs([homeCrumb, [tool.name[lang], url(lang, tool.id)]])] }));
+    if (lang === LANGS[0]) addUrl(tool.id);
+  }
+  // home (English: the domain root)
+  const cards = TOOLS.map((x) => `<li class="card"><a href="/${lang}/${x.id}/"><strong>${esc(x.name[lang])}</strong><span>${esc(x.short[lang])}</span></a></li>`).join('');
+  const intro = readContent(lang, '_home');
+  write(lang === 'en' ? 'index.html' : `${lang}/index.html`, page({ lang, slug: '', title: t.homeTitle || `${SITE_NAME} — ${t.tagline}`, description: t.homeDescription || t.tagline,
+    body: `<h1>${esc(SITE_NAME)}</h1><p class="lead">${esc(t.tagline)}</p><ul class="cards">${cards}</ul>${t.homeMeasured ? `<section class="measured" aria-labelledby="measured-h"><h2 id="measured-h">${esc(t.homeMeasured.title)}</h2><ul>${t.homeMeasured.items.map(([b, x]) => `<li><strong>${esc(b)}</strong> ${esc(x)}</li>`).join('')}</ul><p>${esc(t.homeMeasured.note)} <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure)}</a></p></section>` : ''}<article class="article">${intro ? md(intro) : ''}</article>${guides.length ? `<section class="home-guides"><h2>${esc(t.guides)}</h2><p>${esc(t.guidesIntro)}</p><ul>${guides.map((g) => `<li><a href="/${lang}/guides/${g.slug}/">${esc(g.title)}</a></li>`).join('')}</ul></section>` : ''}`,
+    jsonld: [{ '@type': 'WebSite', name: SITE_NAME, url: url(lang), inLanguage: lang }] }));
+  // legal pages
+  for (const [slug, key] of [['about', 'about'], ['privacy', 'privacyPolicy'], ['contact', 'contact'], ['terms', 'terms'], ['how-we-measure', 'howWeMeasure']]) {
+    if (!t[key]) continue;
+    const c = readContent(lang, '_' + slug);
+    write(`${lang}/${slug}/index.html`, page({ lang, slug, title: `${t[key]} — ${SITE_NAME}`, description: t.pageDescriptions?.[slug] || `${t[key]} — ${SITE_NAME}`, body: `<h1>${esc(t[key])}</h1><article class="article">${c ? md(c) : ''}</article>` }));
+  }
+  // guide pages and list
+  for (const g of guides) {
+    const gUrl = url(lang, `guides/${g.slug}`);
+    const full = `${g.title} — ${SITE_NAME}`;
+    write(`${lang}/guides/${g.slug}/index.html`, page({ lang, slug: `guides/${g.slug}`, type: 'article', title: full.length <= 60 ? full : g.title, description: g.description,
+      body: `<nav class="crumbs" aria-label="Breadcrumb"><a href="${homePath(lang)}">${esc(t.home)}</a> › <a href="/${lang}/guides/">${esc(t.guides)}</a></nav><h1>${esc(g.title)}</h1><p class="lead">${esc(g.description)}</p><p class="meta">${esc(t.updated)}: <time datetime="${g.modified}">${esc(longDate(g.modified, lang))}</time></p><article class="article">${md(g.text)}</article>`,
+      jsonld: [
+        { '@type': 'Article', headline: g.title, description: g.description, datePublished: g.published, dateModified: g.modified, inLanguage: lang, image: OG_IMAGE, author: ORG, publisher: ORG, mainEntityOfPage: gUrl },
+        breadcrumbs([homeCrumb, [t.guides, url(lang, 'guides')], [g.title, gUrl]]),
+      ] }));
+    if (lang === LANGS[0]) addUrl(`guides/${g.slug}`);
+  }
+  write(`${lang}/guides/index.html`, page({ lang, slug: 'guides', title: `${t.guides} — ${SITE_NAME}`, description: t.guidesIntro, body: `<h1>${esc(t.guides)}</h1><p class="lead">${esc(t.guidesIntro)}</p><ul class="cards">${guideCards(lang, guides)}</ul>`,
+    jsonld: [breadcrumbs([homeCrumb, [t.guides, url(lang, 'guides')]])] }));
+}
+addUrl('guides');
+addUrl(''); addUrl('about'); addUrl('privacy'); addUrl('contact'); addUrl('terms'); addUrl('how-we-measure');
+
+// real 404 (Cloudflare Pages serves a top-level 404.html with status 404 instead of falling back to index.html)
+{
+  const t = UI.en;
+  const tools = TOOLS.map((x) => `<li><a href="/en/${x.id}/">${esc(x.name.en)}</a> — ${esc(x.short.en)}</li>`).join('');
+  write('404.html', page({ lang: 'en', noindex: true, title: `${t.notFoundTitle} — ${SITE_NAME}`, description: t.notFoundLead,
+    body: `<h1>${esc(t.notFoundTitle)}</h1><p class="lead">${esc(t.notFoundLead)}</p><p>${esc(t.notFoundTools)}</p><ul>${tools}<li><a href="/en/guides/">${esc(t.guides)}</a> — ${esc(t.guidesIntro)}</li><li><a href="/">${esc(t.home)}</a></li></ul>` }));
+}
+// the English home moved from /en/ to /
+write('_redirects', '/en/ / 301\n/en / 301\n');
+// Response headers (Cloudflare Pages `_headers`, developers.cloudflare.com/pages/configuration/headers/).
+// HSTS starts without includeSubDomains or preload (those are hard to undo); a year is the usual max-age.
+// X-Content-Type-Options and Referrer-Policy repeat the values Pages already sends (measured with curl -I,
+// 2026-11-28), so the site keeps them if the platform default changes. Permissions-Policy only turns off
+// device features no tool uses; it names nothing ads might need. The pages.dev copies (production and every
+// preview version) get noindex so search engines index tabgarden.com only (the two rules are Cloudflare's example).
+write('_headers', `/*
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+
+https://:project.pages.dev/*
+  X-Robots-Tag: noindex
+
+https://:version.:project.pages.dev/*
+  X-Robots-Tag: noindex
+`);
+write('manifest.webmanifest', JSON.stringify({
+  name: SITE_NAME, short_name: SITE_NAME, description: UI.en.homeDescription, start_url: '/', scope: '/', display: 'browser', lang: 'en',
+  background_color: '#ffffff', theme_color: '#166534',
+  icons: [
+    { src: '/assets/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+    { src: '/assets/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+    { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml' },
+  ],
+}, null, 1) + '\n');
+write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${sitemap.join('\n')}\n</urlset>\n`);
+write('robots.txt', `User-agent: *\nAllow: /\nSitemap: ${SITE_URL}/sitemap.xml\n`);
+if (ADSENSE) write('ads.txt', `google.com, ${ADSENSE.replace(/^ca-/, '')}, DIRECT, f08c47fec0942fa0\n`);
+
+// assets and vendored libraries (licenses copied alongside)
+copy('src/common.js', 'assets/common.js');
+copy('src/tools', 'assets/tools');
+copy('src/style.css', 'assets/style.css');
+copy('src/icons/favicon.ico', 'favicon.ico');
+copy('src/icons/icon.svg', 'icon.svg');
+copy('src/icons/apple-touch-icon.png', 'apple-touch-icon.png');
+copy('src/icons/icon-192.png', 'assets/icons/icon-192.png');
+copy('src/icons/icon-512.png', 'assets/icons/icon-512.png');
+copy('src/icons/og.png', 'assets/og.png');
+copy('node_modules/pdf-lib/dist/pdf-lib.esm.min.js', 'vendor/pdf-lib.esm.min.js');
+copy('node_modules/pdf-lib/LICENSE.md', 'vendor/LICENSE-pdf-lib.md');
+copy('node_modules/pdfjs-dist/build/pdf.min.mjs', 'vendor/pdfjs/pdf.min.mjs');
+copy('node_modules/pdfjs-dist/build/pdf.worker.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs');
+copy('node_modules/pdfjs-dist/cmaps', 'vendor/pdfjs/cmaps');
+copy('node_modules/pdfjs-dist/standard_fonts', 'vendor/pdfjs/standard_fonts');
+copy('node_modules/pdfjs-dist/LICENSE', 'vendor/LICENSE-pdfjs.txt');
+copy('node_modules/fflate/esm/browser.js', 'vendor/fflate.mjs');
+copy('node_modules/fflate/LICENSE', 'vendor/LICENSE-fflate.txt');
+if (RELEASE) { for (const f of fs.readdirSync(OUT, { recursive: true })) { if (String(f).endsWith('.html') && /contact address pending|\{\{[A-Z_]+\}\}/.test(fs.readFileSync(path.join(OUT, String(f)), 'utf8'))) { console.error('placeholder left in ' + f); process.exit(1); } } }
+console.log(`built ${TOOLS.length * LANGS.length} tool pages, ${LANGS.length} languages -> ${path.relative(ROOT, OUT) || '.'}/ (${RELEASE ? 'release' : 'preview'}${ADSENSE ? ', ads on' : ''})`);

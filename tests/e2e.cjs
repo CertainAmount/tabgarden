@@ -1,0 +1,548 @@
+// End-to-end: serve dist/, run every tool in headless Chromium with generated fixtures,
+// check outputs, and assert zero requests to any other host.
+const { chromium } = require(process.env.PW_CORE || '/home/user/.cache/venture-tools/node_modules/playwright-core');
+const http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert');
+const ROOT = path.join(__dirname, '..');
+const DIST = path.join(ROOT, 'dist');
+const FIX = path.join(ROOT, 'fixtures');
+const ADS = !!require('fs').existsSync(path.join(ROOT, 'dist', 'ads.txt'));
+const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'compress-image', 'resize-image'];
+const { serve } = require('./serve.cjs'); // Pages-like: _redirects, 404.html, directory index
+const AXE = process.env.AXE_JS || '/home/user/.cache/venture-tools/node_modules/axe-core/axe.min.js';
+
+async function fixtures(browser) {
+  fs.mkdirSync(FIX, { recursive: true });
+  const pg = await browser.newPage();
+  const make = async (w, h, type, color) => {
+    const b64 = await pg.evaluate(async ([w, h, type, color]) => {
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const x = c.getContext('2d'); x.fillStyle = color; x.fillRect(0, 0, w, h);
+      for (let i = 0; i < 400; i++) { x.fillStyle = `hsl(${i * 7 % 360},70%,50%)`; x.fillRect((i * 37) % w, (i * 53) % h, 12, 12); }
+      const blob = await new Promise((r) => c.toBlob(r, type, 0.95));
+      const buf = new Uint8Array(await blob.arrayBuffer()); let s = ''; for (const v of buf) s += String.fromCharCode(v); return btoa(s);
+    }, [w, h, type, color]);
+    return Buffer.from(b64, 'base64');
+  };
+  fs.writeFileSync(path.join(FIX, 'a.jpg'), await make(800, 600, 'image/jpeg', '#336'));
+  fs.writeFileSync(path.join(FIX, 'b.png'), await make(400, 900, 'image/png', '#963'));
+  fs.writeFileSync(path.join(FIX, 'c.webp'), await make(640, 480, 'image/webp', '#393'));
+  await pg.close();
+  { // rot6.jpg: a.jpg with an EXIF orientation=6 tag inserted after SOI (displayed rotated 90° clockwise)
+    const src = fs.readFileSync(path.join(FIX, 'a.jpg'));
+    const tiff = Buffer.concat([Buffer.from('MM\x00\x2a', 'latin1'), Buffer.from([0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0])]);
+    const app1 = Buffer.concat([Buffer.from('Exif\x00\x00', 'latin1'), tiff]);
+    const len = Buffer.alloc(2); len.writeUInt16BE(app1.length + 2);
+    fs.writeFileSync(path.join(FIX, 'rot6.jpg'), Buffer.concat([src.subarray(0, 2), Buffer.from([0xff, 0xe1]), len, app1, src.subarray(2)]));
+  }
+  { // robustness fixtures (small): cut-off files, broken EXIF, empty file, GIF/BMP
+    const a = fs.readFileSync(path.join(FIX, 'a.jpg')), b = fs.readFileSync(path.join(FIX, 'b.png'));
+    fs.writeFileSync(path.join(FIX, 'trunc.jpg'), a.subarray(0, a.length >> 1));
+    fs.writeFileSync(path.join(FIX, 'trunc.png'), b.subarray(0, b.length >> 1));
+    fs.writeFileSync(path.join(FIX, 'zero.jpg'), Buffer.alloc(0));
+    // EXIF block whose IFD offset points far past the end of the file (browsers still show the image)
+    const app1 = Buffer.concat([Buffer.from('Exif\x00\x00MM\x00\x2a', 'latin1'), Buffer.from([0x7f, 0xff, 0xff, 0xf0])]);
+    const len = Buffer.alloc(2); len.writeUInt16BE(app1.length + 2);
+    fs.writeFileSync(path.join(FIX, 'bad-exif.jpg'), Buffer.concat([a.subarray(0, 2), Buffer.from([0xff, 0xe1]), len, app1, a.subarray(2)]));
+    fs.writeFileSync(path.join(FIX, 'tiny.gif'), Buffer.from('R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==', 'base64')); // 1x1 GIF
+    { // anim.gif: 1x1, two frames (each: graphic control extension + image descriptor + LZW data)
+      const frame = Buffer.from([0x21, 0xf9, 0x04, 0x00, 0x0a, 0x00, 0x00, 0x00, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0x00, 0x02, 0x02, 0x44, 0x01, 0x00]);
+      fs.writeFileSync(path.join(FIX, 'anim.gif'), Buffer.concat([Buffer.from('GIF89a', 'latin1'), Buffer.from([1, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff]), frame, frame, Buffer.from([0x3b])]));
+    }
+    const W = 64, H = 48, row = W * 3, pix = Buffer.alloc(row * H); // 24-bit BMP, bottom-up, blue left / red right
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) pix.set(x < W / 2 ? [200, 60, 20] : [20, 40, 220], y * row + x * 3);
+    const bh = Buffer.alloc(54); bh.write('BM'); bh.writeUInt32LE(54 + pix.length, 2); bh.writeUInt32LE(54, 10); bh.writeUInt32LE(40, 14);
+    bh.writeInt32LE(W, 18); bh.writeInt32LE(H, 22); bh.writeUInt16LE(1, 26); bh.writeUInt16LE(24, 28); bh.writeUInt32LE(pix.length, 34);
+    fs.writeFileSync(path.join(FIX, 'pic.bmp'), Buffer.concat([bh, pix]));
+  }
+  const { PDFDocument, StandardFonts } = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
+  const mk = async (n, label) => {
+    const d = await PDFDocument.create(); const f = await d.embedFont(StandardFonts.Helvetica);
+    for (let i = 1; i <= n; i++) d.addPage([400, 500]).drawText(`${label} page ${i}`, { x: 40, y: 400, size: 24, font: f });
+    return Buffer.from(await d.save());
+  };
+  fs.writeFileSync(path.join(FIX, 'three.pdf'), await mk(3, 'Three'));
+  fs.writeFileSync(path.join(FIX, 'two.pdf'), await mk(2, 'Two'));
+  fs.copyFileSync(path.join(FIX, 'two.pdf'), path.join(FIX, 'two-pdf.txt')); // a real PDF with a .txt name
+  { // "encrypted" PDF: a plain file whose trailer names an /Encrypt dictionary (pdf-lib and viewers treat it as encrypted)
+    const d = await PDFDocument.create(); d.addPage([200, 200]);
+    const txt = Buffer.from(await d.save({ useObjectStreams: false })).toString('latin1');
+    assert.ok(/trailer\s*<</.test(txt));
+    fs.writeFileSync(path.join(FIX, 'enc.pdf'), Buffer.from(txt.replace(/trailer\s*<</, 'trailer\n<<\n/Encrypt << /Filter /Standard /V 1 /R 2 /O <00> /U <00> /P -4 >>'), 'latin1'));
+  }
+  { // cjk-nofont.pdf: Times-Roman and a Japanese CID font, neither embedded; the CID font uses the predefined
+    // UniJIS-UCS2-H CMap, which PDF.js has to download from /vendor/pdfjs/cmaps/ (pdffonts: emb = no)
+    const content = 'BT /F1 20 Tf 20 150 Td (Times text) Tj ET BT /F2 24 Tf 20 80 Td <65E5672C8A9E> Tj ET';
+    const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>',
+      `<< /Length ${content.length} >>\nstream\n${content}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>',
+      '<< /Type /Font /Subtype /Type0 /BaseFont /KozMinPr6N-Regular /Encoding /UniJIS-UCS2-H /DescendantFonts [7 0 R] >>',
+      '<< /Type /Font /Subtype /CIDFontType0 /BaseFont /KozMinPr6N-Regular /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> /FontDescriptor 8 0 R >>',
+      '<< /Type /FontDescriptor /FontName /KozMinPr6N-Regular /Flags 6 /FontBBox [-437 -340 1147 1317] /ItalicAngle 0 /Ascent 1317 /Descent -349 /CapHeight 742 /StemV 80 >>'];
+    let out = '%PDF-1.7\n'; const offs = [];
+    objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+    const x = out.length;
+    out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map((o) => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
+    fs.writeFileSync(path.join(FIX, 'cjk-nofont.pdf'), Buffer.from(out, 'latin1'));
+  }
+  { const d = await PDFDocument.create(); d.addPage([14400, 14400]); fs.writeFileSync(path.join(FIX, 'poster.pdf'), Buffer.from(await d.save())); } // 200 x 200 inch page
+}
+
+(async () => {
+  const server = await serve(DIST);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/home/user/.cache/ms-playwright/chromium-1134/chrome-linux/chrome', args: ['--no-sandbox'] });
+  await fixtures(browser);
+  const { PDFDocument } = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
+  const results = [];
+  const external = [], errors = [];
+
+  async function tool(lang, id, files, setup, check) {
+    const ctx = await browser.newContext({ acceptDownloads: true });
+    const pg = await ctx.newPage();
+    pg.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', ''].includes(u.hostname) && !r.url().startsWith('blob:') && !r.url().startsWith('data:')) external.push(r.url()); });
+    pg.on('pageerror', (e) => errors.push(`${id}: ${e}`));
+    pg.on('console', (m) => { if (m.type() === 'error') errors.push(`${id}: ${m.text()}`); });
+    await pg.goto(`${base}/${lang}/${id}/`, { waitUntil: 'networkidle' });
+    await pg.setInputFiles('#file', files.map((f) => path.join(FIX, f)));
+    if (setup) await setup(pg);
+    await pg.click('#run');
+    await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+    const status = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent);
+    assert.ok(status.includes('ok'), `${id}: ${status}`);
+    const links = await pg.$$eval('#output a.dl', (as) => as.map((a) => ({ href: a.href, name: a.getAttribute('download') })));
+    const blobs = [];
+    for (const l of links) {
+      const b64 = await pg.evaluate(async (h) => { const buf = new Uint8Array(await (await fetch(h)).arrayBuffer()); let s = ''; for (const v of buf) s += String.fromCharCode(v); return btoa(s); }, l.href);
+      blobs.push({ name: l.name, buf: Buffer.from(b64, 'base64') });
+    }
+    await check(blobs, status);
+    results.push(`${lang}/${id}: ok (${links.map((l) => l.name).join(', ')})${status.includes('notes') ? ' with note' : ''}`);
+    await ctx.close();
+  }
+
+  // A run that must end in an error written for people: the message must match `expect`, name the file,
+  // and carry no library internals. Library text may only appear in the "Technical details" box.
+  const RAW = /ignoreEncryption|SOI not found|not a PNG|DataView|Cannot read properties|null|undefined|Overload resolution|Failed to parse|PasswordException|createObjectURL/;
+  async function toolErr(lang, id, files, setup, expect) {
+    const ctx = await browser.newContext();
+    const pg = await ctx.newPage();
+    pg.on('pageerror', (e) => errors.push(`${id}: ${e}`));
+    await pg.goto(`${base}/${lang}/${id}/`, { waitUntil: 'networkidle' });
+    await pg.setInputFiles('#file', files.map((f) => path.join(FIX, f)));
+    if (setup) await setup(pg);
+    await pg.click('#run');
+    await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+    const [cls, msg] = await pg.$eval('#status', (e) => [e.className, e.textContent]);
+    assert.ok(cls.includes('err'), `${id} ${files}: expected an error, got ${msg}`);
+    assert.ok(expect.test(msg), `${id} ${files}: message ${JSON.stringify(msg)} does not match ${expect}`);
+    assert.ok(!RAW.test(msg), `${id} ${files}: raw library text in ${JSON.stringify(msg)}`);
+    results.push(`${lang}/${id} ${files.join('+')}: error as expected ("${msg.slice(0, 70)}…")`);
+    await ctx.close();
+  }
+
+
+  // HTTP behaviour that the Pages host relies on (404.html, _redirects, icons, manifest), and head metadata.
+  async function siteChecks() {
+    const get = async (p) => { const r = await fetch(base + p, { redirect: 'manual' }); return { status: r.status, type: r.headers.get('content-type') || '', location: r.headers.get('location'), text: await r.text() }; };
+    const nf = await get('/this-page-does-not-exist-zz9');
+    assert.equal(nf.status, 404, 'unknown URL should be 404'); assert.ok(/<meta name="robots" content="noindex">/.test(nf.text), '404 page noindex');
+    assert.equal((await get('/ads.txt')).status, ADS ? 200 : 404, '/ads.txt');
+    const en = await get('/en/'); assert.equal(en.status, 301); assert.equal(en.location, '/');
+    const ico = await get('/favicon.ico'); assert.equal(ico.status, 200); assert.ok(/image/.test(ico.type), 'favicon type ' + ico.type);
+    for (const p of ['/icon.svg', '/apple-touch-icon.png', '/assets/og.png', '/assets/icons/icon-192.png', '/assets/icons/icon-512.png']) assert.equal((await get(p)).status, 200, p);
+    const man = JSON.parse((await get('/manifest.webmanifest')).text); assert.ok(man.name && man.icons.length >= 2, 'manifest');
+    const sm = (await get('/sitemap.xml')).text; const locs = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]).pathname);
+    assert.ok(locs.includes('/') && !locs.includes('/en/'), 'sitemap lists / as home, not /en/');
+    const home = (await get('/')).text;
+    const sel = (html, re) => (html.match(re) || [, null])[1];
+    assert.equal(new URL(sel(home, /<link rel="canonical" href="([^"]+)"/)).pathname, '/', 'home canonical is /');
+    assert.ok(!/games/i.test(home), 'no games teaser on home');
+    for (const p of locs) {
+      const html = (await get(p)).text;
+      const title = sel(html, /<title>([^<]*)<\/title>/); const desc = sel(html, /<meta name="description" content="([^"]*)"/);
+      assert.ok(title && desc, p + ' title/description');
+      for (const m of ['og:title', 'og:description', 'og:url', 'og:image', 'twitter:card']) assert.ok(html.includes(`"${m}"`), `${p} ${m}`);
+      assert.ok(html.includes('rel="icon"') && html.includes('rel="manifest"'), p + ' icon/manifest links');
+      const types = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1])['@type']);
+      assert.ok(!types.some((t) => /FAQPage|HowTo|AggregateRating|Review/.test(t)), p + ' unsupported JSON-LD');
+      if (p === '/') assert.deepEqual(types, ['WebSite']);
+      if (/^\/en\/guides\/[^/]+\/$/.test(p)) assert.deepEqual(types, ['Article', 'BreadcrumbList'], p);
+      if (TOOL_IDS.some((id) => p === `/en/${id}/`)) {
+        assert.deepEqual(types, ['BreadcrumbList'], p);
+        assert.ok(title.length >= 40 && title.length <= 60, `${p} title length ${title.length}`);
+        assert.ok(desc.length >= 110 && desc.length <= 155, `${p} description length ${desc.length}`);
+        assert.ok((html.match(/href="\/en\/guides\/[^"]+\/"/g) || []).length >= 2, p + ' related guides');
+      }
+    }
+    const contact = (await get('/en/contact/')).text;
+    if (!/contact address pending/.test(contact)) assert.ok(/href="mailto:/.test(contact), 'contact mailto link');
+    // response headers from dist/_headers (tests/serve.cjs applies the path rules; host rules are checked as text)
+    const hdr = fs.readFileSync(path.join(DIST, '_headers'), 'utf8');
+    for (const line of ['/*', '  Strict-Transport-Security: max-age=31536000', '  X-Content-Type-Options: nosniff', '  Referrer-Policy: strict-origin-when-cross-origin', '  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+      'https://:project.pages.dev/*', 'https://:version.:project.pages.dev/*']) assert.ok(hdr.split('\n').includes(line), '_headers line: ' + line);
+    assert.equal((hdr.match(/^\s+X-Robots-Tag: noindex$/gm) || []).length, 2, '_headers: noindex for both pages.dev rules only');
+    assert.ok(!/includeSubDomains|preload/.test(hdr), 'HSTS starts without includeSubDomains/preload');
+    const hres = await fetch(base + '/en/merge-pdf/');
+    assert.equal(hres.headers.get('strict-transport-security'), 'max-age=31536000'); assert.equal(hres.headers.get('x-robots-tag'), null, 'no noindex on the main host');
+    assert.ok(/http-equiv="Content-Security-Policy"/.test(await hres.text()), 'CSP stays in <meta>');
+    // measured claims: home block, a line on every tool page, and the method page (in the sitemap, with its tables)
+    assert.ok(/<section class="measured"[^>]*>[\s\S]*all 6 tools still finished[\s\S]*href="\/en\/how-we-measure\/"/.test(home), 'home measured block');
+    for (const id of TOOL_IDS) assert.ok(/<p class="measured">[^<]*0 network requests[^<]*<a href="\/en\/how-we-measure\/">/.test((await get(`/en/${id}/`)).text), id + ' measured line');
+    assert.ok(locs.includes('/en/how-we-measure/'), 'method page in sitemap');
+    assert.ok(/local copy of this version/.test(home) && /Five of our six tool pages/.test(home) && /536 KB/.test(home), 'home says which figures are local and gives PDF to Images its own weight');
+    assert.ok(/font data/.test((await get('/en/pdf-to-images/')).text.match(/<p class="measured">[^]*?<\/p>/)[0]), 'pdf-to-images line names the font-data exception');
+    const hm = (await get('/en/how-we-measure/')).text;
+    assert.ok(/before any advertising/.test(hm) && /6 of 6 tools finished/.test(hm) && /local copy/.test(hm) && /5 to 22/.test(hm) && /98 to 100/.test(hm) && (hm.match(/<table>/g) || []).length === 2 && /<th scope="row">/.test(hm), 'method page content');
+    assert.ok(!/iLovePDF|Smallpdf|PDF24|iLoveIMG/i.test(hm + home), 'other sites are not named on the site');
+    // release and ad-mode builds, written to a temp dir (dist/ stays the preview build that was tested)
+    const { execFileSync } = require('child_process'); const os = require('os');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-build-'));
+    const env = { ...process.env, SITE_URL: 'https://tabgarden.com', CONTACT_EMAIL: 'contact@example.com', OUT_DIR: path.join(tmp, 'rel') };
+    execFileSync('node', [path.join(ROOT, 'build.mjs'), '--release'], { env, stdio: 'pipe' });
+    const relContact = fs.readFileSync(path.join(tmp, 'rel/en/contact/index.html'), 'utf8');
+    assert.ok(/<!--email_off--><a href="mailto:contact@example\.com">contact@example\.com<\/a><!--\/email_off-->/.test(relContact), 'contact address wrapped in email_off');
+    // Cloudflare would rewrite any address left outside email_off into "[email protected]" (needs JavaScript to read)
+    let withMail = 0;
+    for (const f of fs.readdirSync(path.join(tmp, 'rel'), { recursive: true }).map(String).filter((x) => x.endsWith('.html'))) {
+      const h = fs.readFileSync(path.join(tmp, 'rel', f), 'utf8');
+      if (/@[a-z0-9-]+\.[a-z]{2,}/i.test(h)) withMail++;
+      const left = h.replace(/<!--email_off-->[\s\S]*?<!--\/email_off-->/g, '').match(/[a-z0-9._-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}/gi);
+      assert.equal(left, null, `${f}: address outside email_off: ${left}`);
+    }
+    assert.ok(withMail >= 3, 'contact, privacy and about pages carry the address');
+    const priv = fs.readFileSync(path.join(tmp, 'rel/en/privacy/index.html'), 'utf8');
+    for (const h of ['Privacy contact', 'Retention', 'Destruction', 'Processors', 'Transfers outside Korea']) assert.ok(priv.includes(`<h2>${h}</h2>`), 'privacy section ' + h);
+    assert.ok(!/\[CHECK\]|<!--(?!\/?email_off)/.test(priv), 'editor notes are not published');
+    execFileSync('node', [path.join(ROOT, 'build.mjs')], { env: { ...env, ADSENSE_CLIENT: 'ca-pub-0000000000000000', OUT_DIR: path.join(tmp, 'ads') }, stdio: 'pipe' });
+    const adTool = fs.readFileSync(path.join(tmp, 'ads/en/merge-pdf/index.html'), 'utf8');
+    assert.ok(/adsbygoogle\.js\?client=ca-pub-0000000000000000/.test(adTool) && /google-adsense-account/.test(adTool), 'ad mode: Auto ads script and account meta');
+    assert.ok(!/ad-slot/.test(adTool), 'ad mode: no manual ad slots during review');
+    assert.equal(fs.readFileSync(path.join(tmp, 'ads/ads.txt'), 'utf8'), 'google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0\n');
+    fs.rmSync(tmp, { recursive: true, force: true });
+    results.push('site checks: 404, redirects, icons, manifest, metadata, JSON-LD ok (' + locs.length + ' sitemap pages); _headers (HSTS, nosniff, referrer, permissions, pages.dev noindex); measured block, tool lines, method page; release build email_off and privacy sections; ad mode without manual slots');
+  }
+
+  // axe-core (0 violations, light and dark) and a keyboard-only path to the file input and through a run.
+  async function a11yChecks() {
+    const axeSrc = fs.readFileSync(AXE, 'utf8');
+    for (const scheme of ['light', 'dark']) {
+      const ctx = await browser.newContext({ colorScheme: scheme });
+      // every built page (all tools, guides, legal pages) plus the 404 page
+      const pages = ['/', '/this-page-does-not-exist-zz9'];
+      (function walk(dir, rel) { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { if (e.isDirectory()) walk(path.join(dir, e.name), rel + e.name + '/'); else if (e.name === 'index.html' && rel.startsWith('en/') && rel !== 'en/') pages.push('/' + rel); } })(DIST, '');
+      for (const p of pages) {
+        const pg = await ctx.newPage();
+        await pg.goto(base + p, { waitUntil: 'load' });
+        await pg.addScriptTag({ content: axeSrc }).catch(async () => pg.evaluate(axeSrc));
+        const v = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target.join(' ')}`)));
+        assert.deepEqual(v, [], `axe ${scheme} ${p}: ${v.join(" | ")}`);
+        await pg.close();
+      }
+      await ctx.close();
+    }
+    const ctx = await browser.newContext({ acceptDownloads: true });
+    const pg = await ctx.newPage();
+    pg.on('pageerror', (e) => errors.push(`kbd: ${e}`));
+    await pg.goto(`${base}/en/merge-pdf/`, { waitUntil: 'networkidle' });
+    const active = () => pg.evaluate(() => { const e = document.activeElement; return e === document.body ? 'BODY' : `${e.tagName}#${e.id}.${e.className}|${e.getAttribute('aria-label') || e.textContent.trim().slice(0, 30)}`; });
+    await pg.keyboard.press('Tab');
+    assert.ok(/^A#\.skip/.test(await active()), 'first Tab is the skip link');
+    await pg.keyboard.press('Enter');
+    let reached = 0;
+    for (let i = 1; i <= 5; i++) { await pg.keyboard.press('Tab'); if (/^INPUT#file/.test(await active())) { reached = i; break; } }
+    assert.ok(reached, 'file input reachable by Tab after the skip link');
+    // Both keys must open the native picker. Each key gets the first picker of a fresh page: right after a
+    // cancelled picker, Chromium sometimes ignores the next one (2 of 8 runs timed out when Enter followed Space
+    // on the same page), which made this test flaky without saying anything about the site.
+    const openPicker = async (p, key) => {
+      await p.focus('#file');
+      const chooser = p.waitForEvent('filechooser', { timeout: 10000 });
+      await p.keyboard.press(key);
+      return chooser;
+    };
+    { const sp = await ctx.newPage(); await sp.goto(`${base}/en/merge-pdf/`, { waitUntil: 'networkidle' }); await (await openPicker(sp, 'Space')).setFiles([]); await sp.close(); }
+    await (await openPicker(pg, 'Enter')).setFiles([path.join(FIX, 'two.pdf'), path.join(FIX, 'three.pdf')]);
+    await pg.waitForSelector('#filelist li');
+    assert.equal(await pg.locator('button', { hasText: 'Remove' }).first().getAttribute('aria-label'), 'Remove: two.pdf');
+    await pg.getByRole('button', { name: 'Down: two.pdf' }).focus();
+    await pg.keyboard.press('Enter');
+    assert.equal(await pg.$eval('#filelist li:last-child .fname', (e) => e.textContent.split(' · ')[0]), 'two.pdf', 'moved down');
+    assert.ok((await active()).includes('Down: two.pdf'), 'focus stays on the moved file\'s button');
+    await pg.focus('#run');
+    await pg.keyboard.press('Enter');
+    await pg.waitForSelector('#status.ok', { timeout: 30000 });
+    assert.ok(/^P#status/.test(await active()), 'focus on status after run, got ' + await active());
+    await pg.keyboard.press('Tab');
+    assert.ok(/^A#\.dl/.test(await active()), 'next Tab reaches the download link');
+    const dl = pg.waitForEvent('download');
+    await pg.keyboard.press('Enter');
+    assert.equal((await dl).suggestedFilename(), 'merged.pdf');
+    await ctx.close();
+    results.push(`a11y: axe 0 violations (all pages x light/dark); keyboard: skip link, file input after ${reached} Tab(s), Enter/Space open picker, named row buttons, focus kept, status focused, download by Enter`);
+  }
+
+
+  // ---------- round 2 (2026-11-28): page options, paste, no-enlarge, offline, touch targets, Blob URLs, headers ----------
+  const pageBoxes = async (buf) => (await PDFDocument.load(buf)).getPages().map((p) => [p.getWidth(), p.getHeight()].map((v) => Math.round(v * 100) / 100));
+  // where the image was drawn on page i: the translate (1 0 0 1 x y cm) and scale (w 0 0 h 0 0 cm) operators
+  const drawBox = async (buf, i = 0) => {
+    const zlib = require('zlib');
+    const d = await PDFDocument.load(buf);
+    const node = d.getPage(i).node;
+    let c = d.context.lookup(node.Contents());
+    if (c.asArray) c = d.context.lookup(c.asArray()[c.asArray().length - 1]);
+    const raw = Buffer.from(c.contents);
+    const txt = (c.dict.toString().includes('FlateDecode') ? zlib.inflateSync(raw) : raw).toString('latin1');
+    const nums = [...txt.matchAll(/(-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) cm/g)].map((m) => m.slice(1).map(Number));
+    const tr = nums.find((n) => n[0] === 1 && n[3] === 1 && (n[4] || n[5])) || [1, 0, 0, 1, 0, 0];
+    const sc = nums.find((n) => n[0] !== 1 || n[3] !== 1);
+    return [tr[4], tr[5], sc[0], sc[3]].map((v) => Math.round(v * 100) / 100);
+  };
+  const near = (got, want, what) => assert.ok(got.length === want.length && got.every((v, i) => Math.abs(v - want[i]) < 0.02), `${what}: got ${got}, want ${want}`);
+  async function r2Checks() {
+    // page size, orientation and margin (points: A4 595.28 x 841.89, Letter 612 x 792; margins 24 / 54)
+    await tool('en', 'images-to-pdf', ['a.jpg'], async (pg) => { await pg.selectOption('#pagesize', 'a4'); assert.equal(await pg.inputValue('#margin'), 'narrow', 'A4 keeps the old 24 pt margin by default'); assert.equal(await pg.inputValue('#orientation'), 'portrait'); },
+      async (b) => { assert.deepEqual(await pageBoxes(b[0].buf), [[595.28, 841.89]]); near(await drawBox(b[0].buf), [24, 215.72, 547.28, 410.46], 'A4 narrow'); });
+    await tool('en', 'images-to-pdf', ['a.jpg', 'b.png'], async (pg) => { await pg.selectOption('#pagesize', 'letter'); await pg.selectOption('#orientation', 'landscape'); await pg.selectOption('#margin', 'none'); },
+      async (b) => { assert.deepEqual(await pageBoxes(b[0].buf), [[792, 612], [792, 612]]); near(await drawBox(b[0].buf, 0), [0, 9, 792, 594], 'Letter landscape p1'); near(await drawBox(b[0].buf, 1), [260, 0, 272, 612], 'Letter landscape p2'); });
+    await tool('en', 'images-to-pdf', ['a.jpg', 'b.png'], async (pg) => { await pg.selectOption('#pagesize', 'a4'); await pg.selectOption('#orientation', 'auto'); await pg.selectOption('#margin', 'wide'); },
+      async (b) => { assert.deepEqual(await pageBoxes(b[0].buf), [[841.89, 595.28], [595.28, 841.89]]); const [x, y, w, h] = await drawBox(b[0].buf, 1); assert.ok(Math.abs(h - (841.89 - 108)) < 0.02 && Math.abs(y - 54) < 0.02, `wide margin: ${[x, y, w, h]}`); });
+    await tool('en', 'images-to-pdf', ['a.jpg'], async (pg) => { assert.ok(await pg.$eval('#orientation', (e) => e.closest('label').hidden), 'orientation hidden for image-sized pages'); await pg.selectOption('#margin', 'wide'); },
+      async (b) => { assert.deepEqual(await pageBoxes(b[0].buf), [[908, 708]]); near(await drawBox(b[0].buf), [54, 54, 800, 600], 'fit wide'); });
+    // default output unchanged: image-sized page, image at 0,0
+    await tool('en', 'images-to-pdf', ['a.jpg'], null, async (b) => { assert.deepEqual(await pageBoxes(b[0].buf), [[800, 600]]); near(await drawBox(b[0].buf), [0, 0, 800, 600], 'default'); });
+    // resize: do not enlarge
+    await tool('en', 'resize-image', ['b.png'], async (pg) => { await pg.fill('#width', '1200'); await pg.check('#noup'); }, async (b, st) => { assert.deepEqual(pngSize(b[0].buf), [400, 900]); assert.ok(/b\.png is already smaller than the size you chose, so it keeps its size of 400 × 900 pixels\./.test(st), st); });
+    await tool('en', 'resize-image', ['b.png'], (pg) => pg.fill('#width', '200'), async (b) => assert.deepEqual(pngSize(b[0].buf), [200, 450]));
+    { // paste (Ctrl+V): an image from the clipboard, a PDF file from the clipboard, and plain text left alone
+      const ctx = await browser.newContext({ acceptDownloads: true }); const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => errors.push(`paste: ${e}`));
+      await pg.goto(`${base}/en/images-to-pdf/`, { waitUntil: 'networkidle' });
+      const pasteImage = () => pg.evaluate(async () => {
+        const c = document.createElement('canvas'); c.width = 30; c.height = 20; c.getContext('2d').fillRect(0, 0, 30, 20);
+        const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+        const dt = new DataTransfer(); dt.items.add(new File([blob], 'image.png', { type: 'image/png' }));
+        document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      });
+      await pasteImage(); await pasteImage();
+      assert.deepEqual(await pg.$$eval('#filelist .fname', (l) => l.map((e) => e.textContent.split(' · ')[0])), ['pasted-1.png', 'pasted-2.png']);
+      assert.equal(await pg.getAttribute('#run', 'aria-disabled'), null, 'Start available after paste');
+      await pg.click('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+      await ctx.close();
+      const ctx2 = await browser.newContext(); const p2 = await ctx2.newPage();
+      await p2.goto(`${base}/en/split-pdf/`, { waitUntil: 'networkidle' });
+      const b64 = fs.readFileSync(path.join(FIX, 'three.pdf')).toString('base64');
+      await p2.focus('#ranges');
+      await p2.evaluate(() => { const dt = new DataTransfer(); dt.setData('text/plain', '1-2'); document.getElementById('ranges').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); });
+      assert.equal(await p2.$$eval('#filelist li', (l) => l.length), 0, 'a text paste adds no file');
+      await p2.evaluate((b) => { const u = Uint8Array.from(atob(b), (c) => c.charCodeAt(0)); const dt = new DataTransfer(); dt.items.add(new File([u], 'three.pdf', { type: 'application/pdf' })); document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); }, b64);
+      assert.deepEqual(await p2.$$eval('#filelist .fname', (l) => l.map((e) => e.textContent.split(' · ')[0])), ['three.pdf']);
+      await ctx2.close();
+      results.push('paste: 2 clipboard images named pasted-1/2.png and converted; clipboard PDF added on split-pdf; text paste ignored');
+    }
+    { // Start is disabled until a file is chosen, with a visible reason that is also its description
+      const ctx = await browser.newContext(); const pg = await ctx.newPage();
+      await pg.goto(`${base}/en/compress-image/`, { waitUntil: 'networkidle' });
+      assert.equal(await pg.getAttribute('#run', 'aria-disabled'), 'true'); assert.equal(await pg.isVisible('#run-hint'), true);
+      assert.equal(await pg.getAttribute('#run', 'aria-describedby'), 'run-hint');
+      assert.ok(await pg.$eval('.picker', (e) => e.classList.contains('primary')), 'choose button is the main button before a file');
+      // still reachable by Tab; pressing it only repeats the hint
+      await pg.focus('#file');
+      for (let i = 0; i < 5 && await pg.evaluate(() => document.activeElement.id) !== 'run'; i++) await pg.keyboard.press('Tab'); // past the options
+      assert.equal(await pg.evaluate(() => document.activeElement.id), 'run', 'Start is in the Tab order without a file');
+      await pg.keyboard.press('Enter');
+      assert.equal(await pg.$eval('#status', (e) => e.textContent), 'Start is available once you have chosen a file.');
+      assert.equal(await pg.$$eval('#output > *', (l) => l.length), 0);
+      await pg.setInputFiles('#file', [path.join(FIX, 'a.jpg')]);
+      assert.equal(await pg.getAttribute('#run', 'aria-disabled'), null); assert.equal(await pg.getAttribute('#run', 'aria-describedby'), null, 'no description once ready');
+      assert.equal(await pg.isVisible('#run-hint'), false);
+      assert.ok(await pg.$eval('.picker', (e) => !e.classList.contains('primary')), 'Start is the main button once a file is chosen');
+      await pg.click('button[data-action="remove"]');
+      assert.equal(await pg.getAttribute('#run', 'aria-disabled'), 'true', 'unavailable again when the list is empty');
+      await ctx.close();
+      results.push('start button: aria-disabled with visible hint until a file is chosen, reachable by Tab, Enter repeats the hint');
+    }
+    { // the PDF engine's worker cannot be fetched (connection lost before the preload): a sentence, not an endless "Working…"; Start works again once it can load
+      const ctx = await browser.newContext(); const pg = await ctx.newPage();
+      const block = (r) => r.abort('internetdisconnected');
+      await ctx.route('**/pdf.worker.min.mjs', block);
+      await pg.goto(`${base}/en/pdf-to-images/`, { waitUntil: 'load' });
+      await pg.waitForTimeout(1500);
+      await pg.setInputFiles('#file', [path.join(FIX, 'two.pdf')]);
+      const t0 = Date.now();
+      await pg.click('#run');
+      await pg.waitForSelector('#status.ok, #status.err', { timeout: 10000 });
+      const failMs = Date.now() - t0;
+      const msg = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent);
+      assert.ok(/err/.test(msg) && /The PDF engine of this page could not be loaded, so nothing was converted\. Check your internet connection, then press Start again/.test(msg), msg);
+      assert.equal(await pg.isEnabled('#run'), true, 'Start usable again after the failure');
+      await ctx.unroute('**/pdf.worker.min.mjs', block);
+      await pg.click('#run');
+      await pg.waitForSelector('#status.ok', { timeout: 30000 });
+      assert.equal(await pg.$$eval('#output a.dl', (a) => a.length), 3, 'retry converts (2 pages + ZIP)');
+      await ctx.close();
+      results.push(`pdf-to-images: worker fetch blocked -> sentence after ${failMs} ms, Start usable, retry after reconnect works`);
+    }
+    { // a PDF with a non-embedded CJK font: online it downloads CMap data and draws the text; offline it says some text may be missing
+      const dark = (pg) => pg.evaluate(async () => { const bl = await (await fetch(document.querySelector('#output a.dl').href)).blob(); const bm = await createImageBitmap(bl); const c = new OffscreenCanvas(bm.width, bm.height); const x = c.getContext('2d'); x.drawImage(bm, 0, 0); const d = x.getImageData(0, 0, bm.width, bm.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 128) n++; return n; });
+      const res = {};
+      for (const offline of [false, true]) {
+        const ctx = await browser.newContext(); const pg = await ctx.newPage();
+        await pg.goto(`${base}/en/pdf-to-images/`, { waitUntil: 'networkidle' }); await pg.waitForTimeout(1000);
+        const tried = [];
+        if (offline) await ctx.setOffline(true);
+        await ctx.route('**/*', (r) => { tried.push(new URL(r.request().url()).pathname); return offline ? r.abort('internetdisconnected') : r.continue(); });
+        await pg.setInputFiles('#file', [path.join(FIX, 'cjk-nofont.pdf')]);
+        await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+        const st = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent);
+        res[offline ? 'offline' : 'online'] = { st, tried, dark: await dark(pg) };
+        await ctx.close();
+      }
+      assert.ok(res.online.tried.some((p) => p.includes('/cmaps/UniJIS-UCS2-H.bcmap')) && !/notes/.test(res.online.st), 'online: CMap fetched, no note: ' + JSON.stringify(res.online));
+      assert.ok(/\bok\b/.test(res.offline.st) && /Some text in cjk-nofont\.pdf uses a font that is not inside the PDF/.test(res.offline.st), 'offline note: ' + res.offline.st);
+      assert.ok(res.online.dark > res.offline.dark * 2, `CJK text drawn online only (${res.online.dark} vs ${res.offline.dark} dark pixels)`);
+      results.push(`pdf-to-images non-embedded CJK font: online fetches ${res.online.tried.length} CMap file(s) and draws the text; offline finishes with a "text may be missing" note`);
+    }
+    { // previous results are freed: a second run revokes the first run's Blob URLs
+      const ctx = await browser.newContext(); const pg = await ctx.newPage();
+      await pg.goto(`${base}/en/split-pdf/`, { waitUntil: 'networkidle' });
+      await pg.setInputFiles('#file', [path.join(FIX, 'three.pdf')]); await pg.check('#each');
+      await pg.click('#run'); await pg.waitForSelector('#status.ok');
+      const first = await pg.$$eval('#output a.dl', (as) => as.map((a) => a.href));
+      assert.equal(await pg.evaluate((h) => fetch(h).then(() => 'ok', () => 'revoked'), first[0]), 'ok');
+      // statuses announced during a run: start, about every 10 %, end; the n/N counter is aria-hidden
+      await pg.evaluate(() => { window.__st = []; new MutationObserver(() => window.__st.push(document.getElementById('status').textContent)).observe(document.getElementById('status'), { childList: true, characterData: true, subtree: true }); });
+      await pg.click('#run'); await pg.waitForSelector('#status.ok');
+      const st = await pg.evaluate(() => window.__st);
+      assert.ok(st.every((t) => /^(Working…( \d+%)?|Done\.)$/.test(t)) && st.length <= 12, 'status texts: ' + JSON.stringify(st));
+      assert.equal(await pg.getAttribute('#progress', 'aria-hidden'), 'true');
+      for (const h of first) assert.equal(await pg.evaluate((x) => fetch(x).then(() => 'ok', () => 'revoked'), h), 'revoked', 'old Blob URL revoked');
+      const links = await pg.$$eval('#output a.dl', (as) => as.map((a) => a.getAttribute('download')));
+      assert.equal(links.length, 4); assert.ok(links[0].endsWith('.zip'), 'ZIP is the first link: ' + links);
+      await ctx.close();
+      results.push(`results: old Blob URLs revoked on re-run (${first.length}), ZIP first, status announcements ${st.length}`);
+    }
+    { // touch targets 48 px at 360 px wide, no sideways page scroll, results scrolled into view
+      const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }); const pg = await ctx.newPage();
+      for (const id of TOOL_IDS) {
+        await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
+        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'] }[id] || ['a.jpg', 'b.png'];
+        await pg.setInputFiles('#file', f.map((x) => path.join(FIX, x)));
+        if (id === 'split-pdf') await pg.check('#each');
+        await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+        const m = await pg.evaluate(() => {
+          const small = [...document.querySelectorAll('.tools-nav a, .picker, #run, .options label, .options select, .options input:not([type=checkbox]):not([type=range]), .filelist button, #output a.dl')]
+            .filter((e) => e.getClientRects().length).map((e) => [e.tagName + '.' + e.className + ' ' + (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 25), e.getBoundingClientRect()]).filter(([, r]) => r.height < 47.5 || r.width < 47.5).map(([n, r]) => `${n} ${Math.round(r.width)}x${Math.round(r.height)}`);
+          const a = document.querySelector('#output a.dl').getBoundingClientRect();
+          return { small, hscroll: document.scrollingElement.scrollWidth - innerWidth, firstLinkVisible: a.top >= 0 && a.bottom <= innerHeight, first: document.querySelector('#output a.dl').getAttribute('download') };
+        });
+        assert.deepEqual(m.small, [], `${id}: targets under 48 px`);
+        assert.equal(m.hscroll, 0, `${id}: sideways scroll`);
+        assert.ok(m.firstLinkVisible, `${id}: first result link not in view after the run`);
+        if (f.length > 1 || id === 'pdf-to-images' || id === 'split-pdf') assert.ok(/\.zip$/.test(m.first) || id === 'images-to-pdf' || id === 'merge-pdf', `${id}: first link ${m.first}`);
+      }
+      await ctx.close();
+      results.push('mobile 360 px: every control and download link >= 48 px on 6 tools, no sideways scroll, first result in view (ZIP first)');
+    }
+    { // offline: open the page online, cut the network, then run every tool (all 6 must finish, 0 requests tried)
+      const files = { 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'] };
+      const ok = [];
+      for (const id of TOOL_IDS) {
+        const ctx = await browser.newContext({ serviceWorkers: 'block' }); const pg = await ctx.newPage();
+        pg.on('pageerror', (e) => errors.push(`offline ${id}: ${e}`));
+        await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
+        await pg.waitForTimeout(1500); // the idle-time preload (pdf-to-images) has a 4 s upper bound; networkidle usually covers it
+        const tried = [];
+        await ctx.setOffline(true);
+        await ctx.route('**/*', (r) => { if (/^https?:/.test(r.request().url())) tried.push(r.request().url()); r.abort('internetdisconnected'); });
+        await pg.setInputFiles('#file', files[id].map((x) => path.join(FIX, x)));
+        await pg.click('#run');
+        await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+        const st = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent);
+        const n = await pg.$$eval('#output a.dl', (a) => a.length);
+        assert.ok(/\bok\b/.test(st) && n > 0, `offline ${id}: ${st}`);
+        assert.deepEqual(tried, [], `offline ${id}: requests tried during processing`);
+        ok.push(id);
+        await ctx.close();
+      }
+      results.push(`offline: ${ok.length}/6 tools finished after the network was cut, 0 requests tried`);
+    }
+  }
+
+  const pdfPages = async (buf) => (await PDFDocument.load(buf)).getPageCount();
+  const pngSize = (buf) => [buf.readUInt32BE(16), buf.readUInt32BE(20)];
+
+  try {
+    await tool('en', 'images-to-pdf', ['a.jpg', 'b.png', 'c.webp'], null, async (b) => { assert.equal(b.length, 1); assert.equal(await pdfPages(b[0].buf), 3); });
+    await tool('en', 'images-to-pdf', ['a.jpg', 'b.png'], (pg) => pg.selectOption('#pagesize', 'a4'), async (b) => { const d = await PDFDocument.load(b[0].buf); assert.equal(d.getPageCount(), 2); assert.equal(Math.round(d.getPage(0).getWidth()), 595); });
+    await tool('en', 'images-to-pdf', ['rot6.jpg'], null, async (b) => { const d = await PDFDocument.load(b[0].buf); const pg = d.getPage(0); assert.deepEqual([Math.round(pg.getWidth()), Math.round(pg.getHeight())], [600, 800], 'EXIF orientation 6 should become portrait'); });
+    await tool('en', 'merge-pdf', ['three.pdf', 'two.pdf'], null, async (b) => assert.equal(await pdfPages(b[0].buf), 5));
+    await tool('en', 'split-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', '1, 3'), async (b) => assert.equal(await pdfPages(b[0].buf), 2));
+    await tool('en', 'split-pdf', ['three.pdf'], (pg) => pg.check('#each'), async (b) => { const pdfs = b.filter((x) => x.name.endsWith('.pdf')); assert.equal(pdfs.length, 3); assert.ok(b.some((x) => x.name.endsWith('.zip'))); for (const p of pdfs) assert.equal(await pdfPages(p.buf), 1); });
+    await tool('en', 'pdf-to-images', ['two.pdf'], null, async (b) => { const pngs = b.filter((x) => x.name.endsWith('.png')); assert.equal(pngs.length, 2); assert.deepEqual(pngSize(pngs[0].buf), [800, 1000]); assert.ok(b.some((x) => x.name.endsWith('.zip'))); });
+    await tool('en', 'compress-image', ['a.jpg', 'b.png'], (pg) => pg.fill('#quality', '50'), async (b) => { const imgs = b.filter((x) => !x.name.endsWith('.zip')); assert.equal(imgs.length, 2); assert.ok(imgs[0].buf.length <= fs.statSync(path.join(FIX, 'a.jpg')).size); assert.ok(imgs[1].name.endsWith('.webp')); });
+    await tool('en', 'resize-image', ['a.jpg'], (pg) => pg.fill('#width', '150'), async (b) => { const jpgDim = (buf) => { let o = 2; while (o < buf.length) { const m = buf.readUInt16BE(o), l = buf.readUInt16BE(o + 2); if (m >= 0xffc0 && m <= 0xffc3) return [buf.readUInt16BE(o + 7), buf.readUInt16BE(o + 5)]; o += 2 + l; } }; assert.deepEqual(jpgDim(b[0].buf), [150, 113]); });
+    await tool('en', 'resize-image', ['b.png'], (pg) => pg.fill('#width', '200'), async (b) => { assert.deepEqual(pngSize(b[0].buf), [200, 450]); });
+    // ZIP made from Blob slices must unzip to exactly the single downloads
+    const { unzipSync } = await import(path.join(ROOT, 'node_modules/fflate/esm/index.mjs')).catch(() => require(path.join(ROOT, 'node_modules/fflate')));
+    const zipMatches = (b) => { const z = b.find((x) => x.name.endsWith('.zip')); const files = unzipSync(new Uint8Array(z.buf)); const rest = b.filter((x) => x !== z); assert.deepEqual(Object.keys(files).sort(), rest.map((x) => x.name).sort(), 'zip names'); for (const x of rest) assert.ok(Buffer.from(files[x.name]).equals(x.buf), 'zip content ' + x.name); };
+    await tool('en', 'split-pdf', ['three.pdf'], (pg) => pg.check('#each'), async (b) => zipMatches(b));
+    await tool('en', 'pdf-to-images', ['three.pdf'], (pg) => pg.selectOption('#format', 'image/jpeg'), async (b) => { assert.equal(b.filter((x) => x.name.endsWith('.jpg')).length, 3); zipMatches(b); });
+    // robustness: cut-off images finish (no freeze) and say so; broken EXIF is ignored; GIF/BMP accepted
+    await tool('en', 'images-to-pdf', ['a.jpg', 'trunc.png', 'c.webp'], null, async (b, st) => { assert.equal(await pdfPages(b[0].buf), 3); assert.ok(/notes/.test(st) && /trunc\.png ends early/.test(st), st); });
+    await tool('en', 'compress-image', ['trunc.jpg'], null, async (b, st) => { assert.equal(b.length, 1); assert.ok(/trunc\.jpg ends early/.test(st), st); });
+    await tool('en', 'resize-image', ['trunc.png'], (pg) => pg.fill('#width', '100'), async (b, st) => { assert.deepEqual(pngSize(b[0].buf), [100, 225]); assert.ok(/trunc\.png ends early/.test(st), st); });
+    await tool('en', 'images-to-pdf', ['bad-exif.jpg'], null, async (b, st) => { const p = (await PDFDocument.load(b[0].buf)).getPage(0); assert.deepEqual([p.getWidth(), p.getHeight()].map(Math.round), [800, 600]); assert.ok(!/notes/.test(st), st); });
+    await tool('en', 'images-to-pdf', ['tiny.gif', 'pic.bmp'], null, async (b) => { const d = await PDFDocument.load(b[0].buf); assert.equal(d.getPageCount(), 2); assert.equal(Math.round(d.getPage(1).getWidth()), 64); });
+    await tool('en', 'resize-image', ['pic.bmp'], (pg) => pg.fill('#width', '32'), async (b) => { assert.ok(b[0].name.endsWith('.png'), b[0].name); assert.deepEqual(pngSize(b[0].buf), [32, 24]); });
+    await tool('en', 'compress-image', ['tiny.gif'], (pg) => pg.selectOption('#format', 'image/jpeg'), async (b, st) => { assert.ok(b[0].buf.equals(fs.readFileSync(path.join(FIX, 'tiny.gif'))), 'original returned'); assert.ok(/still GIF, not JPG/.test(st), st); assert.ok(!/animated/.test(st), 'a one-frame GIF is not called animated: ' + st); });
+    // animated images: canvas tools keep the first frame and say so
+    await tool('en', 'resize-image', ['anim.gif'], (pg) => pg.fill('#width', '1'), async (b, st) => { assert.ok(/anim\.gif is animated; only its first frame was used\./.test(st), st); });
+    await tool('en', 'images-to-pdf', ['anim.gif', 'a.jpg'], null, async (b, st) => { assert.equal(await pdfPages(b[0].buf), 2); assert.ok(/anim\.gif is animated/.test(st) && !/a\.jpg is animated/.test(st), st); });
+    // a cut-off JPG goes through the canvas (drawn like a viewer shows it) and is still a JPG inside the PDF
+    await tool('en', 'images-to-pdf', ['trunc.jpg'], null, async (b, st) => { assert.ok(/trunc\.jpg ends early/.test(st), st); assert.ok(b[0].buf.includes(Buffer.from('/DCTDecode')), 'embedded as JPEG'); });
+    await r2Checks();
+    // errors written for people, naming the file
+    await toolErr('en', 'merge-pdf', ['two.pdf', 'enc.pdf'], null, /enc\.pdf is encrypted/);
+    await toolErr('en', 'split-pdf', ['enc.pdf'], null, /enc\.pdf is encrypted/);
+    await toolErr('en', 'merge-pdf', ['two.pdf', 'trunc.jpg'], null, /^The task did not finish\. Merging needs at least two PDF files\. Add another file, then press Start\.$/); // the .jpg is skipped at pick time
+    await toolErr('en', 'split-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', 'abc'), /^The task did not finish\. The page range "abc" is not valid\. Use page numbers and ranges such as 1-3, 5\.$/);
+    await toolErr('en', 'split-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', '2-9'), /The page range "2-9" is outside this PDF, which has pages 1 to 3\./);
+    await toolErr('en', 'resize-image', ['a.jpg'], (pg) => pg.fill('#width', '0'), /^The task did not finish\. Enter a width of at least 1 pixel\.$/);
+    await toolErr('en', 'images-to-pdf', ['zero.jpg'], null, /zero\.jpg is empty/);
+    await toolErr('en', 'resize-image', ['a.jpg'], (pg) => pg.fill('#width', '40000'), /40000 × 30000 pixels.*more than this browser can draw/);
+    await toolErr('en', 'pdf-to-images', ['poster.pdf'], (pg) => pg.selectOption('#scale', '3'), /Page 1 would be 43200 × 43200 pixels at 216 dpi.*Choose 72 dpi/);
+    { // files of other types are named at pick time instead of vanishing
+      const ctx = await browser.newContext(); const pg = await ctx.newPage();
+      await pg.goto(`${base}/en/merge-pdf/`, { waitUntil: 'networkidle' });
+      await pg.setInputFiles('#file', [path.join(FIX, 'two.pdf'), path.join(FIX, 'two-pdf.txt')]);
+      assert.equal(await pg.$$eval('#filelist li', (l) => l.length), 1);
+      const st = await pg.$eval('#status', (e) => e.textContent);
+      assert.ok(/Skipped.*two-pdf\.txt.*rename it to end in \.pdf/.test(st), st);
+      await ctx.close();
+      results.push('en/merge-pdf: skipped file named in status');
+    }
+    { // a .pdf whose browser-reported type is unusual (application/x-pdf, octet-stream) is still accepted
+      const ctx = await browser.newContext(); const pg = await ctx.newPage();
+      await pg.goto(`${base}/en/merge-pdf/`, { waitUntil: 'networkidle' });
+      const buf = fs.readFileSync(path.join(FIX, 'two.pdf'));
+      await pg.setInputFiles('#file', [{ name: 'a.pdf', mimeType: 'application/x-pdf', buffer: buf }, { name: 'b.pdf', mimeType: 'application/octet-stream', buffer: buf }]);
+      assert.equal(await pg.$$eval('#filelist li', (l) => l.length), 2, 'odd PDF types accepted');
+      await ctx.close();
+      results.push('en/merge-pdf: .pdf with odd reported type accepted');
+    }
+    await siteChecks();
+    await a11yChecks();
+    assert.deepEqual(external, [], 'external requests: ' + external.join(', '));
+    assert.deepEqual(errors, [], 'page errors: ' + errors.join(' | '));
+    console.log(results.join('\n'));
+    console.log('external requests: 0 · page errors: 0');
+    console.log('E2E OK');
+  } catch (e) {
+    console.log(results.join('\n'));
+    console.error('E2E FAIL:', e.message);
+    process.exitCode = 1;
+  } finally {
+    await browser.close(); server.close();
+  }
+})();

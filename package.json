@@ -1,0 +1,18 @@
+{
+  "name": "webtools-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node tests/e2e.cjs",
+    "deploy": "wrangler pages deploy dist --project-name tabgarden --branch main --commit-dirty=true",
+    "preview": "wrangler dev"
+  },
+  "devDependencies": {
+    "fflate": "^0.8.2",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "4.10.38",
+    "wrangler": "^4.169.0",
+    "sharp": "0.35.5"
+  }
+}

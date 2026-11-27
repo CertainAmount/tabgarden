@@ -1,0 +1,401 @@
+// Shared browser code for every tool page. No network calls: files are read with the File API only.
+import { Zip, ZipPassThrough } from '../vendor/fflate.mjs';
+
+export const T = JSON.parse(document.getElementById('ui-strings').textContent);
+
+export function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  }
+  for (const k of kids) e.append(k);
+  return e;
+}
+
+// "{file} is empty" + { file: 'a.pdf' } -> "a.pdf is empty"
+export const fmt = (s, v = {}) => String(s).replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m));
+
+export function humanSize(n) {
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  if (n < 1024 * 1024 * 1024) return (n / 1024 / 1024).toFixed(2) + ' MB';
+  return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+}
+
+export function setStatus(msg, kind = '') {
+  const s = document.getElementById('status');
+  s.textContent = msg;
+  s.className = 'status ' + kind;
+}
+
+// Result links hold Blob URLs; the Blob stays in memory until its URL is revoked. Clearing the results
+// (a new run) revokes the old ones, so running a tool again on a phone does not keep piling up memory.
+const liveUrls = [];
+export function clearOutput() {
+  for (const u of liveUrls.splice(0)) URL.revokeObjectURL(u);
+  document.getElementById('output').replaceChildren();
+}
+
+// first: put the link at the top of the results (the ZIP of everything, so it is the first thing seen)
+export function addDownload(blob, filename, label, first = false) {
+  const url = URL.createObjectURL(blob);
+  liveUrls.push(url);
+  const a = el('a', { href: url, download: filename, class: first ? 'dl btn primary' : 'dl btn' }, `${label || T.download}: ${filename} (${humanSize(blob.size)})`);
+  const row = el('div', { class: 'dl-row' }, a);
+  const out = document.getElementById('output');
+  if (first) out.prepend(row); else out.append(row);
+  return a;
+}
+
+// ---------- ZIP (stored, no compression) ----------
+// fflate's streaming Zip writes the headers and CRC-32. The file data in the ZIP is not a second copy:
+// each data chunk fflate passes through is swapped for a slice of the result Blob it was read from,
+// so "Download all" costs little extra memory even for hundreds of large pages.
+const ZIP_STEP = 8 << 20;
+export async function zipBlob(files) {
+  if (files.reduce((n, f) => n + f.blob.size + 100 + f.name.length * 2, 0) >= 0xffffffff || files.length > 0xffff) return null; // would need ZIP64
+  const parts = [], refs = new Map();
+  let failed = null;
+  const zip = new Zip((err, dat) => {
+    if (err) { failed = err; return; }
+    const ref = refs.get(dat);
+    if (ref) { refs.delete(dat); parts.push(ref); } else parts.push(new Blob([dat]));
+  });
+  for (const f of files) {
+    const entry = new ZipPassThrough(f.name);
+    zip.add(entry);
+    const size = f.blob.size;
+    if (!size) entry.push(new Uint8Array(0), true);
+    for (let off = 0; off < size; off += ZIP_STEP) {
+      const end = Math.min(size, off + ZIP_STEP);
+      const chunk = new Uint8Array(await f.blob.slice(off, end).arrayBuffer());
+      refs.set(chunk, f.blob.slice(off, end));
+      entry.push(chunk, end === size);
+    }
+  }
+  zip.end();
+  if (failed) throw failed;
+  return new Blob(parts, { type: 'application/zip' });
+}
+
+export async function zipAndDownload(files, zipName, note) {
+  const z = await zipBlob(files);
+  if (!z) { if (note) note(T.zipTooBig); return null; }
+  return addDownload(z, zipName, T.downloadAll, true);
+}
+
+export function baseName(name) { return name.replace(/\.[^.]+$/, ''); }
+
+// ---------- file types ----------
+const EXT_TYPE = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', avif: 'image/avif' };
+// MIME type from the browser, or from the file name when the browser gives none
+export function mimeOf(f) {
+  // Some systems report unusual types for ordinary files (application/x-pdf, application/octet-stream),
+  // so a known extension wins when the reported type is not one we recognise.
+  const m = /\.([a-z0-9]+)$/i.exec(f.name || '');
+  const byExt = (m && EXT_TYPE[m[1].toLowerCase()]) || '';
+  if (f.type && (FORMAT_LABEL[f.type] || !byExt)) return f.type;
+  return byExt;
+}
+export const FORMAT_LABEL = { 'image/jpeg': 'JPG', 'image/png': 'PNG', 'image/webp': 'WebP', 'image/gif': 'GIF', 'image/bmp': 'BMP', 'image/avif': 'AVIF', 'application/pdf': 'PDF' };
+
+// What the first bytes say the file is (names can lie: a PNG saved as .jpg still opens in browsers).
+export async function sniff(file) {
+  const b = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+  const s = String.fromCharCode(...b);
+  if (b[0] === 0xff && b[1] === 0xd8) return 'image/jpeg';
+  if (s.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png';
+  if (s.startsWith('RIFF') && s.slice(8, 12) === 'WEBP') return 'image/webp';
+  if (s.startsWith('GIF8')) return 'image/gif';
+  if (s.startsWith('BM')) return 'image/bmp';
+  if (s.slice(4, 8) === 'ftyp' && /avi[fs]/.test(s.slice(8, 12))) return 'image/avif';
+  if (s.includes('%PDF-')) return 'application/pdf';
+  return '';
+}
+
+// Is the image file cut off before its end marker? true = cut off, false = complete or unknown.
+// JPEG: walk the markers and scan data to the EOI marker (FFD9); trailing data after EOI (for example a
+// "motion photo" video) is fine. PNG: walk the chunks to IEND. WebP: the RIFF size must fit in the file.
+export async function isCutOff(file) {
+  const type = await sniff(file);
+  const n = file.size;
+  if (type === 'image/webp') {
+    const h = new DataView(await file.slice(0, 8).arrayBuffer());
+    return h.getUint32(4, true) + 8 > n;
+  }
+  if (type !== 'image/jpeg' && type !== 'image/png') return false;
+  const tail = new Uint8Array(await file.slice(Math.max(0, n - 12)).arrayBuffer());
+  if (type === 'image/jpeg' && tail[tail.length - 2] === 0xff && tail[tail.length - 1] === 0xd9) return false;
+  if (type === 'image/png' && String.fromCharCode(...tail.subarray(4, 8)) === 'IEND') return false;
+  const u = new Uint8Array(await file.arrayBuffer());
+  if (type === 'image/png') {
+    for (let i = 8; i + 8 <= u.length;) {
+      const len = ((u[i] << 24) | (u[i + 1] << 16) | (u[i + 2] << 8) | u[i + 3]) >>> 0;
+      if (u[i + 4] === 0x49 && u[i + 5] === 0x45 && u[i + 6] === 0x4e && u[i + 7] === 0x44) return false; // IEND
+      i += 12 + len;
+    }
+    return true;
+  }
+  let i = 2;
+  while (i + 1 < u.length) {
+    if (u[i] !== 0xff) return false; // structure not understood: do not guess
+    const m = u[i + 1];
+    if (m === 0xff) { i++; continue; }
+    if (m === 0xd9) return false;
+    if (m === 0x01 || (m >= 0xd0 && m <= 0xd8)) { i += 2; continue; }
+    if (i + 3 >= u.length) return true;
+    i += 2 + ((u[i + 2] << 8) | u[i + 3]);
+    if (m === 0xda) { // entropy-coded data: FF is followed by 00 (stuffing) or a restart marker until the next marker
+      while (i + 1 < u.length && !(u[i] === 0xff && u[i + 1] !== 0 && !(u[i + 1] >= 0xd0 && u[i + 1] <= 0xd7))) i++;
+    }
+  }
+  return true;
+}
+
+// Is the image animated (more than one frame)? Canvas-based tools keep only the first frame, so they say so.
+// GIF: count image descriptors. PNG: an acTL chunk before the image data (APNG). WebP: the VP8X animation flag.
+export async function isAnimated(file) {
+  const type = await sniff(file);
+  if (type === 'image/webp') {
+    const h = new Uint8Array(await file.slice(0, 21).arrayBuffer());
+    return String.fromCharCode(...h.subarray(12, 16)) === 'VP8X' && !!(h[20] & 0x02);
+  }
+  if (type === 'image/png') {
+    const u = new Uint8Array(await file.slice(0, Math.min(file.size, 1 << 20)).arrayBuffer());
+    for (let i = 8; i + 8 <= u.length;) {
+      const len = ((u[i] << 24) | (u[i + 1] << 16) | (u[i + 2] << 8) | u[i + 3]) >>> 0;
+      const name = String.fromCharCode(u[i + 4], u[i + 5], u[i + 6], u[i + 7]);
+      if (name === 'acTL') return true;
+      if (name === 'IDAT' || name === 'IEND') return false;
+      i += 12 + len;
+    }
+    return false;
+  }
+  if (type !== 'image/gif') return false;
+  const u = new Uint8Array(await file.arrayBuffer());
+  let i = 13, frames = 0;
+  if (u[10] & 0x80) i += 3 << ((u[10] & 7) + 1); // global color table
+  const skipBlocks = () => { while (i < u.length && u[i] !== 0) i += u[i] + 1; i++; };
+  while (i < u.length) {
+    const b = u[i];
+    if (b === 0x21) { i += 2; skipBlocks(); }
+    else if (b === 0x2c) {
+      if (++frames > 1) return true;
+      const packed = u[i + 9]; i += 10;
+      if (packed & 0x80) i += 3 << ((packed & 7) + 1); // local color table
+      i++; skipBlocks(); // LZW minimum code size, then the image data
+    } else break; // 0x3B trailer or something not understood
+  }
+  return false;
+}
+
+// ---------- errors written for people ----------
+// UserError messages are shown as they are. Anything else is turned into one of the prepared sentences,
+// with the file name, and the original text goes into a "Technical details" box.
+export class UserError extends Error {
+  constructor(message, detail) { super(message); this.detail = detail; }
+}
+
+// Largest canvas Chromium draws: 32,767 px on a side and 268,435,456 px in area (other browsers may be lower;
+// a null result from toBlob is caught as well).
+export const CANVAS_SIDE = 32767, CANVAS_AREA = 268435456;
+export const canvasFits = (w, h) => w >= 1 && h >= 1 && w <= CANVAS_SIDE && h <= CANVAS_SIDE && w * h <= CANVAS_AREA;
+export class CanvasLimitError extends Error {
+  constructor(w, h) { super(`canvas ${w}x${h} not available`); this.w = w; this.h = h; }
+}
+export function checkCanvas(w, h) { if (!canvasFits(w, h)) throw new CanvasLimitError(w, h); }
+
+// kind: 'pdf' or 'image' (what the tool expected the file to be); hint: extra sentence for canvas limits
+export function explain(e, file, kind, hint = '') {
+  if (e instanceof UserError) return e;
+  const raw = String((e && e.message) || e);
+  const name = (e && e.name) || '';
+  const v = { file: file ? file.name : '', w: e && e.w, h: e && e.h };
+  let key;
+  if (e instanceof CanvasLimitError) return new UserError(fmt(T.errCanvas, v) + (hint ? ' ' + hint : ''), raw);
+  if (file && file.size === 0) key = 'errEmpty';
+  else if (name === 'PasswordException') key = 'errPassword';
+  else if (name === 'EncryptedPDFError' || /is encrypted/i.test(raw)) key = 'errEncrypted';
+  else if (/allocation failed|Invalid array length|out of memory|Invalid typed array length/i.test(raw)) key = 'errMemory';
+  else if (kind === 'pdf' && !(e instanceof TypeError)) key = 'errBadPdf';
+  else if (kind === 'image' && !(e instanceof TypeError)) key = 'errBadImage';
+  else key = file ? 'errUnknownFile' : 'errUnknown';
+  return new UserError(fmt(T[key], v), raw);
+}
+
+// Runs one file's work so any failure names the file in a sentence.
+export async function withFile(file, kind, fn, hint) {
+  try { return await fn(); } catch (e) { throw explain(e, file, kind, hint); }
+}
+
+// ---------- file list ----------
+// File list with optional reordering. Calls onChange(files) whenever the list changes.
+// Files of a type the tool does not take are not added; their names are listed in the status line.
+// Until a file is chosen, Start is aria-disabled (not disabled): it stays in the Tab order, a screen reader
+// reads it as unavailable together with the hint under it (its description), and pressing it only repeats
+// the hint. Once a file is chosen the hint and the description go away. It is truly disabled only while a
+// task runs. While no file is chosen the "Choose" button is the main (filled) button; afterwards Start is.
+let ready = false, running = false;
+function setReady(v) {
+  ready = v;
+  const btn = document.getElementById('run'), hint = document.getElementById('run-hint'), pick = document.querySelector('.picker');
+  if (btn) {
+    btn.disabled = running;
+    if (ready) { btn.removeAttribute('aria-disabled'); btn.removeAttribute('aria-describedby'); }
+    else { btn.setAttribute('aria-disabled', 'true'); if (hint) btn.setAttribute('aria-describedby', 'run-hint'); }
+  }
+  if (hint) hint.hidden = ready;
+  if (pick) pick.classList.toggle('primary', !ready);
+}
+export function filePicker({ accept, multiple, reorder, onChange }) {
+  setReady(false);
+  const input = document.getElementById('file');
+  const zone = document.getElementById('drop');
+  const list = document.getElementById('filelist');
+  let files = [];
+  // Row buttons carry the file name in their accessible name ("Remove: two.pdf"). After a move or removal,
+  // focus goes back to the matching button so keyboard users do not lose their place.
+  const render = (focus) => {
+    list.replaceChildren();
+    files.forEach((f, i) => {
+      const row = el('li', {}, el('span', { class: 'fname' }, `${f.name} · ${humanSize(f.size)}`));
+      const btn = (label, action, fn) => el('button', { type: 'button', class: 'btn small', 'data-action': action, 'aria-label': `${label}: ${f.name}`, onclick: fn }, label);
+      if (reorder && files.length > 1) {
+        row.append(
+          btn(T.moveUp, 'up', () => { if (i > 0) { [files[i - 1], files[i]] = [files[i], files[i - 1]]; changed({ index: i - 1, action: 'up' }); } }),
+          btn(T.moveDown, 'down', () => { if (i < files.length - 1) { [files[i + 1], files[i]] = [files[i], files[i + 1]]; changed({ index: i + 1, action: 'down' }); } }),
+        );
+      }
+      row.append(btn(T.remove, 'remove', () => { files.splice(i, 1); changed({ index: Math.min(i, files.length - 1), action: 'remove' }); }));
+      list.append(row);
+    });
+    if (focus) {
+      const rows = list.children;
+      const target = focus.index >= 0 && rows[focus.index] && (rows[focus.index].querySelector(`[data-action="${focus.action}"]`) || rows[focus.index].querySelector('[data-action="remove"]'));
+      (target || input).focus();
+    }
+  };
+  let skipped = [];
+  const changed = (focus) => {
+    render(focus); onChange(files);
+    setReady(files.length > 0);
+    let msg = `${T.selected} ${files.length}`;
+    if (skipped.length) {
+      const names = skipped.slice(0, 5).join(', ') + (skipped.length > 5 ? ` (+${skipped.length - 5})` : '');
+      msg += ' ' + fmt(accepts.includes('application/pdf') ? T.skippedPdf : T.skippedImage, { files: names });
+    }
+    setStatus(msg);
+    skipped = [];
+  };
+  const accepts = accept.split(',');
+  const add = (fl) => {
+    const ok = [];
+    for (const f of fl) { if (accepts.includes(mimeOf(f))) ok.push(f); else skipped.push(f.name || '?'); }
+    files = multiple ? files.concat(ok) : ok.slice(0, 1);
+    changed();
+  };
+  input.addEventListener('change', () => { add(input.files); input.value = ''; });
+  // Ctrl+V / Cmd+V anywhere on the page adds files from the clipboard (a screenshot, or files copied in
+  // a file manager). Plain text pastes are left alone, so typing in the option fields still works.
+  let pasted = 0;
+  document.addEventListener('paste', (e) => {
+    const fl = [...((e.clipboardData && e.clipboardData.files) || [])];
+    if (!fl.length) return;
+    e.preventDefault();
+    // clipboard images often all arrive as "image.png"; give each one its own name
+    add(fl.map((f) => (!f.name || /^image\.(png|jpe?g|gif|webp|bmp)$/i.test(f.name)) ? new File([f], `pasted-${++pasted}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: f.type }) : f));
+  });
+  zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('over'));
+  zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('over'); add(e.dataTransfer.files); });
+  return { get files() { return files; } };
+}
+
+// ---------- images and canvases ----------
+export function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    if (file.size === 0) { reject(new UserError(fmt(T.errEmpty, { file: file.name }))); return; }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new UserError(fmt(T.errBadImage, { file: file.name }), 'image decode failed')); };
+    img.src = url;
+  });
+}
+
+// A canvas of w x h with a 2D context, or CanvasLimitError if the browser cannot make one that big.
+export function makeCanvas(w, h) {
+  checkCanvas(w, h);
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  if (!ctx || c.width !== w || c.height !== h) throw new CanvasLimitError(w, h);
+  return [c, ctx];
+}
+export function freeCanvas(c) { if (c) { c.width = 0; c.height = 0; } }
+
+// toBlob gives null when the canvas is over the browser's size or memory limit
+export function canvasToBlob(canvas, type, quality) {
+  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new CanvasLimitError(canvas.width, canvas.height))), type, quality));
+}
+
+// ---------- run ----------
+// Progress is shown in two places: a bar with "12/300" that updates often but is hidden from screen readers
+// (aria-hidden), and the status line (a live region) that only announces the start, about every 10 %, and the end.
+let lastShown = 0, lastStep = 0;
+export function progress(i, n) {
+  if (n < 2) return;
+  const now = performance.now();
+  const box = document.getElementById('progress');
+  if (box && (now - lastShown > 100 || i === n)) {
+    lastShown = now;
+    box.hidden = false;
+    box.querySelector('progress').value = (i - 1) / n;
+    box.querySelector('span').textContent = `${i}/${n}`;
+  }
+  const step = Math.floor(((i - 1) / n) * 10);
+  if (step > lastStep) { lastStep = step; setStatus(`${T.working} ${step * 10}%`); }
+}
+
+// Focus moves to the status line before the Start button is disabled (otherwise focus falls to <body>),
+// so keyboard and screen-reader users hear "Working…" then "Done." and the next Tab reaches the downloads.
+// When the run ends, the results are scrolled into view (on a phone they are otherwise below the fold).
+// fn gets note(text): things the user should know about a finished result (shown after "Done").
+export async function run(fn) {
+  const btn = document.getElementById('run');
+  const status = document.getElementById('status');
+  const output = document.getElementById('output');
+  const box = document.getElementById('progress');
+  if (!ready) { setStatus(T.startDisabled); return; } // Start pressed before choosing a file
+  clearOutput();
+  setStatus(T.working);
+  lastShown = 0; lastStep = 0;
+  status.focus();
+  running = true;
+  btn.disabled = true;
+  const notes = [];
+  const note = (m) => notes.push(m);
+  try {
+    await fn(note);
+    if (!notes.length) setStatus(T.done, 'ok');
+    else {
+      const shown = notes.slice(0, 3).join(' ');
+      setStatus(`${T.doneNotes} ${shown}${notes.length > 3 ? ' ' + fmt(T.moreNotes, { n: notes.length - 3 }) : ''}`, 'ok notes');
+      if (notes.length > 3) output.append(el('ul', { class: 'notes' }, ...notes.map((m) => el('li', {}, m))));
+    }
+  } catch (e) {
+    const u = explain(e);
+    if (u.detail || !(e instanceof UserError)) console.warn(e);
+    const msg = `${T.error} ${u.message}`;
+    setStatus(notes.length ? `${msg} ${notes.join(' ')}` : msg, 'err');
+    if (u.detail) output.append(el('details', { class: 'tech' }, el('summary', {}, T.details), el('code', {}, u.detail)));
+  } finally {
+    running = false;
+    if (box) box.hidden = true;
+    setReady(ready);
+    status.focus({ preventScroll: true });
+    (output.firstElementChild ? output : status).scrollIntoView({ block: 'nearest' });
+  }
+}
