@@ -1,4 +1,4 @@
-import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, baseName, withFile, progress, UserError } from '../common.js';
+import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, baseName, withFile, readPdf, progress, UserError } from '../common.js';
 import { PDFDocument } from '../../vendor/pdf-lib.esm.min.js';
 preloadZip(); // the ZIP writer, fetched when idle after load and used only for "Download all"
 
@@ -29,7 +29,7 @@ export function parseRanges(text, n) {
 document.getElementById('run').addEventListener('click', () => run(async (note) => {
   const [file] = picker.files;
   if (!file) throw new UserError(T.needFile);
-  const src = await withFile(file, 'pdf', async () => PDFDocument.load(await file.arrayBuffer()));
+  const src = await readPdf(PDFDocument, file);
   const n = src.getPageCount();
   // Empty Pages field: every page as its own PDF (plus a ZIP). A copy of the whole file is never the result.
   // Pages listed: one PDF with those pages, or one PDF per listed page when the box is ticked.
@@ -41,18 +41,21 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
     const out = [];
     for (const [k, i] of idx.entries()) {
       progress(k + 1, idx.length);
+      // copying a page reads the objects it uses, which can fail on a damaged file: only that step is put down to
+      // the file ('pdfRead'); creating and saving the new PDF are ours, so their failures are not called a bad file
       const d = await PDFDocument.create();
-      const [p] = await d.copyPages(src, [i]);
+      const [p] = await withFile(file, 'pdfRead', () => d.copyPages(src, [i]));
       d.addPage(p);
-      const name = `${stem}-p${String(i + 1).padStart(3, '0')}.pdf`;
       const blob = new Blob([await d.save()], { type: 'application/pdf' });
+      const name = `${stem}-p${String(i + 1).padStart(3, '0')}.pdf`;
       out.push({ name, blob });
       addDownload(blob, name);
     }
     if (out.length > 1) await zipAndDownload(out, `${stem}-pages.zip`, note);
   } else {
     const d = await PDFDocument.create();
-    (await d.copyPages(src, idx)).forEach((p) => d.addPage(p));
-    addDownload(new Blob([await d.save()], { type: 'application/pdf' }), `${stem}-extract.pdf`);
+    (await withFile(file, 'pdfRead', () => d.copyPages(src, idx))).forEach((p) => d.addPage(p));
+    const blob = new Blob([await d.save()], { type: 'application/pdf' });
+    addDownload(blob, `${stem}-extract.pdf`);
   }
 }));

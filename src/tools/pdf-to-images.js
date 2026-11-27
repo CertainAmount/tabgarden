@@ -83,6 +83,8 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   fontMissing.clear();
   const { pdfjs, worker } = await loadPdfjs();
   const pdf = await withFile(file, 'pdf', async () => pdfjs.getDocument({ worker, data: new Uint8Array(await file.arrayBuffer()), cMapUrl: libUrl('../../vendor/pdfjs/cmaps/'), cMapPacked: true, standardFontDataUrl: libUrl('../../vendor/pdfjs/standard_fonts/'), isEvalSupported: false, useWorkerFetch: false, CMapReaderFactory: CMapFactory, StandardFontDataFactory: FontFactory }).promise);
+  // a PDF with no pages: a sentence like Merge and Split give, not a "Done." with nothing to download
+  if (!pdf.numPages) { await pdf.destroy(); throw new UserError(fmt(T.errNoPagesInPdf, { file: file.name })); }
   const ext = fmtSel.value === 'image/png' ? 'png' : 'jpg';
   const s = Number(scale.value), n = pdf.numPages, budget = outputBudget();
   const out = [];
@@ -98,12 +100,13 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
         const lower = fits.filter((k) => k < s);
         throw new UserError(fmt(T.errPageTooBig, { page: i, w, h, dpi: DPI[s] }) + ' ' + (lower.length ? fmt(T.tryDpi, { dpi: DPI[lower[lower.length - 1]] }) : T.noDpiFits));
       }
-      // one canvas for all pages: resizing it clears it and frees the old pixels
-      if (!canvas) [canvas] = makeCanvas(w, h); else { canvas.width = w; canvas.height = h; }
-      const ctx = canvas.getContext('2d');
-      if (ext === 'jpg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); }
       let blob;
       try {
+        // one canvas for all pages: resizing it clears it and frees the old pixels. Inside this try, so a canvas
+        // the browser refuses (memory) gets the same sentences as a failed drawing, with the file name.
+        if (!canvas) [canvas] = makeCanvas(w, h); else { canvas.width = w; canvas.height = h; }
+        const ctx = canvas.getContext('2d');
+        if (ext === 'jpg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); }
         await page.render({ canvasContext: ctx, viewport: vp }).promise;
         blob = await canvasToBlob(canvas, fmtSel.value, 0.92);
       } catch (e) {
@@ -124,7 +127,11 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       if (total > budget) {
         out.push({ name: `${baseName(file.name)}-${String(i).padStart(3, '0')}.${ext}`, blob });
         addDownload(blob, out[out.length - 1].name);
-        throw new UserError(fmt(T.errStopped, { i, n, size: humanSize(total), limit: humanSize(budget) }));
+        // the pages done so far also get their ZIP (it points to the same pictures, so it adds little memory);
+        // run() saves it even though the task stopped
+        const stopped = [];
+        if (out.length > 1) await zipAndDownload(out, `${baseName(file.name)}-images.zip`, (m) => stopped.push(m));
+        throw new UserError([fmt(T.errStopped, { i, n, size: humanSize(total), limit: humanSize(budget) }), ...stopped].join(' '));
       }
       const name = `${baseName(file.name)}-${String(i).padStart(3, '0')}.${ext}`;
       out.push({ name, blob });

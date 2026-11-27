@@ -85,6 +85,18 @@ async function fixtures(browser) {
     fs.writeFileSync(path.join(FIX, 'cjk-nofont.pdf'), Buffer.from(out, 'latin1'));
   }
   { const d = await PDFDocument.create(); d.addPage([14400, 14400]); fs.writeFileSync(path.join(FIX, 'poster.pdf'), Buffer.from(await d.save())); } // 200 x 200 inch page
+  // broken PDFs (design review round 4: Split PDF said only "Something unexpected happened."): a "%PDF-" header
+  // followed by text (pdf-lib loads it and fails later reading the page tree), and the first half of a real PDF
+  fs.writeFileSync(path.join(FIX, 'corrupt.pdf'), Buffer.from('%PDF-1.4 garbage not a real pdf\n', 'latin1'));
+  { const t = fs.readFileSync(path.join(FIX, 'three.pdf')); fs.writeFileSync(path.join(FIX, 'half.pdf'), t.subarray(0, t.length >> 1)); }
+  { const d = await PDFDocument.create(); fs.writeFileSync(path.join(FIX, 'nopages.pdf'), Buffer.from(await d.save({ addDefaultPage: false }))); } // valid file, 0 pages
+  { // uneven.pdf: a tiny blank first page, then two large busy pages, so PDF to Images passes its first-page memory
+    // estimate and reaches a (lowered) budget on page 2: the "stopped part way" path
+    const { rgb } = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
+    const d = await PDFDocument.create(); d.addPage([100, 100]);
+    for (let k = 0; k < 2; k++) { const pg = d.addPage([800, 1000]); for (let i = 0; i < 2500; i++) pg.drawRectangle({ x: (i * 37) % 790, y: (i * 53) % 990, width: 9, height: 9, color: rgb(((i * 7) % 255) / 255, ((i * 13) % 255) / 255, ((i * 29) % 255) / 255) }); }
+    fs.writeFileSync(path.join(FIX, 'uneven.pdf'), Buffer.from(await d.save()));
+  }
 }
 
 (async () => {
@@ -93,6 +105,7 @@ async function fixtures(browser) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/home/user/.cache/ms-playwright/chromium-1134/chrome-linux/chrome', args: ['--no-sandbox'] });
   await fixtures(browser);
   const { PDFDocument } = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
+  const { MEASURED } = await import(path.join(ROOT, 'tools.mjs')); // page-weight figures live in one place
   const results = [];
   const external = [], errors = [];
 
@@ -190,10 +203,10 @@ async function fixtures(browser) {
     assert.ok(/<section class="measured"[^>]*>[\s\S]*all 6 tools still finished[\s\S]*href="\/en\/how-we-measure\/"/.test(home), 'home measured block');
     for (const id of TOOL_IDS) assert.ok(/<p class="measured">[^<]*0 network requests[^<]*<a href="\/en\/how-we-measure\/">/.test((await get(`/en/${id}/`)).text), id + ' measured line');
     assert.ok(locs.includes('/en/how-we-measure/'), 'method page in sitemap');
-    assert.ok(!/local copy/.test(home) && /on the live site/.test(home) && /Five of our six tool pages/.test(home) && /55 to 237 KB/.test(home) && /551 KB/.test(home), 'home: live-site figures, PDF to Images with its own weight');
+    assert.ok(!/local copy/.test(home) && /on the live site/.test(home) && /Five of our six tool pages/.test(home) && home.includes(MEASURED.toolKb) && home.includes(MEASURED.pdfToImagesKb), 'home: live-site figures, PDF to Images with its own weight');
     assert.ok(/font data/.test((await get('/en/pdf-to-images/')).text.match(/<p class="measured">[^]*?<\/p>/)[0]), 'pdf-to-images line names the font-data exception');
     const hm = (await get('/en/how-we-measure/')).text;
-    assert.ok(/before any advertising/.test(hm) && /6 of 6 tools finished/.test(hm) && !/local copy|local test/.test(hm) && /5 to 22/.test(hm) && /97 to 100/.test(hm) && /551 KB/.test(hm) && (hm.match(/<table>/g) || []).length === 2 && /<th scope="row">/.test(hm), 'method page content');
+    assert.ok(/before any advertising/.test(hm) && /6 of 6 tools finished/.test(hm) && !/local copy|local test/.test(hm) && /5 to 22/.test(hm) && /97 to 100/.test(hm) && hm.includes(MEASURED.toolKb) && hm.includes(MEASURED.pdfToImagesKb) && hm.includes(MEASURED.when) && !/\{\{M:/.test(hm) && (hm.match(/<table>/g) || []).length === 2 && /<th scope="row">/.test(hm), 'method page content');
     // source code link: footer of every page, about and method page, with the verify-live.sh note
     const SRC = 'href="https://github.com/CertainAmount/tabgarden"';
     for (const p of locs) assert.ok(/<footer>[\s\S]*href="https:\/\/github\.com\/CertainAmount\/tabgarden"[\s\S]*<\/footer>/.test((await get(p)).text), p + ' footer source link');
@@ -421,7 +434,7 @@ async function fixtures(browser) {
       await pg.evaluate(() => { window.__st = []; new MutationObserver(() => window.__st.push(document.getElementById('status').textContent)).observe(document.getElementById('status'), { childList: true, characterData: true, subtree: true }); });
       await pg.click('#run'); await pg.waitForSelector('#status.ok');
       const st = await pg.evaluate(() => window.__st);
-      assert.ok(st.every((t) => /^(Working…( \d+%)?|Done\.)$/.test(t)) && st.length <= 12, 'status texts: ' + JSON.stringify(st));
+      assert.ok(st.every((t) => /^(Working…( \d+%)?|Done\.( Your browser usually starts saving \S+\.zip now, one ZIP with all \d+ files; if it does not, use the link below\. Each file also has its own link\.)?)$/.test(t)) && st.length <= 12, 'status texts: ' + JSON.stringify(st));
       assert.equal(await pg.getAttribute('#progress', 'aria-hidden'), 'true');
       for (const h of first) assert.equal(await pg.evaluate((x) => fetch(x).then(() => 'ok', () => 'revoked'), h), 'revoked', 'old Blob URL revoked');
       const links = await pg.$$eval('#output a.dl', (as) => as.map((a) => a.getAttribute('download')));
@@ -559,7 +572,8 @@ async function fixtures(browser) {
       }
       assert.equal(seen['merge-pdf'], 'load'); assert.equal(seen['images-to-pdf'], 'load');
       assert.equal(seen['compress-image'], 'load,fflate'); assert.equal(seen['pdf-to-images'], 'load,fflate');
-      const ctx = await browser.newContext(); const pg = await ctx.newPage();
+      const ctx = await browser.newContext({ acceptDownloads: true }); const pg = await ctx.newPage();
+      const dls = []; pg.on('download', (d) => dls.push(d.suggestedFilename()));
       await ctx.route(/\/fflate\.[0-9a-f]{10}\.mjs/, (r) => r.abort('internetdisconnected'));
       await pg.goto(`${base}/en/compress-image/`, { waitUntil: 'networkidle' }); await pg.waitForTimeout(1500);
       await pg.setInputFiles('#file', ['a.jpg', 'b.png'].map((f) => path.join(FIX, f)));
@@ -567,8 +581,11 @@ async function fixtures(browser) {
       const st = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent);
       assert.ok(/\bok\b/.test(st) && /No ZIP was made because the part of this page that writes ZIP files could not be loaded/.test(st), st);
       assert.equal(await pg.$$eval('#output a.dl', (a) => a.length), 2, 'both single files offered');
+      assert.ok(!/usually starts saving/.test(st), 'no ZIP: nothing said to be saved ' + st);
+      await pg.waitForTimeout(1000); assert.deepEqual(dls, [], 'no ZIP: nothing saved automatically');
       await ctx.unroute(/\/fflate\.[0-9a-f]{10}\.mjs/); await pg.click('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
       assert.equal(await pg.$$eval('#output a.dl', (a) => a.length), 3, 'ZIP made on the next run once it can load');
+      await pg.waitForTimeout(1000); assert.deepEqual(dls, ['compressed-images.zip'], 'next run saves the ZIP only');
       await ctx.close();
       results.push(`ZIP writer: ${JSON.stringify(seen)}; blocked -> note + single files, next run makes the ZIP`);
     }
@@ -658,29 +675,96 @@ async function fixtures(browser) {
     await tool('en', 'merge-pdf', ['two.pdf', 'three.pdf'], null, async (b) => assert.deepEqual(b.map((x) => x.name), ['two-merged.pdf']));
     // resize: "Do not enlarge" is on by default, so a 400 px image stays 400 px at the default width 1200
     await tool('en', 'resize-image', ['b.png'], async (pg) => assert.equal(await pg.isChecked('#noup'), true), async (b, st) => { assert.deepEqual(pngSize(b[0].buf), [400, 900]); assert.ok(/b\.png is already smaller/.test(st), st); });
-    { // one result is saved as soon as it is ready (a download event without clicking), and its link stays
+    { // one result is saved as soon as it is ready (a download event without clicking), and its link stays;
+      // several results: only their ZIP is saved at once (one download event), the single files only have links
+      const { unzipSync } = require(path.join(ROOT, 'node_modules/fflate'));
       const ctx = await browser.newContext({ acceptDownloads: true }); const pg = await ctx.newPage();
       pg.on('pageerror', (e) => errors.push(`autosave: ${e}`));
       const seen = [];
-      for (const [id, files, setup, want] of [['merge-pdf', ['three.pdf', 'two.pdf'], null, 'three-merged.pdf'], ['split-pdf', ['three.pdf'], (p) => p.fill('#ranges', '2'), 'three-extract.pdf'], ['compress-image', ['a.jpg'], null, 'a-small.jpg'], ['pdf-to-images', ['three.pdf'], null, null]]) {
+      for (const [id, files, setup, want, zipOf] of [
+        ['merge-pdf', ['three.pdf', 'two.pdf'], null, 'three-merged.pdf'], ['split-pdf', ['three.pdf'], (p) => p.fill('#ranges', '2'), 'three-extract.pdf'], ['compress-image', ['a.jpg'], null, 'a-small.jpg'],
+        ['pdf-to-images', ['three.pdf'], null, 'three-images.zip', ['three-001.png', 'three-002.png', 'three-003.png']],
+        ['split-pdf', ['three.pdf'], null, 'three-pages.zip', ['three-p001.pdf', 'three-p002.pdf', 'three-p003.pdf']],
+        ['compress-image', ['a.jpg', 'c.webp'], null, 'compressed-images.zip', ['a-small.jpg', 'c-small.webp']],
+        ['resize-image', ['a.jpg', 'b.png'], (p) => p.fill('#width', '200'), 'resized-images.zip', ['a-200x150.jpg', 'b-200x450.png']]]) {
         await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
         await pg.setInputFiles('#file', files.map((f) => path.join(FIX, f)));
         if (setup) await setup(pg);
         const dls = []; const onDl = (d) => dls.push(d); pg.on('download', onDl);
+        assert.equal(await pg.$eval('#run', (e) => e.classList.contains('primary')), true, id + ': Start is the main button before the run');
         await pg.click('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
-        await pg.waitForTimeout(want ? 1500 : 800);
+        await pg.waitForTimeout(1500);
         pg.off('download', onDl);
         const linkNames = await pg.$$eval('#output a.dl', (as) => as.map((a) => a.getAttribute('download')));
-        if (want) {
-          assert.equal(dls.length, 1, `${id}: one automatic download`); assert.equal(dls[0].suggestedFilename(), want);
-          assert.ok(fs.statSync(await dls[0].path()).size > 0, id + ': saved file not empty');
+        assert.equal(dls.length, 1, `${id} ${files}: exactly one automatic download, got ${dls.map((d) => d.suggestedFilename())}`); assert.equal(dls[0].suggestedFilename(), want);
+        const saved = fs.readFileSync(await dls[0].path());
+        assert.ok(saved.length > 0, id + ': saved file not empty');
+        const st = await pg.$eval('#status', (e) => e.textContent);
+        if (zipOf) {
+          assert.deepEqual(linkNames, [want, ...zipOf], id + ': ZIP first, every single file keeps its link');
+          assert.deepEqual(Object.keys(unzipSync(new Uint8Array(saved))), zipOf, id + ': the saved ZIP holds every result');
+          assert.equal(st, `Done. Your browser usually starts saving ${want} now, one ZIP with all ${zipOf.length} files; if it does not, use the link below. Each file also has its own link.`, id + ' status');
+        } else {
           assert.deepEqual(linkNames, [want], id + ': link kept');
-          assert.equal(await pg.$eval('#status', (e) => e.textContent), `Done. Your browser usually starts saving ${want} now; if it does not, use the link below.`, id + ' status');
-        } else assert.equal(dls.length, 0, `${id}: several results are not saved automatically (${linkNames.length} links)`);
-        seen.push(`${id}:${dls.length}`);
+          assert.equal(st, `Done. Your browser usually starts saving ${want} now; if it does not, use the link below.`, id + ' status');
+        }
+        // after the results the download is the main button; Start (run again) is a plain one, until the files or an option change
+        const prim = await pg.$$eval('#run.primary, label.picker.primary, #output a.dl.primary', (l) => l.map((e) => e.id || e.className));
+        assert.deepEqual(prim, zipOf ? ['dl btn primary'] : [], id + ': main buttons after the run');
+        if (id === 'compress-image' && zipOf) { await pg.locator('#quality').fill('50'); assert.equal(await pg.$eval('#run', (e) => e.classList.contains('primary')), true, 'option changed: Start is the main button again'); }
+        seen.push(`${id}${zipOf ? ' x' + zipOf.length : ''}:${dls.length} (${dls[0].suggestedFilename()})`);
       }
       await ctx.close();
-      results.push('auto-save: one result -> download event without a click, link kept (' + seen.join(', ') + ')');
+      results.push('auto-save: one download event per run, the result or the ZIP of several, single links kept, Start not a main button after results (' + seen.join(', ') + ')');
+    }
+    { // resize: only the fields of the chosen "Size by" are shown; values survive a switch
+      const ctx = await browser.newContext({ acceptDownloads: true }); const pg = await ctx.newPage();
+      await pg.goto(`${base}/en/resize-image/`, { waitUntil: 'networkidle' });
+      const vis = () => pg.evaluate(() => Object.fromEntries(['width', 'height', 'keep', 'pct', 'noup', 'mode'].map((id) => [id, !!document.getElementById(id).closest('label').checkVisibility()])));
+      assert.deepEqual(await vis(), { width: true, height: true, keep: true, pct: false, noup: true, mode: true }, 'px mode fields');
+      await pg.selectOption('#mode', 'pct');
+      assert.deepEqual(await vis(), { width: false, height: false, keep: false, pct: true, noup: true, mode: true }, 'percent mode fields');
+      assert.equal(await pg.$eval('#pct', (e) => e.closest('label').textContent.trim()), 'Percent', 'percent field keeps its label');
+      await pg.setInputFiles('#file', [path.join(FIX, 'a.jpg')]);
+      await pg.click('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+      assert.deepEqual(await pg.$$eval('#output a.dl', (as) => as.map((a) => a.getAttribute('download'))), ['a-400x300.jpg'], 'percent 50 used');
+      await pg.selectOption('#mode', 'px');
+      assert.equal(await pg.inputValue('#width'), '1200', 'width kept across the switch');
+      assert.equal((await vis()).pct, false);
+      await ctx.close();
+      results.push('resize: Size by shows only its own fields (px: Width, Height, Keep ratio; percent: Percent), values kept');
+    }
+    { // touch targets outside the tool box (design review round 4): brand, footer and breadcrumb links >= 44 px tall at
+      // 360 px; the sideways menu fades at its right edge; the drop sentence is left out on a narrow touch screen
+      // and kept whole (one line of its own) on a desktop
+      const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }); const pg = await ctx.newPage();
+      const low = [];
+      for (const u of ['/en/', '/en/guides/jpg-png-webp/', '/en/merge-pdf/', '/en/about/']) {
+        await pg.goto(base + u, { waitUntil: 'load' });
+        const m = await pg.evaluate(() => ({
+          low: [...document.querySelectorAll('.brand, footer a, .crumbs a, .tools-nav a, summary')].filter((e) => e.getClientRects().length).map((e) => [e.textContent.trim().slice(0, 20), e.getBoundingClientRect().height]).filter(([, h]) => h < 44).map(([t, h]) => `${t} ${Math.round(h)}`),
+          mask: getComputedStyle(document.querySelector('.tools-nav')).maskImage || getComputedStyle(document.querySelector('.tools-nav')).webkitMaskImage,
+          navMore: (() => { const n = document.querySelector('.tools-nav'); return n.scrollWidth > n.clientWidth; })(),
+          drop: document.querySelector('#drop span') ? document.querySelector('#drop span').checkVisibility() : null,
+          hscroll: document.scrollingElement.scrollWidth - innerWidth,
+        }));
+        low.push(...m.low.map((x) => u + ' ' + x));
+        assert.ok(/gradient/.test(m.mask) && m.navMore, `${u}: menu scrolls sideways with a fade (${m.mask})`);
+        if (m.drop !== null) assert.equal(m.drop, false, u + ': drop sentence hidden on a touch phone');
+        assert.equal(m.hscroll, 0, u + ': sideways scroll');
+      }
+      assert.deepEqual(low, [], 'links under 44 px at 360 px');
+      // keyboard focus on the last menu link scrolls it clear of the fade
+      await pg.focus('.tools-nav a:last-child');
+      const r = await pg.evaluate(() => { const n = document.querySelector('.tools-nav').getBoundingClientRect(), a = document.querySelector('.tools-nav a:last-child').getBoundingClientRect(); return n.right - a.right; });
+      assert.ok(r >= 30, 'last menu link clear of the fade when focused: ' + r);
+      await ctx.close();
+      const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 800 } }); const p2 = await ctx2.newPage();
+      await p2.goto(`${base}/en/merge-pdf/`, { waitUntil: 'load' });
+      const d = await p2.evaluate(() => { const s = document.querySelector('#drop span'); return { vis: s.checkVisibility(), lines: s.getClientRects().length, mask: getComputedStyle(document.querySelector('.tools-nav')).maskImage }; });
+      assert.deepEqual(d, { vis: true, lines: 1, mask: 'none' }, 'desktop: drop sentence shown on one line, no menu fade');
+      await ctx2.close();
+      results.push('touch targets: brand, footer, breadcrumb, menu links and summaries >= 44 px at 360 px; menu fade with focus clear of it; drop sentence hidden on touch phones, whole on desktop');
     }
     // a note and the automatic save in the same status line
     await tool('en', 'compress-image', ['trunc.jpg'], null, async (b, st) => { assert.ok(/Done\. Please note: trunc\.jpg ends early.*Your browser usually starts saving trunc-small\.jpg now/.test(st), st); });
@@ -804,6 +888,39 @@ async function fixtures(browser) {
     await toolErr('en', 'images-to-pdf', ['zero.jpg'], null, /zero\.jpg is empty/);
     await toolErr('en', 'resize-image', ['a.jpg'], async (pg) => { await pg.uncheck('#noup'); await pg.fill('#width', '40000'); }, /40000 × 30000 pixels.*more than this browser can draw/);
     await toolErr('en', 'pdf-to-images', ['poster.pdf'], (pg) => pg.selectOption('#scale', '3'), /Page 1 would be 43200 × 43200 pixels at 216 dpi.*Choose 72 dpi/);
+    { // the three PDF readers x broken, cut-off and page-less PDFs: one sentence with the file name each, never
+      // "Something unexpected happened" and never a "Done." with nothing to download
+      const want = {
+        'corrupt.pdf': 'corrupt.pdf could not be read as a PDF. It may be damaged or cut off, or it may not be a PDF despite its name.',
+        'half.pdf': 'half.pdf could not be read as a PDF. It may be damaged or cut off, or it may not be a PDF despite its name.',
+        'nopages.pdf': 'nopages.pdf has no pages, so there is nothing to take from it.',
+      };
+      const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const table = [];
+      for (const [f, text] of Object.entries(want)) {
+        const re = new RegExp(`^The task did not finish\\. ${esc(text)}$`);
+        for (const [id, files, setup] of [['split-pdf', [f]], ['split-pdf', [f], (pg) => pg.fill('#ranges', '1')], ['merge-pdf', ['two.pdf', f]], ['pdf-to-images', [f]]]) {
+          await toolErr('en', id, files, setup, re);
+          table.push(`${id}${setup ? '(1)' : ''}×${f}`);
+        }
+      }
+      results.push(`PDF readers x bad PDFs: ${table.length} cases, each the file-named sentence (${table.join(', ')})`);
+    }
+    { // PDF to Images stopped by its memory budget on page 2 of 3: the finished pages get a ZIP, saved at once
+      const ctx = await browser.newContext({ acceptDownloads: true });
+      await ctx.addInitScript(() => Object.defineProperty(Navigator.prototype, 'deviceMemory', { get: () => 0.0005 })); // budget about 64 KB
+      const pg = await ctx.newPage(); const dls = []; pg.on('download', (d) => dls.push(d.suggestedFilename()));
+      await pg.goto(`${base}/en/pdf-to-images/`, { waitUntil: 'networkidle' });
+      await pg.setInputFiles('#file', [path.join(FIX, 'uneven.pdf')]);
+      await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 }); await pg.waitForTimeout(1500);
+      const [cls, st] = await pg.$eval('#status', (e) => [e.className, e.textContent]);
+      const links = await pg.$$eval('#output a.dl', (as) => as.map((a) => a.getAttribute('download')));
+      assert.ok(/err/.test(cls) && /^The task did not finish\. Stopped after page 2 of 3: .* Your browser usually starts saving uneven-images\.zip now, one ZIP with all 2 files;/.test(st), 'stopped status: ' + st);
+      assert.deepEqual(links, ['uneven-images.zip', 'uneven-001.png', 'uneven-002.png'], 'finished pages and their ZIP');
+      assert.deepEqual(dls, ['uneven-images.zip'], 'the ZIP of the finished pages is saved at once');
+      await ctx.close();
+      results.push('pdf-to-images over its memory budget: stops at page 2 of 3, ZIP of the 2 finished pages saved automatically, links kept');
+    }
     { // files of other types are named at pick time instead of vanishing
       const ctx = await browser.newContext(); const pg = await ctx.newPage();
       await pg.goto(`${base}/en/merge-pdf/`, { waitUntil: 'networkidle' });

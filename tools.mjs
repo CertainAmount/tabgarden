@@ -6,6 +6,14 @@
 export const LANGS = ['en'];
 export const ALL_LANGS = ['en', 'ko'];
 
+// Page-weight figures shown on the home page and on how-we-measure ({{M:key}} in content/*.md), kept in one place
+// so a new measurement changes them here only (tests/e2e.cjs reads them from here too).
+// Source: improve/data/round4-live/pageload.jsonl, live site, 2026-11-27 22:05-22:07 UTC (empty cache, 1280 x 800).
+export const MEASURED = {
+  when: 'November 28, 2026, between 07:05 and 07:15 Korea time',
+  toolRequests: '7 to 8', toolKb: '56 to 236 KB', pdfToImagesRequests: '9', pdfToImagesKb: '552 KB',
+};
+
 export const TOOLS = [
   {
     id: 'images-to-pdf', group: 'pdf', accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true,
@@ -61,7 +69,7 @@ export const UI = {
   en: {
     siteName: 'TabGarden', tagline: 'Free file tools that run in your browser. Your files never leave your device.',
     choose: 'Choose files', chooseOne: 'Choose a file', drop: 'or drop or paste them here', dropOne: 'or drop or paste it here', run: 'Start', download: 'Download',
-    downloadAll: 'Download all (ZIP)', working: 'Working…', done: 'Done.', autoSaved: 'Your browser usually starts saving {file} now; if it does not, use the link below.', error: 'The task did not finish.',
+    downloadAll: 'Download all (ZIP)', working: 'Working…', done: 'Done.', autoSaved: 'Your browser usually starts saving {file} now; if it does not, use the link below.', autoSavedZip: 'Your browser usually starts saving {file} now, one ZIP with all {n} files; if it does not, use the link below. Each file also has its own link.', error: 'The task did not finish.',
     privacy: 'Processed on your device. Nothing is uploaded.', moveUp: 'Up', moveDown: 'Down', remove: 'Remove',
     quality: 'Quality', width: 'Width', height: 'Height', keepRatio: 'Keep aspect ratio', unit: 'Size by', percent: 'Percent',
     pages: 'Pages (e.g. 1-3, 5)', eachPage: 'Save each listed page as a separate PDF', pagesHint: 'Leave Pages empty to save every page as its own PDF (with a ZIP of all of them when the PDF has more than one page).', errNoPages: 'The page list "{text}" names no pages. Type page numbers such as 1-3, 5, or leave the field empty to save every page.', format: 'Format', scale: 'Resolution',
@@ -101,10 +109,12 @@ export const UI = {
     errStopped: 'Stopped after page {i} of {n}: the images so far take {size}, the most this tab can safely keep in memory ({limit}). The pages done so far are below. For the rest, choose JPG or a lower resolution, or take out the remaining pages first with Split PDF.',
     zipTooBig: 'No ZIP was made because it would be larger than 4 GB; download the files one by one.',
     zipNotLoaded: 'No ZIP was made because the part of this page that writes ZIP files could not be loaded (check your internet connection); download the files one by one.',
+    zipFailed: 'No ZIP was made because the browser could not finish writing it (it may be short of memory); download the files one by one.',
+    errNoPagesInPdf: '{file} has no pages, so there is nothing to take from it.', errMemoryAll: 'The browser ran out of memory. Try fewer or smaller files at a time.',
     howWeMeasure: 'How we measure', sourceCode: 'Source code',
     // measured claims (improve/advantages.md; data in improve/data/round2-advantages = live site, round2-build = local
-    // copy of this version). Offline, 0-request and page-weight figures: live site after the round 2 deploy
-    // (improve/data/round2-live); re-measure everything when ads are added.
+    // copy of this version). Offline, 0-request and page-weight figures: live site after the round 4 deploy
+    // (improve/data/round4-live); re-measure everything when ads are added.
     toolMeasured: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and starting a task made 0 network requests.',
     toolMeasuredFonts: 'A PDF whose fonts are not stored inside the file (common for Chinese, Japanese and Korean text) makes this tool download font data from this site; offline, that text can be missing and the tool says so.',
     homeMeasured: {
@@ -113,7 +123,7 @@ export const UI = {
         ['Works offline.', 'Open a tool, then disconnect: all 6 tools still finished the job in our test with sample files on the live site.'],
         ['No network requests while your files are processed.', 'In the same test, starting a task made 0 requests on every tool. (PDF to Images may download font data for PDFs that do not include their fonts.)'],
         ['Accessible.', 'Lighthouse accessibility score 100 and 0 axe-core issues on the pages we tested, in light and dark mode.'],
-        ['Light pages.', 'Five of our six tool pages loaded with 7 to 8 requests and 55 to 237 KB on the live site. PDF to Images also downloads its PDF engine in the background so that it works offline: 9 requests and 551 KB. The 4 other PDF and image sites we compared loaded 43 to 259 requests and 745 to 1,841 KB.'],
+        ['Light pages.', `Five of our six tool pages loaded with ${MEASURED.toolRequests} requests and ${MEASURED.toolKb} on the live site. PDF to Images also downloads its PDF engine in the background so that it works offline: ${MEASURED.pdfToImagesRequests} requests and ${MEASURED.pdfToImagesKb}. The 4 other PDF and image sites we compared loaded 43 to 259 requests and 745 to 1,841 KB.`],
         ['No cookies, one outside service.', 'Our only third-party request is Cloudflare Web Analytics, which sets no cookies.'],
         ['No sign-up, no login, no upgrade buttons.', ''],
       ],
@@ -133,7 +143,7 @@ export const UI = {
   ko: {
     siteName: 'TabGarden', tagline: '브라우저 안에서 도는 무료 파일 도구. 파일은 내 기기 밖으로 나가지 않습니다.',
     choose: '파일 선택', chooseOne: '파일 선택', drop: '또는 여기로 끌어 놓거나 붙여 넣기', dropOne: '또는 여기로 끌어 놓거나 붙여 넣기', run: '시작', download: '내려받기',
-    downloadAll: '모두 내려받기(ZIP)', working: '처리 중…', done: '완료했습니다.', autoSaved: '보통 브라우저가 지금 {file} 파일을 저장하기 시작합니다. 저장되지 않으면 아래 링크를 누르세요.', error: '작업을 끝내지 못했습니다.',
+    downloadAll: '모두 내려받기(ZIP)', working: '처리 중…', done: '완료했습니다.', autoSaved: '보통 브라우저가 지금 {file} 파일을 저장하기 시작합니다. 저장되지 않으면 아래 링크를 누르세요.', autoSavedZip: '보통 브라우저가 지금 파일 {n}개를 모두 담은 ZIP 하나({file})를 저장하기 시작합니다. 저장되지 않으면 아래 링크를 누르세요. 파일마다 따로 받는 링크도 있습니다.', error: '작업을 끝내지 못했습니다.',
     privacy: '내 기기에서 처리합니다. 아무것도 업로드하지 않습니다.', moveUp: '위로', moveDown: '아래로', remove: '빼기',
     quality: '화질', width: '가로', height: '세로', keepRatio: '비율 유지', unit: '크기 기준', percent: '퍼센트',
     pages: '페이지 (예: 1-3, 5)', eachPage: '적은 페이지를 각각의 PDF로 저장', pagesHint: '페이지 칸을 비워 두면 모든 페이지를 각각의 PDF로 저장합니다(2쪽 이상이면 전체 ZIP도 만듭니다).', errNoPages: '페이지 목록 "{text}"에 쪽 번호가 없습니다. 1-3, 5처럼 쪽 번호를 쓰거나, 칸을 비워 모든 쪽을 저장하세요.', format: '형식', scale: '해상도',
@@ -173,6 +183,8 @@ export const UI = {
     errStopped: '{n}쪽 중 {i}쪽에서 멈췄습니다. 지금까지 만든 이미지가 {size}로, 이 탭이 메모리에 안전하게 담을 수 있는 양({limit})에 닿았습니다. 끝낸 쪽은 아래에서 받을 수 있습니다. 나머지는 JPG나 더 낮은 해상도를 고르거나, PDF 나누기로 남은 쪽을 먼저 떼어 내세요.',
     zipTooBig: 'ZIP이 4 GB를 넘게 되어 만들지 않았습니다. 파일을 하나씩 받으세요.',
     zipNotLoaded: '이 페이지에서 ZIP을 만드는 부분을 불러오지 못해 ZIP을 만들지 않았습니다(인터넷 연결을 확인하세요). 파일을 하나씩 받으세요.',
+    zipFailed: '브라우저가 ZIP을 끝까지 쓰지 못해(메모리가 부족했을 수 있습니다) ZIP을 만들지 않았습니다. 파일을 하나씩 받으세요.',
+    errNoPagesInPdf: '{file} 파일에는 쪽이 없어 꺼낼 것이 없습니다.', errMemoryAll: '브라우저 메모리가 부족해졌습니다. 한 번에 더 적거나 작은 파일로 해 보세요.',
     notFoundTitle: '페이지를 찾을 수 없습니다', notFoundLead: '이 주소에는 페이지가 없습니다. 옮겨졌거나 주소에 오타가 있을 수 있습니다.', notFoundTools: '아래 도구나 가이드를 이용해 보세요:',
   },
 };

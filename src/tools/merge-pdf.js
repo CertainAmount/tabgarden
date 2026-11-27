@@ -1,4 +1,4 @@
-import { T, filePicker, run, addDownload, baseName, withFile, progress, UserError } from '../common.js';
+import { T, filePicker, run, addDownload, baseName, withFile, readPdf, progress, UserError } from '../common.js';
 import { PDFDocument } from '../../vendor/pdf-lib.esm.min.js';
 
 const picker = filePicker({ accept: 'application/pdf', multiple: true, reorder: true, onChange: () => {} });
@@ -10,12 +10,12 @@ document.getElementById('run').addEventListener('click', () => run(async () => {
   for (const [k, f] of files.entries()) {
     progress(k + 1, files.length);
     // each file on its own, so a failure names the file
-    await withFile(f, 'pdf', async () => {
-      const src = await PDFDocument.load(await f.arrayBuffer(), { ignoreEncryption: false });
-      const pages = await out.copyPages(src, src.getPageIndices());
-      pages.forEach((p) => out.addPage(p));
-    });
+    const src = await readPdf(PDFDocument, f, { ignoreEncryption: false });
+    const pages = await withFile(f, 'pdfRead', () => out.copyPages(src, src.getPageIndices())); // only the copy is put down to the file
+    pages.forEach((p) => out.addPage(p));
   }
   // named after the first file, so several merges in one download folder can be told apart
-  addDownload(new Blob([await out.save()], { type: 'application/pdf' }), `${baseName(files[0].name)}-merged.pdf`);
+  // save() belongs to no single file: run() turns a memory failure into its own sentence
+  const bytes = await out.save();
+  addDownload(new Blob([bytes], { type: 'application/pdf' }), `${baseName(files[0].name)}-merged.pdf`);
 }));

@@ -3,13 +3,19 @@
 * { box-sizing: border-box; }
 body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; color: var(--fg); background: var(--bg); }
 a { color: var(--accent); }
-.top { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-.brand { font-weight: 700; text-decoration: none; color: var(--fg); }
+.top { display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: center; padding: 4px 16px; border-bottom: 1px solid var(--line); }
+.brand { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; text-decoration: none; color: var(--fg); }
 .tools-nav { display: flex; flex-wrap: wrap; gap: 0 4px; font-size: 14px; }
 /* touch targets: 48 px tall (WCAG 2.5.5 / Android guidance); on narrow screens the menu is one row that scrolls
    sideways inside itself instead of wrapping into three 48 px rows */
 .tools-nav a { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; padding: 0 8px; }
-@media (max-width: 640px) { .tools-nav { flex-wrap: nowrap; overflow-x: auto; width: 100%; margin: 0 -8px; scrollbar-width: thin; } .tools-nav a { flex: none; } }
+/* the sideways menu fades out at its right edge, so a cut-off last item reads as "more this way"; the end padding
+   lets the last link scroll clear of the fade, and focus scrolling keeps the focused link out of it too */
+@media (max-width: 640px) {
+  .tools-nav { flex-wrap: nowrap; overflow-x: auto; width: 100%; margin: 0 -8px; scrollbar-width: thin; padding-right: 40px; scroll-padding-inline-end: 40px;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); }
+  .tools-nav a { flex: none; }
+}
 .langs { margin-left: auto; font-size: 14px; }
 main { max-width: 860px; margin: 0 auto; padding: 16px; }
 h1 { font-size: 28px; margin: 16px 0 4px; }
@@ -18,6 +24,10 @@ h1 { font-size: 28px; margin: 16px 0 4px; }
 .privacy-note { margin: 0 0 12px; font-size: 14px; color: var(--muted); }
 .drop { border: 2px dashed var(--line); border-radius: 10px; padding: 20px; text-align: center; }
 .drop.over { border-color: var(--accent); }
+/* "or drop or paste them here" wraps as one piece instead of leaving "them here" alone on a line; on a narrow
+   touch screen (no dragging files, rarely pasting) it is left out */
+.drop span { display: inline-block; }
+@media (pointer: coarse) and (max-width: 640px) { .drop span { display: none; } }
 .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 10px 18px; text-decoration: none; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; font: inherit; }
 .btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 #run { margin-top: 12px; }
@@ -35,10 +45,12 @@ h1 { font-size: 28px; margin: 16px 0 4px; }
 .options label[hidden] { display: none; }
 .options select, .options input[type=number], .options input[type=text] { min-height: 48px; padding: 0 8px; font: inherit; }
 .options input[type=checkbox] { width: 22px; height: 22px; margin: 0; }
+.options input[type=range] { height: 44px; margin: 0; }
 .options input[type=number], .options input[type=text] { width: 7em; }
 .status { min-height: 1.6em; font-size: 14px; }
 .status.ok { color: var(--ok); } .status.err { color: var(--err); } .status.ok.notes { color: var(--fg); }
 .notes { font-size: 14px; margin: 8px 0; padding-left: 20px; } .tech { font-size: 13px; color: var(--muted); margin: 8px 0; } .tech code { word-break: break-all; }
+summary { padding-block: 12px; cursor: pointer; }
 .output .dl-row { padding: 4px 0; }
 .output .dl { width: 100%; justify-content: flex-start; text-align: left; overflow-wrap: anywhere; }
 .article { margin-top: 28px; }
@@ -49,6 +61,8 @@ h1 { font-size: 28px; margin: 16px 0 4px; }
 .card a { display: block; padding: 14px; border: 1px solid var(--line); border-radius: 10px; text-decoration: none; color: var(--fg); height: 100%; }
 .card span { display: block; color: var(--muted); font-size: 14px; margin-top: 4px; }
 footer { max-width: 860px; margin: 40px auto 24px; padding: 16px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+/* footer and breadcrumb links: 44 px tall touch targets (they were 20 px), still on one line where they fit */
+footer > a, .crumbs a { display: inline-flex; align-items: center; min-height: 44px; }
 code { background: var(--soft); padding: 1px 4px; border-radius: 4px; }
 .crumbs { font-size: 14px; margin: 16px 0 0; }
 .vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

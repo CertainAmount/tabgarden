@@ -8,7 +8,14 @@ const h = el('input', { id: 'height', type: 'number', min: '1', value: '' , plac
 const pct = el('input', { id: 'pct', type: 'number', min: '1', max: '400', value: '50' });
 const keep = el('input', { id: 'keep', type: 'checkbox', checked: 'checked' });
 const noUp = el('input', { id: 'noup', type: 'checkbox', checked: 'checked' }); // on by default: a smaller image is not blown up to 1200 px
-opts.append(el('label', {}, T.unit + ' ', mode), el('label', {}, T.width + ' ', w), el('label', {}, T.height + ' ', h), el('label', {}, T.percent + ' ', pct), el('label', {}, keep, ' ' + T.keepRatio), el('label', {}, noUp, ' ' + T.noEnlarge));
+const pxOnly = [el('label', {}, T.width + ' ', w), el('label', {}, T.height + ' ', h), el('label', {}, keep, ' ' + T.keepRatio)];
+const pctOnly = [el('label', {}, T.percent + ' ', pct)];
+opts.append(el('label', {}, T.unit + ' ', mode), ...pxOnly, ...pctOnly, el('label', {}, noUp, ' ' + T.noEnlarge));
+// Only the fields of the chosen "Size by" are shown (hidden fields are also out of the Tab order and away from
+// screen readers); their values are kept, so switching back restores them. Keep aspect ratio is a px setting.
+const showMode = () => { for (const l of pxOnly) l.hidden = mode.value !== 'px'; for (const l of pctOnly) l.hidden = mode.value !== 'pct'; };
+mode.addEventListener('change', showMode);
+showMode();
 
 const picker = filePicker({ accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true, reorder: false, onChange: () => {} });
 const EXT = { 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/png': 'png' };

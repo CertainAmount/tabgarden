@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
-import { LANGS, TOOLS, UI } from './tools.mjs';
+import { LANGS, TOOLS, UI, MEASURED } from './tools.mjs';
 
 const RELEASE = process.argv.includes('--release');
 const SITE_URL = (process.env.SITE_URL || 'http://localhost:8080').replace(/\/$/, '');
@@ -126,7 +126,8 @@ function readContent(lang, name) {
   for (const m of raw.matchAll(/<!--([\s\S]*?)-->/g)) if (/\[CHECK\]/.test(m[1])) console.warn(`note: open [CHECK] in a comment in ${path.relative(ROOT, p)}: ${m[1].trim().slice(0, 120)}`);
   const t = raw.replace(/<!--[\s\S]*?-->\n?/g, '');
   if (RELEASE && /TODO|lorem ipsum|\[CHECK\]/i.test(t)) { console.error('placeholder text in ' + p); process.exit(1); }
-  return t.replace(/\{\{CONTACT_EMAIL\}\}/g, CONTACT ? `[${CONTACT}](mailto:${CONTACT})` : 'contact address pending').replace(/\{\{SITE_NAME\}\}/g, SITE_NAME);
+  return t.replace(/\{\{CONTACT_EMAIL\}\}/g, CONTACT ? `[${CONTACT}](mailto:${CONTACT})` : 'contact address pending').replace(/\{\{SITE_NAME\}\}/g, SITE_NAME)
+    .replace(/\{\{M:(\w+)\}\}/g, (m, k) => { if (!(k in MEASURED)) { console.error(`unknown {{M:${k}}} in ${p}`); process.exit(1); } return MEASURED[k]; });
 }
 
 // English is served at the domain root: `/` is the English home, other pages live under /en/.
@@ -265,7 +266,7 @@ function loadGuides(lang) {
 }
 // only the strings the browser code reads (src/common.js, src/tools/*.js) go into each tool page
 const JS_KEYS = ['a4', 'letter', 'orientation', 'portrait', 'landscape', 'orientAuto', 'margin', 'marginNone', 'marginNarrow', 'marginWide', 'noEnlarge', 'warnNotEnlarged', 'warnAnimated', 'needFiles', 'needFile', 'needTwo', 'errWidth', 'errPercent', 'errRange', 'errRangeOut', 'errFirstPage', 'errFirstPageLow', 'errEngine', 'startDisabled', 'warnFontData', 'after', 'before', 'choose', 'chooseOne', 'done', 'download', 'downloadAll', 'eachPage', 'error', 'fit', 'format', 'height', 'keepRatio', 'moveDown', 'moveUp', 'pageSize', 'pages', 'percent', 'quality', 'remove', 'scale', 'selected', 'unit', 'width', 'working',
-  'doneNotes', 'moreNotes', 'details', 'skippedPdf', 'skippedImage', 'warnTruncated', 'warnKeptOriginal', 'warnKeptFormat', 'errEmpty', 'errEncrypted', 'errPassword', 'errBadPdf', 'errBadImage', 'errMemory', 'errUnknownFile', 'errUnknown', 'errCanvas', 'hintCanvasImage', 'errCanvasTarget', 'errPageTooBig', 'tryDpi', 'noDpiFits', 'errTooMuch', 'errStopped', 'zipTooBig', 'zipNotLoaded', 'pagesHint', 'autoSaved', 'errNoPages'];
+  'doneNotes', 'moreNotes', 'details', 'skippedPdf', 'skippedImage', 'warnTruncated', 'warnKeptOriginal', 'warnKeptFormat', 'errEmpty', 'errEncrypted', 'errPassword', 'errBadPdf', 'errBadImage', 'errMemory', 'errUnknownFile', 'errUnknown', 'errCanvas', 'hintCanvasImage', 'errCanvasTarget', 'errPageTooBig', 'tryDpi', 'noDpiFits', 'errTooMuch', 'errStopped', 'zipTooBig', 'zipNotLoaded', 'pagesHint', 'autoSaved', 'errNoPages', 'autoSavedZip', 'zipFailed', 'errNoPagesInPdf', 'errMemoryAll'];
 const jsStrings = (t) => Object.fromEntries(JS_KEYS.map((k) => [k, t[k]]));
 const guideCards = (lang, list) => list.map((g) => `<li class="card"><a href="/${lang}/guides/${g.slug}/"><strong>${esc(g.title)}</strong><span>${esc(g.description)}</span></a></li>`).join('');
 

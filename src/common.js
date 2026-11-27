@@ -61,6 +61,7 @@ export function addDownload(blob, filename, label, first = false) {
   const url = URL.createObjectURL(blob);
   liveUrls.push(url);
   const a = el('a', { href: url, download: filename, class: first ? 'dl btn primary' : 'dl btn' }, `${label || T.download}: ${filename} (${humanSize(blob.size)})`);
+  if (first) a.dataset.all = '1'; // the ZIP of every result: run() saves this one at once when there are several
   const row = el('div', { class: 'dl-row' }, a);
   const out = document.getElementById('output');
   if (first) out.prepend(row); else out.append(row);
@@ -99,9 +100,15 @@ export async function zipBlob(files) {
   return new Blob(parts, { type: 'application/zip' });
 }
 
+// When no ZIP can be made, the single files stay and the note says why; nothing is then saved automatically
+// (run() saves the ZIP only), so the note also says to save the files one by one.
 export async function zipAndDownload(files, zipName, note) {
   let z;
-  try { z = await zipBlob(files); } catch (e) { if (zipLib) throw e; if (note) note(T.zipNotLoaded); return null; } // ZIP writer not fetched (offline): the single files stay
+  try { z = await zipBlob(files); } catch (e) {
+    // ZIP writer not fetched (offline), or it failed while writing (for example out of memory)
+    if (!zipLib) { if (note) note(T.zipNotLoaded); return null; }
+    console.warn(e); if (note) note(T.zipFailed); return null;
+  }
   if (!z) { if (note) note(T.zipTooBig); return null; }
   return addDownload(z, zipName, T.downloadAll, true);
 }
@@ -244,9 +251,9 @@ export function explain(e, file, kind, hint = '') {
   if (file && file.size === 0) key = 'errEmpty';
   else if (name === 'PasswordException') key = 'errPassword';
   else if (name === 'EncryptedPDFError' || /is encrypted/i.test(raw)) key = 'errEncrypted';
-  else if (/allocation failed|Invalid array length|out of memory|Invalid typed array length/i.test(raw)) key = 'errMemory';
-  else if (kind === 'pdf' && !(e instanceof TypeError)) key = 'errBadPdf';
-  else if (kind === 'image' && !(e instanceof TypeError)) key = 'errBadImage';
+  else if (/allocation failed|Invalid array length|out of memory|Invalid typed array length|Array buffer allocation/i.test(raw)) key = file ? 'errMemory' : 'errMemoryAll';
+  else if (file && (kind === 'pdfRead' || (kind === 'pdf' && !(e instanceof TypeError)))) key = 'errBadPdf';
+  else if (file && kind === 'image' && !(e instanceof TypeError)) key = 'errBadImage';
   else key = file ? 'errUnknownFile' : 'errUnknown';
   return new UserError(fmt(T[key], v), raw);
 }
@@ -256,6 +263,17 @@ export async function withFile(file, kind, fn, hint) {
   try { return await fn(); } catch (e) { throw explain(e, file, kind, hint); }
 }
 
+// Opens a PDF with pdf-lib (passed in, so pages without PDFs do not load it) and reads its page tree at once.
+// pdf-lib accepts some broken files (a "%PDF-" header followed by garbage) and only fails later with a
+// TypeError when the page list is read ("Cannot read properties of undefined (reading 'Pages')"). Any failure
+// here is about the file, so it becomes "could not be read as a PDF" with the file name (kind 'pdfRead').
+// A PDF without pages is refused here too, instead of giving an empty result.
+export async function readPdf(PDFDocument, file, options) {
+  const doc = await withFile(file, 'pdfRead', async () => { const d = await PDFDocument.load(await file.arrayBuffer(), options); d.getPageIndices(); return d; });
+  if (!doc.getPageCount()) throw new UserError(fmt(T.errNoPagesInPdf, { file: file.name }));
+  return doc;
+}
+
 // ---------- file list ----------
 // File list with optional reordering. Calls onChange(files) whenever the list changes.
 // Files of a type the tool does not take are not added; their names are listed in the status line.
@@ -263,13 +281,15 @@ export async function withFile(file, kind, fn, hint) {
 // reads it as unavailable together with the hint under it (its description), and pressing it only repeats
 // the hint. Once a file is chosen the hint and the description go away. It is truly disabled only while a
 // task runs. While no file is chosen the "Choose" button is the main (filled) button; afterwards Start is.
-let ready = false, running = false;
+let ready = false, running = false, hasResults = false;
 let pickNote = ''; // why the last picked files were left out, repeated if Start is pressed with nothing chosen
 function setReady(v) {
   ready = v;
   const btn = document.getElementById('run'), hint = document.getElementById('run-hint'), pick = document.querySelector('.picker');
   if (btn) {
     btn.disabled = running;
+    // after a run with downloads, the downloads are the main action and Start (run again) is a plain button
+    btn.classList.toggle('primary', !hasResults);
     if (ready) { btn.removeAttribute('aria-disabled'); btn.removeAttribute('aria-describedby'); }
     else { btn.setAttribute('aria-disabled', 'true'); if (hint) btn.setAttribute('aria-describedby', 'run-hint'); }
   }
@@ -306,6 +326,7 @@ export function filePicker({ accept, multiple, reorder, onChange }) {
   };
   let skipped = [];
   const changed = (focus) => {
+    hasResults = false; // the list changed: the next step is Start again
     render(focus); onChange(files);
     setReady(files.length > 0);
     let msg = `${T.selected} ${files.length}`;
@@ -336,6 +357,9 @@ export function filePicker({ accept, multiple, reorder, onChange }) {
     if (b.bottom > innerHeight - 16) scrollBy(0, Math.ceil(b.bottom - innerHeight) + 16); else if (b.top < 0) r.scrollIntoView({ block: 'nearest' });
   };
   input.addEventListener('change', () => { add(input.files); input.value = ''; showStart(); });
+  // a changed option also makes Start the main button again (the shown results are from the old settings)
+  const opts = document.getElementById('options');
+  if (opts) for (const ev of ['input', 'change']) opts.addEventListener(ev, () => { if (hasResults && !running) { hasResults = false; setReady(ready); } });
   // Ctrl+V / Cmd+V anywhere on the page adds files from the clipboard (a screenshot, or files copied in
   // a file manager). Plain text pastes are left alone, so typing in the option fields still works.
   let pasted = 0;
@@ -418,6 +442,7 @@ export async function run(fn) {
   const box = document.getElementById('progress');
   if (!ready) { setStatus(pickNote ? `${T.startDisabled} ${pickNote}` : T.startDisabled); return; } // Start pressed before choosing a file (or after every file was left out)
   clearOutput();
+  hasResults = false;
   setStatus(T.working);
   lastShown = 0; lastStep = 0;
   status.focus();
@@ -428,11 +453,14 @@ export async function run(fn) {
   try {
     await fn(note);
     // One result: the browser starts saving it at once (one click less); its link stays for saving it again.
-    // Several results are not saved automatically (browsers ask before a page saves many files).
+    // Several results: only their ZIP is saved at once (one file, so browsers do not ask about a page saving
+    // many files); every single file keeps its own link. No ZIP (too big, or its writer could not be loaded):
+    // nothing is saved automatically and the note from zipAndDownload says to save the files one by one.
     const links = output.querySelectorAll('a.dl');
-    const auto = links.length === 1 ? links[0] : null;
+    const auto = links.length === 1 ? links[0] : output.querySelector('a.dl[data-all]');
+    hasResults = links.length > 0; // after an error Start stays the main button (try again)
     if (auto) auto.click();
-    const saving = auto ? ' ' + fmt(T.autoSaved, { file: auto.getAttribute('download') }) : '';
+    const saving = !auto ? '' : ' ' + (links.length === 1 ? fmt(T.autoSaved, { file: auto.getAttribute('download') }) : fmt(T.autoSavedZip, { file: auto.getAttribute('download'), n: links.length - 1 }));
     if (!notes.length) setStatus(T.done + saving, 'ok');
     else {
       const shown = notes.slice(0, 3).join(' ');
@@ -442,8 +470,13 @@ export async function run(fn) {
   } catch (e) {
     const u = explain(e);
     if (u.detail || !(e instanceof UserError)) console.warn(e);
+    // a task that stopped part way may have left a ZIP of what was finished (PDF to Images over its memory
+    // budget): it is saved at once like a finished one, and the status says so after the reason it stopped
+    const zip = output.querySelector('a.dl[data-all]');
+    if (zip) zip.click();
+    const saving = zip ? ' ' + fmt(T.autoSavedZip, { file: zip.getAttribute('download'), n: output.querySelectorAll('a.dl').length - 1 }) : '';
     const msg = `${T.error} ${u.message}`;
-    setStatus(notes.length ? `${msg} ${notes.join(' ')}` : msg, 'err');
+    setStatus((notes.length ? `${msg} ${notes.join(' ')}` : msg) + saving, 'err');
     if (u.detail) output.append(el('details', { class: 'tech' }, el('summary', {}, T.details), el('code', {}, u.detail)));
   } finally {
     running = false;
