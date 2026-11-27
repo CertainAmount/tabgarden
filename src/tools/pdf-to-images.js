@@ -1,4 +1,5 @@
-import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, baseName, canvasToBlob, canvasFits, makeCanvas, freeCanvas, withFile, progress, humanSize, UserError, CanvasLimitError, explain } from '../common.js';
+import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, importAgain, baseName, canvasToBlob, canvasFits, makeCanvas, freeCanvas, withFile, progress, humanSize, UserError, CanvasLimitError, explain } from '../common.js';
+preloadZip(); // the ZIP writer, fetched when idle after load and used only for "Download all"
 
 // PDF.js (about 1.4 MB with its worker) is not part of the first page load: it is fetched when the browser is
 // idle after the page has loaded, and its worker is started right then. Before this, the worker was fetched
@@ -9,9 +10,12 @@ import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, baseName, can
 // answers nor fails is given up after WORKER_WAIT_MS. Either way the cached promise is dropped, so the next
 // Start tries again, and the user gets a sentence instead of a "Working…" that never ends.
 const WORKER_WAIT_MS = 30000;
-let lib = null;
+let lib = null, libTries = 0;
+// Library URLs go through the page's import map, which points them to the content-hashed copies the site caches
+// for a year (build.mjs); without import map support they stay the plain paths beside this file.
+const libUrl = (p) => (import.meta.resolve ? import.meta.resolve(p) : new URL(p, import.meta.url).href);
 function startWorker() {
-  const port = new Worker(new URL('../../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url), { type: 'module' });
+  const port = new Worker(libUrl('../../vendor/pdfjs/pdf.worker.min.mjs'), { type: 'module' });
   return new Promise((resolve, reject) => {
     const done = (ok, why) => { clearTimeout(timer); port.removeEventListener('message', onMsg); port.removeEventListener('error', onErr); if (ok) resolve(port); else { port.terminate(); reject(new Error(why)); } };
     const onMsg = () => done(true);
@@ -22,7 +26,7 @@ function startWorker() {
   });
 }
 function loadPdfjs() {
-  lib ||= Promise.all([import('../../vendor/pdfjs/pdf.min.mjs'), startWorker()]).then(([pdfjs, port]) => (
+  lib ||= Promise.all([importAgain('../../vendor/pdfjs/pdf.min.mjs', import.meta, libTries++), startWorker()]).then(([pdfjs, port]) => (
     // one PDFWorker for the whole visit; passing it to getDocument means pdf.destroy() does not end it
     { pdfjs, worker: new pdfjs.PDFWorker({ port }) }
   )).catch((e) => { lib = null; throw new UserError(T.errEngine, String((e && e.message) || e)); });
@@ -78,7 +82,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   if (!file) throw new UserError(T.needFile);
   fontMissing.clear();
   const { pdfjs, worker } = await loadPdfjs();
-  const pdf = await withFile(file, 'pdf', async () => pdfjs.getDocument({ worker, data: new Uint8Array(await file.arrayBuffer()), cMapUrl: new URL('../../vendor/pdfjs/cmaps/', import.meta.url).href, cMapPacked: true, standardFontDataUrl: new URL('../../vendor/pdfjs/standard_fonts/', import.meta.url).href, isEvalSupported: false, useWorkerFetch: false, CMapReaderFactory: CMapFactory, StandardFontDataFactory: FontFactory }).promise);
+  const pdf = await withFile(file, 'pdf', async () => pdfjs.getDocument({ worker, data: new Uint8Array(await file.arrayBuffer()), cMapUrl: libUrl('../../vendor/pdfjs/cmaps/'), cMapPacked: true, standardFontDataUrl: libUrl('../../vendor/pdfjs/standard_fonts/'), isEvalSupported: false, useWorkerFetch: false, CMapReaderFactory: CMapFactory, StandardFontDataFactory: FontFactory }).promise);
   const ext = fmtSel.value === 'image/png' ? 'png' : 'jpg';
   const s = Number(scale.value), n = pdf.numPages, budget = outputBudget();
   const out = [];

@@ -1,4 +1,5 @@
-import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, baseName, loadImage, canvasToBlob, humanSize, makeCanvas, freeCanvas, isCutOff, isAnimated, withFile, progress, mimeOf, FORMAT_LABEL, UserError } from '../common.js';
+import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, baseName, loadImage, canvasToBlob, humanSize, makeCanvas, freeCanvas, isCutOff, isAnimated, withFile, progress, mimeOf, FORMAT_LABEL, UserError } from '../common.js';
+preloadZip(); // the ZIP writer, fetched when idle after load and used only for "Download all"
 
 const opts = document.getElementById('options');
 const q = el('input', { id: 'quality', type: 'range', min: '30', max: '95', value: '75' });

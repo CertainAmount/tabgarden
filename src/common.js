@@ -1,5 +1,23 @@
 // Shared browser code for every tool page. No network calls: files are read with the File API only.
-import { Zip, ZipPassThrough } from '../vendor/fflate.mjs';
+
+// fflate (the ZIP writer, 89 KB, 22 KB compressed) is not part of the first page load: only pages that can
+// make a ZIP fetch it, when the browser is idle after the page has loaded (preloadZip), so the ZIP still works
+// if the connection drops later. If it could not be fetched, the next ZIP tries again.
+let zipLib = null, zipTries = 0;
+const loadZip = () => (zipLib ||= importAgain('../vendor/fflate.mjs', import.meta, zipTries++).catch((e) => { zipLib = null; throw e; }));
+// Browsers remember a module that failed to download and fail every later import() of the same URL at once, so
+// a retry asks for the same file with a query added (the site ignores it). The path goes through the page's
+// import map first (import.meta.resolve), so the retry still gets the content-hashed file.
+export function importAgain(rel, meta, tries) {
+  const u = meta.resolve ? meta.resolve(rel) : new URL(rel, meta.url).href;
+  return import(tries ? `${u}?retry=${tries}` : u);
+}
+export const whenIdle = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 4000 }) : setTimeout(f, 200));
+export function afterLoad(f) {
+  if (document.readyState === 'complete') whenIdle(f);
+  else addEventListener('load', () => whenIdle(f), { once: true });
+}
+export const preloadZip = () => afterLoad(() => loadZip().catch(() => {}));
 
 export const T = JSON.parse(document.getElementById('ui-strings').textContent);
 
@@ -56,6 +74,7 @@ export function addDownload(blob, filename, label, first = false) {
 const ZIP_STEP = 8 << 20;
 export async function zipBlob(files) {
   if (files.reduce((n, f) => n + f.blob.size + 100 + f.name.length * 2, 0) >= 0xffffffff || files.length > 0xffff) return null; // would need ZIP64
+  const { Zip, ZipPassThrough } = await loadZip();
   const parts = [], refs = new Map();
   let failed = null;
   const zip = new Zip((err, dat) => {
@@ -81,7 +100,8 @@ export async function zipBlob(files) {
 }
 
 export async function zipAndDownload(files, zipName, note) {
-  const z = await zipBlob(files);
+  let z;
+  try { z = await zipBlob(files); } catch (e) { if (zipLib) throw e; if (note) note(T.zipNotLoaded); return null; } // ZIP writer not fetched (offline): the single files stay
   if (!z) { if (note) note(T.zipTooBig); return null; }
   return addDownload(z, zipName, T.downloadAll, true);
 }
@@ -244,6 +264,7 @@ export async function withFile(file, kind, fn, hint) {
 // the hint. Once a file is chosen the hint and the description go away. It is truly disabled only while a
 // task runs. While no file is chosen the "Choose" button is the main (filled) button; afterwards Start is.
 let ready = false, running = false;
+let pickNote = ''; // why the last picked files were left out, repeated if Start is pressed with nothing chosen
 function setReady(v) {
   ready = v;
   const btn = document.getElementById('run'), hint = document.getElementById('run-hint'), pick = document.querySelector('.picker');
@@ -288,9 +309,12 @@ export function filePicker({ accept, multiple, reorder, onChange }) {
     render(focus); onChange(files);
     setReady(files.length > 0);
     let msg = `${T.selected} ${files.length}`;
+    pickNote = '';
     if (skipped.length) {
       const names = skipped.slice(0, 5).join(', ') + (skipped.length > 5 ? ` (+${skipped.length - 5})` : '');
-      msg += ' ' + fmt(accepts.includes('application/pdf') ? T.skippedPdf : T.skippedImage, { files: names });
+      const why = fmt(accepts.includes('application/pdf') ? T.skippedPdf : T.skippedImage, { files: names });
+      msg += ' ' + why;
+      if (!files.length) pickNote = why;
     }
     setStatus(msg);
     skipped = [];
@@ -392,7 +416,7 @@ export async function run(fn) {
   const status = document.getElementById('status');
   const output = document.getElementById('output');
   const box = document.getElementById('progress');
-  if (!ready) { setStatus(T.startDisabled); return; } // Start pressed before choosing a file
+  if (!ready) { setStatus(pickNote ? `${T.startDisabled} ${pickNote}` : T.startDisabled); return; } // Start pressed before choosing a file (or after every file was left out)
   clearOutput();
   setStatus(T.working);
   lastShown = 0; lastStep = 0;

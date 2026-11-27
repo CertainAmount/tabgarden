@@ -371,7 +371,8 @@ async function fixtures(browser) {
     { // the PDF engine's worker cannot be fetched (connection lost before the preload): a sentence, not an endless "Working…"; Start works again once it can load
       const ctx = await browser.newContext(); const pg = await ctx.newPage();
       const block = (r) => r.abort('internetdisconnected');
-      await ctx.route('**/pdf.worker.min.mjs', block);
+      const PDFJS_FILES = /\/pdf(\.worker)?\.min\.[0-9a-f]{10}\.mjs/; // both PDF.js files: a failed module download must not stick (retry uses a new URL)
+      await ctx.route(PDFJS_FILES, block);
       await pg.goto(`${base}/en/pdf-to-images/`, { waitUntil: 'load' });
       await pg.waitForTimeout(1500);
       await pg.setInputFiles('#file', [path.join(FIX, 'two.pdf')]);
@@ -382,7 +383,7 @@ async function fixtures(browser) {
       const msg = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent);
       assert.ok(/err/.test(msg) && /The PDF engine of this page could not be loaded, so nothing was converted\. Check your internet connection, then press Start again/.test(msg), msg);
       assert.equal(await pg.isEnabled('#run'), true, 'Start usable again after the failure');
-      await ctx.unroute('**/pdf.worker.min.mjs', block);
+      await ctx.unroute(PDFJS_FILES, block);
       await pg.click('#run');
       await pg.waitForSelector('#status.ok', { timeout: 30000 });
       assert.equal(await pg.$$eval('#output a.dl', (a) => a.length), 3, 'retry converts (2 pages + ZIP)');
@@ -404,7 +405,7 @@ async function fixtures(browser) {
         res[offline ? 'offline' : 'online'] = { st, tried, dark: await dark(pg) };
         await ctx.close();
       }
-      assert.ok(res.online.tried.some((p) => p.includes('/cmaps/UniJIS-UCS2-H.bcmap')) && !/notes/.test(res.online.st), 'online: CMap fetched, no note: ' + JSON.stringify(res.online));
+      assert.ok(res.online.tried.some((p) => /\/cmaps\.[0-9a-f]{10}\/UniJIS-UCS2-H\.bcmap$/.test(p)) && !/notes/.test(res.online.st), 'online: CMap fetched, no note: ' + JSON.stringify(res.online));
       assert.ok(/\bok\b/.test(res.offline.st) && /Some text in cjk-nofont\.pdf uses a font that is not inside the PDF/.test(res.offline.st), 'offline note: ' + res.offline.st);
       assert.ok(res.online.dark > res.offline.dark * 2, `CJK text drawn online only (${res.online.dark} vs ${res.offline.dark} dark pixels)`);
       results.push(`pdf-to-images non-embedded CJK font: online fetches ${res.online.tried.length} CMap file(s) and draws the text; offline finishes with a "text may be missing" note`);
@@ -472,6 +473,128 @@ async function fixtures(browser) {
         await ctx.close();
       }
       results.push(`offline: ${ok.length}/6 tools finished after the network was cut, 0 requests tried`);
+    }
+  }
+
+  // ---------- round 4 (2026-11-28): frame and window isolation headers, content-hashed assets, lazy ZIP writer, security.txt ----------
+  async function r4Checks() {
+    const get = async (p) => { const r = await fetch(base + p); return { status: r.status, h: r.headers, buf: Buffer.from(await r.arrayBuffer()) }; };
+    const sha = (b) => require('crypto').createHash('sha256').update(b).digest('hex');
+    { // headers on pages, assets and the 404 page
+      for (const p of ['/', '/en/merge-pdf/', '/en/guides/', '/no-such-page', '/assets/common.js']) {
+        const r = await get(p);
+        assert.equal(r.h.get('content-security-policy'), "frame-ancestors 'none'", p + ' header CSP');
+        assert.equal(r.h.get('x-frame-options'), 'DENY', p + ' X-Frame-Options');
+        assert.equal(r.h.get('cross-origin-opener-policy'), 'same-origin', p + ' COOP');
+      }
+      assert.equal((await get('/en/merge-pdf/')).h.get('cache-control'), null, 'HTML keeps the host default (revalidated each visit)');
+    }
+    const man = JSON.parse((await get('/assets/manifest.json')).buf.toString());
+    { // manifest: every hashed file is the source file byte for byte; cache rules: hashed immutable, plain no-cache
+      let n = 0;
+      for (const [plain, a] of Object.entries(man.files)) {
+        const hr = await get(a.url), pr = await get(plain);
+        assert.equal(hr.status, 200, a.url); assert.equal(pr.status, 200, plain);
+        assert.equal(sha(hr.buf), a.sha256, a.url + ' sha256'); assert.equal(sha(pr.buf), a.sha256, plain + ' same bytes');
+        assert.ok(a.url.includes('.' + a.sha256.slice(0, 10) + '.'), a.url + ' name holds the hash');
+        if (a.source.startsWith('src/')) { assert.equal(sha(fs.readFileSync(path.join(ROOT, a.source))), a.sha256, a.source + ' unchanged'); n++; }
+        assert.equal(hr.h.get('cache-control'), 'public, max-age=31536000, immutable', a.url);
+        assert.equal(pr.h.get('cache-control'), 'no-cache', plain);
+      }
+      assert.equal(n, 8, 'src files in manifest');
+      for (const [plain, d] of Object.entries(man.dirs)) {
+        const r = await get(d.url + (plain.includes('cmaps') ? 'UniJIS-UCS2-H.bcmap' : 'FoxitSerif.pfb'));
+        assert.equal(r.status, 200, d.url); assert.equal(r.h.get('cache-control'), 'public, max-age=31536000, immutable', d.url);
+        assert.equal((await get(plain + (plain.includes('cmaps') ? 'UniJIS-UCS2-H.bcmap' : 'FoxitSerif.pfb'))).h.get('cache-control'), 'no-cache', plain);
+      }
+      assert.equal((await get('/assets/manifest.json')).h.get('cache-control'), 'no-cache', 'manifest no-cache');
+      const urls = new Set([...Object.values(man.files), ...Object.values(man.dirs)].map((a) => a.url));
+      for (const id of TOOL_IDS) {
+        const h = (await get(`/en/${id}/`)).buf.toString();
+        const refs = [...h.matchAll(/(?:src|href)="(\/(?:assets|vendor)\/[^"]+\.(?:js|mjs|css))"/g)].map((m) => m[1]);
+        assert.ok(refs.length >= 3 && refs.every((u) => urls.has(u)), `${id}: page loads hashed names only: ${refs}`);
+        const im = h.match(/<script type="importmap">([^<]*)<\/script>/)[1];
+        assert.ok(h.includes(`'sha256-${require('crypto').createHash('sha256').update(im).digest('base64')}'`), id + ': import map allowed by its hash in the CSP');
+        assert.ok(h.indexOf('type="importmap"') < h.indexOf('rel="modulepreload"') && h.indexOf('rel="modulepreload"') < h.indexOf('type="module"'), id + ': import map before preloads and module');
+        assert.ok(Object.entries(JSON.parse(im).imports).every(([k, v]) => (man.files[k] || man.dirs[k]).url === v), id + ': import map matches the manifest');
+        const pre = [...h.matchAll(/rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]);
+        assert.ok(pre.includes(man.files['/assets/common.js'].url) && pre.includes(man.files['/vendor/pdf-lib.esm.min.js'].url) === ['merge-pdf', 'split-pdf', 'images-to-pdf'].includes(id) && !pre.some((u) => /fflate|pdfjs/.test(u)), `${id}: modulepreload ${pre}`);
+      }
+      results.push(`hashed assets: ${Object.keys(man.files).length} files + ${Object.keys(man.dirs).length} folders, hashed copies = src bytes (${n} src files), immutable vs no-cache, pages use hashed names, import map in CSP by hash`);
+    }
+    { // a page on another origin cannot frame the site (control: it can frame its own page); COOP cuts window.opener
+      const other = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(q.url === '/inner' ? '<h1>inner</h1>' : `<iframe id="own" src="/inner"></iframe><iframe id="tg" src="${base}/en/merge-pdf/"></iframe>`); });
+      await new Promise((res) => other.listen(0, '127.0.0.1', res));
+      const ob = `http://localhost:${other.address().port}`;
+      const ctx = await browser.newContext(); const pg = await ctx.newPage();
+      await pg.goto(ob + '/', { waitUntil: 'load' }); await pg.waitForTimeout(800);
+      const own = pg.frames().find((f) => f.url().endsWith('/inner')), tg = pg.frames().find((f) => f !== pg.mainFrame() && f !== own);
+      assert.ok(own && await own.$('h1'), 'control frame loads');
+      assert.ok(!tg.url().startsWith(base) && !(await tg.$('h1').catch(() => null)), 'tool page blocked inside a frame on another origin: ' + tg.url());
+      const [pop] = await Promise.all([ctx.waitForEvent('page'), pg.evaluate((u) => { window.__w = window.open(u); }, `${base}/en/merge-pdf/`)]);
+      await pop.waitForLoadState('load');
+      assert.equal(await pop.evaluate(() => window.opener), null, 'opened tool page has no opener (COOP)');
+      assert.equal(await pg.evaluate(() => window.__w.closed), true, 'opener lost its handle to the tool page (COOP)');
+      await pop.close(); await ctx.close(); other.close();
+      results.push('framing from another origin blocked (frame-ancestors + X-Frame-Options), own frame control loads; window.open -> no opener (COOP)');
+    }
+    { // downloads still work with COOP: the automatic save of a single result fires a download
+      const ctx = await browser.newContext({ acceptDownloads: true }); const pg = await ctx.newPage();
+      await pg.goto(`${base}/en/merge-pdf/`, { waitUntil: 'networkidle' });
+      await pg.setInputFiles('#file', ['two.pdf', 'three.pdf'].map((f) => path.join(FIX, f)));
+      const [dl] = await Promise.all([pg.waitForEvent('download', { timeout: 15000 }), pg.click('#run')]);
+      assert.equal(dl.suggestedFilename(), 'two-merged.pdf');
+      const d2 = pg.waitForEvent('download', { timeout: 15000 }); await pg.click('#output a.dl'); assert.equal((await d2).suggestedFilename(), 'two-merged.pdf', 'link download');
+      await ctx.close();
+      results.push('downloads with COOP: automatic save and link click both download');
+    }
+    { // the ZIP writer: not fetched by tools that never make a ZIP, fetched after load by those that can, and a ZIP that cannot be made leaves the single files
+      const seen = {};
+      for (const id of ['merge-pdf', 'images-to-pdf', 'compress-image', 'pdf-to-images']) {
+        const ctx = await browser.newContext(); const pg = await ctx.newPage(); const ev = [];
+        pg.on('request', (r) => { if (/fflate/.test(r.url())) ev.push('fflate'); });
+        pg.on('load', () => ev.push('load'));
+        await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' }); await pg.waitForTimeout(1500);
+        seen[id] = ev.join(','); await ctx.close();
+      }
+      assert.equal(seen['merge-pdf'], 'load'); assert.equal(seen['images-to-pdf'], 'load');
+      assert.equal(seen['compress-image'], 'load,fflate'); assert.equal(seen['pdf-to-images'], 'load,fflate');
+      const ctx = await browser.newContext(); const pg = await ctx.newPage();
+      await ctx.route(/\/fflate\.[0-9a-f]{10}\.mjs/, (r) => r.abort('internetdisconnected'));
+      await pg.goto(`${base}/en/compress-image/`, { waitUntil: 'networkidle' }); await pg.waitForTimeout(1500);
+      await pg.setInputFiles('#file', ['a.jpg', 'b.png'].map((f) => path.join(FIX, f)));
+      await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+      const st = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent);
+      assert.ok(/\bok\b/.test(st) && /No ZIP was made because the part of this page that writes ZIP files could not be loaded/.test(st), st);
+      assert.equal(await pg.$$eval('#output a.dl', (a) => a.length), 2, 'both single files offered');
+      await ctx.unroute(/\/fflate\.[0-9a-f]{10}\.mjs/); await pg.click('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+      assert.equal(await pg.$$eval('#output a.dl', (a) => a.length), 3, 'ZIP made on the next run once it can load');
+      await ctx.close();
+      results.push(`ZIP writer: ${JSON.stringify(seen)}; blocked -> note + single files, next run makes the ZIP`);
+    }
+    { // every picked file left out (round 4 fuzz: pdf-named.txt): pressing Start keeps saying why, not only "choose a file"
+      const ctx = await browser.newContext(); const pg = await ctx.newPage();
+      await pg.goto(`${base}/en/split-pdf/`, { waitUntil: 'networkidle' });
+      await pg.setInputFiles('#file', [{ name: 'notes.txt', mimeType: 'text/plain', buffer: fs.readFileSync(path.join(FIX, 'two.pdf')) }]);
+      await pg.click('#run', { force: true });
+      const st = await pg.$eval('#status', (e) => e.textContent);
+      assert.ok(/^Start is available once you have chosen a file\. Skipped, not a PDF by its name or type: notes\.txt\./.test(st), st);
+      await ctx.close();
+      results.push('all picked files left out: Start repeats the reason');
+    }
+    { // security.txt (RFC 9116)
+      const r = await get('/.well-known/security.txt'); const t = r.buf.toString();
+      assert.equal(r.status, 200); assert.ok(/^text\/plain; charset=utf-8/.test(r.h.get('content-type')), r.h.get('content-type'));
+      const exp = Date.parse(t.match(/^Expires: (.+)$/m)[1]);
+      assert.ok(exp > Date.now() + 300 * 864e5 && exp < Date.now() + 365 * 864e5, 'Expires within a year: ' + t);
+      assert.ok(/^Contact: \S+$/m.test(t) && /^Preferred-Languages: en$/m.test(t) && /^Expires: \d{4}-\d\d-\d\dT00:00:00Z$/m.test(t) && /^Canonical: \S+\/\.well-known\/security\.txt$/m.test(t), t);
+      const { execFileSync } = require('child_process'); const os = require('os');
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-build-'));
+      execFileSync('node', [path.join(ROOT, 'build.mjs'), '--release'], { env: { ...process.env, SITE_URL: 'https://tabgarden.com', CONTACT_EMAIL: 'contact@example.com', OUT_DIR: tmp }, stdio: 'pipe' });
+      const rel = fs.readFileSync(path.join(tmp, '.well-known/security.txt'), 'utf8');
+      assert.ok(/^Contact: mailto:contact@example\.com$/m.test(rel) && /^Canonical: https:\/\/tabgarden\.com\/\.well-known\/security\.txt$/m.test(rel), rel);
+      fs.rmSync(tmp, { recursive: true, force: true });
+      results.push('security.txt: 200 text/plain, Expires ' + new Date(exp).toISOString().slice(0, 10) + ', release Contact mailto + Canonical');
     }
   }
 
@@ -670,6 +793,7 @@ async function fixtures(browser) {
     await tool('en', 'images-to-pdf', ['trunc.jpg'], null, async (b, st) => { assert.ok(/trunc\.jpg ends early/.test(st), st); assert.ok(b[0].buf.includes(Buffer.from('/DCTDecode')), 'embedded as JPEG'); });
     await r2Checks();
     await r3Checks();
+    await r4Checks();
     // errors written for people, naming the file
     await toolErr('en', 'merge-pdf', ['two.pdf', 'enc.pdf'], null, /enc\.pdf is encrypted/);
     await toolErr('en', 'split-pdf', ['enc.pdf'], null, /enc\.pdf is encrypted/);

@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import { LANGS, TOOLS, UI } from './tools.mjs';
 
 const RELEASE = process.argv.includes('--release');
@@ -19,6 +20,58 @@ const OUT = process.env.OUT_DIR ? path.resolve(process.env.OUT_DIR) : path.join(
 fs.rmSync(OUT, { recursive: true, force: true });
 const write = (rel, s) => { const p = path.join(OUT, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, s); };
 const copy = (from, to) => { const p = path.join(OUT, to); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.cpSync(path.join(ROOT, from), p, { recursive: true }); };
+
+// --- content-hashed asset names (round 4, 2026-11-28) ---
+// Every script, the style sheet and the vendored libraries are also published under a name that holds the start
+// of their SHA-256 (assets/common.3f9a1c2b7d.js) and are cached for a year as immutable; HTML is revalidated on
+// every visit, so a deploy shows at once and a new page never runs with an old cached common.js.
+// The hashed copies are byte-for-byte the files in src/: the import paths inside them are not rewritten.
+// Instead each tool page carries an import map from the plain path to the hashed one, which the browser applies
+// to static imports, dynamic import() and import.meta.resolve (used for the PDF.js worker and font data).
+// So a published file can be compared with the repository by its checksum alone (verify-live.sh), and
+// assets/manifest.json lists plain path -> hashed path and SHA-256 for that. The plain paths stay published
+// with Cache-Control: no-cache for browsers without import maps (they then load modules by their plain paths).
+const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+const HASH_LEN = 10;
+const pkgVer = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', name, 'package.json'), 'utf8')).version;
+const ASSET_FILES = [ // [file in this folder, published plain path, how the manifest names the source]
+  ['src/common.js', '/assets/common.js'], ['src/style.css', '/assets/style.css'],
+  ...fs.readdirSync(path.join(ROOT, 'src/tools')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/tools/${f}`, `/assets/tools/${f}`]),
+  ['node_modules/pdf-lib/dist/pdf-lib.esm.min.js', '/vendor/pdf-lib.esm.min.js', `npm pdf-lib@${pkgVer('pdf-lib')} dist/pdf-lib.esm.min.js`],
+  ['node_modules/pdfjs-dist/build/pdf.min.mjs', '/vendor/pdfjs/pdf.min.mjs', `npm pdfjs-dist@${pkgVer('pdfjs-dist')} build/pdf.min.mjs`],
+  ['node_modules/pdfjs-dist/build/pdf.worker.min.mjs', '/vendor/pdfjs/pdf.worker.min.mjs', `npm pdfjs-dist@${pkgVer('pdfjs-dist')} build/pdf.worker.min.mjs`],
+  ['node_modules/fflate/esm/browser.js', '/vendor/fflate.mjs', `npm fflate@${pkgVer('fflate')} esm/browser.js`],
+];
+// folders PDF.js reads file by file; their hash covers every "relative name NUL sha256 LF" line, names sorted
+const ASSET_DIRS = [
+  ['node_modules/pdfjs-dist/cmaps', '/vendor/pdfjs/cmaps/', `npm pdfjs-dist@${pkgVer('pdfjs-dist')} cmaps/`],
+  ['node_modules/pdfjs-dist/standard_fonts', '/vendor/pdfjs/standard_fonts/', `npm pdfjs-dist@${pkgVer('pdfjs-dist')} standard_fonts/`],
+];
+const dirFiles = (dir) => fs.readdirSync(dir, { recursive: true }).map(String).filter((f) => fs.statSync(path.join(dir, f)).isFile()).sort();
+const dirHash = (dir) => sha256(dirFiles(dir).map((f) => `${f.split(path.sep).join('/')}\0${sha256(fs.readFileSync(path.join(dir, f)))}\n`).join(''));
+const ASSETS = Object.fromEntries(ASSET_FILES.map(([src, p, from]) => { const h = sha256(fs.readFileSync(path.join(ROOT, src))); return [p, { file: src, source: from || src, url: p.replace(/(\.[a-z0-9]+)$/, `.${h.slice(0, HASH_LEN)}$1`), sha256: h }]; }));
+const ASSET_DIR = Object.fromEntries(ASSET_DIRS.map(([src, p, from]) => { const h = dirHash(path.join(ROOT, src)); return [p, { file: src, source: from, url: p.replace(/\/$/, `.${h.slice(0, HASH_LEN)}/`), sha256: h }]; }));
+const hashedUrl = (p) => { if (!ASSETS[p]) { console.error('no hashed asset for ' + p); process.exit(1); } return ASSETS[p].url; };
+// the import map holds what code imports or resolves by path (not the tool scripts, which pages load by hashed name)
+const IMPORT_MAP = JSON.stringify({ imports: Object.fromEntries([
+  ...Object.entries(ASSETS).filter(([p]) => /\.m?js$/.test(p) && !p.startsWith('/assets/tools/')).map(([p, a]) => [p, a.url]),
+  ...Object.entries(ASSET_DIR).map(([p, a]) => [p, a.url])]) });
+const IMPORT_MAP_CSP = `'sha256-${crypto.createHash('sha256').update(IMPORT_MAP).digest('base64')}'`; // the inline map is allowed by its hash only
+// static imports of a module, followed through src/ (vendored files import nothing): each becomes a modulepreload,
+// so the browser fetches common.js and pdf-lib together with the tool script instead of one after the other.
+// The preloads come after the style sheet, and libraries get fetchpriority=low, so the style sheet is asked for
+// first. Measured locally with slow 4G (improve/data/round4-speed): merge-pdf load 1.77 s -> 1.51 s in Chromium;
+// Lighthouse's simulation still counts the 185 KB pdf-lib before the first paint (merge-pdf 98 -> 97).
+function staticDeps(p, seen = new Set()) {
+  const a = ASSETS[p];
+  if (!a || !a.file.startsWith('src/')) return seen;
+  for (const m of fs.readFileSync(path.join(ROOT, a.file), 'utf8').matchAll(/^\s*(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]/gm)) {
+    const d = new URL(m[1], 'https://x' + p).pathname;
+    if (!ASSETS[d]) { console.error(`${a.file} imports ${m[1]}, which is not a published asset`); process.exit(1); }
+    if (!seen.has(d)) { seen.add(d); staticDeps(d, seen); }
+  }
+  return seen;
+}
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // --- tiny markdown: ## / ### headings, paragraphs, - lists, 1. lists, **bold**, `code`, [text](url)
@@ -115,7 +168,7 @@ function page({ lang, slug = '', title, description, body, script, type = 'websi
   // decide whether a tool-page CSP that keeps connect-src 'self' can coexist with ads. [plan, BET.md]
   // Also in ad mode: no manual ad slots are built. During the AdSense review only Auto ads (the script in
   // <head>) run; manual placements come after approval, away from the tool controls.
-  const csp = ADSENSE ? '' : `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self'; script-src 'self' https://static.cloudflareinsights.com; worker-src 'self' blob:; connect-src 'self' blob: data: https://cloudflareinsights.com; object-src 'none'; base-uri 'none'">`;
+  const csp = ADSENSE ? '' : `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self'; script-src 'self' ${IMPORT_MAP_CSP} https://static.cloudflareinsights.com; worker-src 'self' blob:; connect-src 'self' blob: data: https://cloudflareinsights.com; object-src 'none'; base-uri 'none'">`;
   const nav = TOOLS.map((x) => `<a href="/${lang}/${x.id}/">${esc(x.name[lang])}</a>`).join('') + `<a href="/${lang}/guides/">${esc(t.guides)}</a>`;
   // language switcher only when there is something to switch to (an empty labelled span was an axe violation)
   const langLinks = LANGS.length < 2 ? '' : `<nav class="langs" aria-label="${esc(t.language)}">${LANGS.map((l) => l === lang ? `<strong>${l.toUpperCase()}</strong>` : `<a href="${relPath(l, slug)}" hreflang="${l}">${l.toUpperCase()}</a>`).join(' · ')}</nav>`;
@@ -151,7 +204,7 @@ ${seoHead}
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#166534">
-<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="${hashedUrl('/assets/style.css')}">${script ? `\n<script type="importmap">${IMPORT_MAP}</script>${[...staticDeps(script)].map((d) => `\n<link rel="modulepreload" href="${hashedUrl(d)}"${d.startsWith('/vendor/') ? ' fetchpriority="low"' : ''}>`).join('')}` : ''}
 ${adHead}
 </head>
 <body>
@@ -159,7 +212,7 @@ ${adHead}
 <header class="top"><a class="brand" href="${homePath(lang)}">${esc(SITE_NAME)}</a><nav class="tools-nav" aria-label="${esc(t.allTools)}">${nav}</nav>${langLinks}</header>
 <main id="main" tabindex="-1">${body}</main>
 <footer><a href="/${lang}/about/">${t.about}</a> · <a href="/${lang}/privacy/">${t.privacyPolicy}</a> · <a href="/${lang}/contact/">${t.contact}</a> · <a href="/${lang}/terms/">${t.terms}</a>${t.howWeMeasure ? ` · <a href="/${lang}/how-we-measure/">${t.howWeMeasure}</a>` : ''} · <a href="${SOURCE_URL}">${t.sourceCode}</a><p>${esc(t.tagline)}</p></footer>
-${script ? `<script type="module" src="${script}"></script>` : ''}
+${script ? `<script type="module" src="${hashedUrl(script)}"></script>` : ''}
 </body>
 </html>
 `);
@@ -210,7 +263,7 @@ function loadGuides(lang) {
 }
 // only the strings the browser code reads (src/common.js, src/tools/*.js) go into each tool page
 const JS_KEYS = ['a4', 'letter', 'orientation', 'portrait', 'landscape', 'orientAuto', 'margin', 'marginNone', 'marginNarrow', 'marginWide', 'noEnlarge', 'warnNotEnlarged', 'warnAnimated', 'needFiles', 'needFile', 'needTwo', 'errWidth', 'errPercent', 'errRange', 'errRangeOut', 'errFirstPage', 'errFirstPageLow', 'errEngine', 'startDisabled', 'warnFontData', 'after', 'before', 'choose', 'chooseOne', 'done', 'download', 'downloadAll', 'eachPage', 'error', 'fit', 'format', 'height', 'keepRatio', 'moveDown', 'moveUp', 'pageSize', 'pages', 'percent', 'quality', 'remove', 'scale', 'selected', 'unit', 'width', 'working',
-  'doneNotes', 'moreNotes', 'details', 'skippedPdf', 'skippedImage', 'warnTruncated', 'warnKeptOriginal', 'warnKeptFormat', 'errEmpty', 'errEncrypted', 'errPassword', 'errBadPdf', 'errBadImage', 'errMemory', 'errUnknownFile', 'errUnknown', 'errCanvas', 'hintCanvasImage', 'errCanvasTarget', 'errPageTooBig', 'tryDpi', 'noDpiFits', 'errTooMuch', 'errStopped', 'zipTooBig', 'pagesHint', 'autoSaved', 'errNoPages'];
+  'doneNotes', 'moreNotes', 'details', 'skippedPdf', 'skippedImage', 'warnTruncated', 'warnKeptOriginal', 'warnKeptFormat', 'errEmpty', 'errEncrypted', 'errPassword', 'errBadPdf', 'errBadImage', 'errMemory', 'errUnknownFile', 'errUnknown', 'errCanvas', 'hintCanvasImage', 'errCanvasTarget', 'errPageTooBig', 'tryDpi', 'noDpiFits', 'errTooMuch', 'errStopped', 'zipTooBig', 'zipNotLoaded', 'pagesHint', 'autoSaved', 'errNoPages'];
 const jsStrings = (t) => Object.fromEntries(JS_KEYS.map((k) => [k, t[k]]));
 const guideCards = (lang, list) => list.map((g) => `<li class="card"><a href="/${lang}/guides/${g.slug}/"><strong>${esc(g.title)}</strong><span>${esc(g.description)}</span></a></li>`).join('');
 
@@ -289,6 +342,19 @@ addUrl(''); addUrl('about'); addUrl('privacy'); addUrl('contact'); addUrl('terms
 }
 // the English home moved from /en/ to /
 write('_redirects', '/en/ / 301\n/en / 301\n');
+// Cache rules, one per published path: Pages joins the values of two rules that match the same path with a
+// comma, so hashed and plain names never share a pattern. Pages allows 100 rules; build stops well before that.
+function cacheRules() {
+  const imm = 'public, max-age=31536000, immutable';
+  const rules = [...Object.values(ASSETS).map((a) => [a.url, imm]), ...Object.values(ASSET_DIR).map((a) => [a.url + '*', imm]),
+    ...Object.keys(ASSETS).map((p) => [p, 'no-cache']), ...Object.keys(ASSET_DIR).map((p) => [p + '*', 'no-cache']), ['/assets/manifest.json', 'no-cache']];
+  if (rules.length > 80) { console.error('too many _headers rules: ' + rules.length); process.exit(1); }
+  return rules.map(([p, v]) => `\n${p}\n  Cache-Control: ${v}\n`).join('');
+}
+// Clickjacking: frame-ancestors works only as a response header (a <meta> CSP ignores it), so the header CSP
+// carries that one directive and the full policy stays in <meta>; browsers apply both. X-Frame-Options covers
+// older browsers. No page is meant to be shown inside another site's frame. COOP same-origin cuts the link to
+// any window that opened us or that we open; the tools open no windows (downloads are links with "download").
 // Response headers (Cloudflare Pages `_headers`, developers.cloudflare.com/pages/configuration/headers/).
 // HSTS starts without includeSubDomains or preload (those are hard to undo); a year is the usual max-age.
 // /research/ (raw CSV, scripts, notes) is served as plain text so every file opens in the browser instead of
@@ -302,7 +368,13 @@ write('_headers', `/*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Content-Security-Policy: frame-ancestors 'none'
+  X-Frame-Options: DENY
+  Cross-Origin-Opener-Policy: same-origin
 
+/.well-known/security.txt
+  Content-Type: text/plain; charset=utf-8
+${cacheRules()}
 /research/*
   Content-Type: text/plain; charset=utf-8
   X-Robots-Tag: noindex
@@ -323,27 +395,36 @@ write('manifest.webmanifest', JSON.stringify({
   ],
 }, null, 1) + '\n');
 write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${sitemap.join('\n')}\n</urlset>\n`);
+// RFC 9116 security.txt. Expires must be in the future and RFC 9116 recommends less than a year ahead, so it
+// is set 364 days after the build; a deploy at least once a year keeps it valid (tests check the date).
+{
+  const exp = new Date(Date.now() + 364 * 864e5); exp.setUTCHours(0, 0, 0, 0);
+  write('.well-known/security.txt', `Contact: ${CONTACT ? 'mailto:' + CONTACT : url('en', 'contact')}\nExpires: ${exp.toISOString().replace(/\.\d{3}Z$/, 'Z')}\nPreferred-Languages: en\nCanonical: ${SITE_URL}/.well-known/security.txt\n`);
+}
 write('robots.txt', `User-agent: *\nAllow: /\nSitemap: ${SITE_URL}/sitemap.xml\n`);
 if (ADSENSE) write('ads.txt', `google.com, ${ADSENSE.replace(/^ca-/, '')}, DIRECT, f08c47fec0942fa0\n`);
 
 // assets and vendored libraries (licenses copied alongside)
-copy('src/common.js', 'assets/common.js');
-copy('src/tools', 'assets/tools');
-copy('src/style.css', 'assets/style.css');
+for (const a of [...Object.entries(ASSETS), ...Object.entries(ASSET_DIR)]) { copy(a[1].file, a[0].slice(1)); copy(a[1].file, a[1].url.slice(1)); }
+for (const [p, a] of Object.entries(ASSETS)) if (sha256(fs.readFileSync(path.join(OUT, a.url))) !== a.sha256 || sha256(fs.readFileSync(path.join(OUT, p))) !== a.sha256) { console.error('hashed copy differs: ' + p); process.exit(1); }
+write('assets/manifest.json', `{
+ "about": "Published path -> content-hashed path and SHA-256 of the bytes. The hashed file is the source file unchanged; pages map plain to hashed paths with an import map. A folder's sha256 is the SHA-256 of its lines 'relative name NUL sha256 LF', names sorted.",
+ "files": {
+${Object.entries(ASSETS).map(([p, a]) => `  ${JSON.stringify(p)}: ${JSON.stringify({ url: a.url, sha256: a.sha256, source: a.source })}`).join(',\n')}
+ },
+ "dirs": {
+${Object.entries(ASSET_DIR).map(([p, a]) => `  ${JSON.stringify(p)}: ${JSON.stringify({ url: a.url, sha256: a.sha256, source: a.source, files: dirFiles(path.join(ROOT, a.file)).length })}`).join(',\n')}
+ }
+}
+`);
 copy('src/icons/favicon.ico', 'favicon.ico');
 copy('src/icons/icon.svg', 'icon.svg');
 copy('src/icons/apple-touch-icon.png', 'apple-touch-icon.png');
 copy('src/icons/icon-192.png', 'assets/icons/icon-192.png');
 copy('src/icons/icon-512.png', 'assets/icons/icon-512.png');
 copy('src/icons/og.png', 'assets/og.png');
-copy('node_modules/pdf-lib/dist/pdf-lib.esm.min.js', 'vendor/pdf-lib.esm.min.js');
 copy('node_modules/pdf-lib/LICENSE.md', 'vendor/LICENSE-pdf-lib.md');
-copy('node_modules/pdfjs-dist/build/pdf.min.mjs', 'vendor/pdfjs/pdf.min.mjs');
-copy('node_modules/pdfjs-dist/build/pdf.worker.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs');
-copy('node_modules/pdfjs-dist/cmaps', 'vendor/pdfjs/cmaps');
-copy('node_modules/pdfjs-dist/standard_fonts', 'vendor/pdfjs/standard_fonts');
 copy('node_modules/pdfjs-dist/LICENSE', 'vendor/LICENSE-pdfjs.txt');
-copy('node_modules/fflate/esm/browser.js', 'vendor/fflate.mjs');
 copy('node_modules/fflate/LICENSE', 'vendor/LICENSE-fflate.txt');
 // research files (see researchFiles) plus the shared harness the scripts load as ../_harness.cjs
 for (const slug of researchUsed) for (const f of researchFiles(slug)) copy(`research/${slug}/${f.name}`, `research/${slug}/${f.name}`);

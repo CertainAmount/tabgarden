@@ -100,6 +100,7 @@ export const UI = {
     errTooMuch: 'At this setting the {n} images would take about {size}, more than this tab can safely keep in memory ({limit}). Choose JPG or a lower resolution, or take out fewer pages first with Split PDF.',
     errStopped: 'Stopped after page {i} of {n}: the images so far take {size}, the most this tab can safely keep in memory ({limit}). The pages done so far are below. For the rest, choose JPG or a lower resolution, or take out the remaining pages first with Split PDF.',
     zipTooBig: 'No ZIP was made because it would be larger than 4 GB; download the files one by one.',
+    zipNotLoaded: 'No ZIP was made because the part of this page that writes ZIP files could not be loaded (check your internet connection); download the files one by one.',
     howWeMeasure: 'How we measure', sourceCode: 'Source code',
     // measured claims (improve/advantages.md; data in improve/data/round2-advantages = live site, round2-build = local
     // copy of this version). Offline, 0-request and page-weight figures: live site after the round 2 deploy
@@ -171,6 +172,7 @@ export const UI = {
     errTooMuch: '이 설정이면 이미지 {n}장이 약 {size}가 되어, 이 탭이 메모리에 안전하게 담을 수 있는 양({limit})을 넘습니다. JPG나 더 낮은 해상도를 고르거나, PDF 나누기로 쪽을 먼저 줄이세요.',
     errStopped: '{n}쪽 중 {i}쪽에서 멈췄습니다. 지금까지 만든 이미지가 {size}로, 이 탭이 메모리에 안전하게 담을 수 있는 양({limit})에 닿았습니다. 끝낸 쪽은 아래에서 받을 수 있습니다. 나머지는 JPG나 더 낮은 해상도를 고르거나, PDF 나누기로 남은 쪽을 먼저 떼어 내세요.',
     zipTooBig: 'ZIP이 4 GB를 넘게 되어 만들지 않았습니다. 파일을 하나씩 받으세요.',
+    zipNotLoaded: '이 페이지에서 ZIP을 만드는 부분을 불러오지 못해 ZIP을 만들지 않았습니다(인터넷 연결을 확인하세요). 파일을 하나씩 받으세요.',
     notFoundTitle: '페이지를 찾을 수 없습니다', notFoundLead: '이 주소에는 페이지가 없습니다. 옮겨졌거나 주소에 오타가 있을 수 있습니다.', notFoundTools: '아래 도구나 가이드를 이용해 보세요:',
   },
 };

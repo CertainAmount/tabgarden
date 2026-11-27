@@ -1,4 +1,5 @@
-import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, baseName, loadImage, canvasToBlob, makeCanvas, freeCanvas, canvasFits, isCutOff, isAnimated, withFile, progress, mimeOf, UserError } from '../common.js';
+import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, baseName, loadImage, canvasToBlob, makeCanvas, freeCanvas, canvasFits, isCutOff, isAnimated, withFile, progress, mimeOf, UserError } from '../common.js';
+preloadZip(); // the ZIP writer, fetched when idle after load and used only for "Download all"
 
 const opts = document.getElementById('options');
 const mode = el('select', { id: 'mode' }, el('option', { value: 'px' }, 'px'), el('option', { value: 'pct' }, T.percent));

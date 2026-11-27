@@ -1,5 +1,6 @@
-import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, baseName, withFile, progress, UserError } from '../common.js';
+import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, baseName, withFile, progress, UserError } from '../common.js';
 import { PDFDocument } from '../../vendor/pdf-lib.esm.min.js';
+preloadZip(); // the ZIP writer, fetched when idle after load and used only for "Download all"
 
 const opts = document.getElementById('options');
 const ranges = el('input', { id: 'ranges', type: 'text', placeholder: '1-3, 5' });
