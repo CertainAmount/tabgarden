@@ -363,6 +363,9 @@ function cacheRules() {
 // 2026-11-28), so the site keeps them if the platform default changes. Permissions-Policy only turns off
 // device features no tool uses; it names nothing ads might need. The pages.dev copies (production and every
 // preview version) get noindex so search engines index tabgarden.com only (the two rules are Cloudflare's example).
+// `! Link` drops the Link header Pages generates from <link rel=modulepreload> (Early Hints): it made the browser
+// start loading modules before the inline import map, so Chromium rejected the map ("An import map is added after
+// module script load was triggered", measured on the live site 2026-11-28).
 write('_headers', `/*
   Strict-Transport-Security: max-age=31536000
   X-Content-Type-Options: nosniff
@@ -371,6 +374,7 @@ write('_headers', `/*
   Content-Security-Policy: frame-ancestors 'none'
   X-Frame-Options: DENY
   Cross-Origin-Opener-Policy: same-origin
+  ! Link
 
 /.well-known/security.txt
   Content-Type: text/plain; charset=utf-8
