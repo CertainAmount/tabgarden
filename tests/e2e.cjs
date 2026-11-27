@@ -518,7 +518,7 @@ async function fixtures(browser) {
         assert.ok(h.indexOf('type="importmap"') < h.indexOf('rel="modulepreload"') && h.indexOf('rel="modulepreload"') < h.indexOf('type="module"'), id + ': import map before preloads and module');
         assert.ok(Object.entries(JSON.parse(im).imports).every(([k, v]) => (man.files[k] || man.dirs[k]).url === v), id + ': import map matches the manifest');
         const pre = [...h.matchAll(/rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]);
-        assert.ok(pre.includes(man.files['/assets/common.js'].url) && pre.includes(man.files['/vendor/pdf-lib.esm.min.js'].url) === ['merge-pdf', 'split-pdf', 'images-to-pdf'].includes(id) && !pre.some((u) => /fflate|pdfjs/.test(u)), `${id}: modulepreload ${pre}`);
+        assert.ok(pre.includes(man.files['/assets/common.js'].url) && !pre.some((u) => u.startsWith('/vendor/')) /* libraries are not preloaded (live Lighthouse, build.mjs) */, `${id}: modulepreload ${pre}`);
       }
       results.push(`hashed assets: ${Object.keys(man.files).length} files + ${Object.keys(man.dirs).length} folders, hashed copies = src bytes (${n} src files), immutable vs no-cache, pages use hashed names, import map in CSP by hash`);
     }

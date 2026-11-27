@@ -58,8 +58,10 @@ const IMPORT_MAP = JSON.stringify({ imports: Object.fromEntries([
   ...Object.entries(ASSET_DIR).map(([p, a]) => [p, a.url])]) });
 const IMPORT_MAP_CSP = `'sha256-${crypto.createHash('sha256').update(IMPORT_MAP).digest('base64')}'`; // the inline map is allowed by its hash only
 // static imports of a module, followed through src/ (vendored files import nothing): each becomes a modulepreload,
-// so the browser fetches common.js and pdf-lib together with the tool script instead of one after the other.
-// The preloads come after the style sheet, and libraries get fetchpriority=low, so the style sheet is asked for
+// so the browser fetches common.js together with the tool script instead of one after the other.
+// Libraries (pdf-lib, 185 KB) are not preloaded: on the live site that preload took bandwidth from the first
+// paint and Lighthouse mobile performance fell to 91-92 (2026-11-28, live-lighthouse/round4b). Our own modules are
+// preloaded after the style sheet, so the style sheet is asked for
 // first. Measured locally with slow 4G (improve/data/round4-speed): merge-pdf load 1.77 s -> 1.51 s in Chromium;
 // Lighthouse's simulation still counts the 185 KB pdf-lib before the first paint (merge-pdf 98 -> 97).
 function staticDeps(p, seen = new Set()) {
@@ -204,7 +206,7 @@ ${seoHead}
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#166534">
-<link rel="stylesheet" href="${hashedUrl('/assets/style.css')}">${script ? `\n<script type="importmap">${IMPORT_MAP}</script>${[...staticDeps(script)].map((d) => `\n<link rel="modulepreload" href="${hashedUrl(d)}"${d.startsWith('/vendor/') ? ' fetchpriority="low"' : ''}>`).join('')}` : ''}
+<link rel="stylesheet" href="${hashedUrl('/assets/style.css')}">${script ? `\n<script type="importmap">${IMPORT_MAP}</script>${[...staticDeps(script)].filter((d) => !d.startsWith('/vendor/')).map((d) => `\n<link rel="modulepreload" href="${hashedUrl(d)}">`).join('')}` : ''}
 ${adHead}
 </head>
 <body>
