@@ -15,7 +15,11 @@ const TEST_LANGS = (process.env.TEST_LANGS || '').split(',').filter(Boolean);
 const LANGS = TEST_LANGS.length ? TEST_LANGS : PUBLIC_LANGS;
 const SITE_URL = (process.env.SITE_URL || 'http://localhost:8080').replace(/\/$/, '');
 const SITE_NAME = process.env.SITE_NAME || UI.en.siteName;
-const ADSENSE = process.env.ADSENSE_CLIENT || ''; // ca-pub-…, set by the operator after approval request
+const ADSENSE = process.env.ADSENSE_CLIENT || ''; // ca-pub-…, ad mode (script + no CSP): only when ads are switched on
+// adsense.json (committed): the publisher id for ownership verification during review. mode "verify" writes ads.txt
+// and the google-adsense-account meta tag only; no ad script loads and the CSP stays.
+const ADSENSE_CFG = (() => { try { return JSON.parse(fs.readFileSync(new URL('./adsense.json', import.meta.url), 'utf8')); } catch { return {}; } })();
+const AD_PUB = ADSENSE ? ADSENSE.replace(/^ca-/, '') : (/^pub-\d{16}$/.test(ADSENSE_CFG.publisher || '') ? ADSENSE_CFG.publisher : '');
 const CONTACT = process.env.CONTACT_EMAIL || '';
 if (RELEASE && (!process.env.SITE_URL || !CONTACT)) { console.error('release build needs SITE_URL and CONTACT_EMAIL'); process.exit(1); }
 
@@ -237,6 +241,7 @@ function page({ lang, slug = '', title, description, body, script, type = 'websi
   const ads = ADSENSE && !AD_FREE.has(slug);
   const t = UI[lang];
   const adHead = ads ? `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${esc(ADSENSE)}" crossorigin="anonymous"></script>\n<meta name="google-adsense-account" content="${esc(ADSENSE)}">` : '';
+  const verifyHead = !ADSENSE && AD_PUB ? `<meta name="google-adsense-account" content="ca-${esc(AD_PUB)}">` : '';
   // CSP stays a <meta> tag, not a _headers header: the same policy then applies on the live host, on
   // *.pages.dev previews and on the local test server (tests/serve.cjs), and e2e checks it on every run.
   // A header copy would add frame-ancestors only, which <meta> cannot carry; not needed while nothing frames us.
@@ -283,7 +288,7 @@ ${seoHead}
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#166534">
 <link rel="stylesheet" href="${hashedUrl('/assets/style.css')}">${script ? `\n<script type="importmap">${IMPORT_MAP}</script>${[...staticDeps(script)].filter((d) => !d.startsWith('/vendor/')).map((d) => `\n<link rel="modulepreload" href="${hashedUrl(d)}">`).join('')}` : ''}
-${adHead}
+${adHead}${verifyHead}
 </head>
 <body>
 <a class="skip" href="#main">${esc(t.skip)}</a>
@@ -552,7 +557,7 @@ function loadGuideSlugs() { return [...new Set(LANGS.flatMap((l) => Object.keys(
   write('.well-known/security.txt', `Contact: ${CONTACT ? 'mailto:' + CONTACT : url('en', 'contact')}\nExpires: ${exp.toISOString().replace(/\.\d{3}Z$/, 'Z')}\nPreferred-Languages: en\nCanonical: ${SITE_URL}/.well-known/security.txt\n`);
 }
 write('robots.txt', `User-agent: *\nAllow: /\nSitemap: ${SITE_URL}/sitemap.xml\n`);
-if (ADSENSE) write('ads.txt', `google.com, ${ADSENSE.replace(/^ca-/, '')}, DIRECT, f08c47fec0942fa0\n`);
+if (AD_PUB) write('ads.txt', `google.com, ${AD_PUB}, DIRECT, f08c47fec0942fa0\n`);
 
 // assets and vendored libraries (licenses copied alongside)
 for (const a of [...Object.entries(ASSETS), ...Object.entries(ASSET_DIR)]) { copy(a[1].file, a[0].slice(1)); copy(a[1].file, a[1].url.slice(1)); }

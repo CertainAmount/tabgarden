@@ -175,9 +175,21 @@ PDFDocument.prototype.copyPages = function (...a) {
   if (!/\/pdf-pages(\.[0-9a-f]+)?\.js/.test(st)) (globalThis.__cpOutside ||= []).push(st.split('\n').slice(1, 4).join(' | '));
   return orig.apply(this, a);
 };`;
+  // Tools that copy pages: a run of these must show at least one watched call, otherwise the watch itself is idle
+  // (wrapper not served, a hashed name the route does not match) and "0 calls outside" would mean nothing.
+  const COPIES_PAGES = /^(merge|split|organize)-pdf$/;
+  const watchCopyPages = (ctx) => ctx.route(/\/vendor\/pdf-lib\.esm\.min(\.[0-9a-f]+)?\.js$/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: PDF_LIB_WRAP(new URL(r.request().url()).pathname + '?real') }));
+  const copyPagesRuns = {};
+  const copyPagesSeen = async (pg, id, what = id) => {
+    const cp = await pg.evaluate(() => ({ calls: globalThis.__cpCalls || 0, outside: globalThis.__cpOutside || [] }));
+    assert.deepEqual(cp.outside, [], `${what}: copyPages called outside src/pdf-pages.js`);
+    if (COPIES_PAGES.test(id)) assert.ok(cp.calls > 0, `${what}: the copyPages watch saw no call (wrapper not loaded?)`);
+    copyPagesWatched += cp.calls; copyPagesRuns[id] = (copyPagesRuns[id] || 0) + 1;
+    return cp.calls;
+  };
   async function tool(lang, id, files, setup, check) {
     const ctx = await browser.newContext({ acceptDownloads: true });
-    await ctx.route(/\/vendor\/pdf-lib\.esm\.min(\.[0-9a-f]+)?\.js$/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: PDF_LIB_WRAP(new URL(r.request().url()).pathname + '?real') }));
+    await watchCopyPages(ctx);
     const pg = await ctx.newPage();
     pg.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', ''].includes(u.hostname) && !r.url().startsWith('blob:') && !r.url().startsWith('data:')) external.push(r.url()); });
     pg.on('pageerror', (e) => errors.push(`${id}: ${e}`));
@@ -196,10 +208,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       blobs.push({ name: l.name, buf: Buffer.from(b64, 'base64') });
     }
     await check(blobs, status);
-    const cp = await pg.evaluate(() => ({ calls: globalThis.__cpCalls || 0, outside: globalThis.__cpOutside || [] }));
-    assert.deepEqual(cp.outside, [], `${id}: copyPages called outside src/pdf-pages.js`);
-    if (/^(merge|split)-pdf$/.test(id)) assert.ok(cp.calls > 0, `${id}: the copyPages watch saw no call (wrapper not loaded?)`);
-    copyPagesWatched += cp.calls;
+    await copyPagesSeen(pg, id);
     results.push(`${lang}/${id}: ok (${links.map((l) => l.name).join(', ')})${status.includes('notes') ? ' with note' : ''}`);
     await ctx.close();
   }
@@ -438,6 +447,15 @@ PDFDocument.prototype.copyPages = function (...a) {
     const adMap = fs.readFileSync(path.join(tmp, 'ads/en/sitemap/index.html'), 'utf8');
     assert.ok(!/adsbygoogle|google-adsense-account|googlesyndication/.test(adMap) && /http-equiv="Content-Security-Policy"/.test(adMap), 'ad mode: the site map page has no ad script and keeps its CSP');
     assert.equal(fs.readFileSync(path.join(tmp, 'ads/ads.txt'), 'utf8'), 'google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0\n');
+    { // review (verify) mode from adsense.json: ads.txt + account meta for ownership, no ad script, CSP kept
+      const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'adsense.json'), 'utf8'));
+      assert.equal(fs.readFileSync(path.join(DIST, 'ads.txt'), 'utf8'), `google.com, ${cfg.publisher}, DIRECT, f08c47fec0942fa0\n`, 'verify mode: ads.txt');
+      for (const f of ['index.html', 'en/merge-pdf/index.html', 'en/sitemap/index.html']) {
+        const h = fs.readFileSync(path.join(DIST, f), 'utf8');
+        assert.ok(h.includes(`<meta name="google-adsense-account" content="ca-${cfg.publisher}">`) && !/adsbygoogle|googlesyndication/.test(h) && /http-equiv="Content-Security-Policy"/.test(h), 'verify mode: ' + f);
+      }
+      results.push('adsense verify mode: ads.txt and account meta on every page, no ad script, CSP kept');
+    }
     fs.rmSync(tmp, { recursive: true, force: true });
     results.push('site checks: 404, redirects, icons, manifest, metadata, JSON-LD ok (' + locs.length + ' sitemap pages); _headers (HSTS, nosniff, referrer, permissions, pages.dev noindex); measured block, tool lines, method page; release build email_off and privacy sections; ad mode without manual slots, site map page without ads');
   }
@@ -1069,7 +1087,9 @@ PDFDocument.prototype.copyPages = function (...a) {
   async function orgChecks() {
     const AXE_SRC = fs.readFileSync(AXE, 'utf8');
     const read = async (buf) => { const d = await PDFDocument.load(buf); return { title: d.getTitle(), w: d.getPages().map((p) => Math.round(p.getWidth())), rot: d.getPages().map((p) => p.getRotation().angle) }; };
+    const watched = new WeakSet(); // each context of these checks serves the watching pdf-lib wrapper too
     const open = async (ctx, file, opts = {}) => {
+      if (!watched.has(ctx)) { watched.add(ctx); await watchCopyPages(ctx); }
       const pg = await ctx.newPage();
       pg.on('pageerror', (e) => errors.push(`organize: ${e}`));
       if (!opts.offlineOk) pg.on('console', (m) => { if (m.type() === 'error') errors.push(`organize: ${m.text()}`); }); // offline: the browser logs the refused font fetch itself
@@ -1082,6 +1102,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const st = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent);
       assert.ok(/\bok\b/.test(st), 'organize save: ' + st);
       const [name, b64] = await pg.$eval('#output a.dl', async (a) => { const u = new Uint8Array(await (await fetch(a.href)).arrayBuffer()); let s = ''; for (const v of u) s += String.fromCharCode(v); return [a.getAttribute('download'), btoa(s)]; });
+      await copyPagesSeen(pg, 'organize-pdf', 'organize save');
       return { name, ...(await read(Buffer.from(b64, 'base64'))) };
     };
     const labels = (pg) => pg.$$eval('.pg-thumb', (l) => l.map((e) => e.getAttribute('aria-label')));
@@ -1303,6 +1324,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         const b64 = await pg.$eval('#output a.dl', async (x) => { const u = new Uint8Array(await (await fetch(x.href)).arrayBuffer()); let s = ''; for (const v of u) s += String.fromCharCode(v); return btoa(s); });
         const r = await check(Buffer.from(b64, 'base64'));
         assert.deepEqual([r.objs, r.shown, r.txt], [3, 3, '1,2,4'], `organize refs-${k}: page objects, pages shown, text in the file`);
+        await copyPagesSeen(pg, 'organize-pdf', `organize refs-${k}`);
         if (k === 'named') assert.deepEqual(named(r.d), [1, 2], 'named links resolved: page 2 -> position 2, page 4 -> position 3; the one to page 3 removed');
         await pg.close(); rows.push(k);
       }
@@ -1338,6 +1360,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     await tool('en', 'images-to-pdf', ['a.jpg', 'b.png'], (pg) => pg.selectOption('#pagesize', 'a4'), async (b) => { const d = await PDFDocument.load(b[0].buf); assert.equal(d.getPageCount(), 2); assert.equal(Math.round(d.getPage(0).getWidth()), 595); });
     await tool('en', 'images-to-pdf', ['rot6.jpg'], null, async (b) => { const d = await PDFDocument.load(b[0].buf); const pg = d.getPage(0); assert.deepEqual([Math.round(pg.getWidth()), Math.round(pg.getHeight())], [600, 800], 'EXIF orientation 6 should become portrait'); });
     await tool('en', 'merge-pdf', ['three.pdf', 'two.pdf'], null, async (b) => assert.equal(await pdfPages(b[0].buf), 5));
+    await tool('en', 'organize-pdf', ['three.pdf'], null, async (b) => assert.equal(await pdfPages(b[0].buf), 3)); // also a watched copyPages run
     await tool('en', 'split-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', '1, 3'), async (b) => assert.equal(await pdfPages(b[0].buf), 2));
     await tool('en', 'split-pdf', ['three.pdf'], (pg) => pg.check('#each'), async (b) => { const pdfs = b.filter((x) => x.name.endsWith('.pdf')); assert.equal(pdfs.length, 3); assert.ok(b.some((x) => x.name.endsWith('.zip'))); for (const p of pdfs) assert.equal(await pdfPages(p.buf), 1); });
     await tool('en', 'pdf-to-images', ['two.pdf'], null, async (b) => { const pngs = b.filter((x) => x.name.endsWith('.png')); assert.equal(pngs.length, 2); assert.deepEqual(pngSize(pngs[0].buf), [800, 1000]); assert.ok(b.some((x) => x.name.endsWith('.zip'))); });
@@ -1434,7 +1457,8 @@ PDFDocument.prototype.copyPages = function (...a) {
     assert.deepEqual(external, [], 'external requests: ' + external.join(', '));
     assert.deepEqual(errors, [], 'page errors: ' + errors.join(' | '));
     console.log(results.join('\n'));
-    console.log(`copyPages at run time: ${copyPagesWatched} calls in tool runs, all from src/pdf-pages.js`);
+    for (const id of ['merge-pdf', 'split-pdf', 'organize-pdf']) assert.ok(copyPagesRuns[id] > 0, `copyPages watch: no checked run of ${id}`);
+    console.log(`copyPages at run time: ${copyPagesWatched} calls in checked runs (${Object.entries(copyPagesRuns).map(([k, v]) => `${k} ${v}`).join(', ')}), each merge/split/organize run with at least one, all from src/pdf-pages.js`);
     console.log('external requests: 0 · page errors: 0');
     console.log('E2E OK');
   } catch (e) {
