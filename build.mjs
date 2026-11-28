@@ -35,7 +35,7 @@ const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 const HASH_LEN = 10;
 const pkgVer = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', name, 'package.json'), 'utf8')).version;
 const ASSET_FILES = [ // [file in this folder, published plain path, how the manifest names the source]
-  ['src/common.js', '/assets/common.js'], ['src/style.css', '/assets/style.css'],
+  ['src/common.js', '/assets/common.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/style.css', '/assets/style.css'],
   ...fs.readdirSync(path.join(ROOT, 'src/tools')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/tools/${f}`, `/assets/tools/${f}`]),
   ['node_modules/pdf-lib/dist/pdf-lib.esm.min.js', '/vendor/pdf-lib.esm.min.js', `npm pdf-lib@${pkgVer('pdf-lib')} dist/pdf-lib.esm.min.js`],
   ['node_modules/pdfjs-dist/build/pdf.min.mjs', '/vendor/pdfjs/pdf.min.mjs', `npm pdfjs-dist@${pkgVer('pdfjs-dist')} build/pdf.min.mjs`],
@@ -135,9 +135,11 @@ function readContent(lang, name) {
 const homePath = (lang) => (lang === 'en' ? '/' : `/${lang}/`);
 const relPath = (lang, slug = '') => (slug ? `/${lang}/${slug}/` : homePath(lang));
 const url = (lang, slug = '') => SITE_URL + relPath(lang, slug);
+// One list of language versions for a page, used both in the page's <head> and in sitemap.xml, so the two can
+// never disagree (Google: each version lists itself and every other version; x-default is the English page).
+const altList = (slug) => [...LANGS.map((l) => [l, url(l, slug)]), ['x-default', url('en', slug)]];
 function alternates(slug) {
-  return LANGS.map((l) => `<link rel="alternate" hreflang="${l}" href="${url(l, slug)}">`).join('\n') +
-    `\n<link rel="alternate" hreflang="x-default" href="${url('en', slug)}">`;
+  return altList(slug).map(([l, u]) => `<link rel="alternate" hreflang="${l}" href="${u}">`).join('\n');
 }
 const OG_IMAGE = `${SITE_URL}/assets/og.png`;
 const SOURCE_URL = 'https://github.com/CertainAmount/tabgarden'; // public copy of src/, build.mjs, tools.mjs, tests/ (publish-engine.sh)
@@ -148,6 +150,30 @@ const breadcrumbs = (items) => ({ '@type': 'BreadcrumbList', itemListElement: it
 
 // dates for guides: first and last commit touching the file; a file with uncommitted changes counts as changed today
 const TODAY = new Date().toISOString().slice(0, 10);
+// Sitemap <lastmod> uses the same git dates as the pages (a guide's visible date and its JSON-LD dateModified).
+// A release build refuses dates it cannot vouch for: no git history, a shallow clone, or a source file with
+// uncommitted changes (whose date would only be the build day). The test suite builds releases from a working tree
+// into a temporary folder: SITEMAP_ALLOW_UNCOMMITTED=1 is honoured only when OUT_DIR is not dist/, the folder that
+// gets deployed, so a deployable release can never carry such dates.
+const ALLOW_DIRTY = process.env.SITEMAP_ALLOW_UNCOMMITTED === '1' && path.resolve(OUT) !== path.join(ROOT, 'dist');
+const dateProblems = [];
+function checkedDates(files) {
+  let published = null, modified = null;
+  for (const f of files) {
+    const rel = path.relative(ROOT, f);
+    let log = [], dirty = '';
+    try {
+      log = execFileSync('git', ['log', '--follow', '--format=%cs', '--', rel], { cwd: ROOT, encoding: 'utf8' }).trim().split('\n').filter(Boolean);
+      dirty = execFileSync('git', ['status', '--porcelain', '--', rel], { cwd: ROOT, encoding: 'utf8' }).trim();
+    } catch { dateProblems.push(`${rel}: git not available`); }
+    if (!log.length) dateProblems.push(`${rel}: no git history`);
+    else if (dirty) dateProblems.push(`${rel}: uncommitted changes`);
+    const d = gitDates(f);
+    if (!published || d.published < published) published = d.published;
+    if (!modified || d.modified > modified) modified = d.modified;
+  }
+  return { published, modified };
+}
 function gitDates(file) {
   try {
     const rel = path.relative(ROOT, file);
@@ -226,8 +252,11 @@ ${script ? `<script type="module" src="${hashedUrl(script)}"></script>` : ''}
 const emailOff = (html) => html.replace(/<a href="mailto:[^"]+">[^<]*<\/a>/g, (m) => `<!--email_off-->${m}<!--/email_off-->`);
 
 const sitemap = [];
-function addUrl(slug) {
-  for (const l of LANGS) sitemap.push(`<url><loc>${url(l, slug)}</loc>${LANGS.map((x) => `<xhtml:link rel="alternate" hreflang="${x}" href="${url(x, slug)}"/>`).join('')}</url>`);
+// lastmod: the date of the last commit to the files the page is made from (omitted where no such date is
+// meaningful: the home page and the guide list). Same value as a guide's visible date and dateModified.
+function addUrl(slug, lastmod) {
+  if (lastmod && (!/^\d{4}-\d\d-\d\d$/.test(lastmod) || lastmod > new Date(Date.now() + 864e5).toISOString().slice(0, 10))) { /* a day of slack: commit dates are in the committer's time zone */ console.error(`sitemap: bad lastmod ${lastmod} for /${slug}`); process.exit(1); }
+  for (const l of LANGS) sitemap.push(`<url><loc>${url(l, slug)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}${altList(slug).map(([x, u]) => `<xhtml:link rel="alternate" hreflang="${x}" href="${u}"/>`).join('')}</url>`);
 }
 
 // Raw data behind the guides: research/<slug>/ holds the CSV files, the measuring scripts and SOURCES.md
@@ -261,13 +290,16 @@ function loadGuides(lang) {
     const title = first.replace(/^#\s*/, '').trim();
     const description = ((second || '').match(/^description:\s*(.*)$/) || [, ''])[1].trim();
     if (!title || !description) { console.error('guide needs "# Title" and "description:" lines: ' + f); process.exit(1); }
-    return { slug, title, description, text: rest.join('\n'), ...gitDates(path.join(dir, f)) };
+    return { slug, title, description, text: rest.join('\n'), ...checkedDates([path.join(dir, f)]) };
   });
 }
 // only the strings the browser code reads (src/common.js, src/tools/*.js) go into each tool page
 const JS_KEYS = ['a4', 'letter', 'orientation', 'portrait', 'landscape', 'orientAuto', 'margin', 'marginNone', 'marginNarrow', 'marginWide', 'noEnlarge', 'warnNotEnlarged', 'warnAnimated', 'needFiles', 'needFile', 'needTwo', 'errWidth', 'errPercent', 'errRange', 'errRangeOut', 'errFirstPage', 'errFirstPageLow', 'errEngine', 'startDisabled', 'warnFontData', 'after', 'before', 'choose', 'chooseOne', 'done', 'download', 'downloadAll', 'eachPage', 'error', 'fit', 'format', 'height', 'keepRatio', 'moveDown', 'moveUp', 'pageSize', 'pages', 'percent', 'quality', 'remove', 'scale', 'selected', 'unit', 'width', 'working',
-  'doneNotes', 'moreNotes', 'details', 'skippedPdf', 'skippedImage', 'warnTruncated', 'warnKeptOriginal', 'warnKeptFormat', 'errEmpty', 'errEncrypted', 'errPassword', 'errBadPdf', 'errBadImage', 'errMemory', 'errUnknownFile', 'errUnknown', 'errCanvas', 'hintCanvasImage', 'errCanvasTarget', 'errPageTooBig', 'tryDpi', 'noDpiFits', 'errTooMuch', 'errStopped', 'zipTooBig', 'zipNotLoaded', 'pagesHint', 'autoSaved', 'errNoPages', 'autoSavedZip', 'zipFailed', 'errNoPagesInPdf', 'errMemoryAll'];
-const jsStrings = (t) => Object.fromEntries(JS_KEYS.map((k) => [k, t[k]]));
+  'doneNotes', 'moreNotes', 'details', 'skippedPdf', 'skippedImage', 'warnTruncated', 'warnKeptOriginal', 'warnKeptFormat', 'errEmpty', 'errEncrypted', 'errPassword', 'errBadPdf', 'errBadImage', 'errMemory', 'errUnknownFile', 'errUnknown', 'errCanvas', 'hintCanvasImage', 'errCanvasTarget', 'errPageTooBig', 'tryDpi', 'noDpiFits', 'errTooMuch', 'errStopped', 'zipTooBig', 'zipNotLoaded', 'pagesHint', 'autoSaved', 'errNoPages', 'autoSavedZip', 'zipFailed', 'errNoPagesInPdf', 'errMemoryAll',
+  'pageTools', 'pagesLabel', 'rotateLeft', 'rotateRight', 'moveEarlier', 'moveLater', 'removePage', 'keepPage', 'pagesHelp', 'pageName', 'pageMoved', 'pageRotated', 'pageRemoved', 'removedShort', 'rotatePageN', 'removePageN', 'keepPageN',
+  'saidRotated', 'saidMoved', 'saidRemoved', 'saidKept', 'pagesLoading', 'pagesReady', 'pagesReadyOne', 'previewFonts', 'pagesBig', 'errAllRemoved', 'errPreviewEngine'];
+// a tool can name its main button differently (Organize PDF Pages: Save PDF); the hint that names it goes along
+const jsStrings = (t, tool, lang) => ({ ...Object.fromEntries(JS_KEYS.map((k) => [k, t[k]])), ...(tool.startDisabled?.[lang] ? { startDisabled: tool.startDisabled[lang] } : {}) });
 const guideCards = (lang, list) => list.map((g) => `<li class="card"><a href="/${lang}/guides/${g.slug}/"><strong>${esc(g.title)}</strong><span>${esc(g.description)}</span></a></li>`).join('');
 
 for (const lang of LANGS) {
@@ -277,7 +309,8 @@ for (const lang of LANGS) {
   const homeCrumb = [t.home, url(lang)];
   // tool pages
   for (const tool of TOOLS) {
-    const article = readContent(lang, tool.id);
+    // a tool article links its own measurement files with {{RESEARCH:slug}} (guides use {{RESEARCH}})
+    const article = readContent(lang, tool.id)?.replace(/\{\{RESEARCH:([a-z0-9-]+)\}\}/g, (m, slug) => researchLinks(slug));
     const others = TOOLS.filter((x) => x.id !== tool.id);
     const related = [...others.filter((x) => x.group === tool.group), ...others.filter((x) => x.group !== tool.group)].slice(0, Math.max(3, others.filter((x) => x.group === tool.group).length)).map((x) => `<li><a href="/${lang}/${x.id}/">${esc(x.name[lang])}</a> — ${esc(x.short[lang])}</li>`).join('');
     const tg = (tool.guides || []).map((s) => { if (guides.length && !guideBySlug[s]) { console.error(`tools.mjs: ${tool.id} links missing guide ${s}`); process.exit(1); } return guideBySlug[s]; }).filter(Boolean);
@@ -290,21 +323,24 @@ for (const lang of LANGS) {
   <div id="drop" class="drop"><label class="btn picker primary">${esc(tool.multiple ? t.choose : t.chooseOne)}<input id="file" class="vh" type="file" accept="${tool.accept}" ${tool.multiple ? 'multiple' : ''}></label> <span>${esc(tool.multiple ? t.drop : t.dropOne)}</span></div>
   <ul id="filelist" class="filelist"></ul>
   <div id="options" class="options"></div>
-  <button id="run" class="btn primary" type="button" aria-disabled="true" aria-describedby="run-hint">${esc(t.run)}</button>
-  <p id="run-hint" class="hint">${esc(t.startDisabled)}</p>
+  <button id="run" class="btn primary" type="button" aria-disabled="true" aria-describedby="run-hint">${esc(tool.run?.[lang] || t.run)}</button>
+  <p id="run-hint" class="hint">${esc(tool.startDisabled?.[lang] || t.startDisabled)}</p>
   <p id="status" class="status" role="status" tabindex="-1"></p>
   <div id="progress" class="progress" aria-hidden="true" hidden><progress max="1" value="0"></progress> <span></span></div>
   <div id="output" class="output"></div>
   <noscript>${esc(t.noJs)}</noscript>
 </section>
-${t.toolMeasured ? `<p class="measured">${esc(t.toolMeasured)}${tool.id === 'pdf-to-images' && t.toolMeasuredFonts ? ' ' + esc(t.toolMeasuredFonts) : ''} <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure)}</a></p>` : ''}
+${t.toolMeasured ? `<p class="measured">${esc(tool.measured ? t[tool.measured] : t.toolMeasured)}${tool.id === 'pdf-to-images' && t.toolMeasuredFonts ? ' ' + esc(t.toolMeasuredFonts) : ''} <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure)}</a></p>` : ''}
 <article class="article">${article ? md(article) : ''}</article>
 ${relatedGuides}
 <aside class="related" aria-labelledby="related-tools"><h2 id="related-tools">${esc(t.related)}</h2><ul>${related}</ul></aside>
-<script id="ui-strings" type="application/json">${JSON.stringify(jsStrings(t)).replace(/</g, '\\u003c')}</script>`;
+<script id="ui-strings" type="application/json">${JSON.stringify(jsStrings(t, tool, lang)).replace(/</g, '\\u003c')}</script>`;
     write(`${lang}/${tool.id}/index.html`, page({ lang, slug: tool.id, title: tool.title?.[lang] || `${tool.name[lang]} — ${SITE_NAME}`, description: tool.description?.[lang] || tool.short[lang], body, script: `/assets/tools/${tool.id}.js`,
       jsonld: [breadcrumbs([homeCrumb, [tool.name[lang], url(lang, tool.id)]])] }));
-    if (lang === LANGS[0]) addUrl(tool.id);
+    // a tool page's lastmod: its article and its script. tools.mjs is left out on purpose: it is one file for all
+    // tools and the shared interface text, and git dates whole files, so any edit there (a new tool, a button label)
+    // would move every tool page's date although its own content did not change ("last significant modification").
+    if (lang === LANGS[0]) addUrl(tool.id, checkedDates([path.join(ROOT, 'content', lang, tool.id + '.md'), path.join(ROOT, 'src/tools', tool.id + '.js')]).modified);
   }
   // home (English: the domain root)
   const cards = TOOLS.map((x) => `<li class="card"><a href="/${lang}/${x.id}/"><strong>${esc(x.name[lang])}</strong><span>${esc(x.short[lang])}</span></a></li>`).join('');
@@ -328,13 +364,22 @@ ${relatedGuides}
         { '@type': 'Article', headline: g.title, description: g.description, datePublished: g.published, dateModified: g.modified, inLanguage: lang, image: OG_IMAGE, author: ORG, publisher: ORG, mainEntityOfPage: gUrl },
         breadcrumbs([homeCrumb, [t.guides, url(lang, 'guides')], [g.title, gUrl]]),
       ] }));
-    if (lang === LANGS[0]) addUrl(`guides/${g.slug}`);
+    if (lang === LANGS[0]) addUrl(`guides/${g.slug}`, g.modified);
   }
   write(`${lang}/guides/index.html`, page({ lang, slug: 'guides', title: `${t.guides} — ${SITE_NAME}`, description: t.guidesIntro, body: `<h1>${esc(t.guides)}</h1><p class="lead">${esc(t.guidesIntro)}</p><ul class="cards">${guideCards(lang, guides)}</ul>`,
     jsonld: [breadcrumbs([homeCrumb, [t.guides, url(lang, 'guides')]])] }));
 }
 addUrl('guides');
-addUrl(''); addUrl('about'); addUrl('privacy'); addUrl('contact'); addUrl('terms'); addUrl('how-we-measure');
+addUrl('');
+for (const slug of ['about', 'privacy', 'contact', 'terms', 'how-we-measure']) addUrl(slug, checkedDates([path.join(ROOT, 'content', LANGS[0], `_${slug}.md`)]).modified);
+let shallow = false;
+try { shallow = execFileSync('git', ['rev-parse', '--is-shallow-repository'], { cwd: ROOT, encoding: 'utf8' }).trim() === 'true'; } catch { /* reported per file */ }
+if (shallow) dateProblems.push('shallow git clone: commit dates may be missing');
+if (dateProblems.length) {
+  const msg = 'sitemap lastmod cannot be trusted:\n  ' + [...new Set(dateProblems)].join('\n  ');
+  if (RELEASE && !ALLOW_DIRTY) { console.error(msg + '\n(commit the sources first)'); process.exit(1); }
+  console.warn('note: ' + msg.split('\n')[0] + ` (${new Set(dateProblems).size} files; uncommitted files are dated today)`);
+}
 
 // real 404 (Cloudflare Pages serves a top-level 404.html with status 404 instead of falling back to index.html)
 {

@@ -6,7 +6,7 @@ const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const FIX = path.join(ROOT, 'fixtures');
 const ADS = !!require('fs').existsSync(path.join(ROOT, 'dist', 'ads.txt'));
-const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'compress-image', 'resize-image'];
+const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-image', 'resize-image'];
 const { serve } = require('./serve.cjs'); // Pages-like: _redirects, 404.html, directory index
 const AXE = process.env.AXE_JS || '/home/user/.cache/venture-tools/node_modules/axe-core/axe.min.js';
 
@@ -90,6 +90,49 @@ async function fixtures(browser) {
   fs.writeFileSync(path.join(FIX, 'corrupt.pdf'), Buffer.from('%PDF-1.4 garbage not a real pdf\n', 'latin1'));
   { const t = fs.readFileSync(path.join(FIX, 'three.pdf')); fs.writeFileSync(path.join(FIX, 'half.pdf'), t.subarray(0, t.length >> 1)); }
   { const d = await PDFDocument.create(); fs.writeFileSync(path.join(FIX, 'nopages.pdf'), Buffer.from(await d.save({ addDefaultPage: false }))); } // valid file, 0 pages
+  { // Organize PDF Pages: sizes.pdf has 6 pages told apart by width (300, 310, … 350 pt) and a title;
+    // rot.pdf has pages whose own /Rotate is 90, -90, 45 and 450, and a fifth that inherits 180 from the page tree;
+    // many.pdf has 520 small blank pages (previews drawn only near the screen, a note about long files)
+    const { PDFName, PDFNumber } = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
+    const d = await PDFDocument.create(); const f = await d.embedFont(StandardFonts.Helvetica); d.setTitle('Sizes test');
+    for (let i = 0; i < 6; i++) d.addPage([300 + i * 10, 400]).drawText(`Page ${i + 1}`, { x: 30, y: 340, size: 40, font: f });
+    fs.writeFileSync(path.join(FIX, 'sizes.pdf'), Buffer.from(await d.save()));
+    const r = await PDFDocument.create(); r.catalog.Pages().set(PDFName.of('Rotate'), PDFNumber.of(180));
+    for (const [i, v] of [90, -90, 45, 450, null].entries()) { const pg = r.addPage([300 + i * 10, 400]); pg.drawText(`R${i + 1}`, { x: 30, y: 340, size: 40, font: await r.embedFont(StandardFonts.Helvetica) }); if (v !== null) pg.node.set(PDFName.of('Rotate'), PDFNumber.of(v)); }
+    fs.writeFileSync(path.join(FIX, 'rot.pdf'), Buffer.from(await r.save()));
+    { // links.pdf: 4 pages (widths 300..330); page 1 has a /Dest link to page 3 and a /A GoTo link to page 4
+      const L = await PDFDocument.create(); const ps = [0, 1, 2, 3].map((i) => L.addPage([300 + i * 10, 400]));
+      const a1 = L.context.obj({ Type: 'Annot', Subtype: 'Link', Rect: [10, 10, 100, 50], Border: [0, 0, 0], Dest: [ps[2].ref, PDFName.of('Fit')] });
+      const a2 = L.context.obj({ Type: 'Annot', Subtype: 'Link', Rect: [10, 60, 100, 100], Border: [0, 0, 0], A: { S: 'GoTo', D: [ps[3].ref, PDFName.of('Fit')] } });
+      ps[0].node.set(PDFName.of('Annots'), L.context.obj([L.context.register(a1), L.context.register(a2)]));
+      fs.writeFileSync(path.join(FIX, 'links.pdf'), Buffer.from(await L.save()));
+    }
+    { // six ways a page can point at another page (round 6 review): each file has 4 pages whose text is
+      // "Secret page N", and page 3 is the one left out / not extracted. pdf-lib alone copies page 3 as a hidden page.
+      const { PDFString } = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
+      const mkRefs = async (name, fn) => {
+        const d = await PDFDocument.create(); const f = await d.embedFont(StandardFonts.Helvetica);
+        const pg = [0, 1, 2, 3].map((i) => { const p = d.addPage([300 + i * 10, 400]); p.drawText(`Secret page ${i + 1}`, { x: 30, y: 300, size: 24, font: f }); return p; });
+        const ctx = d.context;
+        const annot = (p, o) => { const r = ctx.register(ctx.obj({ Type: 'Annot', Rect: [10, 10, 100, 50], Border: [0, 0, 0], ...o })); const an = p.node.Annots(); if (an) an.push(r); else p.node.set(PDFName.of('Annots'), ctx.obj([r])); return r; };
+        fn(d, pg, ctx, annot);
+        fs.writeFileSync(path.join(FIX, `refs-${name}.pdf`), Buffer.from(await d.save({ useObjectStreams: false })));
+      };
+      await mkRefs('own-p', (d, pg, ctx, annot) => pg.forEach((p) => annot(p, { Subtype: 'Link', P: p.ref, A: { S: 'URI', URI: PDFString.of('https://example.com/') } })));
+      await mkRefs('field', (d, pg, ctx) => { const field = ctx.nextRef(); const w = [0, 2].map((i) => { const r = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', Rect: [10, 10, 120, 30], Parent: field, P: pg[i].ref })); pg[i].node.set(PDFName.of('Annots'), ctx.obj([r])); return r; });
+        ctx.assign(field, ctx.obj({ T: PDFString.of('name'), FT: 'Tx', Kids: w })); d.catalog.set(PDFName.of('AcroForm'), ctx.obj({ Fields: [field] })); });
+      await mkRefs('reply', (d, pg, ctx, annot) => { const note = annot(pg[2], { Subtype: 'Text', Contents: PDFString.of('Note on page 3'), P: pg[2].ref }); annot(pg[0], { Subtype: 'Text', Contents: PDFString.of('Reply'), IRT: note, RT: 'R', P: pg[0].ref }); });
+      await mkRefs('next', (d, pg, ctx, annot) => annot(pg[0], { Subtype: 'Link', A: { S: 'URI', URI: PDFString.of('https://example.com/'), Next: { S: 'GoTo', D: [pg[2].ref, PDFName.of('Fit')] } } }));
+      await mkRefs('beads', (d, pg, ctx) => { const b1 = ctx.nextRef(), b2 = ctx.nextRef(), th = ctx.nextRef();
+        ctx.assign(b1, ctx.obj({ Type: 'Bead', T: th, N: b2, V: b2, P: pg[0].ref, R: [0, 0, 100, 100] })); ctx.assign(b2, ctx.obj({ Type: 'Bead', T: th, N: b1, V: b1, P: pg[2].ref, R: [0, 0, 100, 100] }));
+        ctx.assign(th, ctx.obj({ Type: 'Thread', F: b1 })); pg[0].node.set(PDFName.of('B'), ctx.obj([b1])); pg[2].node.set(PDFName.of('B'), ctx.obj([b2])); d.catalog.set(PDFName.of('Threads'), ctx.obj([th])); });
+      await mkRefs('named', (d, pg, ctx, annot) => { // named destinations, as Word and LaTeX tables of contents write them
+        d.catalog.set(PDFName.of('Names'), ctx.obj({ Dests: ctx.register(ctx.obj({ Names: [PDFString.of('sec2'), ctx.obj([pg[1].ref, PDFName.of('Fit')]), PDFString.of('sec3'), ctx.obj({ D: [pg[2].ref, PDFName.of('Fit')] }), PDFString.of('sec4'), ctx.obj([pg[3].ref, PDFName.of('Fit')])] })) }));
+        annot(pg[0], { Subtype: 'Link', Dest: PDFString.of('sec2') }); annot(pg[0], { Subtype: 'Link', A: { S: 'GoTo', D: PDFString.of('sec3') } }); annot(pg[0], { Subtype: 'Link', A: { S: 'GoTo', D: PDFString.of('sec4') } }); });
+    }
+    const m = await PDFDocument.create(); for (let i = 0; i < 520; i++) m.addPage([200, 260]);
+    fs.writeFileSync(path.join(FIX, 'many.pdf'), Buffer.from(await m.save()));
+  }
   { // uneven.pdf: a tiny blank first page, then two large busy pages, so PDF to Images passes its first-page memory
     // estimate and reaches a (lowered) budget on page 2: the "stopped part way" path
     const { rgb } = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
@@ -187,6 +230,43 @@ async function fixtures(browser) {
         assert.ok((html.match(/href="\/en\/guides\/[^"]+\/"/g) || []).length >= 2, p + ' related guides');
       }
     }
+    { // sitemap: every loc answers 200 itself, is the page's canonical, not noindex, listed once; every public page
+      // is listed (no orphans); hreflang = the page's own alternate links (x-default included); lastmod = git date,
+      // the same as a guide's visible date and dateModified; none on the home page and the guide list
+      const urls = [...sm.matchAll(/<url>([\s\S]*?)<\/url>/g)].map((m) => m[1]);
+      assert.ok(Buffer.byteLength(sm) < 50 * 1024 * 1024 && urls.length <= 50000 && /^<\?xml version="1.0" encoding="UTF-8"\?>/.test(sm), 'sitemap size, count, encoding');
+      assert.equal(new Set(locs).size, locs.length, 'no duplicate loc');
+      assert.ok(locs.includes('/en/organize-pdf/'), 'new tool page in the sitemap');
+      const origin = new URL([...sm.matchAll(/<loc>([^<]+)<\/loc>/g)][0][1]).origin;
+      const today = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+      for (const u of urls) {
+        const loc = u.match(/<loc>([^<]+)<\/loc>/)[1], p = new URL(loc).pathname;
+        assert.equal(new URL(loc).origin, origin, loc + ' same origin');
+        const r = await fetch(base + p, { redirect: 'manual' }); const html = await r.text();
+        assert.equal(r.status, 200, p + ' status'); assert.equal(r.headers.get('x-robots-tag'), null, p + ' X-Robots-Tag');
+        assert.ok(!/<meta name="robots" content="noindex">/.test(html), p + ' noindex');
+        assert.equal(sel(html, /<link rel="canonical" href="([^"]+)"/), loc, p + ' canonical = loc');
+        const smAlt = [...u.matchAll(/hreflang="([^"]+)" href="([^"]+)"/g)].map((m) => m[1] + ' ' + m[2]).sort();
+        const pgAlt = [...html.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)">/g)].map((m) => m[1] + ' ' + m[2]).sort();
+        assert.deepEqual(smAlt, pgAlt, p + ' sitemap hreflang = page alternates');
+        assert.ok(smAlt.includes('en ' + loc) && smAlt.some((x) => x.startsWith('x-default ')), p + ' lists itself and x-default');
+        const lm = (u.match(/<lastmod>([^<]+)<\/lastmod>/) || [])[1];
+        if (p === '/' || p === '/en/guides/') assert.equal(lm, undefined, p + ' no lastmod');
+        else assert.ok(/^\d{4}-\d\d-\d\d$/.test(lm) && lm <= today, p + ' lastmod ' + lm);
+        if (/^\/en\/guides\/[^/]+\/$/.test(p)) {
+          const ldm = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]).dateModified;
+          assert.ok(lm === ldm && html.includes(`<time datetime="${lm}">`), `${p}: lastmod ${lm}, dateModified ${ldm}, visible date`);
+        }
+      }
+      const orphans = [];
+      (function walk(dir, rel) { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { if (e.isDirectory()) walk(path.join(dir, e.name), rel + e.name + '/'); else if (e.name === 'index.html' && !/noindex/.test(fs.readFileSync(path.join(dir, e.name), 'utf8').match(/<meta name="robots"[^>]*>/)?.[0] || '') && !locs.includes('/' + rel) && !(rel === 'en/')) orphans.push('/' + rel); } })(DIST, '');
+      assert.deepEqual(orphans, [], 'public pages missing from the sitemap');
+      // a release build refuses commit dates it cannot vouch for (here: no git repository at all)
+      const { spawnSync } = require('child_process'); const os = require('os');
+      const r = spawnSync('node', [path.join(ROOT, 'build.mjs'), '--release'], { env: { ...process.env, SITE_URL: 'https://tabgarden.com', CONTACT_EMAIL: 'contact@example.com', OUT_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-nogit-')), GIT_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-nogitdir-')), SITEMAP_ALLOW_UNCOMMITTED: '' }, encoding: 'utf8' });
+      assert.ok(r.status !== 0 && /sitemap lastmod cannot be trusted/.test(r.stderr), 'release without git history must fail: ' + r.status + ' ' + r.stderr.slice(0, 200));
+      results.push(`sitemap: ${urls.length} URLs, all 200 / canonical / indexable / unique, no orphan pages, hreflang = page alternates (+x-default), lastmod on ${urls.filter((u) => /<lastmod>/.test(u)).length} (guides match dateModified and the visible date); release without git history refused`);
+    }
     const contact = (await get('/en/contact/')).text;
     if (!/contact address pending/.test(contact)) assert.ok(/href="mailto:/.test(contact), 'contact mailto link');
     // response headers from dist/_headers (tests/serve.cjs applies the path rules; host rules are checked as text)
@@ -203,7 +283,7 @@ async function fixtures(browser) {
     assert.ok(/<section class="measured"[^>]*>[\s\S]*all 6 tools still finished[\s\S]*href="\/en\/how-we-measure\/"/.test(home), 'home measured block');
     for (const id of TOOL_IDS) assert.ok(/<p class="measured">[^<]*0 network requests[^<]*<a href="\/en\/how-we-measure\/">/.test((await get(`/en/${id}/`)).text), id + ' measured line');
     assert.ok(locs.includes('/en/how-we-measure/'), 'method page in sitemap');
-    assert.ok(!/local copy/.test(home) && /on the live site/.test(home) && /Five of our six tool pages/.test(home) && home.includes(MEASURED.toolKb) && home.includes(MEASURED.pdfToImagesKb), 'home: live-site figures, PDF to Images with its own weight');
+    assert.ok(!/local copy/.test(home) && /on the live site/.test(home) && /Five of the six tool pages we measured/.test(home) && /Organize PDF Pages was added after this test/.test(home) && home.includes(MEASURED.toolKb) && home.includes(MEASURED.pdfToImagesKb), 'home: live-site figures, PDF to Images with its own weight');
     assert.ok(/font data/.test((await get('/en/pdf-to-images/')).text.match(/<p class="measured">[^]*?<\/p>/)[0]), 'pdf-to-images line names the font-data exception');
     const hm = (await get('/en/how-we-measure/')).text;
     assert.ok(/before any advertising/.test(hm) && /6 of 6 tools finished/.test(hm) && !/local copy|local test/.test(hm) && /5 to 22/.test(hm) && /97 to 100/.test(hm) && hm.includes(MEASURED.toolKb) && hm.includes(MEASURED.pdfToImagesKb) && hm.includes(MEASURED.when) && !/\{\{M:/.test(hm) && (hm.match(/<table>/g) || []).length === 2 && /<th scope="row">/.test(hm), 'method page content');
@@ -216,7 +296,7 @@ async function fixtures(browser) {
     // release and ad-mode builds, written to a temp dir (dist/ stays the preview build that was tested)
     const { execFileSync } = require('child_process'); const os = require('os');
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-build-'));
-    const env = { ...process.env, SITE_URL: 'https://tabgarden.com', CONTACT_EMAIL: 'contact@example.com', OUT_DIR: path.join(tmp, 'rel') };
+    const env = { ...process.env, SITE_URL: 'https://tabgarden.com', CONTACT_EMAIL: 'contact@example.com', OUT_DIR: path.join(tmp, 'rel'), SITEMAP_ALLOW_UNCOMMITTED: '1' }; // tests run on a working tree; the real release builds a clean commit
     execFileSync('node', [path.join(ROOT, 'build.mjs'), '--release'], { env, stdio: 'pipe' });
     const relContact = fs.readFileSync(path.join(tmp, 'rel/en/contact/index.html'), 'utf8');
     assert.ok(/<!--email_off--><a href="mailto:contact@example\.com">contact@example\.com<\/a><!--\/email_off-->/.test(relContact), 'contact address wrapped in email_off');
@@ -446,7 +526,7 @@ async function fixtures(browser) {
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }); const pg = await ctx.newPage();
       for (const id of TOOL_IDS) {
         await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
-        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'] }[id] || ['a.jpg', 'b.png'];
+        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'] }[id] || ['a.jpg', 'b.png'];
         await pg.setInputFiles('#file', f.map((x) => path.join(FIX, x)));
         if (id === 'split-pdf') await pg.check('#each');
         await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
@@ -462,11 +542,11 @@ async function fixtures(browser) {
         if (f.length > 1 || id === 'pdf-to-images' || id === 'split-pdf') assert.ok(/\.zip$/.test(m.first) || id === 'images-to-pdf' || id === 'merge-pdf', `${id}: first link ${m.first}`);
       }
       await ctx.close();
-      results.push('mobile 360 px: every control and download link >= 48 px on 6 tools, no sideways scroll, first result in view (ZIP first)');
+      results.push(`mobile 360 px: every control and download link >= 48 px on ${TOOL_IDS.length} tools,`+' no sideways scroll, first result in view (ZIP first)');
     }
     { // offline: open the page online, cut the network, then run every tool (all 6 must finish, 0 requests tried)
-      const files = { 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'] };
-      const ok = [];
+      const files = { 'organize-pdf': ['sizes.pdf'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'] };
+      const ok = []; let offlineThumbs = 0;
       for (const id of TOOL_IDS) {
         const ctx = await browser.newContext({ serviceWorkers: 'block' }); const pg = await ctx.newPage();
         pg.on('pageerror', (e) => errors.push(`offline ${id}: ${e}`));
@@ -476,6 +556,11 @@ async function fixtures(browser) {
         await ctx.setOffline(true);
         await ctx.route('**/*', (r) => { if (/^https?:/.test(r.request().url())) tried.push(r.request().url()); r.abort('internetdisconnected'); });
         await pg.setInputFiles('#file', files[id].map((x) => path.join(FIX, x)));
+        if (id === 'organize-pdf') { // the page previews are drawn offline too, then a page is turned before saving
+          await pg.waitForSelector('.pages > li:nth-child(6) .pg-box.drawn', { timeout: 15000 });
+          offlineThumbs = await pg.$$eval('.pg-box.drawn', (l) => l.length);
+          await pg.click('.pages > li:nth-child(2) [data-act=rotate]');
+        }
         await pg.click('#run');
         await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
         const st = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent);
@@ -485,7 +570,7 @@ async function fixtures(browser) {
         ok.push(id);
         await ctx.close();
       }
-      results.push(`offline: ${ok.length}/6 tools finished after the network was cut, 0 requests tried`);
+      results.push(`offline: ${ok.length}/${TOOL_IDS.length} tools finished after the network was cut, 0 requests tried (organize-pdf: ${offlineThumbs} previews drawn offline)`);
     }
   }
 
@@ -514,7 +599,7 @@ async function fixtures(browser) {
         assert.equal(hr.h.get('cache-control'), 'public, max-age=31536000, immutable', a.url);
         assert.equal(pr.h.get('cache-control'), 'no-cache', plain);
       }
-      assert.equal(n, 8, 'src files in manifest');
+      assert.equal(n, 10, 'src files in manifest');
       for (const [plain, d] of Object.entries(man.dirs)) {
         const r = await get(d.url + (plain.includes('cmaps') ? 'UniJIS-UCS2-H.bcmap' : 'FoxitSerif.pfb'));
         assert.equal(r.status, 200, d.url); assert.equal(r.h.get('cache-control'), 'public, max-age=31536000, immutable', d.url);
@@ -607,7 +692,7 @@ async function fixtures(browser) {
       assert.ok(/^Contact: \S+$/m.test(t) && /^Preferred-Languages: en$/m.test(t) && /^Expires: \d{4}-\d\d-\d\dT00:00:00Z$/m.test(t) && /^Canonical: \S+\/\.well-known\/security\.txt$/m.test(t), t);
       const { execFileSync } = require('child_process'); const os = require('os');
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-build-'));
-      execFileSync('node', [path.join(ROOT, 'build.mjs'), '--release'], { env: { ...process.env, SITE_URL: 'https://tabgarden.com', CONTACT_EMAIL: 'contact@example.com', OUT_DIR: tmp }, stdio: 'pipe' });
+      execFileSync('node', [path.join(ROOT, 'build.mjs'), '--release'], { env: { ...process.env, SITE_URL: 'https://tabgarden.com', CONTACT_EMAIL: 'contact@example.com', OUT_DIR: tmp, SITEMAP_ALLOW_UNCOMMITTED: '1' }, stdio: 'pipe' });
       const rel = fs.readFileSync(path.join(tmp, '.well-known/security.txt'), 'utf8');
       assert.ok(/^Contact: mailto:contact@example\.com$/m.test(rel) && /^Canonical: https:\/\/tabgarden\.com\/\.well-known\/security\.txt$/m.test(rel), rel);
       fs.rmSync(tmp, { recursive: true, force: true });
@@ -696,6 +781,7 @@ async function fixtures(browser) {
       const seen = [];
       for (const [id, files, setup, want, zipOf] of [
         ['merge-pdf', ['three.pdf', 'two.pdf'], null, 'three-merged.pdf'], ['split-pdf', ['three.pdf'], (p) => p.fill('#ranges', '2'), 'three-extract.pdf'], ['compress-image', ['a.jpg'], null, 'a-small.jpg'],
+        ['organize-pdf', ['three.pdf'], null, 'three-organized.pdf'],
         ['pdf-to-images', ['three.pdf'], null, 'three-images.zip', ['three-001.png', 'three-002.png', 'three-003.png']],
         ['split-pdf', ['three.pdf'], null, 'three-pages.zip', ['three-p001.pdf', 'three-p002.pdf', 'three-p003.pdf']],
         ['compress-image', ['a.jpg', 'c.webp'], null, 'compressed-images.zip', ['a-small.jpg', 'c-small.webp']],
@@ -856,6 +942,258 @@ async function fixtures(browser) {
     }
   }
 
+  // ---------- Organize PDF Pages (2026-11-28): previews, rotate / remove / reorder by mouse and by keyboard ----------
+  async function orgChecks() {
+    const AXE_SRC = fs.readFileSync(AXE, 'utf8');
+    const read = async (buf) => { const d = await PDFDocument.load(buf); return { title: d.getTitle(), w: d.getPages().map((p) => Math.round(p.getWidth())), rot: d.getPages().map((p) => p.getRotation().angle) }; };
+    const open = async (ctx, file, opts = {}) => {
+      const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => errors.push(`organize: ${e}`));
+      if (!opts.offlineOk) pg.on('console', (m) => { if (m.type() === 'error') errors.push(`organize: ${m.text()}`); }); // offline: the browser logs the refused font fetch itself
+      await pg.goto(`${base}/en/organize-pdf/`, { waitUntil: 'networkidle' }); await pg.waitForTimeout(opts.wait || 300);
+      if (file) { await pg.setInputFiles('#file', [path.join(FIX, file)]); await pg.waitForSelector('.pages > li .pg-box.drawn', { timeout: 15000 }); }
+      return pg;
+    };
+    const save = async (pg) => {
+      await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+      const st = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent);
+      assert.ok(/\bok\b/.test(st), 'organize save: ' + st);
+      const [name, b64] = await pg.$eval('#output a.dl', async (a) => { const u = new Uint8Array(await (await fetch(a.href)).arrayBuffer()); let s = ''; for (const v of u) s += String.fromCharCode(v); return [a.getAttribute('download'), btoa(s)]; });
+      return { name, ...(await read(Buffer.from(b64, 'base64'))) };
+    };
+    const labels = (pg) => pg.$$eval('.pg-thumb', (l) => l.map((e) => e.getAttribute('aria-label')));
+    const status = (pg) => pg.$eval('#status', (e) => e.textContent);
+    const active = (pg) => pg.evaluate(() => document.activeElement.getAttribute('aria-label') || document.activeElement.id);
+    const out = [];
+    { // nothing changed: the same pages in the same order, title kept; no request from choosing the file to the saved result
+      const ctx = await browser.newContext({ acceptDownloads: true });
+      const pg = await open(ctx, null, { wait: 1500 });
+      const reqs = []; ctx.on('request', (r) => { if (/^https?:/.test(r.url())) reqs.push(r.url()); });
+      await pg.setInputFiles('#file', [path.join(FIX, 'sizes.pdf')]);
+      await pg.waitForSelector('.pages > li:nth-child(6) .pg-box.drawn', { timeout: 15000 });
+      assert.equal(await pg.$eval('#pages-info', (e) => e.textContent), 'sizes.pdf: 6 pages. Previews are drawn as they come into view.');
+      assert.deepEqual(await labels(pg), [1, 2, 3, 4, 5, 6].map((i) => `Page ${i} of 6`));
+      assert.equal(await pg.$eval('#run', (e) => e.textContent), 'Save PDF');
+      const r = await save(pg);
+      assert.deepEqual(r, { name: 'sizes-organized.pdf', title: 'Sizes test', w: [300, 310, 320, 330, 340, 350], rot: [0, 0, 0, 0, 0, 0] }, 'unchanged save');
+      assert.deepEqual(reqs, [], 'requests while drawing previews and saving: ' + reqs);
+      await ctx.close(); out.push('unchanged save = same 6 pages, title kept, 0 requests from pick to saved file');
+    }
+    { // mouse: card buttons rotate page 2 twice and remove page 1; page 6 is dragged in front of page 3
+      const ctx = await browser.newContext({ acceptDownloads: true });
+      const pg = await open(ctx, 'sizes.pdf');
+      await pg.click('.pages > li:nth-child(2) [data-act=rotate]'); await pg.click('.pages > li:nth-child(2) [data-act=rotate]');
+      assert.equal(await status(pg), 'Page 2 is now rotated 180°.');
+      await pg.click('.pages > li:nth-child(1) [data-act=toggle]');
+      assert.equal(await status(pg), 'Page 1 will be left out: 5 of 6 pages will be saved.');
+      const src = await pg.locator('.pages > li:nth-child(6) .pg-thumb').boundingBox(), dst = await pg.locator('.pages > li:nth-child(3) .pg-thumb').boundingBox();
+      await pg.mouse.move(src.x + src.width / 2, src.y + src.height / 2); await pg.mouse.down();
+      await pg.mouse.move(dst.x + dst.width * 0.2, dst.y + dst.height / 2, { steps: 12 });
+      assert.equal(await pg.$$eval('.drop-before', (l) => l.length), 1, 'drop mark shown while dragging');
+      await pg.mouse.up();
+      assert.equal(await status(pg), 'Page 6 moved to position 3 of 6.');
+      assert.deepEqual(await labels(pg), ['Page 1 of 6, will be left out', 'Page 2 of 6, rotated 180°', 'Page 6 of 6, now at position 3', 'Page 3 of 6, now at position 4', 'Page 4 of 6, now at position 5', 'Page 5 of 6, now at position 6']);
+      const r = await save(pg);
+      assert.deepEqual([r.w, r.rot], [[310, 350, 320, 330, 340], [180, 0, 0, 0, 0]], 'mouse result');
+      // the toolbar works on the chosen page as well: page 4 moved later with the button, turned left
+      await pg.click('.pages > li:nth-child(5) .pg-thumb');
+      await pg.click('.pg-bar [data-act=later]'); await pg.click('.pg-bar [data-act=left]');
+      assert.equal(await status(pg), 'Page 4 is now rotated 270°.');
+      assert.ok(await pg.$eval('#run', (e) => e.classList.contains('primary')), 'a change after saving makes Save PDF the main button again');
+      const r2 = await save(pg);
+      assert.deepEqual([r2.w, r2.rot], [[310, 350, 320, 340, 330], [180, 0, 0, 0, 270]], 'toolbar result');
+      await ctx.close(); out.push('mouse: rotate x2, remove, drag 6 before 3 -> widths ' + r.w.join('/') + ' rotations ' + r.rot.join('/') + '; toolbar Move later + Rotate left');
+    }
+    { // keyboard only: Tab reaches the chosen page, arrows move between pages, R / Shift+R rotate, Shift+arrow moves, Delete removes
+      const ctx = await browser.newContext({ acceptDownloads: true });
+      const pg = await open(ctx, 'sizes.pdf');
+      await pg.focus('.pg-bar button:last-child'); await pg.keyboard.press('Tab'); // the last button of the row is Save PDF
+      assert.equal(await active(pg), 'Page 1 of 6', 'Tab from the toolbar reaches the chosen page');
+      assert.equal(await pg.$$eval('.pg-thumb[tabindex="0"]', (l) => l.length), 1, 'one page in the Tab order (roving)');
+      await pg.keyboard.press('ArrowRight'); assert.equal(await active(pg), 'Page 2 of 6');
+      assert.equal(await pg.$eval('.pages > li:nth-child(2) .pg-thumb', (e) => e.getAttribute('aria-current')), 'true');
+      await pg.keyboard.press('r'); await pg.keyboard.press('r');
+      assert.equal(await active(pg), 'Page 2 of 6, rotated 180°');
+      await pg.keyboard.press('Shift+R'); await pg.keyboard.press('R'); // left then right again: 180
+      await pg.keyboard.press('Home'); await pg.keyboard.press('Delete');
+      assert.equal(await status(pg), 'Page 1 will be left out: 5 of 6 pages will be saved.');
+      await pg.keyboard.press('End');
+      for (let i = 0; i < 3; i++) await pg.keyboard.press('Shift+ArrowLeft');
+      assert.equal(await active(pg), 'Page 6 of 6, now at position 3', 'focus stays on the moved page');
+      assert.equal(await status(pg), 'Page 6 moved to position 3 of 6.');
+      let reached = false;
+      for (let i = 0; i < 4 && !reached; i++) { await pg.keyboard.press('Tab'); reached = (await active(pg)) === 'run'; }
+      assert.ok(reached, 'Tab goes on from the grid to Save PDF');
+      await pg.keyboard.press('Enter'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+      const [b64] = await pg.$$eval('#output a.dl', async (as) => { const u = new Uint8Array(await (await fetch(as[0].href)).arrayBuffer()); let s = ''; for (const v of u) s += String.fromCharCode(v); return [btoa(s)]; });
+      const r = await read(Buffer.from(b64, 'base64'));
+      assert.deepEqual([r.w, r.rot], [[310, 350, 320, 330, 340], [180, 0, 0, 0, 0]], 'keyboard gives the same result as the mouse');
+      await ctx.close(); out.push('keyboard: same result as the mouse (Tab, arrows, R, Shift+R, Delete, Shift+Left, Enter on Save PDF)');
+    }
+    { // the page's own /Rotate: kept as it is when untouched, and the turn is added to it (read the way PDF.js reads it)
+      const ctx = await browser.newContext({ acceptDownloads: true });
+      const pg = await open(ctx, 'rot.pdf');
+      const r0 = await save(pg);
+      assert.deepEqual(r0.rot, [90, -90, 45, 450, 180], 'untouched pages keep their /Rotate (also the inherited one)');
+      for (let i = 1; i <= 5; i++) await pg.click(`.pages > li:nth-child(${i}) [data-act=rotate]`);
+      const r1 = await save(pg);
+      assert.deepEqual(r1.rot, [180, 0, 90, 180, 270], 'turn added to the own rotation: 90, -90, 45 (shown as 0), 450, inherited 180');
+      await ctx.close(); out.push('own /Rotate kept ' + r0.rot.join('/') + ', +90 -> ' + r1.rot.join('/'));
+    }
+    { // a long PDF: a note, previews only near the screen, far ones given back; saving keeps every page
+      const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 800 } });
+      const pg = await open(ctx, 'many.pdf');
+      await pg.waitForTimeout(800);
+      assert.equal(await pg.$eval('#pages-big', (e) => (e.hidden ? '' : e.textContent.slice(0, 27))), 'This PDF has 520 pages. The');
+      const first = await pg.$$eval('.pg-box.drawn', (l) => l.length);
+      assert.ok(first > 0 && first < 80, 'previews drawn at first: ' + first);
+      for (let y = 0; y < 6; y++) { await pg.evaluate(() => scrollBy(0, innerHeight * 4)); await pg.waitForTimeout(150); }
+      await pg.evaluate(() => document.querySelector('.pages > li:last-child').scrollIntoView({ block: 'end' })); await pg.waitForTimeout(1500);
+      const end = await pg.evaluate(() => ({ drawn: document.querySelectorAll('.pg-box.drawn').length, canvases: document.querySelectorAll('.pages canvas').length, firstDrawn: document.querySelector('.pages > li .pg-box').classList.contains('drawn'), lastDrawn: document.querySelector('.pages > li:last-child .pg-box').classList.contains('drawn') }));
+      assert.ok(end.lastDrawn && !end.firstDrawn && end.canvases < 150 && end.canvases === end.drawn, 'lazy previews: ' + JSON.stringify(end));
+      const r = await save(pg);
+      assert.equal(r.w.length, 520);
+      await ctx.close(); out.push(`520 pages: ${first} previews at first, ${end.canvases} canvases after scrolling to the end (first ones released), 520 pages saved`);
+    }
+    { // files it cannot open: a sentence at once, the grid stays hidden, and Save PDF gives the same sentence
+      const ctx = await browser.newContext();
+      const want = { 'corrupt.pdf': 'corrupt.pdf could not be read as a PDF. It may be damaged or cut off, or it may not be a PDF despite its name.', 'half.pdf': 'half.pdf could not be read as a PDF. It may be damaged or cut off, or it may not be a PDF despite its name.', 'nopages.pdf': 'nopages.pdf has no pages, so there is nothing to take from it.', 'enc.pdf': /^enc\.pdf is encrypted \(it has a password/ };
+      for (const [f, w] of Object.entries(want)) {
+        const pg = await open(ctx, null);
+        await pg.setInputFiles('#file', [path.join(FIX, f)]);
+        let msg = '';
+        for (let i = 0; i < 60 && !/\.pdf (could|has|is)/.test(msg); i++) { await pg.waitForTimeout(100); msg = await pg.$eval('#pages-info', (e) => e.textContent); }
+        if (w instanceof RegExp) assert.ok(w.test(msg), f + ': ' + msg); else assert.equal(msg, w, f);
+        assert.ok(!RAW.test(msg), f + ': raw text ' + msg);
+        assert.equal(await pg.$eval('.organizer', (e) => e.hidden), true, f + ': no grid');
+        await pg.close();
+      }
+      await ctx.close(); out.push('pick-time sentences: corrupt, cut off, no pages, encrypted');
+    }
+    { // every page left out: a sentence instead of an empty PDF
+      const ctx = await browser.newContext();
+      const pg = await open(ctx, 'three.pdf');
+      for (let i = 1; i <= 3; i++) await pg.click(`.pages > li:nth-child(${i}) [data-act=toggle]`);
+      await pg.click('#run'); await pg.waitForSelector('#status.err', { timeout: 30000 });
+      assert.equal(await status(pg), 'The task did not finish. Every page is marked to be left out, so there is nothing to save. Press Keep page on at least one page.');
+      await ctx.close();
+    }
+    for (const scheme of ['light', 'dark']) { // axe with the grid open: a turned page, a left-out page, a moved page
+      const ctx = await browser.newContext({ colorScheme: scheme });
+      const pg = await open(ctx, 'sizes.pdf');
+      await pg.click('.pages > li:nth-child(2) [data-act=rotate]'); await pg.click('.pages > li:nth-child(3) [data-act=toggle]'); await pg.click('.pages > li:nth-child(4) .pg-thumb'); await pg.click('.pg-bar [data-act=earlier]');
+      await pg.evaluate(AXE_SRC); // evaluated through the test driver: an added <script> would be refused by the page's CSP (and logged)
+      const v = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
+      assert.deepEqual(v, [], `axe ${scheme} organize-pdf with pages: ${v.join(' | ')}`);
+      await ctx.close();
+    }
+    out.push('axe 0 with the page grid open (light, dark)');
+    for (const width of [360, 320]) { // phone widths: no sideways scroll, every page control at least 44 px
+      const ctx = await browser.newContext({ viewport: { width, height: 740 }, isMobile: true, hasTouch: true });
+      const pg = await open(ctx, 'sizes.pdf');
+      const m = await pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - innerWidth,
+        small: [...document.querySelectorAll('.pg-bar button, .pg-acts button, .pg-thumb, #run')].map((e) => [e.getAttribute('aria-label') || e.textContent.trim(), e.getBoundingClientRect()]).filter(([, r]) => r.width < 44 || r.height < 44).map(([t, r]) => `${t} ${Math.round(r.width)}x${Math.round(r.height)}`) }));
+      assert.equal(m.hscroll, 0, `organize ${width} px: sideways scroll`);
+      assert.deepEqual(m.small, [], `organize ${width} px: targets under 44 px`);
+      await pg.tap('.pages > li:nth-child(2) [data-act=rotate]');
+      assert.equal(await status(pg), 'Page 2 is now rotated 90°.', 'tap on a card button');
+      await ctx.close();
+    }
+    out.push('360 and 320 px with pages: no sideways scroll, page controls >= 44 px, tap rotates');
+    { // keyboard focus is never hidden under the row of page tools (sticky on large screens only): arrows down and up
+      const seen = [];
+      for (const [w, h, sticky] of [[1280, 800, true], [360, 740, false], [320, 640, false]]) {
+        const ctx = await browser.newContext({ viewport: { width: w, height: h }, ...(w < 500 ? { isMobile: true, hasTouch: true } : {}) });
+        const pg = await open(ctx, 'many.pdf');
+        assert.equal(await pg.$eval('.pg-bar', (e) => getComputedStyle(e).position), sticky ? 'sticky' : 'static', `${w} px: row of page tools sticky only on a large screen`);
+        await pg.focus('.pages > li:first-child .pg-thumb');
+        let worst = Infinity;
+        for (const k of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'End', 'Home']) {
+          await pg.keyboard.press(k);
+          const m = await pg.evaluate(() => { const r = document.activeElement.closest('li').getBoundingClientRect(), b = document.querySelector('.pg-bar').getBoundingClientRect(); const stuck = getComputedStyle(document.querySelector('.pg-bar')).position === 'sticky' && b.top <= 0.5; return { gap: r.top - (stuck ? b.bottom : 0), bottom: innerHeight - r.bottom }; });
+          assert.ok(m.gap >= 0 && m.bottom >= 0, `${w} px after ${k}: focused card overlaps the row or the screen edge ${JSON.stringify(m)}`);
+          worst = Math.min(worst, m.gap);
+        }
+        seen.push(`${w}px min gap ${Math.round(worst)}`);
+        await ctx.close();
+      }
+      out.push('focused page clear of the sticky row (' + seen.join(', ') + ')');
+    }
+    { // font data: a PDF whose fonts are not inside it makes the previews fetch character maps from this site only;
+      // offline the line above the grid says preview text may be missing
+      const tried = {};
+      for (const offline of [false, true]) {
+        const ctx = await browser.newContext(); const pg = await open(ctx, null, { wait: 1500, offlineOk: offline });
+        const reqs = [];
+        if (offline) await ctx.setOffline(true);
+        await ctx.route('**/*', (r) => { reqs.push(r.request().url()); return offline ? r.abort('internetdisconnected') : r.continue(); });
+        await pg.setInputFiles('#file', [path.join(FIX, 'cjk-nofont.pdf')]);
+        await pg.waitForSelector('.pages > li .pg-box.drawn', { timeout: 15000 }); await pg.waitForTimeout(500);
+        tried[offline ? 'offline' : 'online'] = { reqs, info: await pg.$eval('#pages-info', (e) => e.textContent) };
+        await ctx.close();
+      }
+      const on = tried.online.reqs;
+      assert.ok(on.length === 2 && on.every((u) => u.startsWith(base + '/') && /\/cmaps\.[0-9a-f]{10}\/[^/]+\.bcmap$/.test(u)), 'online font requests: ' + on);
+      assert.ok(!/Some text in the previews may be missing/.test(tried.online.info), tried.online.info);
+      assert.ok(/Some text in the previews may be missing/.test(tried.offline.info), 'offline note: ' + tried.offline.info);
+      out.push(`non-embedded CJK font: previews fetched ${on.length} character maps from this site only; offline note shown`);
+    }
+    { // links to other pages: a left-out target is not carried along hidden, a kept target is followed to its new place
+      const { PDFName: N, PDFDict: D } = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
+      const inspect = async (buf) => {
+        const d = await PDFDocument.load(buf); let objs = 0;
+        for (const [, o] of d.context.enumerateIndirectObjects()) if (o instanceof D && o.get(N.of('Type')) === N.of('Page')) objs++;
+        const pages = d.getPages(), idx = new Map(pages.map((p, i) => [p.ref.toString(), i]));
+        const first = pages.find((p) => Math.round(p.getWidth()) === 300); // the original page 1, which has the links
+        const links = (first.node.Annots() ? first.node.Annots().asArray() : []).map((r) => { const a = d.context.lookup(r); const dest = a.lookup(N.of('Dest')) || a.lookup(N.of('A')).lookup(N.of('D')); return idx.get(dest.get(0).toString()); });
+        return { shown: pages.length, objs, w: pages.map((p) => Math.round(p.getWidth())), links };
+      };
+      const ctx = await browser.newContext(); const pg = await open(ctx, 'links.pdf');
+      await pg.click('.pages > li:nth-child(3) [data-act=toggle]');
+      const a = await inspect(await (async () => { await pg.click('#run'); await pg.waitForSelector('#status.ok'); const b64 = await pg.$eval('#output a.dl', async (x) => { const u = new Uint8Array(await (await fetch(x.href)).arrayBuffer()); let s = ''; for (const v of u) s += String.fromCharCode(v); return btoa(s); }); return Buffer.from(b64, 'base64'); })());
+      assert.deepEqual(a, { shown: 3, objs: 3, w: [300, 310, 330], links: [2] }, 'page 3 left out: its link removed, no hidden page, link to page 4 follows it');
+      await pg.click('.pages > li:nth-child(3) [data-act=toggle]');
+      await pg.click('.pages > li:nth-child(4) .pg-thumb'); for (let i = 0; i < 3; i++) await pg.click('.pg-bar [data-act=earlier]');
+      const b = await inspect(await (async () => { await pg.click('#run'); await pg.waitForSelector('#status.ok'); const b64 = await pg.$eval('#output a.dl', async (x) => { const u = new Uint8Array(await (await fetch(x.href)).arrayBuffer()); let s = ''; for (const v of u) s += String.fromCharCode(v); return btoa(s); }); return Buffer.from(b64, 'base64'); })());
+      // order now 4,1,2,3: page 1 (index 1) links to page 3 (index 3) and page 4 (index 0)
+      assert.deepEqual(b, { shown: 4, objs: 4, w: [330, 300, 310, 320], links: [3, 0] }, 'reordered: one page object per page, links follow their pages');
+      await ctx.close();
+      out.push(`links: left-out target -> ${a.objs} page objects for ${a.shown} pages, link removed; reordered -> ${b.objs}/${b.shown}`);
+    }
+    { // every way of pointing at a page: Organize (page 3 left out), Split (page 1 only, and each page), Merge
+      const { PDFName: N, PDFDict: D, PDFArray: A } = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
+      const os = require('os'), { spawnSync } = require('child_process');
+      const check = async (buf, what) => {
+        const d = await PDFDocument.load(buf); let objs = 0;
+        for (const [, o] of d.context.enumerateIndirectObjects()) if (o instanceof D && o.get(N.of('Type')) === N.of('Page')) objs++;
+        const f = path.join(os.tmpdir(), `tg-refs-${process.pid}.pdf`); fs.writeFileSync(f, buf);
+        const txt = spawnSync('pdftotext', [f, '-'], { encoding: 'utf8' }).stdout || ''; fs.rmSync(f);
+        return { d, objs, shown: d.getPageCount(), txt: [...txt.matchAll(/Secret page (\d)/g)].map((m) => +m[1]).join(',') };
+      };
+      const named = (d) => { const pages = d.getPages(), idx = new Map(pages.map((p, i) => [p.ref.toString(), i])); const an = pages[0].node.Annots(); return an ? an.asArray().map((r) => { const a = d.context.lookup(r); const x = a.lookup(N.of('Dest')) || a.lookup(N.of('A')).lookup(N.of('D')); return x instanceof A ? idx.get(x.get(0).toString()) : 'name'; }) : []; };
+      const kinds = ['own-p', 'field', 'reply', 'next', 'beads', 'named'];
+      const ctx = await browser.newContext(); const rows = [];
+      for (const k of kinds) {
+        const pg = await open(ctx, `refs-${k}.pdf`);
+        await pg.click('.pages > li:nth-child(3) [data-act=toggle]');
+        await pg.click('#run'); await pg.waitForSelector('#status.ok');
+        const b64 = await pg.$eval('#output a.dl', async (x) => { const u = new Uint8Array(await (await fetch(x.href)).arrayBuffer()); let s = ''; for (const v of u) s += String.fromCharCode(v); return btoa(s); });
+        const r = await check(Buffer.from(b64, 'base64'));
+        assert.deepEqual([r.objs, r.shown, r.txt], [3, 3, '1,2,4'], `organize refs-${k}: page objects, pages shown, text in the file`);
+        if (k === 'named') assert.deepEqual(named(r.d), [1, 2], 'named links resolved: page 2 -> position 2, page 4 -> position 3; the one to page 3 removed');
+        await pg.close(); rows.push(k);
+      }
+      await ctx.close();
+      for (const k of kinds) {
+        await tool('en', 'split-pdf', [`refs-${k}.pdf`], (pg) => pg.fill('#ranges', '1'), async (b) => { const r = await check(b[0].buf); assert.deepEqual([r.objs, r.shown, r.txt], [1, 1, '1'], `split refs-${k} page 1`); });
+        await tool('en', 'split-pdf', [`refs-${k}.pdf`], null, async (b) => { for (const x of b.filter((y) => y.name.endsWith('.pdf'))) { const r = await check(x.buf); assert.deepEqual([r.objs, r.shown, r.txt.split(',').length], [1, 1, 1], `split each refs-${k} ${x.name}`); } });
+        await tool('en', 'merge-pdf', [`refs-${k}.pdf`, 'two.pdf'], null, async (b) => { const r = await check(b[0].buf); assert.deepEqual([r.objs, r.shown, r.txt], [6, 6, '1,2,3,4'], `merge refs-${k}`); if (k === 'named') assert.deepEqual(named(r.d), [1, 2, 3], 'merge keeps named links working'); });
+      }
+      out.push(`pages pointing at pages (${rows.join(', ')}): Organize, Split (page 1 and each page) and Merge save exactly the pages shown, no hidden page text, named links resolved`);
+    }
+    results.push('organize-pdf: ' + out.join('; '));
+  }
+
   const pdfPages = async (buf) => (await PDFDocument.load(buf)).getPageCount();
   const pngSize = (buf) => [buf.readUInt32BE(16), buf.readUInt32BE(20)];
 
@@ -894,6 +1232,7 @@ async function fixtures(browser) {
     // errors written for people, naming the file
     await toolErr('en', 'merge-pdf', ['two.pdf', 'enc.pdf'], null, /enc\.pdf is encrypted/);
     await toolErr('en', 'split-pdf', ['enc.pdf'], null, /enc\.pdf is encrypted/);
+    await toolErr('en', 'organize-pdf', ['enc.pdf'], null, /enc\.pdf is encrypted/);
     await toolErr('en', 'merge-pdf', ['two.pdf', 'trunc.jpg'], null, /^The task did not finish\. Merging needs at least two PDF files\. Add another file, then press Start\.$/); // the .jpg is skipped at pick time
     await toolErr('en', 'split-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', 'abc'), /^The task did not finish\. The page range "abc" is not valid\. Use page numbers and ranges such as 1-3, 5\.$/);
     await toolErr('en', 'split-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', '2-9'), /The page range "2-9" is outside this PDF, which has pages 1 to 3\./);
@@ -912,7 +1251,7 @@ async function fixtures(browser) {
       const table = [];
       for (const [f, text] of Object.entries(want)) {
         const re = new RegExp(`^The task did not finish\\. ${esc(text)}$`);
-        for (const [id, files, setup] of [['split-pdf', [f]], ['split-pdf', [f], (pg) => pg.fill('#ranges', '1')], ['merge-pdf', ['two.pdf', f]], ['pdf-to-images', [f]]]) {
+        for (const [id, files, setup] of [['split-pdf', [f]], ['split-pdf', [f], (pg) => pg.fill('#ranges', '1')], ['merge-pdf', ['two.pdf', f]], ['pdf-to-images', [f]], ['organize-pdf', [f]]]) {
           await toolErr('en', id, files, setup, re);
           table.push(`${id}${setup ? '(1)' : ''}×${f}`);
         }
@@ -953,6 +1292,7 @@ async function fixtures(browser) {
       await ctx.close();
       results.push('en/merge-pdf: .pdf with odd reported type accepted');
     }
+    await orgChecks();
     await siteChecks();
     await a11yChecks();
     assert.deepEqual(external, [], 'external requests: ' + external.join(', '));

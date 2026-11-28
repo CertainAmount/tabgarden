@@ -48,6 +48,17 @@ export const TOOLS = [
     guides: ['extract-pages-from-pdf', 'what-merging-pdfs-keeps-and-loses', 'online-file-converters-and-privacy'],
   },
   {
+    id: 'organize-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,
+    name: { en: 'Organize PDF Pages', ko: 'PDF 쪽 정리' },
+    short: { en: 'See every page of a PDF, then rotate, remove or reorder pages and save.', ko: 'PDF의 모든 쪽을 보면서 돌리고, 빼고, 순서를 바꿔 저장합니다.' },
+    title: { en: 'Organize PDF Pages: Rotate, Delete and Reorder, No Upload' },
+    description: { en: 'See a preview of every PDF page, then rotate, remove or drag pages into a new order and save a new PDF. The previews are drawn on your device.' },
+    guides: ['what-merging-pdfs-keeps-and-loses', 'extract-pages-from-pdf', 'online-file-converters-and-privacy'],
+    measured: 'toolMeasuredOrganize', // added after the live-site test of the other six tools: its own line says where it was tested
+    // this tool's main button saves the arranged PDF, so it says so (other tools: Start)
+    run: { en: 'Save PDF', ko: 'PDF 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
+  },
+  {
     id: 'compress-image', group: 'image', accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true,
     name: { en: 'Compress Image', ko: '이미지 용량 줄이기' },
     short: { en: 'Make JPG, PNG and WebP files smaller with a quality slider.', ko: '화질 슬라이더로 JPG, PNG, WebP 파일 용량을 줄입니다.' },
@@ -112,18 +123,27 @@ export const UI = {
     zipFailed: 'No ZIP was made because the browser could not finish writing it (it may be short of memory); download the files one by one.',
     errNoPagesInPdf: '{file} has no pages, so there is nothing to take from it.', errMemoryAll: 'The browser ran out of memory. Try fewer or smaller files at a time.',
     howWeMeasure: 'How we measure', sourceCode: 'Source code',
+    pageTools: 'Page tools', pagesLabel: 'Pages', rotateLeft: 'Rotate left', rotateRight: 'Rotate right', moveEarlier: 'Move earlier', moveLater: 'Move later', removePage: 'Remove page', keepPage: 'Keep page',
+    pagesHelp: 'Choose a page, then use the buttons above. Keys on a page: arrow keys go to another page, R rotates right (Shift+R left), Shift+arrow moves the page, Delete removes it or keeps it again. With a mouse you can also drag a page to a new place.',
+    pageName: 'Page {page} of {n}', pageMoved: 'now at position {pos}', pageRotated: 'rotated {deg}°', pageRemoved: 'will be left out', removedShort: 'left out',
+    rotatePageN: 'Rotate page {page} right', removePageN: 'Remove page {page}', keepPageN: 'Keep page {page}',
+    saidRotated: 'Page {page} is now rotated {deg}°.', saidMoved: 'Page {page} moved to position {pos} of {n}.', saidRemoved: 'Page {page} will be left out: {k} of {n} pages will be saved.', saidKept: 'Page {page} is kept again: {k} of {n} pages will be saved.',
+    pagesLoading: 'Opening {file}…', pagesReady: '{file}: {n} pages. Previews are drawn as they come into view.', pagesReadyOne: '{file}: 1 page.', previewFonts: 'Some text in the previews may be missing: this PDF uses fonts that are not inside it, and their data could not be downloaded from this site (are you offline?). The saved PDF is not affected.', pagesBig: 'This PDF has {n} pages. The previews are drawn on this device as you scroll, which can be slow on a phone. Saving works the same; for very long files, Split PDF can take out a part first.',
+    errAllRemoved: 'Every page is marked to be left out, so there is nothing to save. Press Keep page on at least one page.',
+    errPreviewEngine: 'The PDF engine that draws the page previews could not be loaded (check your internet connection, then choose the file again). Save PDF still saves every page unchanged.',
     // measured claims (improve/advantages.md; data in improve/data/round2-advantages = live site, round2-build = local
     // copy of this version). Offline, 0-request and page-weight figures: live site after the round 4 deploy
     // (improve/data/round5-live); re-measure everything when ads are added.
     toolMeasured: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and starting a task made 0 network requests.',
+    toolMeasuredOrganize: 'Runs in this tab. This tool was added after our live-site test of the other six tools. In the same test run on a test server before publishing (November 28, 2026, sample files), it kept working after the network was cut, and drawing the page previews and saving made 0 network requests. A PDF whose fonts are not stored inside it makes the previews download font data from this site; offline, that text is missing from the previews only, and the tool says so.',
     toolMeasuredFonts: 'A PDF whose fonts are not stored inside the file (common for Chinese, Japanese and Korean text) makes this tool download font data from this site; offline, that text can be missing and the tool says so.',
     homeMeasured: {
       title: 'What we measured',
       items: [
-        ['Works offline.', 'Open a tool, then disconnect: all 6 tools still finished the job in our test with sample files on the live site.'],
-        ['No network requests while your files are processed.', 'In the same test, starting a task made 0 requests on every tool. (PDF to Images may download font data for PDFs that do not include their fonts.)'],
+        ['Works offline.', 'Open a tool, then disconnect: all 6 tools still finished the job in our test with sample files on the live site. (Organize PDF Pages was added after this test.)'],
+        ['No network requests while your files are processed.', 'In the same test, starting a task made 0 requests on each of those 6 tools. (PDF to Images, and Organize PDF Pages for its page previews, may download font data for PDFs that do not include their fonts.)'],
         ['Accessible.', 'Lighthouse accessibility score 100 and 0 axe-core issues on the pages we tested, in light and dark mode.'],
-        ['Light pages.', `Five of our six tool pages loaded with ${MEASURED.toolRequests} requests and ${MEASURED.toolKb} on the live site. PDF to Images also downloads its PDF engine in the background so that it works offline: ${MEASURED.pdfToImagesRequests} requests and ${MEASURED.pdfToImagesKb}. The 4 other PDF and image sites we compared loaded 43 to 259 requests and 745 to 1,841 KB.`],
+        ['Light pages.', `Five of the six tool pages we measured loaded with ${MEASURED.toolRequests} requests and ${MEASURED.toolKb} on the live site. PDF to Images also downloads its PDF engine in the background so that it works offline: ${MEASURED.pdfToImagesRequests} requests and ${MEASURED.pdfToImagesKb}. The 4 other PDF and image sites we compared loaded 43 to 259 requests and 745 to 1,841 KB.`],
         ['No cookies, one outside service.', 'Our only third-party request is Cloudflare Web Analytics, which sets no cookies.'],
         ['No sign-up, no login, no upgrade buttons.', ''],
       ],

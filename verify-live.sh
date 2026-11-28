@@ -40,7 +40,7 @@ try { man = JSON.parse(await get('/assets/manifest.json')); } catch (e) { consol
 const files = man.files || {}, dirs = man.dirs || {};
 
 // 1. src/ files, served under the hashed and the plain name
-const mine = ['src/common.js', 'src/style.css', ...fs.readdirSync('src/tools').filter((f) => f.endsWith('.js')).sort().map((f) => 'src/tools/' + f)];
+const mine = [...fs.readdirSync('src').filter((f) => /\.(js|css)$/.test(f)).sort().map((f) => 'src/' + f), ...fs.readdirSync('src/tools').filter((f) => f.endsWith('.js')).sort().map((f) => 'src/tools/' + f)];
 for (const f of mine) {
   const e = Object.entries(files).find(([, a]) => a.source === f);
   if (!e) { bad(`${f} is not in the site's manifest`); continue; }

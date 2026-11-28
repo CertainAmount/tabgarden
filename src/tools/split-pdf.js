@@ -1,5 +1,7 @@
 import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, baseName, withFile, readPdf, progress, UserError } from '../common.js';
-import { PDFDocument } from '../../vendor/pdf-lib.esm.min.js';
+import { copyPagesClean, dropUnreachable } from '../pdf-pages.js';
+import * as PL from '../../vendor/pdf-lib.esm.min.js';
+const { PDFDocument } = PL;
 preloadZip(); // the ZIP writer, fetched when idle after load and used only for "Download all"
 
 const opts = document.getElementById('options');
@@ -44,8 +46,10 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       // copying a page reads the objects it uses, which can fail on a damaged file: only that step is put down to
       // the file ('pdfRead'); creating and saving the new PDF are ours, so their failures are not called a bad file
       const d = await PDFDocument.create();
-      const [p] = await withFile(file, 'pdfRead', () => d.copyPages(src, [i]));
+      // copyPagesClean: no other page of the file comes along through links, notes or form fields (pdf-pages.js)
+      const [p] = await withFile(file, 'pdfRead', () => copyPagesClean(PL, src, d, [i]));
       d.addPage(p);
+      dropUnreachable(PL, d);
       const blob = new Blob([await d.save()], { type: 'application/pdf' });
       const name = `${stem}-p${String(i + 1).padStart(3, '0')}.pdf`;
       out.push({ name, blob });
@@ -54,7 +58,8 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
     if (out.length > 1) await zipAndDownload(out, `${stem}-pages.zip`, note);
   } else {
     const d = await PDFDocument.create();
-    (await withFile(file, 'pdfRead', () => d.copyPages(src, idx))).forEach((p) => d.addPage(p));
+    (await withFile(file, 'pdfRead', () => copyPagesClean(PL, src, d, idx))).forEach((p) => d.addPage(p));
+    dropUnreachable(PL, d);
     const blob = new Blob([await d.save()], { type: 'application/pdf' });
     addDownload(blob, `${stem}-extract.pdf`);
   }
