@@ -75,6 +75,11 @@ main:focus { outline: none; }
 .status:focus { outline: none; }
 .status:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .meta { font-size: 14px; color: var(--muted); }
+/* site map page: one entry per page, name (44 px touch target), its summary, its date */
+.site-map { list-style: none; padding: 0; }
+.site-map li { margin: 0 0 12px; }
+.site-map a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+.site-map li > span { display: block; }
 .home-guides { margin-top: 28px; }
 .measured { margin-top: 20px; font-size: 14px; color: var(--muted); }
 .measured ul { margin: 6px 0; padding-left: 20px; }

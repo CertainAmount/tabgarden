@@ -6,9 +6,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
-import { LANGS, TOOLS, UI, MEASURED } from './tools.mjs';
+import { LANGS as PUBLIC_LANGS, ALL_LANGS, TOOLS, UI, MEASURED } from './tools.mjs';
 
 const RELEASE = process.argv.includes('--release');
+// TEST_LANGS=en,ko builds more languages than are public, for tests only (hreflang with two languages); never
+// in a release and never into dist/, the folder that gets deployed.
+const TEST_LANGS = (process.env.TEST_LANGS || '').split(',').filter(Boolean);
+const LANGS = TEST_LANGS.length ? TEST_LANGS : PUBLIC_LANGS;
 const SITE_URL = (process.env.SITE_URL || 'http://localhost:8080').replace(/\/$/, '');
 const SITE_NAME = process.env.SITE_NAME || UI.en.siteName;
 const ADSENSE = process.env.ADSENSE_CLIENT || ''; // ca-pub-…, set by the operator after approval request
@@ -17,6 +21,7 @@ if (RELEASE && (!process.env.SITE_URL || !CONTACT)) { console.error('release bui
 
 const ROOT = path.dirname(new URL(import.meta.url).pathname);
 const OUT = process.env.OUT_DIR ? path.resolve(process.env.OUT_DIR) : path.join(ROOT, 'dist'); // OUT_DIR: tests build release/ad variants elsewhere
+if (TEST_LANGS.length && (RELEASE || OUT === path.join(ROOT, 'dist') || TEST_LANGS.some((l) => !ALL_LANGS.includes(l)) || !TEST_LANGS.includes('en'))) { console.error('TEST_LANGS: preview builds outside dist/ only, languages from ALL_LANGS including en'); process.exit(1); }
 fs.rmSync(OUT, { recursive: true, force: true });
 const write = (rel, s) => { const p = path.join(OUT, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, s); };
 const copy = (from, to) => { const p = path.join(OUT, to); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.cpSync(path.join(ROOT, from), p, { recursive: true }); };
@@ -135,11 +140,24 @@ function readContent(lang, name) {
 const homePath = (lang) => (lang === 'en' ? '/' : `/${lang}/`);
 const relPath = (lang, slug = '') => (slug ? `/${lang}/${slug}/` : homePath(lang));
 const url = (lang, slug = '') => SITE_URL + relPath(lang, slug);
-// One list of language versions for a page, used both in the page's <head> and in sitemap.xml, so the two can
-// never disagree (Google: each version lists itself and every other version; x-default is the English page).
-const altList = (slug) => [...LANGS.map((l) => [l, url(l, slug)]), ['x-default', url('en', slug)]];
+// Which language versions of a page exist: every public language has the home page, the guide list, the site map
+// and each tool page; a legal page needs its label in UI[lang]; a guide needs content/<lang>/guides/<slug>.md.
+function hasVersion(lang, slug) {
+  if (['', 'guides', 'sitemap'].includes(slug) || TOOLS.some((x) => x.id === slug)) return true;
+  const legal = { about: 'about', privacy: 'privacyPolicy', contact: 'contact', terms: 'terms', 'how-we-measure': 'howWeMeasure' }[slug];
+  if (legal) return !!UI[lang][legal];
+  const g = slug.match(/^guides\/(.+)$/);
+  return !!g && fs.existsSync(path.join(ROOT, 'content', lang, 'guides', g[1] + '.md'));
+}
+// hreflang only where a page really has two or more language versions (sitemap decision 2026-11-28): Google's
+// page is about "multiple versions of a page for different languages or regions" (developers.google.com/search/
+// docs/specialty/international/localized-versions); with English only, every page pointed at itself twice (en and
+// x-default), which says nothing. The same list feeds the page's <head> and sitemap.xml, so the two cannot disagree
+// ("The three methods are equivalent from Google's perspective"); each version lists itself and every other
+// version, x-default is the English page. tests/e2e.cjs builds with TEST_LANGS=en,ko to check the two-language case.
+const altList = (slug) => { const v = LANGS.filter((l) => hasVersion(l, slug)); return v.length < 2 ? [] : [...v.map((l) => [l, url(l, slug)]), ...(v.includes('en') ? [['x-default', url('en', slug)]] : [])]; };
 function alternates(slug) {
-  return altList(slug).map(([l, u]) => `<link rel="alternate" hreflang="${l}" href="${u}">`).join('\n');
+  return altList(slug).map(([l, u]) => `<link rel="alternate" hreflang="${l}" href="${u}">\n`).join('');
 }
 const OG_IMAGE = `${SITE_URL}/assets/og.png`;
 const SOURCE_URL = 'https://github.com/CertainAmount/tabgarden'; // public copy of src/, build.mjs, tools.mjs, tests/ (publish-engine.sh)
@@ -148,46 +166,77 @@ const ORG = { '@type': 'Organization', name: SITE_NAME, url: SITE_URL + '/' };
 const ld = (obj) => `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', ...obj }).replace(/</g, '\\u003c')}</script>`;
 const breadcrumbs = (items) => ({ '@type': 'BreadcrumbList', itemListElement: items.map(([name, u], i) => ({ '@type': 'ListItem', position: i + 1, name, item: u })) });
 
-// dates for guides: first and last commit touching the file; a file with uncommitted changes counts as changed today
-const TODAY = new Date().toISOString().slice(0, 10);
-// Sitemap <lastmod> uses the same git dates as the pages (a guide's visible date and its JSON-LD dateModified).
-// A release build refuses dates it cannot vouch for: no git history, a shallow clone, or a source file with
-// uncommitted changes (whose date would only be the build day). The test suite builds releases from a working tree
+// --- page dates: sitemap <lastmod>, a guide's visible date and its JSON-LD dateModified are one value ---
+// The value is the commit time of the last change to what the page is made from, exactly as git records it (git log
+// %cI: to the second, with the committer's UTC offset), a W3C datetime (www.w3.org/TR/NOTE-datetime: "YYYY-MM-DD
+// Thh:mm:ssTZD"; Google: lastmod "should reflect the date and time of the last significant update", build-sitemap).
+// Before 2026-11-28 it was the day only. The visible date is the calendar day written in that value.
+// "What it is made from" (Google, 2023 lastmod post: primary text, structured data or links count; sidebar and
+// footer do not): the page's own Markdown, a tool's script, and only the lines of tools.mjs that hold its own
+// visible text (git log -L follows those lines through history), never the template in build.mjs.
+// A release build refuses dates it cannot vouch for: no git history, a shallow clone, or a source with
+// uncommitted changes (its date would only be the build time). The test suite builds releases from a working tree
 // into a temporary folder: SITEMAP_ALLOW_UNCOMMITTED=1 is honoured only when OUT_DIR is not dist/, the folder that
-// gets deployed, so a deployable release can never carry such dates.
+// gets deployed, so a deployable release can never carry such dates. A preview build dates them now.
 const ALLOW_DIRTY = process.env.SITEMAP_ALLOW_UNCOMMITTED === '1' && path.resolve(OUT) !== path.join(ROOT, 'dist');
+const isoUtc = (d) => new Date(d).toISOString().replace(/\.\d{3}Z$/, 'Z');
+const NOW = isoUtc(Date.now());
 const dateProblems = [];
-function checkedDates(files) {
-  let published = null, modified = null;
-  for (const f of files) {
-    const rel = path.relative(ROOT, f);
-    let log = [], dirty = '';
+const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const W3C_DT = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(Z|[+-]\d\d:\d\d)$/;
+const gitTimes = (out) => out.split('\n').filter((l) => W3C_DT.test(l));
+const later = (a, b) => (!a ? b : !b ? a : Date.parse(b) > Date.parse(a) ? b : a);
+// line ranges in tools.mjs, found by their text (1-based, inclusive); null when not there. A range never includes
+// the brace lines around a block ("{", "},"): git log -L gives a commit that adds a neighbouring block right next
+// to those shared lines to this range too (review 2026-11-28: adding Organize PDF Pages dated Compress Image).
+const lineRange = {
+  block: (startRe, end) => (lines) => { const i = lines.findIndex((l) => startRe.test(l)); if (i < 0) return null; const j = lines.findIndex((l, k) => k > i && l === end); return j < 0 || j < i + 2 ? null : [i + 2, j]; },
+  tool: (id) => (lines) => { const i = lines.findIndex((l) => l.includes(`id: '${id}'`)); if (i < 0) return null; const j = lines.findIndex((l, k) => k > i && l === '  },'); return j < 0 ? null : [i + 1, j]; },
+  toolKey: (id, key) => (lines) => { const r = lineRange.tool(id)(lines); if (!r) return null; const k = lines.findIndex((l, n) => n >= r[0] - 1 && n < r[1] && new RegExp(`^\\s+${key}: `).test(l)); return k < 0 ? null : [k + 1, k + 1]; },
+  ui: (lang, re) => (lines) => { const a = lines.indexOf(`  ${lang}: {`); if (a < 0) return null; const b = lines.findIndex((l, k) => k > a && (/^  [a-z]{2}: \{$/.test(l) || l === '};')); const k = lines.findIndex((l, n) => n > a && n < b && re.test(l)); return k < 0 ? null : [k + 1, k + 1]; },
+  head: (n) => (lines) => [1, Math.min(n, lines.length)],
+};
+const MEASURED_LINES = lineRange.block(/^export const MEASURED = \{$/, '};');
+// sources: 'path' (whole file, renames followed), { file, ranges: [fn] } (only those lines), { set: 'dir' } (files
+// added to or removed from a folder: a list page's links). Returns UTC times; published = the first commit.
+function sourceDates(sources) {
+  let published = null, modified = null, dirty = false;
+  const seen = (t) => { modified = later(modified, t); };
+  for (const s of sources) {
+    const rel = typeof s === 'string' ? s : s.file || s.set;
     try {
-      log = execFileSync('git', ['log', '--follow', '--format=%cs', '--', rel], { cwd: ROOT, encoding: 'utf8' }).trim().split('\n').filter(Boolean);
-      dirty = execFileSync('git', ['status', '--porcelain', '--', rel], { cwd: ROOT, encoding: 'utf8' }).trim();
-    } catch { dateProblems.push(`${rel}: git not available`); }
-    if (!log.length) dateProblems.push(`${rel}: no git history`);
-    else if (dirty) dateProblems.push(`${rel}: uncommitted changes`);
-    const d = gitDates(f);
-    if (!published || d.published < published) published = d.published;
-    if (!modified || d.modified > modified) modified = d.modified;
+      if (typeof s === 'string') {
+        const log = gitTimes(git(['log', '--follow', '--format=%cI', '--', rel]));
+        if (!log.length) { dateProblems.push(`${rel}: no git history`); dirty = true; continue; }
+        if (!published || Date.parse(log[log.length - 1]) < Date.parse(published)) published = log[log.length - 1];
+        seen(log[0]);
+        if (git(['status', '--porcelain', '--', rel]).trim()) { dateProblems.push(`${rel}: uncommitted changes`); dirty = true; }
+        // a page that shows {{M:…}} figures changes when those figures change
+        if (/\{\{M:\w+\}\}/.test(fs.readFileSync(path.join(ROOT, rel), 'utf8'))) sources.push({ file: 'tools.mjs', ranges: [MEASURED_LINES] });
+      } else if (s.set) {
+        seen(gitTimes(git(['log', '-1', '--format=%cI', '--diff-filter=ADR', '--', rel]))[0]);
+        if (git(['status', '--porcelain', '--untracked-files=all', '--', rel]).split('\n').some((l) => /^(\?\?|A|D|R| D)/.test(l))) { dateProblems.push(`${rel}: files added or removed, not committed`); dirty = true; }
+      } else {
+        const head = git(['show', `HEAD:./${rel}`]).split('\n'), work = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+        const found = s.ranges.map((r) => r(head)).filter(Boolean);
+        for (const r of s.ranges) { const h = r(head); if (!h ? r(work.split('\n')) : !work.includes(head.slice(h[0] - 1, h[1]).join('\n'))) { dateProblems.push(`${rel}: lines for this page changed, not committed`); dirty = true; } }
+        if (found.length) seen(gitTimes(git(['log', '--format=%cI', '-s', ...found.flatMap(([a, b]) => ['-L', `${a},${b}:${rel}`])]))[0]);
+      }
+    } catch (e) { dateProblems.push(`${rel}: git not available (${String(e.message).split('\n')[0]})`); dirty = true; }
   }
-  return { published, modified };
+  if (dirty) modified = NOW;
+  return { published: published || modified || NOW, modified: modified || NOW };
 }
-function gitDates(file) {
-  try {
-    const rel = path.relative(ROOT, file);
-    const log = execFileSync('git', ['log', '--follow', '--format=%cs', '--', rel], { cwd: ROOT, encoding: 'utf8' }).trim().split('\n').filter(Boolean);
-    const dirty = execFileSync('git', ['status', '--porcelain', '--', rel], { cwd: ROOT, encoding: 'utf8' }).trim();
-    if (!log.length) return { published: TODAY, modified: TODAY };
-    return { published: log[log.length - 1], modified: dirty ? TODAY : log[0] };
-  } catch { return { published: TODAY, modified: TODAY }; }
-}
-const longDate = (d, lang) => new Date(d + 'T00:00:00Z').toLocaleDateString(lang === 'ko' ? 'ko-KR' : 'en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+const maxDate = (...ds) => ds.reduce(later, null);
+const longDate = (d, lang) => new Date(d.slice(0, 10) + 'T00:00:00Z').toLocaleDateString(lang === 'ko' ? 'ko-KR' : 'en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
 
+// AD_FREE: pages that never carry the ad script, even in ad mode: the site map is a list of links for finding pages,
+// and an ad there would sit among them (review 2026-11-28). Such a page keeps its CSP in ad mode.
+const AD_FREE = new Set(['sitemap']);
 function page({ lang, slug = '', title, description, body, script, type = 'website', jsonld = [], noindex = false }) {
+  const ads = ADSENSE && !AD_FREE.has(slug);
   const t = UI[lang];
-  const adHead = ADSENSE ? `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${esc(ADSENSE)}" crossorigin="anonymous"></script>\n<meta name="google-adsense-account" content="${esc(ADSENSE)}">` : '';
+  const adHead = ads ? `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${esc(ADSENSE)}" crossorigin="anonymous"></script>\n<meta name="google-adsense-account" content="${esc(ADSENSE)}">` : '';
   // CSP stays a <meta> tag, not a _headers header: the same policy then applies on the live host, on
   // *.pages.dev previews and on the local test server (tests/serve.cjs), and e2e checks it on every run.
   // A header copy would add frame-ancestors only, which <meta> cannot carry; not needed while nothing frames us.
@@ -197,14 +246,14 @@ function page({ lang, slug = '', title, description, body, script, type = 'websi
   // decide whether a tool-page CSP that keeps connect-src 'self' can coexist with ads. [plan, BET.md]
   // Also in ad mode: no manual ad slots are built. During the AdSense review only Auto ads (the script in
   // <head>) run; manual placements come after approval, away from the tool controls.
-  const csp = ADSENSE ? '' : `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self'; script-src 'self' ${IMPORT_MAP_CSP} https://static.cloudflareinsights.com; worker-src 'self' blob:; connect-src 'self' blob: data: https://cloudflareinsights.com; object-src 'none'; base-uri 'none'">`;
+  const csp = ads ? '' : `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self'; script-src 'self' ${IMPORT_MAP_CSP} https://static.cloudflareinsights.com; worker-src 'self' blob:; connect-src 'self' blob: data: https://cloudflareinsights.com; object-src 'none'; base-uri 'none'">`;
   const nav = TOOLS.map((x) => `<a href="/${lang}/${x.id}/">${esc(x.name[lang])}</a>`).join('') + `<a href="/${lang}/guides/">${esc(t.guides)}</a>`;
   // language switcher only when there is something to switch to (an empty labelled span was an axe violation)
-  const langLinks = LANGS.length < 2 ? '' : `<nav class="langs" aria-label="${esc(t.language)}">${LANGS.map((l) => l === lang ? `<strong>${l.toUpperCase()}</strong>` : `<a href="${relPath(l, slug)}" hreflang="${l}">${l.toUpperCase()}</a>`).join(' · ')}</nav>`;
+  const versions = LANGS.filter((l) => hasVersion(l, slug)); // a guide not yet translated links no other language
+  const langLinks = noindex || versions.length < 2 ? '' : `<nav class="langs" aria-label="${esc(t.language)}">${versions.map((l) => l === lang ? `<strong>${l.toUpperCase()}</strong>` : `<a href="${relPath(l, slug)}" hreflang="${l}">${l.toUpperCase()}</a>`).join(' · ')}</nav>`;
   const canonical = url(lang, slug);
   const seoHead = noindex ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${canonical}">
-${alternates(slug)}
-<meta property="og:type" content="${type}">
+${alternates(slug)}<meta property="og:type" content="${type}">
 <meta property="og:site_name" content="${esc(SITE_NAME)}">
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(description)}">
@@ -240,7 +289,7 @@ ${adHead}
 <a class="skip" href="#main">${esc(t.skip)}</a>
 <header class="top"><a class="brand" href="${homePath(lang)}">${esc(SITE_NAME)}</a><nav class="tools-nav" aria-label="${esc(t.allTools)}">${nav}</nav>${langLinks}</header>
 <main id="main" tabindex="-1">${body}</main>
-<footer><a href="/${lang}/about/">${t.about}</a> · <a href="/${lang}/privacy/">${t.privacyPolicy}</a> · <a href="/${lang}/contact/">${t.contact}</a> · <a href="/${lang}/terms/">${t.terms}</a>${t.howWeMeasure ? ` · <a href="/${lang}/how-we-measure/">${t.howWeMeasure}</a>` : ''} · <a href="${SOURCE_URL}">${t.sourceCode}</a><p>${esc(t.tagline)}</p></footer>
+<footer><a href="/${lang}/about/">${t.about}</a> · <a href="/${lang}/privacy/">${t.privacyPolicy}</a> · <a href="/${lang}/contact/">${t.contact}</a> · <a href="/${lang}/terms/">${t.terms}</a>${t.howWeMeasure ? ` · <a href="/${lang}/how-we-measure/">${t.howWeMeasure}</a>` : ''} · <a href="/${lang}/sitemap/">${t.siteMap}</a> · <a href="${SOURCE_URL}">${t.sourceCode}</a><p>${esc(t.tagline)}</p></footer>
 ${script ? `<script type="module" src="${hashedUrl(script)}"></script>` : ''}
 </body>
 </html>
@@ -251,12 +300,11 @@ ${script ? `<script type="module" src="${hashedUrl(script)}"></script>` : ''}
 // for these links only (developers.cloudflare.com/waf/tools/scrape-shield/email-address-obfuscation/).
 const emailOff = (html) => html.replace(/<a href="mailto:[^"]+">[^<]*<\/a>/g, (m) => `<!--email_off-->${m}<!--/email_off-->`);
 
-const sitemap = [];
-// lastmod: the date of the last commit to the files the page is made from (omitted where no such date is
-// meaningful: the home page and the guide list). Same value as a guide's visible date and dateModified.
-function addUrl(slug, lastmod) {
-  if (lastmod && (!/^\d{4}-\d\d-\d\d$/.test(lastmod) || lastmod > new Date(Date.now() + 864e5).toISOString().slice(0, 10))) { /* a day of slack: commit dates are in the committer's time zone */ console.error(`sitemap: bad lastmod ${lastmod} for /${slug}`); process.exit(1); }
-  for (const l of LANGS) sitemap.push(`<url><loc>${url(l, slug)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}${altList(slug).map(([x, u]) => `<xhtml:link rel="alternate" hreflang="${x}" href="${u}"/>`).join('')}</url>`);
+// sitemap.xml entries by language and slug; written at the end in SITEMAP_ORDER (see there)
+const sitemapDates = {}; // lang -> slug -> lastmod
+function addUrl(lang, slug, lastmod) {
+  if (!W3C_DT.test(lastmod) || Date.parse(lastmod) > Date.now() + 60e3) { console.error(`sitemap: bad lastmod ${lastmod} for /${lang}/${slug}`); process.exit(1); }
+  (sitemapDates[lang] ||= {})[slug] = lastmod;
 }
 
 // Raw data behind the guides: research/<slug>/ holds the CSV files, the measuring scripts and SOURCES.md
@@ -290,7 +338,7 @@ function loadGuides(lang) {
     const title = first.replace(/^#\s*/, '').trim();
     const description = ((second || '').match(/^description:\s*(.*)$/) || [, ''])[1].trim();
     if (!title || !description) { console.error('guide needs "# Title" and "description:" lines: ' + f); process.exit(1); }
-    return { slug, title, description, text: rest.join('\n'), ...checkedDates([path.join(dir, f)]) };
+    return { slug, title, description, text: rest.join('\n'), ...sourceDates([`content/${lang}/guides/${f}`]) };
   });
 }
 // only the strings the browser code reads (src/common.js, src/tools/*.js) go into each tool page
@@ -337,10 +385,10 @@ ${relatedGuides}
 <script id="ui-strings" type="application/json">${JSON.stringify(jsStrings(t, tool, lang)).replace(/</g, '\\u003c')}</script>`;
     write(`${lang}/${tool.id}/index.html`, page({ lang, slug: tool.id, title: tool.title?.[lang] || `${tool.name[lang]} — ${SITE_NAME}`, description: tool.description?.[lang] || tool.short[lang], body, script: `/assets/tools/${tool.id}.js`,
       jsonld: [breadcrumbs([homeCrumb, [tool.name[lang], url(lang, tool.id)]])] }));
-    // a tool page's lastmod: its article and its script. tools.mjs is left out on purpose: it is one file for all
-    // tools and the shared interface text, and git dates whole files, so any edit there (a new tool, a button label)
-    // would move every tool page's date although its own content did not change ("last significant modification").
-    if (lang === LANGS[0]) addUrl(tool.id, checkedDates([path.join(ROOT, 'content', lang, tool.id + '.md'), path.join(ROOT, 'src/tools', tool.id + '.js')]).modified);
+    // a tool page's lastmod: its article, its script, its own entry in tools.mjs (name, lead, title, related guides)
+    // and its measured sentence; not the rest of tools.mjs, so a new tool or a button label elsewhere does not move it
+    addUrl(lang, tool.id, sourceDates([`content/${lang}/${tool.id}.md`, `src/tools/${tool.id}.js`, { file: 'tools.mjs', ranges: [lineRange.tool(tool.id),
+      lineRange.ui(lang, new RegExp(`^\\s+${tool.measured || 'toolMeasured'}: `)), ...(tool.id === 'pdf-to-images' ? [lineRange.ui(lang, /^\s+toolMeasuredFonts: /)] : [])] }]).modified);
   }
   // home (English: the domain root)
   const cards = TOOLS.map((x) => `<li class="card"><a href="/${lang}/${x.id}/"><strong>${esc(x.name[lang])}</strong><span>${esc(x.short[lang])}</span></a></li>`).join('');
@@ -348,11 +396,19 @@ ${relatedGuides}
   write(lang === 'en' ? 'index.html' : `${lang}/index.html`, page({ lang, slug: '', title: t.homeTitle || `${SITE_NAME} — ${t.tagline}`, description: t.homeDescription || t.tagline,
     body: `<h1>${esc(SITE_NAME)}</h1><p class="lead">${esc(t.tagline)}</p><ul class="cards">${cards}</ul>${t.homeMeasured ? `<section class="measured" aria-labelledby="measured-h"><h2 id="measured-h">${esc(t.homeMeasured.title)}</h2><ul>${t.homeMeasured.items.map(([b, x]) => `<li><strong>${esc(b)}</strong> ${esc(x)}</li>`).join('')}</ul><p>${esc(t.homeMeasured.note)} <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure)}</a></p></section>` : ''}<article class="article">${intro ? md(intro) : ''}</article>${guides.length ? `<section class="home-guides"><h2>${esc(t.guides)}</h2><p>${esc(t.guidesIntro)}</p><ul>${guides.map((g) => `<li><a href="/${lang}/guides/${g.slug}/">${esc(g.title)}</a></li>`).join('')}</ul></section>` : ''}`,
     jsonld: [{ '@type': 'WebSite', name: SITE_NAME, url: url(lang), inLanguage: lang }] }));
+  // the home page's lastmod: its intro, its own lines in tools.mjs (lead, measured block and the figures in it, each
+  // tool card's name and line) and the guide links it lists (each guide's title line, guides added or removed).
+  // Google (2023 lastmod post) allows leaving lastmod out for a page that "just aggregates the other pages", but it
+  // also counts changed links as significant, so the date of the last change to those links is a real date.
+  addUrl(lang, '', sourceDates([`content/${lang}/_home.md`, { set: `content/${lang}/guides` }, { set: 'src/tools' },
+    { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+siteName: .*tagline: /), lineRange.block(new RegExp(`^ {4}homeMeasured: \\{$`), '    },'), MEASURED_LINES, ...TOOLS.flatMap((x) => [lineRange.toolKey(x.id, 'name'), lineRange.toolKey(x.id, 'short')])] },
+    ...guides.map((g) => ({ file: `content/${lang}/guides/${g.slug}.md`, ranges: [lineRange.head(1)] }))]).modified);
   // legal pages
   for (const [slug, key] of [['about', 'about'], ['privacy', 'privacyPolicy'], ['contact', 'contact'], ['terms', 'terms'], ['how-we-measure', 'howWeMeasure']]) {
     if (!t[key]) continue;
     const c = readContent(lang, '_' + slug);
     write(`${lang}/${slug}/index.html`, page({ lang, slug, title: `${t[key]} — ${SITE_NAME}`, description: t.pageDescriptions?.[slug] || `${t[key]} — ${SITE_NAME}`, body: `<h1>${esc(t[key])}</h1><article class="article">${c ? md(c) : ''}</article>` }));
+    addUrl(lang, slug, sourceDates([`content/${lang}/_${slug}.md`]).modified);
   }
   // guide pages and list
   for (const g of guides) {
@@ -364,21 +420,41 @@ ${relatedGuides}
         { '@type': 'Article', headline: g.title, description: g.description, datePublished: g.published, dateModified: g.modified, inLanguage: lang, image: OG_IMAGE, author: ORG, publisher: ORG, mainEntityOfPage: gUrl },
         breadcrumbs([homeCrumb, [t.guides, url(lang, 'guides')], [g.title, gUrl]]),
       ] }));
-    if (lang === LANGS[0]) addUrl(`guides/${g.slug}`, g.modified);
+    addUrl(lang, `guides/${g.slug}`, g.modified);
   }
   write(`${lang}/guides/index.html`, page({ lang, slug: 'guides', title: `${t.guides} — ${SITE_NAME}`, description: t.guidesIntro, body: `<h1>${esc(t.guides)}</h1><p class="lead">${esc(t.guidesIntro)}</p><ul class="cards">${guideCards(lang, guides)}</ul>`,
     jsonld: [breadcrumbs([homeCrumb, [t.guides, url(lang, 'guides')]])] }));
+  // the guide list shows each guide's title and description (the first two lines of its file) and its lead
+  addUrl(lang, 'guides', sourceDates([{ set: `content/${lang}/guides` }, { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+.*guidesIntro: /)] },
+    ...guides.map((g) => ({ file: `content/${lang}/guides/${g.slug}.md`, ranges: [lineRange.head(2)] }))]).modified);
+  // Site map for people (sitemap decision 2026-11-28). Browsers drop XSLT, so sitemap.xml cannot be styled into a
+  // page: Chrome's deprecation page (developer.chrome.com/docs/web-platform/deprecating-xslt, 2025-10-29) says
+  // "XSLT stops functioning on Stable releases" from Chrome 158 (2026-11-17). Google: an HTML sitemap "isn't a
+  // sitemap format you can submit" but a page linking the important pages helps visitors (build-sitemap). So every
+  // page is listed here with a one-line summary and the date it last changed (the same value as its lastmod), and
+  // the footer links it. Its own lastmod is the latest of those dates, which it shows, and its own text.
+  const dates = sitemapDates[lang];
+  const smItem = (slug, name, desc) => `<li><a href="${relPath(lang, slug)}">${esc(name)}</a><span>${esc(desc)}</span><span class="meta">${esc(t.updated)}: <time datetime="${dates[slug]}">${esc(longDate(dates[slug], lang))}</time></span></li>`;
+  const legalOrder = [['how-we-measure', 'howWeMeasure'], ['about', 'about'], ['contact', 'contact'], ['terms', 'terms'], ['privacy', 'privacyPolicy']].filter(([, k]) => t[k]);
+  const smSections = [
+    [t.siteMapSite, [smItem('', t.home, t.homeDescription || t.tagline)]],
+    [t.siteMapTools, TOOLS.map((x) => smItem(x.id, x.name[lang], x.description?.[lang] || x.short[lang]))],
+    [t.guides, [smItem('guides', t.siteMapGuideList, t.guidesIntro), ...guides.map((g) => smItem(`guides/${g.slug}`, g.title, g.description))]],
+    [t.siteMapAbout, legalOrder.map(([slug, k]) => smItem(slug, t[k], t.pageDescriptions?.[slug] || t[k]))],
+  ];
+  const smOwn = sourceDates([{ file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+siteMap: /)] }]).modified;
+  addUrl(lang, 'sitemap', maxDate(smOwn, ...Object.values(dates)));
+  write(`${lang}/sitemap/index.html`, page({ lang, slug: 'sitemap', title: `${t.siteMap} — ${SITE_NAME}`, description: t.siteMapIntro,
+    body: `<h1>${esc(t.siteMap)}</h1><p class="lead">${esc(t.siteMapIntro)}</p>${smSections.map(([h, items], i) => `<section aria-labelledby="sm-${i}"><h2 id="sm-${i}">${esc(h)}</h2><ul class="site-map">${items.join('')}</ul></section>`).join('')}<p>${esc(t.siteMapXml)} <a href="/sitemap.xml">sitemap.xml</a></p>`,
+    jsonld: [breadcrumbs([homeCrumb, [t.siteMap, url(lang, 'sitemap')]])] }));
 }
-addUrl('guides');
-addUrl('');
-for (const slug of ['about', 'privacy', 'contact', 'terms', 'how-we-measure']) addUrl(slug, checkedDates([path.join(ROOT, 'content', LANGS[0], `_${slug}.md`)]).modified);
 let shallow = false;
 try { shallow = execFileSync('git', ['rev-parse', '--is-shallow-repository'], { cwd: ROOT, encoding: 'utf8' }).trim() === 'true'; } catch { /* reported per file */ }
 if (shallow) dateProblems.push('shallow git clone: commit dates may be missing');
 if (dateProblems.length) {
   const msg = 'sitemap lastmod cannot be trusted:\n  ' + [...new Set(dateProblems)].join('\n  ');
   if (RELEASE && !ALLOW_DIRTY) { console.error(msg + '\n(commit the sources first)'); process.exit(1); }
-  console.warn('note: ' + msg.split('\n')[0] + ` (${new Set(dateProblems).size} files; uncommitted files are dated today)`);
+  console.warn('note: ' + msg.split('\n')[0] + ` (${new Set(dateProblems).size} sources; their pages are dated with the build time)`);
 }
 
 // real 404 (Cloudflare Pages serves a top-level 404.html with status 404 instead of falling back to index.html)
@@ -446,7 +522,29 @@ write('manifest.webmanifest', JSON.stringify({
     { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml' },
   ],
 }, null, 1) + '\n');
-write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${sitemap.join('\n')}\n</urlset>\n`);
+// sitemap.xml, laid out for people as well (sitemap decision 2026-11-28):
+// - indented, one element per line, like sitemaps.org's own sitemap; a browser shows it as a tree (no XSLT, see
+//   the site map page above), and a comment at the top points people to that page.
+// - order: home, tools, guide list, guides, then the method, about, contact, terms, privacy and site map pages, the
+//   order of the menu and footer. For Google it is only for reading: "You don't have to worry about the order of
+//   the URLs in your sitemap, it doesn't matter to Google" (build-sitemap). Each language version follows the other.
+// - no changefreq or priority: "Google ignores <priority> and <changefreq> values" (build-sitemap).
+// - the xhtml namespace and hreflang links only when a page has two or more language versions (see altList).
+// - every value is escaped (sitemaps.org: entity-escape & ' " < >), though our URLs hold none of them.
+const SITEMAP_ORDER = ['', ...TOOLS.map((x) => x.id), 'guides', ...loadGuideSlugs(), 'how-we-measure', 'about', 'contact', 'terms', 'privacy', 'sitemap'];
+function loadGuideSlugs() { return [...new Set(LANGS.flatMap((l) => Object.keys(sitemapDates[l] || {}).filter((x) => x.startsWith('guides/')).map((x) => x.slice(7))))].sort().map((x) => 'guides/' + x); }
+{
+  const listed = LANGS.flatMap((l) => Object.keys(sitemapDates[l] || {}).map((x) => `${l} ${x}`));
+  const placed = SITEMAP_ORDER.flatMap((x) => LANGS.filter((l) => sitemapDates[l]?.[x]).map((l) => `${l} ${x}`));
+  if (listed.length !== placed.length) { console.error('sitemap: pages outside SITEMAP_ORDER: ' + listed.filter((x) => !placed.includes(x)).join(', ')); process.exit(1); }
+  const multi = SITEMAP_ORDER.some((x) => altList(x).length);
+  const entries = SITEMAP_ORDER.flatMap((x) => LANGS.filter((l) => sitemapDates[l]?.[x]).map((l) => ['  <url>', `    <loc>${esc(url(l, x))}</loc>`, `    <lastmod>${sitemapDates[l][x]}</lastmod>`,
+    ...altList(x).map(([h, u]) => `    <xhtml:link rel="alternate" hreflang="${h}" href="${esc(u)}"/>`), '  </url>'].join('\n')));
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<!-- ${SITE_NAME}: ${entries.length} pages. A list for people: ${url('en', 'sitemap')} -->\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"${multi ? ' xmlns:xhtml="http://www.w3.org/1999/xhtml"' : ''}>\n${entries.join('\n')}\n</urlset>\n`;
+  // limits: 50,000 URLs and 50 MB uncompressed per file (build-sitemap, sitemaps.org); split into an index before that
+  if (entries.length > 50000 || Buffer.byteLength(xml) > 50 * 1024 * 1024) { console.error('sitemap over the 50,000 URL / 50 MB limit: use a sitemap index'); process.exit(1); }
+  write('sitemap.xml', xml);
+}
 // RFC 9116 security.txt. Expires must be in the future and RFC 9116 recommends less than a year ahead, so it
 // is set 364 days after the build; a deploy at least once a year keeps it valid (tests check the date).
 {

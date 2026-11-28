@@ -8,10 +8,11 @@ export const ALL_LANGS = ['en', 'ko'];
 
 // Page-weight figures shown on the home page and on how-we-measure ({{M:key}} in content/*.md), kept in one place
 // so a new measurement changes them here only (tests/e2e.cjs reads them from here too).
-// Source: improve/data/round5-live/pageload.jsonl, live site, 2026-11-27 23:07-23:09 UTC (empty cache, 1280 x 800).
+// Source: improve/data/round6-live/pageload.jsonl, live site, 2026-11-28 03:27-03:29 UTC (empty cache, 1280 x 800).
 export const MEASURED = {
-  when: 'November 28, 2026, between 08:07 and 08:09 Korea time',
-  toolRequests: '7 to 8', toolKb: '57 to 237 KB', pdfToImagesRequests: '9', pdfToImagesKb: '554 KB',
+  when: 'November 28, 2026, between 12:27 and 12:29 Korea time',
+  toolRequests: '7 to 9', toolKb: '58 to 242 KB', pdfToImagesRequests: '9', pdfToImagesKb: '555 KB',
+  organizeRequests: '10', organizeKb: '722 KB',
 };
 
 export const TOOLS = [
@@ -54,7 +55,7 @@ export const TOOLS = [
     title: { en: 'Organize PDF Pages: Rotate, Delete and Reorder, No Upload' },
     description: { en: 'See a preview of every PDF page, then rotate, remove or drag pages into a new order and save a new PDF. The previews are drawn on your device.' },
     guides: ['what-merging-pdfs-keeps-and-loses', 'extract-pages-from-pdf', 'online-file-converters-and-privacy'],
-    measured: 'toolMeasuredOrganize', // added after the live-site test of the other six tools: its own line says where it was tested
+    measured: 'toolMeasuredOrganize', // measured on the live site with the other six tools (improve/data/round6-live); its line adds the preview font note
     // this tool's main button saves the arranged PDF, so it says so (other tools: Start)
     run: { en: 'Save PDF', ko: 'PDF 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
   },
@@ -132,18 +133,18 @@ export const UI = {
     errAllRemoved: 'Every page is marked to be left out, so there is nothing to save. Press Keep page on at least one page.',
     errPreviewEngine: 'The PDF engine that draws the page previews could not be loaded (check your internet connection, then choose the file again). Save PDF still saves every page unchanged.',
     // measured claims (improve/advantages.md; data in improve/data/round2-advantages = live site, round2-build = local
-    // copy of this version). Offline, 0-request and page-weight figures: live site after the round 4 deploy
-    // (improve/data/round5-live); re-measure everything when ads are added.
+    // copy of this version). Offline, 0-request and page-weight figures: live site after the round 6 deploy
+    // (improve/data/round6-live); re-measure everything when ads are added.
     toolMeasured: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and starting a task made 0 network requests.',
-    toolMeasuredOrganize: 'Runs in this tab. This tool was added after our live-site test of the other six tools. In the same test run on a test server before publishing (November 28, 2026, sample files), it kept working after the network was cut, and drawing the page previews and saving made 0 network requests. A PDF whose fonts are not stored inside it makes the previews download font data from this site; offline, that text is missing from the previews only, and the tool says so.',
+    toolMeasuredOrganize: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and drawing the page previews and saving made 0 network requests. A PDF whose fonts are not stored inside it makes the previews download font data from this site; offline, that text is missing from the previews only, and the tool says so.',
     toolMeasuredFonts: 'A PDF whose fonts are not stored inside the file (common for Chinese, Japanese and Korean text) makes this tool download font data from this site; offline, that text can be missing and the tool says so.',
     homeMeasured: {
       title: 'What we measured',
       items: [
-        ['Works offline.', 'Open a tool, then disconnect: all 6 tools still finished the job in our test with sample files on the live site. (Organize PDF Pages was added after this test.)'],
-        ['No network requests while your files are processed.', 'In the same test, starting a task made 0 requests on each of those 6 tools. (PDF to Images, and Organize PDF Pages for its page previews, may download font data for PDFs that do not include their fonts.)'],
+        ['Works offline.', 'Open a tool, then disconnect: all 7 tools still finished the job in our test with sample files on the live site.'],
+        ['No network requests while your files are processed.', 'In the same test, starting a task made 0 requests on each of the 7 tools. (PDF to Images, and Organize PDF Pages for its page previews, may download font data from this site for PDFs that do not include their fonts.)'],
         ['Accessible.', 'Lighthouse accessibility score 100 and 0 axe-core issues on the pages we tested, in light and dark mode.'],
-        ['Light pages.', `Five of the six tool pages we measured loaded with ${MEASURED.toolRequests} requests and ${MEASURED.toolKb} on the live site. PDF to Images also downloads its PDF engine in the background so that it works offline: ${MEASURED.pdfToImagesRequests} requests and ${MEASURED.pdfToImagesKb}. The 4 other PDF and image sites we compared loaded 43 to 259 requests and 745 to 1,841 KB.`],
+        ['Light pages.', `Five of the seven tool pages we measured loaded with ${MEASURED.toolRequests} requests and ${MEASURED.toolKb} on the live site. PDF to Images and Organize PDF Pages also download their PDF engine in the background so that they work offline: ${MEASURED.pdfToImagesRequests} requests and ${MEASURED.pdfToImagesKb} for PDF to Images, ${MEASURED.organizeRequests} requests and ${MEASURED.organizeKb} for Organize PDF Pages. The 4 other PDF and image sites we compared loaded 43 to 259 requests and 745 to 1,841 KB.`],
         ['No cookies, one outside service.', 'Our only third-party request is Cloudflare Web Analytics, which sets no cookies.'],
         ['No sign-up, no login, no upgrade buttons.', ''],
       ],
@@ -151,6 +152,7 @@ export const UI = {
     },
     homeTitle: 'TabGarden: Private PDF and Image Tools in Your Browser',
     homeDescription: 'Free tools to merge, split and convert PDFs and to compress or resize images. Everything runs in your browser, so your files are never uploaded.',
+    siteMap: 'Site map', siteMapIntro: 'The pages of TabGarden we want you to find: the tools, the guides and the pages about the site, each with what it is for and the date it last changed.', siteMapSite: 'Start', siteMapTools: 'Tools', siteMapGuideList: 'All guides', siteMapAbout: 'About this site', siteMapXml: 'The same list for search engines:',
     notFoundTitle: 'Page not found', notFoundLead: 'There is no page at this address. It may have moved, or the link may have a typo.', notFoundTools: 'Try one of the tools or guides instead:',
     pageDescriptions: {
       about: 'Who runs TabGarden, why the tools process files in your browser instead of uploading them, and the open-source libraries the site is built on.',
@@ -205,6 +207,7 @@ export const UI = {
     zipNotLoaded: '이 페이지에서 ZIP을 만드는 부분을 불러오지 못해 ZIP을 만들지 않았습니다(인터넷 연결을 확인하세요). 파일을 하나씩 받으세요.',
     zipFailed: '브라우저가 ZIP을 끝까지 쓰지 못해(메모리가 부족했을 수 있습니다) ZIP을 만들지 않았습니다. 파일을 하나씩 받으세요.',
     errNoPagesInPdf: '{file} 파일에는 쪽이 없어 꺼낼 것이 없습니다.', errMemoryAll: '브라우저 메모리가 부족해졌습니다. 한 번에 더 적거나 작은 파일로 해 보세요.',
+    siteMap: '사이트맵', siteMapIntro: '찾아보시라고 내놓은 TabGarden 페이지입니다. 도구, 가이드, 사이트 소개 페이지마다 무엇을 하는 곳인지와 마지막으로 바뀐 날짜를 적었습니다.', siteMapSite: '시작', siteMapTools: '도구', siteMapGuideList: '가이드 전체', siteMapAbout: '사이트 정보', siteMapXml: '검색엔진용 같은 목록:',
     notFoundTitle: '페이지를 찾을 수 없습니다', notFoundLead: '이 주소에는 페이지가 없습니다. 옮겨졌거나 주소에 오타가 있을 수 있습니다.', notFoundTools: '아래 도구나 가이드를 이용해 보세요:',
   },
 };

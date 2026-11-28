@@ -148,7 +148,7 @@ async function fixtures(browser) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/home/user/.cache/ms-playwright/chromium-1134/chrome-linux/chrome', args: ['--no-sandbox'] });
   await fixtures(browser);
   const { PDFDocument } = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
-  const { MEASURED } = await import(path.join(ROOT, 'tools.mjs')); // page-weight figures live in one place
+  const { MEASURED, TOOLS } = await import(path.join(ROOT, 'tools.mjs')); // page-weight figures live in one place
   const results = [];
   const external = [], errors = [];
 
@@ -231,41 +231,132 @@ async function fixtures(browser) {
       }
     }
     { // sitemap: every loc answers 200 itself, is the page's canonical, not noindex, listed once; every public page
-      // is listed (no orphans); hreflang = the page's own alternate links (x-default included); lastmod = git date,
-      // the same as a guide's visible date and dateModified; none on the home page and the guide list
+      // is listed (no orphans); laid out for reading (indented, fixed order); hreflang only with 2+ languages;
+      // lastmod = the git commit time (W3C datetime with offset), the same as a guide's dateModified and visible date
       const urls = [...sm.matchAll(/<url>([\s\S]*?)<\/url>/g)].map((m) => m[1]);
-      assert.ok(Buffer.byteLength(sm) < 50 * 1024 * 1024 && urls.length <= 50000 && /^<\?xml version="1.0" encoding="UTF-8"\?>/.test(sm), 'sitemap size, count, encoding');
+      assert.ok(Buffer.byteLength(sm) < 50 * 1024 * 1024 && urls.length <= 50000 && /^<\?xml version="1.0" encoding="UTF-8"\?>\n/.test(sm), 'sitemap size, count, encoding');
       assert.equal(new Set(locs).size, locs.length, 'no duplicate loc');
       assert.ok(locs.includes('/en/organize-pdf/'), 'new tool page in the sitemap');
-      const origin = new URL([...sm.matchAll(/<loc>([^<]+)<\/loc>/g)][0][1]).origin;
-      const today = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+      // layout: declaration, a comment pointing people to the HTML site map, urlset, then one element per line
+      const lines = sm.split('\n');
+      assert.ok(/^<!-- TabGarden: \d+ pages\. A list for people: https?:\/\/[^ ]+\/en\/sitemap\/ -->$/.test(lines[1]), 'comment line: ' + lines[1]);
+      assert.equal(lines[2], '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">', 'urlset without the xhtml namespace (one language)');
+      const LINE = [/^  <url>$/, /^  <\/url>$/, /^    <loc>[^<]+<\/loc>$/, /^    <lastmod>[^<]+<\/lastmod>$/];
+      const bad = lines.slice(3, -2).filter((l) => !LINE.some((re) => re.test(l)));
+      assert.deepEqual(bad, [], 'sitemap lines not in the indented layout'); assert.deepEqual(lines.slice(-2), ['</urlset>', '']);
+      assert.ok(!/changefreq|priority|hreflang|xhtml/.test(sm), 'no changefreq/priority (Google ignores them), no hreflang with one language');
+      const guideSlugs = fs.readdirSync(path.join(ROOT, 'content/en/guides')).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3)).sort();
+      const order = ['/', ...TOOL_IDS.map((id) => `/en/${id}/`), '/en/guides/', ...guideSlugs.map((g) => `/en/guides/${g}/`), ...['how-we-measure', 'about', 'contact', 'terms', 'privacy', 'sitemap'].map((x) => `/en/${x}/`)];
+      assert.deepEqual(locs, order, 'sitemap order: home, tools, guide list, guides, method, about, contact, terms, privacy, site map');
+      // dates: W3C datetime to the second with a time zone; a commit time of a source (or the build time for
+      // uncommitted sources); never before the last commit of the page's own files
+      const { execFileSync: ex } = require('child_process');
+      const W3C = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(Z|[+-]\d\d:\d\d)$/;
+      const gitT = (...args) => ex('git', args, { cwd: ROOT, encoding: 'utf8' }).split('\n').filter((l) => W3C.test(l));
+      const commits = new Set(gitT('log', '--format=%cI', '--', '.'));
+      const dirty = (f) => !!ex('git', ['status', '--porcelain', '--', f], { cwd: ROOT, encoding: 'utf8' }).trim();
+      const ownFiles = (p) => p === '/' ? ['content/en/_home.md'] : TOOL_IDS.some((id) => p === `/en/${id}/`) ? [`content/en/${p.split('/')[2]}.md`, `src/tools/${p.split('/')[2]}.js`]
+        : /^\/en\/guides\/[^/]+\/$/.test(p) ? [`content/en/guides/${p.split('/')[3]}.md`] : /^\/en\/(how-we-measure|about|contact|terms|privacy)\/$/.test(p) ? [`content/en/_${p.split('/')[2]}.md`] : [];
+      // upper bound, worked out here on its own: the newest commit of everything a page is made from (whole files,
+      // folders whose files were added or removed, and the tools.mjs lines it shows, without the "{" / "}," lines
+      // around a block). A lastmod later than that is wrong (review 2026-11-28: Compress Image was dated by the
+      // commit that added the tool block next to it).
+      const headT = ex('git', ['show', 'HEAD:./tools.mjs'], { cwd: ROOT, encoding: 'utf8' }).split('\n'), workT = fs.readFileSync(path.join(ROOT, 'tools.mjs'), 'utf8');
+      const find = (re, from = 0) => headT.findIndex((l, i) => i >= from && re.test(l));
+      const enAt = headT.indexOf('  en: {');
+      const R = {
+        tool: (id) => { const i = find(new RegExp(`id: '${id}'`)); return [i + 1, find(/^  \},$/, i) ]; },
+        key: (id, k) => { const i = find(new RegExp(`id: '${id}'`)); const n = find(new RegExp(`^\\s+${k}: `), i); return [n + 1, n + 1]; },
+        ui: (re) => { const n = find(re, enAt); return n < 0 ? null : [n + 1, n + 1]; },
+        inner: (re, end) => { const i = find(re); return [i + 2, find(end, i)]; },
+      };
+      const MEAS = R.inner(/^export const MEASURED = \{$/, /^\};$/);
+      const bound = (files, sets, ranges, fileRanges = []) => {
+        let t = [], dirtyAny = false;
+        for (const f of files) { t.push(...gitT('log', '-1', '--format=%cI', '--', f)); if (dirty(f)) dirtyAny = true; if (/\{\{M:/.test(fs.readFileSync(path.join(ROOT, f), 'utf8'))) ranges = [...ranges, MEAS]; }
+        for (const d of sets) t.push(...gitT('log', '-1', '--format=%cI', '--diff-filter=ADR', '--', d));
+        for (const [a, b] of ranges.filter(Boolean)) { if (!workT.includes(headT.slice(a - 1, b).join('\n'))) dirtyAny = true; t.push(...gitT('log', '-1', '--format=%cI', '-s', '-L', `${a},${b}:tools.mjs`)); }
+        for (const [f, a, b] of fileRanges) { if (dirty(f)) dirtyAny = true; t.push(...gitT('log', '-1', '--format=%cI', '-s', '-L', `${a},${b}:${f}`)); }
+        return { max: t.reduce((x, y) => (Date.parse(y) > Date.parse(x) ? y : x)), dirty: dirtyAny };
+      };
+      const gfiles = guideSlugs.map((g) => `content/en/guides/${g}.md`);
+      const sourcesOf = (p) => {
+        if (p === '/') return bound(['content/en/_home.md'], ['content/en/guides', 'src/tools'], [R.ui(/^\s+siteName: .*tagline: /), R.inner(/^ {4}homeMeasured: \{$/, /^ {4}\},$/), MEAS, ...TOOLS.flatMap((x) => [R.key(x.id, 'name'), R.key(x.id, 'short')])], gfiles.map((f) => [f, 1, 1]));
+        if (p === '/en/guides/') return bound([], ['content/en/guides'], [R.ui(/guidesIntro: /)], gfiles.map((f) => [f, 1, 2]));
+        const tool = TOOLS.find((x) => p === `/en/${x.id}/`);
+        if (tool) return bound([`content/en/${tool.id}.md`, `src/tools/${tool.id}.js`], [], [R.tool(tool.id), R.ui(new RegExp(`^\\s+${tool.measured || 'toolMeasured'}: `)), tool.id === 'pdf-to-images' ? R.ui(/^\s+toolMeasuredFonts: /) : null]);
+        return bound(ownFiles(p), [], []);
+      };
+      const lastmods = {}; let exact = 0, bounded = 0;
       for (const u of urls) {
         const loc = u.match(/<loc>([^<]+)<\/loc>/)[1], p = new URL(loc).pathname;
-        assert.equal(new URL(loc).origin, origin, loc + ' same origin');
+        assert.equal(new URL(loc).origin, new URL(urls[0].match(/<loc>([^<]+)/)[1]).origin, loc + ' same origin');
         const r = await fetch(base + p, { redirect: 'manual' }); const html = await r.text();
         assert.equal(r.status, 200, p + ' status'); assert.equal(r.headers.get('x-robots-tag'), null, p + ' X-Robots-Tag');
         assert.ok(!/<meta name="robots" content="noindex">/.test(html), p + ' noindex');
         assert.equal(sel(html, /<link rel="canonical" href="([^"]+)"/), loc, p + ' canonical = loc');
-        const smAlt = [...u.matchAll(/hreflang="([^"]+)" href="([^"]+)"/g)].map((m) => m[1] + ' ' + m[2]).sort();
-        const pgAlt = [...html.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)">/g)].map((m) => m[1] + ' ' + m[2]).sort();
-        assert.deepEqual(smAlt, pgAlt, p + ' sitemap hreflang = page alternates');
-        assert.ok(smAlt.includes('en ' + loc) && smAlt.some((x) => x.startsWith('x-default ')), p + ' lists itself and x-default');
-        const lm = (u.match(/<lastmod>([^<]+)<\/lastmod>/) || [])[1];
-        if (p === '/' || p === '/en/guides/') assert.equal(lm, undefined, p + ' no lastmod');
-        else assert.ok(/^\d{4}-\d\d-\d\d$/.test(lm) && lm <= today, p + ' lastmod ' + lm);
+        assert.ok(!/<link rel="alternate" hreflang=/.test(html) && !/class="langs"/.test(html), p + ': no hreflang links or language menu with one language');
+        assert.ok(html.includes('<a href="/en/sitemap/">Site map</a>'), p + ': footer links the site map');
+        const lm = (u.match(/<lastmod>([^<]+)<\/lastmod>/) || [])[1]; lastmods[p] = lm;
+        assert.ok(W3C.test(lm) && Date.parse(lm) <= Date.now() + 60e3, p + ' lastmod ' + lm);
+        const own = ownFiles(p);
+        if (p === '/en/sitemap/') continue; // checked below: the newest date it shows
+        const src = sourcesOf(p);
+        if (src.dirty) { assert.ok(Date.now() - Date.parse(lm) < 15 * 60e3, `${p}: uncommitted sources, lastmod ${lm} should be the build time`); continue; }
+        assert.ok(Date.parse(lm) <= Date.parse(src.max), `${p}: lastmod ${lm} is later than the newest commit of its sources (${src.max})`); bounded++;
+        assert.ok(commits.has(lm) || Date.now() - Date.parse(lm) < 15 * 60e3, `${p}: lastmod ${lm} is neither a commit time nor this build`);
+        for (const f of own) assert.ok(Date.parse(lm) >= Date.parse(gitT('log', '-1', '--format=%cI', '--', f)[0]), `${p}: lastmod ${lm} before the last commit of ${f}`);
         if (/^\/en\/guides\/[^/]+\/$/.test(p)) {
           const ldm = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]).dateModified;
-          assert.ok(lm === ldm && html.includes(`<time datetime="${lm}">`), `${p}: lastmod ${lm}, dateModified ${ldm}, visible date`);
+          const g = gitT('log', '-1', '--format=%cI', '--', own[0])[0];
+          assert.ok(lm === g && lm === ldm && html.includes(`<time datetime="${lm}">`), `${p}: lastmod ${lm}, git ${g}, dateModified ${ldm}, visible date`); exact++;
         }
       }
+      // the site map page lists every other sitemap page once, in the same order, each with its lastmod as its date
+      const smPage = (await get('/en/sitemap/')).text;
+      const items = [...smPage.match(/<main[\s\S]*<\/main>/)[0].matchAll(/<li><a href="([^"]+)">([^<]+)<\/a><span>([^<]+)<\/span><span class="meta">[^<]*<time datetime="([^"]+)">[^<]+<\/time><\/span><\/li>/g)].map((m) => ({ p: m[1], name: m[2], desc: m[3], t: m[4] }));
+      assert.deepEqual(items.map((x) => x.p), locs.filter((p) => p !== '/en/sitemap/'), 'site map page lists the other sitemap pages in order: ' + items.map((x) => x.p).join(' '));
+      for (const x of items) { assert.equal(x.t, lastmods[x.p], x.p + ': date on the site map page = lastmod'); assert.ok(x.desc.length >= 40, x.p + ': one-line summary on the site map page'); }
+      assert.equal(new Set(items.map((x) => x.desc)).size, items.length, 'site map summaries differ');
+      const newest = Object.values(lastmods).reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+      assert.ok(Date.parse(lastmods['/en/sitemap/']) >= Date.parse(newest), 'site map page lastmod is the newest date it shows');
+      assert.ok(/<a href="\/sitemap\.xml">sitemap\.xml<\/a>/.test(smPage), 'site map page links sitemap.xml');
       const orphans = [];
       (function walk(dir, rel) { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { if (e.isDirectory()) walk(path.join(dir, e.name), rel + e.name + '/'); else if (e.name === 'index.html' && !/noindex/.test(fs.readFileSync(path.join(dir, e.name), 'utf8').match(/<meta name="robots"[^>]*>/)?.[0] || '') && !locs.includes('/' + rel) && !(rel === 'en/')) orphans.push('/' + rel); } })(DIST, '');
       assert.deepEqual(orphans, [], 'public pages missing from the sitemap');
+      const robots = (await get('/robots.txt')).text; assert.ok(robots.split('\n').includes(`Sitemap: ${new URL(sm.match(/<loc>([^<]+)/)[1]).origin}/sitemap.xml`), 'robots.txt Sitemap line');
+      { // two languages (TEST_LANGS=en,ko, built into a temp folder): hreflang appears, every set is reciprocal,
+        // lists itself, has x-default = the English page, points only at listed pages, and equals the page's <head>
+        const os = require('os'); const ml = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-ml-'));
+        ex('node', [path.join(ROOT, 'build.mjs')], { env: { ...process.env, TEST_LANGS: 'en,ko', OUT_DIR: ml }, stdio: 'pipe' });
+        const x = fs.readFileSync(path.join(ml, 'sitemap.xml'), 'utf8');
+        assert.ok(x.includes('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">'), 'two languages: xhtml namespace');
+        const set = {}; const all = [];
+        for (const u of [...x.matchAll(/<url>([\s\S]*?)<\/url>/g)].map((m) => m[1])) {
+          const loc = u.match(/<loc>([^<]+)<\/loc>/)[1]; all.push(loc);
+          set[loc] = [...u.matchAll(/^    <xhtml:link rel="alternate" hreflang="([^"]+)" href="([^"]+)"\/>$/gm)].map((m) => m[1] + ' ' + m[2]).sort();
+          const file = path.join(ml, new URL(loc).pathname, 'index.html');
+          const head = [...fs.readFileSync(file, 'utf8').matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)">/g)].map((m) => m[1] + ' ' + m[2]).sort();
+          assert.deepEqual(set[loc], head, loc + ': sitemap hreflang = page <head>');
+        }
+        let paired = 0;
+        for (const [loc, alts] of Object.entries(set)) {
+          if (!alts.length) { assert.ok(!all.some((o) => o !== loc && new URL(o).pathname.replace(/^\/(en|ko)\//, '/') === new URL(loc).pathname.replace(/^\/(en|ko)\//, '/') && new URL(loc).pathname !== '/'), loc + ' has a translation but no hreflang'); continue; }
+          paired++;
+          assert.ok(alts.some((a) => a.endsWith(' ' + loc)) && alts.filter((a) => a.startsWith('x-default ')).length === 1, loc + ': lists itself and one x-default');
+          const xd = alts.find((a) => a.startsWith('x-default ')).split(' ')[1]; assert.ok(alts.includes('en ' + xd), loc + ': x-default is the English page');
+          for (const a of alts) { const h = a.split(' ')[1]; assert.ok(all.includes(h), `${loc}: alternate ${h} not in the sitemap`); assert.deepEqual(set[h], alts, `${loc} <-> ${h} not reciprocal`); }
+        }
+        assert.ok(paired >= 2 * (TOOL_IDS.length + 3), 'two languages: tools, home, guide list and site map carry hreflang (' + paired + ')');
+        assert.ok(set[all.find((l) => /\/en\/guides\/[^/]+\/$/.test(l))].length === 0, 'an untranslated guide carries no hreflang');
+        fs.rmSync(ml, { recursive: true, force: true });
+        results.push(`sitemap with two test languages: ${paired} URLs with reciprocal hreflang (+x-default) equal to their <head>, untranslated pages without`);
+      }
       // a release build refuses commit dates it cannot vouch for (here: no git repository at all)
       const { spawnSync } = require('child_process'); const os = require('os');
       const r = spawnSync('node', [path.join(ROOT, 'build.mjs'), '--release'], { env: { ...process.env, SITE_URL: 'https://tabgarden.com', CONTACT_EMAIL: 'contact@example.com', OUT_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-nogit-')), GIT_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-nogitdir-')), SITEMAP_ALLOW_UNCOMMITTED: '' }, encoding: 'utf8' });
       assert.ok(r.status !== 0 && /sitemap lastmod cannot be trusted/.test(r.stderr), 'release without git history must fail: ' + r.status + ' ' + r.stderr.slice(0, 200));
-      results.push(`sitemap: ${urls.length} URLs, all 200 / canonical / indexable / unique, no orphan pages, hreflang = page alternates (+x-default), lastmod on ${urls.filter((u) => /<lastmod>/.test(u)).length} (guides match dateModified and the visible date); release without git history refused`);
+      results.push(`sitemap: ${urls.length} URLs, indented, in menu order, all 200 / canonical / indexable / unique, no orphan pages, no hreflang (one language); lastmod W3C datetime on all, ${bounded} with committed sources between their own files' last commit and the newest commit of all their sources, ${exact} guides = git = dateModified = visible date; site map page lists all with the same dates; robots.txt line; release without git history refused`);
     }
     const contact = (await get('/en/contact/')).text;
     if (!/contact address pending/.test(contact)) assert.ok(/href="mailto:/.test(contact), 'contact mailto link');
@@ -280,13 +371,13 @@ async function fixtures(browser) {
     assert.equal(hres.headers.get('strict-transport-security'), 'max-age=31536000'); assert.equal(hres.headers.get('x-robots-tag'), null, 'no noindex on the main host');
     assert.ok(/http-equiv="Content-Security-Policy"/.test(await hres.text()), 'CSP stays in <meta>');
     // measured claims: home block, a line on every tool page, and the method page (in the sitemap, with its tables)
-    assert.ok(/<section class="measured"[^>]*>[\s\S]*all 6 tools still finished[\s\S]*href="\/en\/how-we-measure\/"/.test(home), 'home measured block');
+    assert.ok(/<section class="measured"[^>]*>[\s\S]*all 7 tools still finished[\s\S]*href="\/en\/how-we-measure\/"/.test(home), 'home measured block');
     for (const id of TOOL_IDS) assert.ok(/<p class="measured">[^<]*0 network requests[^<]*<a href="\/en\/how-we-measure\/">/.test((await get(`/en/${id}/`)).text), id + ' measured line');
     assert.ok(locs.includes('/en/how-we-measure/'), 'method page in sitemap');
-    assert.ok(!/local copy/.test(home) && /on the live site/.test(home) && /Five of the six tool pages we measured/.test(home) && /Organize PDF Pages was added after this test/.test(home) && home.includes(MEASURED.toolKb) && home.includes(MEASURED.pdfToImagesKb), 'home: live-site figures, PDF to Images with its own weight');
+    assert.ok(!/local copy/.test(home) && /on the live site/.test(home) && /Five of the seven tool pages we measured/.test(home) && /all 7 tools still finished/.test(home) && !/added after this test|six tools|6 tools/.test(home) && home.includes(MEASURED.toolKb) && home.includes(MEASURED.pdfToImagesKb) && home.includes(MEASURED.organizeKb) && home.includes(MEASURED.organizeRequests + ' requests'), 'home: live-site figures, PDF to Images and Organize PDF Pages with their own weight');
     assert.ok(/font data/.test((await get('/en/pdf-to-images/')).text.match(/<p class="measured">[^]*?<\/p>/)[0]), 'pdf-to-images line names the font-data exception');
     const hm = (await get('/en/how-we-measure/')).text;
-    assert.ok(/before any advertising/.test(hm) && /6 of 6 tools finished/.test(hm) && !/local copy|local test/.test(hm) && /5 to 22/.test(hm) && /97 to 100/.test(hm) && hm.includes(MEASURED.toolKb) && hm.includes(MEASURED.pdfToImagesKb) && hm.includes(MEASURED.when) && !/\{\{M:/.test(hm) && (hm.match(/<table>/g) || []).length === 2 && /<th scope="row">/.test(hm), 'method page content');
+    assert.ok(/before any advertising/.test(hm) && /7 of 7 tools finished/.test(hm) && !/local copy|local test|before publishing|added afterwards|23 pages/.test(hm) && /5 to 22/.test(hm) && /95 to 99/.test(hm) && /all 24 pages/.test(hm) && /11 Tab presses/.test(hm) && hm.includes(MEASURED.toolKb) && hm.includes(MEASURED.pdfToImagesKb) && hm.includes(MEASURED.organizeKb) && hm.includes(MEASURED.when) && !/\{\{M:/.test(hm) && (hm.match(/<table>/g) || []).length === 2 && /<th scope="row">/.test(hm), 'method page content');
     // source code link: footer of every page, about and method page, with the verify-live.sh note
     const SRC = 'href="https://github.com/CertainAmount/tabgarden"';
     for (const p of locs) assert.ok(/<footer>[\s\S]*href="https:\/\/github\.com\/CertainAmount\/tabgarden"[\s\S]*<\/footer>/.test((await get(p)).text), p + ' footer source link');
@@ -316,9 +407,11 @@ async function fixtures(browser) {
     const adTool = fs.readFileSync(path.join(tmp, 'ads/en/merge-pdf/index.html'), 'utf8');
     assert.ok(/adsbygoogle\.js\?client=ca-pub-0000000000000000/.test(adTool) && /google-adsense-account/.test(adTool), 'ad mode: Auto ads script and account meta');
     assert.ok(!/ad-slot/.test(adTool), 'ad mode: no manual ad slots during review');
+    const adMap = fs.readFileSync(path.join(tmp, 'ads/en/sitemap/index.html'), 'utf8');
+    assert.ok(!/adsbygoogle|google-adsense-account|googlesyndication/.test(adMap) && /http-equiv="Content-Security-Policy"/.test(adMap), 'ad mode: the site map page has no ad script and keeps its CSP');
     assert.equal(fs.readFileSync(path.join(tmp, 'ads/ads.txt'), 'utf8'), 'google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0\n');
     fs.rmSync(tmp, { recursive: true, force: true });
-    results.push('site checks: 404, redirects, icons, manifest, metadata, JSON-LD ok (' + locs.length + ' sitemap pages); _headers (HSTS, nosniff, referrer, permissions, pages.dev noindex); measured block, tool lines, method page; release build email_off and privacy sections; ad mode without manual slots');
+    results.push('site checks: 404, redirects, icons, manifest, metadata, JSON-LD ok (' + locs.length + ' sitemap pages); _headers (HSTS, nosniff, referrer, permissions, pages.dev noindex); measured block, tool lines, method page; release build email_off and privacy sections; ad mode without manual slots, site map page without ads');
   }
 
   // axe-core (0 violations, light and dark) and a keyboard-only path to the file input and through a run.
