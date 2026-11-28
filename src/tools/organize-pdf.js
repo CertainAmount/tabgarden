@@ -74,8 +74,8 @@ const B = { left: tbtn('left', T.rotateLeft, 'Shift+R'), right: tbtn('right', T.
 // does not need a scroll to the button under the grid; it presses that button and copies its look
 const runBtn = document.getElementById('run');
 const saveTop = el('button', { type: 'button', class: 'btn small', 'data-act': 'save' }, runBtn.textContent);
-const mirror = () => { saveTop.classList.toggle('primary', runBtn.classList.contains('primary')); saveTop.disabled = runBtn.disabled; };
-new MutationObserver(mirror).observe(runBtn, { attributes: true, attributeFilter: ['class', 'disabled'] });
+const mirror = () => { saveTop.classList.toggle('primary', runBtn.classList.contains('primary')); saveTop.disabled = runBtn.disabled; if (saveTop.textContent !== runBtn.textContent) saveTop.textContent = runBtn.textContent; };
+new MutationObserver(mirror).observe(runBtn, { attributes: true, attributeFilter: ['class', 'disabled'], childList: true, characterData: true, subtree: true });
 bar.append(B.left, B.right, B.earlier, B.later, B.remove, saveTop);
 
 let doc = null, docFile = null, token = 0; // the open PDF.js document, the file it came from, and a counter that cancels old loads

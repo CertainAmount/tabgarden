@@ -8,6 +8,13 @@ const FIX = path.join(ROOT, 'fixtures');
 const ADS = !!require('fs').existsSync(path.join(ROOT, 'dist', 'ads.txt'));
 const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-image', 'resize-image'];
 const { serve } = require('./serve.cjs'); // Pages-like: _redirects, 404.html, directory index
+// A second ZIP reader that is not fflate (the site writes ZIPs with fflate; reading them back only with fflate
+// would not catch a fault both sides share): Python's zipfile checks every CRC and returns names and SHA-256s.
+const otherUnzip = (buf) => JSON.parse(require('child_process').execFileSync('python3', ['-I', '-c',
+  'import sys,zipfile,io,json,hashlib\nz=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read()))\n' +
+  'print(json.dumps({"bad":z.testzip(),"names":z.namelist(),"sha":{n:hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist()}}))'],
+  { input: buf, maxBuffer: 1 << 20 }).toString());
+const sha256 = (b) => require('crypto').createHash('sha256').update(b).digest('hex');
 const AXE = process.env.AXE_JS || '/home/user/.cache/venture-tools/node_modules/axe-core/axe.min.js';
 // File pickers: Playwright turns on picker interception only when the first 'filechooser' listener is added, and it
 // sends that switch without waiting for it (playwright-core 1.46 channelOwner._updateSubscription). With
@@ -655,13 +662,31 @@ PDFDocument.prototype.copyPages = function (...a) {
       await pg.evaluate(() => { window.__st = []; new MutationObserver(() => window.__st.push(document.getElementById('status').textContent)).observe(document.getElementById('status'), { childList: true, characterData: true, subtree: true }); });
       await pg.click('#run'); await pg.waitForSelector('#status.ok');
       const st = await pg.evaluate(() => window.__st);
-      assert.ok(st.every((t) => /^(Working…( \d+%)?|Done\.( Your browser usually starts saving \S+\.zip now, one ZIP with all \d+ files; if it does not, use the link below\. Each file also has its own link\.)?)$/.test(t)) && st.length <= 12, 'status texts: ' + JSON.stringify(st));
+      assert.ok(st.every((t) => /^(Working…( \d+%)?|Done again \(run 2\)\.( Your browser usually starts saving \S+\.zip now, one ZIP with all \d+ files; if it does not, use the link below\. Each file also has its own link\.)?)$/.test(t)) && st.length <= 12, 'status texts: ' + JSON.stringify(st));
+      assert.ok(st.at(-1).startsWith('Done again (run 2).'), 'the second run ends with its own sentence: ' + st.at(-1));
       assert.equal(await pg.getAttribute('#progress', 'aria-hidden'), 'true');
       for (const h of first) assert.equal(await pg.evaluate((x) => fetch(x).then(() => 'ok', () => 'revoked'), h), 'revoked', 'old Blob URL revoked');
       const links = await pg.$$eval('#output a.dl', (as) => as.map((a) => a.getAttribute('download')));
       assert.equal(links.length, 4); assert.ok(links[0].endsWith('.zip'), 'ZIP is the first link: ' + links);
       await ctx.close();
       results.push(`results: old Blob URLs revoked on re-run (${first.length}), ZIP first, status announcements ${st.length}`);
+    }
+    { // only finished runs are counted: error -> success -> success says "Done." then "Done again (run 2)."
+      const ctx = await browser.newContext({ acceptDownloads: true }); const pg = await ctx.newPage(); const got = [];
+      await pg.goto(`${base}/en/split-pdf/`, { waitUntil: 'networkidle' });
+      await pg.setInputFiles('#file', [path.join(FIX, 'corrupt.pdf')]);
+      await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+      got.push(await pg.$eval('#status', (e) => e.className + ' ' + e.textContent));
+      assert.ok(/\berr\b/.test(got[0]) && /corrupt\.pdf could not be read as a PDF/.test(got[0]), 'first run: error ' + got[0]);
+      assert.equal(await pg.$eval('#run', (e) => e.textContent), 'Start', 'after an error the label stays Start');
+      await pg.setInputFiles('#file', [path.join(FIX, 'three.pdf')]); await pg.fill('#ranges', '2');
+      for (const want of [/^Done\. Your browser/, /^Done again \(run 2\)\. Your browser/]) {
+        await pg.click('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+        const st = await pg.$eval('#status', (e) => e.textContent); got.push(st);
+        assert.ok(want.test(st), `run count after an error: ${JSON.stringify(st)} does not match ${want}`);
+      }
+      await ctx.close();
+      results.push('run count: error -> "Done." -> "Done again (run 2)." (a failed run is not counted)');
     }
     { // touch targets 48 px at 360 px wide, no sideways page scroll, results scrolled into view
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }); const pg = await ctx.newPage();
@@ -821,7 +846,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       await pg.setInputFiles('#file', [{ name: 'notes.txt', mimeType: 'text/plain', buffer: fs.readFileSync(path.join(FIX, 'two.pdf')) }]);
       await pg.click('#run', { force: true });
       const st = await pg.$eval('#status', (e) => e.textContent);
-      assert.ok(/^Start is available once you have chosen a file\. Skipped, not a PDF by its name or type: notes\.txt\./.test(st), st);
+      assert.ok(/^Start is available once you have chosen a file\.\nSkipped, not a PDF by its name or type: notes\.txt\./.test(st), st);
       await ctx.close();
       results.push('all picked files left out: Start repeats the reason');
     }
@@ -943,6 +968,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         if (zipOf) {
           assert.deepEqual(linkNames, [want, ...zipOf], id + ': ZIP first, every single file keeps its link');
           assert.deepEqual(Object.keys(unzipSync(new Uint8Array(saved))), zipOf, id + ': the saved ZIP holds every result');
+          { const o = otherUnzip(saved); assert.equal(o.bad, null, id + ': CRC (python zipfile)'); assert.deepEqual(o.names, zipOf, id + ': names (python zipfile)'); }
           assert.equal(st, `Done. Your browser usually starts saving ${want} now, one ZIP with all ${zipOf.length} files; if it does not, use the link below. Each file also has its own link.`, id + ' status');
         } else {
           assert.deepEqual(linkNames, [want], id + ': link kept');
@@ -951,7 +977,10 @@ PDFDocument.prototype.copyPages = function (...a) {
         // after the results the download is the main button; Start (run again) is a plain one, until the files or an option change
         const prim = await pg.$$eval('#run.primary, label.picker.primary, #output a.dl.primary', (l) => l.map((e) => e.id || e.className));
         assert.deepEqual(prim, zipOf ? ['dl btn primary'] : [], id + ': main buttons after the run');
-        if (id === 'compress-image' && zipOf) { await pg.locator('#quality').fill('50'); assert.equal(await pg.$eval('#run', (e) => e.classList.contains('primary')), true, 'option changed: Start is the main button again'); }
+        // ...and its label says it runs again (UX audit 2026-11-28: a plain "Start" did not read as "run once more")
+        assert.equal(await pg.$eval('#run', (e) => e.textContent), id === 'organize-pdf' ? 'Save PDF again' : 'Start again', id + ': label after the run');
+        if (id === 'organize-pdf') assert.equal(await pg.$eval('.pg-bar [data-act=save]', (e) => e.textContent), 'Save PDF again', 'the Save PDF copy in the page row follows');
+        if (id === 'compress-image' && zipOf) { await pg.locator('#quality').fill('50'); assert.equal(await pg.$eval('#run', (e) => e.classList.contains('primary')), true, 'option changed: Start is the main button again'); assert.equal(await pg.$eval('#run', (e) => e.textContent), 'Start', 'option changed: label back to Start'); }
         seen.push(`${id}${zipOf ? ' x' + zipOf.length : ''}:${dls.length} (${dls[0].suggestedFilename()})`);
       }
       await ctx.close();
@@ -1037,7 +1066,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       await pg.setInputFiles('#file', [path.join(FIX, 'three.pdf')]);
       await pg.setInputFiles('#file', [path.join(FIX, 'a.jpg')]);
       assert.deepEqual(await pg.$$eval('#filelist .fname', (l) => l.map((e) => e.textContent.split(' · ')[0])), ['three.pdf'], 'chosen PDF kept');
-      assert.ok(/Files selected: 1 Skipped, not a PDF.*a\.jpg/.test(await pg.$eval('#status', (e) => e.textContent)));
+      assert.ok(/^Files selected: 1\nSkipped, not a PDF.*a\.jpg/.test(await pg.$eval('#status', (e) => e.textContent)));
       assert.equal(await pg.getAttribute('#run', 'aria-disabled'), null, 'Start still available');
       await ctx.close();
       results.push('split: hint conditional on page count; a wrong file keeps the chosen PDF');
@@ -1144,6 +1173,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       await pg.click('.pg-bar [data-act=later]'); await pg.click('.pg-bar [data-act=left]');
       assert.equal(await status(pg), 'Page 4 is now rotated 270°.');
       assert.ok(await pg.$eval('#run', (e) => e.classList.contains('primary')), 'a change after saving makes Save PDF the main button again');
+      assert.deepEqual(await pg.$$eval('#run, .pg-bar [data-act=save]', (l) => l.map((e) => e.textContent)), ['Save PDF', 'Save PDF'], 'a change after saving: label back to Save PDF');
       const r2 = await save(pg);
       assert.deepEqual([r2.w, r2.rot], [[310, 350, 320, 340, 330], [180, 0, 0, 0, 270]], 'toolbar result');
       await ctx.close(); out.push('mouse: rotate x2, remove, drag 6 before 3 -> widths ' + r.w.join('/') + ' rotations ' + r.rot.join('/') + '; toolbar Move later + Rotate left');
@@ -1354,8 +1384,43 @@ PDFDocument.prototype.copyPages = function (...a) {
     results.push('source: no copyPages call outside src/pdf-pages.js');
   }
 
+  // A file chosen while the page's scripts are still downloading (slow connection) must not be lost: the UX audit of
+  // 2026-11-28 found the choice dropped and Start never available on all 7 tools (scripts held 4 s). Here every
+  // script is held until the file has been set, then the tool must list the file, offer Start and finish a run.
+  async function earlyPickChecks() {
+    const EARLY = { 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'] };
+    assert.deepEqual(Object.keys(EARLY).sort(), [...TOOL_IDS].sort(), 'early pick: every tool');
+    const out = [];
+    for (const [id, files] of Object.entries(EARLY)) {
+      const ctx = await browser.newContext({ acceptDownloads: true }); const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => errors.push(`${id} early pick: ${e}`));
+      pg.on('console', (m) => { if (m.type() === 'error') errors.push(`${id} early pick: ${m.text()}`); });
+      let release; const gate = new Promise((r) => { release = r; }); let held = 0, passed = 0;
+      await ctx.route(/\.m?js(\?|$)/, async (r) => { held++; await gate; passed++; await r.continue(); });
+      await pg.goto(`${base}/en/${id}/`, { waitUntil: 'commit' });
+      await pg.waitForSelector('#file', { state: 'attached' });
+      await pg.setInputFiles('#file', files.map((f) => path.join(FIX, f)));
+      assert.equal(passed, 0, `${id}: a script ran before the file was chosen (the test would prove nothing)`);
+      assert.equal(await pg.$$eval('#filelist li', (l) => l.length), 0, `${id}: list filled before the scripts loaded?`);
+      release();
+      // (a poll, not waitForFunction: the page's CSP has no 'unsafe-eval', which waitForFunction's predicate needs)
+      const state = () => pg.evaluate(() => ({ list: document.querySelectorAll('#filelist li').length, off: document.getElementById('run').getAttribute('aria-disabled'), st: document.getElementById('status').textContent }));
+      let s0; for (let t = Date.now(); Date.now() - t < 15000; await pg.waitForTimeout(100)) { s0 = await state(); if (s0.list === files.length && s0.off === null) break; }
+      assert.ok(s0.list === files.length && s0.off === null, `${id}: file chosen before the scripts loaded was dropped (${JSON.stringify(s0)}, scripts held ${held}, let through ${passed})`);
+      assert.ok(/^Files selected: \d+$/.test(await pg.$eval('#status', (e) => e.textContent)), id + ': status after the early pick');
+      if (id === 'organize-pdf') await pg.waitForSelector('.pages > li:nth-child(3)', { timeout: 15000 });
+      await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+      const st = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent);
+      assert.ok(/\bok\b/.test(st), `${id} early pick run: ${st}`);
+      out.push(`${id} ${held} held`);
+      await ctx.close();
+    }
+    results.push(`early pick (scripts held until the file was set): file kept, Start available, run done on ${out.length} tools (${out.join(', ')})`);
+  }
+
   try {
     sourceChecks();
+    await earlyPickChecks();
     await tool('en', 'images-to-pdf', ['a.jpg', 'b.png', 'c.webp'], null, async (b) => { assert.equal(b.length, 1); assert.equal(await pdfPages(b[0].buf), 3); });
     await tool('en', 'images-to-pdf', ['a.jpg', 'b.png'], (pg) => pg.selectOption('#pagesize', 'a4'), async (b) => { const d = await PDFDocument.load(b[0].buf); assert.equal(d.getPageCount(), 2); assert.equal(Math.round(d.getPage(0).getWidth()), 595); });
     await tool('en', 'images-to-pdf', ['rot6.jpg'], null, async (b) => { const d = await PDFDocument.load(b[0].buf); const pg = d.getPage(0); assert.deepEqual([Math.round(pg.getWidth()), Math.round(pg.getHeight())], [600, 800], 'EXIF orientation 6 should become portrait'); });
@@ -1369,7 +1434,9 @@ PDFDocument.prototype.copyPages = function (...a) {
     await tool('en', 'resize-image', ['b.png'], (pg) => pg.fill('#width', '200'), async (b) => { assert.deepEqual(pngSize(b[0].buf), [200, 450]); });
     // ZIP made from Blob slices must unzip to exactly the single downloads
     const { unzipSync } = await import(path.join(ROOT, 'node_modules/fflate/esm/index.mjs')).catch(() => require(path.join(ROOT, 'node_modules/fflate')));
-    const zipMatches = (b) => { const z = b.find((x) => x.name.endsWith('.zip')); const files = unzipSync(new Uint8Array(z.buf)); const rest = b.filter((x) => x !== z); assert.deepEqual(Object.keys(files).sort(), rest.map((x) => x.name).sort(), 'zip names'); for (const x of rest) assert.ok(Buffer.from(files[x.name]).equals(x.buf), 'zip content ' + x.name); };
+    const zipMatches = (b) => { const z = b.find((x) => x.name.endsWith('.zip')); const files = unzipSync(new Uint8Array(z.buf)); const rest = b.filter((x) => x !== z); assert.deepEqual(Object.keys(files).sort(), rest.map((x) => x.name).sort(), 'zip names'); for (const x of rest) assert.ok(Buffer.from(files[x.name]).equals(x.buf), 'zip content ' + x.name);
+      const o = otherUnzip(z.buf); assert.equal(o.bad, null, 'zip CRC (python zipfile)'); assert.deepEqual(o.names.sort(), rest.map((x) => x.name).sort(), 'zip names (python zipfile)');
+      for (const x of rest) assert.equal(o.sha[x.name], sha256(x.buf), 'zip content (python zipfile) ' + x.name); };
     await tool('en', 'split-pdf', ['three.pdf'], (pg) => pg.check('#each'), async (b) => zipMatches(b));
     await tool('en', 'pdf-to-images', ['three.pdf'], (pg) => pg.selectOption('#format', 'image/jpeg'), async (b) => { assert.equal(b.filter((x) => x.name.endsWith('.jpg')).length, 3); zipMatches(b); });
     // robustness: cut-off images finish (no freeze) and say so; broken EXIF is ignored; GIF/BMP accepted
@@ -1431,6 +1498,30 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.deepEqual(dls, ['uneven-images.zip'], 'the ZIP of the finished pages is saved at once');
       await ctx.close();
       results.push('pdf-to-images over its memory budget: stops at page 2 of 3, ZIP of the 2 finished pages saved automatically, links kept');
+    }
+    { // only files of the wrong type: the count and the reason on separate lines, the same sentence frame on PDF and image tools
+      const ctx = await browser.newContext(); const pg = await ctx.newPage(); const got = [];
+      for (const [id, file, want] of [
+        ['split-pdf', 'a.jpg', 'Files selected: 0\nSkipped, not a PDF by its name or type: a.jpg. If it is a PDF, rename it to end in .pdf.'],
+        ['compress-image', 'corrupt.pdf', 'Files selected: 0\nSkipped, not a JPG, PNG, WebP, GIF, BMP or AVIF image by its name or type: corrupt.pdf. If it is one, rename it to end in .jpg, .png, .webp, .gif, .bmp or .avif.']]) {
+        await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
+        await pg.setInputFiles('#file', [path.join(FIX, file)]);
+        assert.equal(await pg.$eval('#status', (e) => e.textContent), want, id + ': wrong file');
+        const lines = await pg.$eval('#status', (e) => { const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size; });
+        assert.ok(lines >= 2, `${id}: count and reason on separate lines (${lines})`);
+        got.push(`${id} ${lines} lines`);
+      }
+      await ctx.close();
+      results.push('wrong files only: "Files selected: 0" and the reason on their own lines, same frame on PDF and image tools (' + got.join(', ') + ')');
+    }
+    { // what the pages say a tool takes matches what it accepts: every format of an image tool's accept list is named
+      const FORMAT_LABEL = { 'image/jpeg': 'JPG', 'image/png': 'PNG', 'image/webp': 'WebP', 'image/gif': 'GIF', 'image/bmp': 'BMP', 'image/avif': 'AVIF' };
+      for (const t of TOOLS.filter((x) => x.accept.startsWith('image/'))) {
+        for (const s of [t.description.en]) for (const m of t.accept.split(',')) assert.ok(new RegExp(`\\b${FORMAT_LABEL[m]}\\b`).test(s), `${t.id}: "${s}" does not name ${FORMAT_LABEL[m]}`);
+      }
+      const c = TOOLS.find((x) => x.id === 'compress-image');
+      assert.ok(!/\bPNG\b/.test(c.short.en) && /JPG or WebP/.test(c.short.en), 'Compress Image: its lead names what it writes (JPG or WebP), not PNG: ' + c.short.en);
+      results.push('format lists: image tools name every accepted format (JPG, PNG, WebP, GIF, BMP, AVIF); Compress Image says it writes JPG or WebP');
     }
     { // files of other types are named at pick time instead of vanishing
       const ctx = await browser.newContext(); const pg = await ctx.newPage();

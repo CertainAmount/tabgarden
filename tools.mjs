@@ -19,9 +19,9 @@ export const TOOLS = [
   {
     id: 'images-to-pdf', group: 'pdf', accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true,
     name: { en: 'Images to PDF', ko: '이미지를 PDF로' },
-    short: { en: 'Combine JPG, PNG or WebP images into one PDF.', ko: 'JPG, PNG, WebP 이미지를 PDF 하나로 묶습니다.' },
+    short: { en: 'Put photos and other pictures into one PDF.', ko: '사진과 다른 이미지를 PDF 하나로 묶습니다.' },
     title: { en: 'Images to PDF: Combine JPG, PNG and WebP Without Uploading' },
-    description: { en: 'Turn JPG, PNG or WebP images into one PDF, one image per page. Choose image-sized, A4 or US Letter pages and margins. Files stay on your device.' },
+    description: { en: 'Turn JPG, PNG, WebP, GIF, BMP or AVIF images into one PDF, one image per page, on image-sized, A4 or US Letter pages. Files stay on your device.' },
     guides: ['scan-documents-to-pdf-with-phone-photos', 'phone-photos-sideways-exif-orientation', 'pdf-page-size-and-dpi'],
   },
   {
@@ -57,14 +57,14 @@ export const TOOLS = [
     guides: ['what-merging-pdfs-keeps-and-loses', 'extract-pages-from-pdf', 'online-file-converters-and-privacy'],
     measured: 'toolMeasuredOrganize', // measured on the live site with the other six tools (improve/data/round6-live); its line adds the preview font note
     // this tool's main button saves the arranged PDF, so it says so (other tools: Start)
-    run: { en: 'Save PDF', ko: 'PDF 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
+    run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
   },
   {
     id: 'compress-image', group: 'image', accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true,
     name: { en: 'Compress Image', ko: '이미지 용량 줄이기' },
-    short: { en: 'Make JPG, PNG and WebP files smaller with a quality slider.', ko: '화질 슬라이더로 JPG, PNG, WebP 파일 용량을 줄입니다.' },
+    short: { en: 'Shrink pictures as JPG or WebP with a quality slider.', ko: '화질 슬라이더로 이미지를 JPG나 WebP로 다시 저장해 용량을 줄입니다.' },
     title: { en: 'Compress JPG, PNG and WebP Images Without Uploading' },
-    description: { en: 'Make JPG, PNG and WebP images smaller with a quality slider from 30 to 95 and see the size before and after. Compression runs in your browser, no upload.' },
+    description: { en: 'Shrink JPG, PNG, WebP, GIF, BMP and AVIF images by saving them as JPG or WebP at a quality from 30 to 95, with sizes before and after. No upload.' },
     guides: ['image-quality-vs-file-size', 'shrink-photos-for-upload-limits', 'jpg-png-webp'],
   },
   {
@@ -72,7 +72,7 @@ export const TOOLS = [
     name: { en: 'Resize Image', ko: '이미지 크기 조절' },
     short: { en: 'Change image width and height in pixels or percent.', ko: '이미지 가로·세로를 픽셀이나 퍼센트로 바꿉니다.' },
     title: { en: 'Resize Images by Pixels or Percent, Without Uploading' },
-    description: { en: 'Change the width and height of JPG, PNG and WebP images in pixels or by percent, keeping the aspect ratio if you want. Resizing runs on your device.' },
+    description: { en: 'Change the width and height of JPG, PNG, WebP, GIF, BMP and AVIF images in pixels or by percent, keeping the aspect ratio if you want. Runs on your device.' },
     guides: ['resize-images-without-losing-quality', 'shrink-photos-for-upload-limits', 'phone-photos-sideways-exif-orientation'],
   },
 ];
@@ -81,7 +81,7 @@ export const UI = {
   en: {
     siteName: 'TabGarden', tagline: 'Free file tools that run in your browser. Your files never leave your device.',
     choose: 'Choose files', chooseOne: 'Choose a file', drop: 'or drop or paste them here', dropOne: 'or drop or paste it here', run: 'Start', download: 'Download',
-    downloadAll: 'Download all (ZIP)', working: 'Working…', done: 'Done.', autoSaved: 'Your browser usually starts saving {file} now; if it does not, use the link below.', autoSavedZip: 'Your browser usually starts saving {file} now, one ZIP with all {n} files; if it does not, use the link below. Each file also has its own link.', error: 'The task did not finish.',
+    downloadAll: 'Download all (ZIP)', working: 'Working…', done: 'Done.', doneAgain: 'Done again (run {n}).', runAgain: 'Start again', autoSaved: 'Your browser usually starts saving {file} now; if it does not, use the link below.', autoSavedZip: 'Your browser usually starts saving {file} now, one ZIP with all {n} files; if it does not, use the link below. Each file also has its own link.', error: 'The task did not finish.',
     privacy: 'Processed on your device. Nothing is uploaded.', moveUp: 'Up', moveDown: 'Down', remove: 'Remove',
     quality: 'Quality', width: 'Width', height: 'Height', keepRatio: 'Keep aspect ratio', unit: 'Size by', percent: 'Percent',
     pages: 'Pages (e.g. 1-3, 5)', eachPage: 'Save each listed page as a separate PDF', pagesHint: 'Leave Pages empty to save every page as its own PDF (with a ZIP of all of them when the PDF has more than one page).', errNoPages: 'The page list "{text}" names no pages. Type page numbers such as 1-3, 5, or leave the field empty to save every page.', format: 'Format', scale: 'Resolution',
@@ -99,9 +99,9 @@ export const UI = {
     allTools: 'All tools', about: 'About', privacyPolicy: 'Privacy', contact: 'Contact', terms: 'Terms', guides: 'Guides', guidesIntro: 'Practical guides about PDF and image files, written from tests we ran with these tools.', language: 'Language',
     related: 'Related tools', faq: 'Frequently asked questions', noJs: 'This tool needs JavaScript to run in your browser.',
     skip: 'Skip to main content', relatedGuides: 'Guides for this tool', updated: 'Last updated', home: 'Home', selected: 'Files selected:',
-    doneNotes: 'Done. Please note:', moreNotes: '(+{n} more, listed below)', details: 'Technical details',
+    doneNotes: 'Done. Please note:', doneNotesAgain: 'Done again (run {n}). Please note:', moreNotes: '(+{n} more, listed below)', details: 'Technical details',
     skippedPdf: 'Skipped, not a PDF by its name or type: {files}. If it is a PDF, rename it to end in .pdf.',
-    skippedImage: 'Skipped, not a JPG, PNG, WebP, GIF, BMP or AVIF file: {files}.',
+    skippedImage: 'Skipped, not a JPG, PNG, WebP, GIF, BMP or AVIF image by its name or type: {files}. If it is one, rename it to end in .jpg, .png, .webp, .gif, .bmp or .avif.',
     warnTruncated: '{file} ends early (the JPG, PNG or WebP file looks cut off), so the bottom of the picture may be blank or gray.',
     warnKeptOriginal: 'Re-saving {file} did not make it smaller, so you get the original file back unchanged.',
     warnKeptFormat: '{file} would not get smaller as {to}, so you get the original file back unchanged. It is still {from}, not {to}.',
@@ -165,7 +165,7 @@ export const UI = {
   ko: {
     siteName: 'TabGarden', tagline: '브라우저 안에서 도는 무료 파일 도구. 파일은 내 기기 밖으로 나가지 않습니다.',
     choose: '파일 선택', chooseOne: '파일 선택', drop: '또는 여기로 끌어 놓거나 붙여 넣기', dropOne: '또는 여기로 끌어 놓거나 붙여 넣기', run: '시작', download: '내려받기',
-    downloadAll: '모두 내려받기(ZIP)', working: '처리 중…', done: '완료했습니다.', autoSaved: '보통 브라우저가 지금 {file} 파일을 저장하기 시작합니다. 저장되지 않으면 아래 링크를 누르세요.', autoSavedZip: '보통 브라우저가 지금 파일 {n}개를 모두 담은 ZIP 하나({file})를 저장하기 시작합니다. 저장되지 않으면 아래 링크를 누르세요. 파일마다 따로 받는 링크도 있습니다.', error: '작업을 끝내지 못했습니다.',
+    downloadAll: '모두 내려받기(ZIP)', working: '처리 중…', done: '완료했습니다.', doneAgain: '다시 완료했습니다({n}번째 실행).', runAgain: '다시 시작', autoSaved: '보통 브라우저가 지금 {file} 파일을 저장하기 시작합니다. 저장되지 않으면 아래 링크를 누르세요.', autoSavedZip: '보통 브라우저가 지금 파일 {n}개를 모두 담은 ZIP 하나({file})를 저장하기 시작합니다. 저장되지 않으면 아래 링크를 누르세요. 파일마다 따로 받는 링크도 있습니다.', error: '작업을 끝내지 못했습니다.',
     privacy: '내 기기에서 처리합니다. 아무것도 업로드하지 않습니다.', moveUp: '위로', moveDown: '아래로', remove: '빼기',
     quality: '화질', width: '가로', height: '세로', keepRatio: '비율 유지', unit: '크기 기준', percent: '퍼센트',
     pages: '페이지 (예: 1-3, 5)', eachPage: '적은 페이지를 각각의 PDF로 저장', pagesHint: '페이지 칸을 비워 두면 모든 페이지를 각각의 PDF로 저장합니다(2쪽 이상이면 전체 ZIP도 만듭니다).', errNoPages: '페이지 목록 "{text}"에 쪽 번호가 없습니다. 1-3, 5처럼 쪽 번호를 쓰거나, 칸을 비워 모든 쪽을 저장하세요.', format: '형식', scale: '해상도',
@@ -183,9 +183,9 @@ export const UI = {
     allTools: '모든 도구', about: '소개', privacyPolicy: '개인정보처리방침', contact: '문의', terms: '이용약관', guides: '가이드', guidesIntro: '이 도구들로 직접 시험해 보고 쓴 PDF·이미지 파일 가이드입니다.', language: '언어',
     related: '관련 도구', faq: '자주 묻는 질문', noJs: '이 도구는 브라우저에서 자바스크립트로 동작합니다.',
     skip: '본문으로 건너뛰기', sourceCode: '소스 코드', relatedGuides: '이 도구 관련 가이드', updated: '마지막 수정', home: '홈', selected: '선택한 파일:',
-    doneNotes: '완료했습니다. 확인하세요:', moreNotes: '(외 {n}건, 아래 목록)', details: '기술 정보',
+    doneNotes: '완료했습니다. 확인하세요:', doneNotesAgain: '다시 완료했습니다({n}번째 실행). 확인하세요:', moreNotes: '(외 {n}건, 아래 목록)', details: '기술 정보',
     skippedPdf: '이름이나 형식이 PDF가 아니라 건너뜀: {files}. PDF가 맞다면 이름 끝을 .pdf로 바꾸세요.',
-    skippedImage: 'JPG, PNG, WebP, GIF, BMP, AVIF 파일이 아니라 건너뜀: {files}.',
+    skippedImage: '이름이나 형식이 JPG, PNG, WebP, GIF, BMP, AVIF 이미지가 아니라 건너뜀: {files}. 이 중 하나가 맞다면 이름 끝을 .jpg, .png, .webp, .gif, .bmp, .avif 중 맞는 것으로 바꾸세요.',
     warnTruncated: '{file} 파일(JPG·PNG·WebP)은 끝이 잘려 있어 그림 아래쪽이 비거나 회색으로 나올 수 있습니다.',
     warnKeptOriginal: '{file} 파일은 다시 저장해도 작아지지 않아 원본을 그대로 돌려드립니다.',
     warnKeptFormat: '{file} 파일은 {to}(으)로 바꿔도 작아지지 않아 원본을 그대로 돌려드립니다. 형식은 {to}가 아니라 그대로 {from}입니다.',

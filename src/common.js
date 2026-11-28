@@ -1,6 +1,6 @@
 // Shared browser code for every tool page. No network calls: files are read with the File API only.
 
-// fflate (the ZIP writer, 89 KB, 22 KB compressed) is not part of the first page load: only pages that can
+// fflate (the ZIP writer, 91 KB, 22 KB compressed) is not part of the first page load: only pages that can
 // make a ZIP fetch it, when the browser is idle after the page has loaded (preloadZip), so the ZIP still works
 // if the connection drops later. If it could not be fetched, the next ZIP tries again.
 let zipLib = null, zipTries = 0;
@@ -281,7 +281,7 @@ export async function readPdf(PDFDocument, file, options) {
 // reads it as unavailable together with the hint under it (its description), and pressing it only repeats
 // the hint. Once a file is chosen the hint and the description go away. It is truly disabled only while a
 // task runs. While no file is chosen the "Choose" button is the main (filled) button; afterwards Start is.
-let ready = false, running = false, hasResults = false;
+let ready = false, running = false, hasResults = false, runs = 0, runLabel = null;
 let pickNote = ''; // why the last picked files were left out, repeated if Start is pressed with nothing chosen
 function setReady(v) {
   ready = v;
@@ -290,6 +290,9 @@ function setReady(v) {
     btn.disabled = running;
     // after a run with downloads, the downloads are the main action and Start (run again) is a plain button
     btn.classList.toggle('primary', !hasResults);
+    // ...and says so ("Start again"), so it still reads as the way to run the task once more
+    runLabel ??= btn.textContent;
+    btn.textContent = hasResults && T.runAgain ? T.runAgain : runLabel;
     if (ready) { btn.removeAttribute('aria-disabled'); btn.removeAttribute('aria-describedby'); }
     else { btn.setAttribute('aria-disabled', 'true'); if (hint) btn.setAttribute('aria-describedby', 'run-hint'); }
   }
@@ -334,7 +337,7 @@ export function filePicker({ accept, multiple, reorder, onChange }) {
     if (skipped.length) {
       const names = skipped.slice(0, 5).join(', ') + (skipped.length > 5 ? ` (+${skipped.length - 5})` : '');
       const why = fmt(accepts.includes('application/pdf') ? T.skippedPdf : T.skippedImage, { files: names });
-      msg += ' ' + why;
+      msg += '\n' + why; // on its own line (the status keeps line breaks)
       if (!files.length) pickNote = why;
     }
     setStatus(msg);
@@ -357,6 +360,9 @@ export function filePicker({ accept, multiple, reorder, onChange }) {
     if (b.bottom > innerHeight - 16) scrollBy(0, Math.ceil(b.bottom - innerHeight) + 16); else if (b.top < 0) r.scrollIntoView({ block: 'nearest' });
   };
   input.addEventListener('change', () => { add(input.files); input.value = ''; showStart(); });
+  // a file chosen while this script was still downloading (slow connection) is already in the input, and its
+  // change event has passed: take it now instead of dropping it
+  if (input.files && input.files.length) { add(input.files); input.value = ''; showStart(); }
   // a changed option also makes Start the main button again (the shown results are from the old settings)
   const opts = document.getElementById('options');
   if (opts) for (const ev of ['input', 'change']) opts.addEventListener(ev, () => { if (hasResults && !running) { hasResults = false; setReady(ready); } });
@@ -440,7 +446,7 @@ export async function run(fn) {
   const status = document.getElementById('status');
   const output = document.getElementById('output');
   const box = document.getElementById('progress');
-  if (!ready) { setStatus(pickNote ? `${T.startDisabled} ${pickNote}` : T.startDisabled); return; } // Start pressed before choosing a file (or after every file was left out)
+  if (!ready) { setStatus(pickNote ? `${T.startDisabled}\n${pickNote}` : T.startDisabled); return; } // Start pressed before choosing a file (or after every file was left out)
   clearOutput();
   hasResults = false;
   setStatus(T.working);
@@ -452,6 +458,9 @@ export async function run(fn) {
   const note = (m) => notes.push(m);
   try {
     await fn(note);
+    // from the second finished run on the page, "Done" says which run it is, so a run that gives the same result
+    // still visibly ends with a new sentence (runs that ended in an error are not counted)
+    const nth = ++runs, done = nth > 1 ? fmt(T.doneAgain, { n: nth }) : T.done, doneNotes = nth > 1 ? fmt(T.doneNotesAgain, { n: nth }) : T.doneNotes;
     // One result: the browser starts saving it at once (one click less); its link stays for saving it again.
     // Several results: only their ZIP is saved at once (one file, so browsers do not ask about a page saving
     // many files); every single file keeps its own link. No ZIP (too big, or its writer could not be loaded):
@@ -461,10 +470,10 @@ export async function run(fn) {
     hasResults = links.length > 0; // after an error Start stays the main button (try again)
     if (auto) auto.click();
     const saving = !auto ? '' : ' ' + (links.length === 1 ? fmt(T.autoSaved, { file: auto.getAttribute('download') }) : fmt(T.autoSavedZip, { file: auto.getAttribute('download'), n: links.length - 1 }));
-    if (!notes.length) setStatus(T.done + saving, 'ok');
+    if (!notes.length) setStatus(done + saving, 'ok');
     else {
       const shown = notes.slice(0, 3).join(' ');
-      setStatus(`${T.doneNotes} ${shown}${notes.length > 3 ? ' ' + fmt(T.moreNotes, { n: notes.length - 3 }) : ''}${saving}`, 'ok notes');
+      setStatus(`${doneNotes} ${shown}${notes.length > 3 ? ' ' + fmt(T.moreNotes, { n: notes.length - 3 }) : ''}${saving}`, 'ok notes');
       if (notes.length > 3) output.append(el('ul', { class: 'notes' }, ...notes.map((m) => el('li', {}, m))));
     }
   } catch (e) {
