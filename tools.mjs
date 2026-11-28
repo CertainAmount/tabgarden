@@ -8,10 +8,10 @@ export const ALL_LANGS = ['en', 'ko'];
 
 // Page-weight figures shown on the home page and on how-we-measure ({{M:key}} in content/*.md), kept in one place
 // so a new measurement changes them here only (tests/e2e.cjs reads them from here too).
-// Source: improve/data/round4-live/pageload.jsonl, live site, 2026-11-27 22:05-22:07 UTC (empty cache, 1280 x 800).
+// Source: improve/data/round5-live/pageload.jsonl, live site, 2026-11-27 23:07-23:09 UTC (empty cache, 1280 x 800).
 export const MEASURED = {
-  when: 'November 28, 2026, between 07:05 and 07:15 Korea time',
-  toolRequests: '7 to 8', toolKb: '56 to 236 KB', pdfToImagesRequests: '9', pdfToImagesKb: '552 KB',
+  when: 'November 28, 2026, between 08:07 and 08:09 Korea time',
+  toolRequests: '7 to 8', toolKb: '57 to 237 KB', pdfToImagesRequests: '9', pdfToImagesKb: '554 KB',
 };
 
 export const TOOLS = [
@@ -114,7 +114,7 @@ export const UI = {
     howWeMeasure: 'How we measure', sourceCode: 'Source code',
     // measured claims (improve/advantages.md; data in improve/data/round2-advantages = live site, round2-build = local
     // copy of this version). Offline, 0-request and page-weight figures: live site after the round 4 deploy
-    // (improve/data/round4-live); re-measure everything when ads are added.
+    // (improve/data/round5-live); re-measure everything when ads are added.
     toolMeasured: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and starting a task made 0 network requests.',
     toolMeasuredFonts: 'A PDF whose fonts are not stored inside the file (common for Chinese, Japanese and Korean text) makes this tool download font data from this site; offline, that text can be missing and the tool says so.',
     homeMeasured: {

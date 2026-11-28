@@ -661,6 +661,19 @@ async function fixtures(browser) {
       }
       await ctx.close();
     }
+    { // every built page at 360 and 320 px: no sideways page scroll (a long link in the privacy policy once caused 15 px)
+      const pages = ['/'];
+      (function walk(dir, rel) { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { if (e.isDirectory()) walk(path.join(dir, e.name), rel + e.name + '/'); else if (e.name === 'index.html' && rel.startsWith('en/') && rel !== 'en/') pages.push('/' + rel); } })(DIST, '');
+      for (const width of [360, 320]) {
+        const ctx = await browser.newContext({ viewport: { width, height: 740 }, isMobile: true }); const pg = await ctx.newPage();
+        for (const p of pages) {
+          await pg.goto(`${base}${p}`, { waitUntil: 'load' });
+          assert.equal(await pg.evaluate(() => document.scrollingElement.scrollWidth - innerWidth), 0, `${p}: sideways scroll at ${width} px`);
+        }
+        await ctx.close();
+      }
+      results.push(`all ${pages.length} pages: no sideways scroll at 360 and 320 px`);
+    }
     results.push(`guides: ${links} research links answer 200 as text/plain, nothing private; Short answer with a number and the date in the first 100 words (10/10); ${tables} captioned tables with th scope; 360 px no sideways scroll`);
     // split: nothing typed -> every page as its own PDF plus a ZIP (no copy of the whole file)
     await tool('en', 'split-pdf', ['three.pdf'], null, async (b) => {

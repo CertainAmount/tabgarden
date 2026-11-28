@@ -54,6 +54,7 @@ summary { padding-block: 12px; cursor: pointer; }
 .output .dl-row { padding: 4px 0; }
 .output .dl { width: 100%; justify-content: flex-start; text-align: left; overflow-wrap: anywhere; }
 .article { margin-top: 28px; }
+.article a, .lead a, main p a, main li a { overflow-wrap: anywhere; }
 .article h2 { font-size: 21px; margin-top: 28px; }
 .article h3 { font-size: 17px; margin-bottom: 4px; }
 .related { margin-top: 28px; border-top: 1px solid var(--line); }
