@@ -557,8 +557,12 @@ if (ADSENSE) write('ads.txt', `google.com, ${ADSENSE.replace(/^ca-/, '')}, DIREC
 // assets and vendored libraries (licenses copied alongside)
 for (const a of [...Object.entries(ASSETS), ...Object.entries(ASSET_DIR)]) { copy(a[1].file, a[0].slice(1)); copy(a[1].file, a[1].url.slice(1)); }
 for (const [p, a] of Object.entries(ASSETS)) if (sha256(fs.readFileSync(path.join(OUT, a.url))) !== a.sha256 || sha256(fs.readFileSync(path.join(OUT, p))) !== a.sha256) { console.error('hashed copy differs: ' + p); process.exit(1); }
+// BUILD_COMMIT + BUILD_TIME (set by the deploy script): which commit this dist was built from and when, so the deploy
+// can tell its own fresh build (and, on the live site, its own deployment) from an older one with the same files.
+const BUILD = process.env.BUILD_COMMIT ? { commit: process.env.BUILD_COMMIT, time: process.env.BUILD_TIME || '' } : null;
+if (BUILD && (!/^[0-9a-f]{40}$/.test(BUILD.commit) || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(BUILD.time))) { console.error('BUILD_COMMIT must be a full commit hash and BUILD_TIME a UTC time like 2026-11-28T06:00:00Z'); process.exit(1); }
 write('assets/manifest.json', `{
- "about": "Published path -> content-hashed path and SHA-256 of the bytes. The hashed file is the source file unchanged; pages map plain to hashed paths with an import map. A folder's sha256 is the SHA-256 of its lines 'relative name NUL sha256 LF', names sorted.",
+ "about": "Published path -> content-hashed path and SHA-256 of the bytes. The hashed file is the source file unchanged; pages map plain to hashed paths with an import map. A folder's sha256 is the SHA-256 of its lines 'relative name NUL sha256 LF', names sorted.",${BUILD ? `\n "build": ${JSON.stringify(BUILD)},` : ''}
  "files": {
 ${Object.entries(ASSETS).map(([p, a]) => `  ${JSON.stringify(p)}: ${JSON.stringify({ url: a.url, sha256: a.sha256, source: a.source })}`).join(',\n')}
  },
@@ -593,7 +597,13 @@ Text, data and scripts in this folder: (c) ${SITE_NAME}. The photos keep their o
 {
   const PRIVATE = [/\/home\/[a-z]/i, /\/Users\/[A-Za-z]/, /[A-Z]:\\Users\\/, /[a-z0-9._%+-]+@[a-z0-9-]+\.[a-z]{2,}/i, /research_notes|ledger\//i,
     // extra operator-specific words live outside the repository (one regex per line), never in this file
-    ...(process.env.PRIVATE_PATTERNS_FILE && fs.existsSync(process.env.PRIVATE_PATTERNS_FILE) ? fs.readFileSync(process.env.PRIVATE_PATTERNS_FILE, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => new RegExp(l, 'i')) : []),
+    // (set but missing, empty or with a bad regex: the build stops, so a broken list never means "nothing found")
+    ...(() => {
+      const f = process.env.PRIVATE_PATTERNS_FILE; if (!f) return [];
+      const lines = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean) : [];
+      if (!lines.length) { console.error('PRIVATE_PATTERNS_FILE is set but has no patterns (missing file or blank lines only)'); process.exit(1); }
+      return lines.map((l, i) => { try { return new RegExp(l, 'i'); } catch { console.error(`PRIVATE_PATTERNS_FILE line ${i + 1} is not a valid regular expression`); process.exit(1); } });
+    })(),
     /coordinator|scratchpad|spoof|our rules|(?<!user[- ])\bagents?\b|\bclaude\b|venture-lab|\b(builder|reviewer|strategist)\b/i,
     /CLOUDFLARE_API|api[_-]?key\s*[:=]|secret\s*[:=]|token\s*[:=]\s*['"][^'"]{8,}/i, /gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY/];
   const bad = [];
@@ -602,7 +612,7 @@ Text, data and scripts in this folder: (c) ${SITE_NAME}. The photos keep their o
     const p = path.join(dir, f);
     if (!fs.statSync(p).isFile()) continue;
     const txt = fs.readFileSync(p, 'utf8');
-    for (const re of PRIVATE) { const m = txt.match(re); if (m) bad.push(`research/${f}: ${m[0]}`); }
+    for (const [i, re] of PRIVATE.entries()) { const m = txt.match(re); if (m) { const before = txt.slice(0, m.index).split('\n'); bad.push(`research/${f}: line ${before.length} column ${before.at(-1).length + 1}, check #${i + 1}`); } } // where, not what: the matched text may be a private word
   }
   if (bad.length) { console.error('private-looking text in published research files:\n  ' + bad.join('\n  ')); if (RELEASE) process.exit(1); }
 }

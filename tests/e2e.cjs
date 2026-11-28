@@ -9,6 +9,18 @@ const ADS = !!require('fs').existsSync(path.join(ROOT, 'dist', 'ads.txt'));
 const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-image', 'resize-image'];
 const { serve } = require('./serve.cjs'); // Pages-like: _redirects, 404.html, directory index
 const AXE = process.env.AXE_JS || '/home/user/.cache/venture-tools/node_modules/axe-core/axe.min.js';
+// File pickers: Playwright turns on picker interception only when the first 'filechooser' listener is added, and it
+// sends that switch without waiting for it (playwright-core 1.46 channelOwner._updateSubscription). With
+// waitForEvent right before the key press, the key can reach Chromium first (read from the code, not observed): the event never
+// comes (10 s timeout). Measured 2026-11-28 with the merge-pdf keyboard sequence (Space on a second page, then Enter):
+// Enter timed out in 13 of 180 runs that way; with one listener added after the page had loaded, 2 of 200; with
+// the listener added before the page loads, 0 of 220 (100 of them with all CPUs busy). So: one listener per page,
+// added before goto and kept for the page's life; pickers are queued and taken with next().
+function pickers(page, timeout = 10000) {
+  const queue = [], waiting = [];
+  page.on('filechooser', (c) => { const w = waiting.shift(); if (w) { clearTimeout(w.t); w.res(c); } else queue.push(c); });
+  return { next: () => queue.length ? Promise.resolve(queue.shift()) : new Promise((res, rej) => { const w = { res, t: setTimeout(() => { waiting.splice(waiting.indexOf(w), 1); rej(new Error('no file picker within ' + timeout + ' ms')); }, timeout) }; waiting.push(w); }) };
+}
 
 async function fixtures(browser) {
   fs.mkdirSync(FIX, { recursive: true });
@@ -151,9 +163,21 @@ async function fixtures(browser) {
   const { MEASURED, TOOLS } = await import(path.join(ROOT, 'tools.mjs')); // page-weight figures live in one place
   const results = [];
   const external = [], errors = [];
+  let copyPagesWatched = 0;
 
+  // Run-time copy of the source check: pdf-lib is served through a wrapper module that records every copyPages call
+  // whose stack has no frame from pdf-pages.js. Catches calls the text search cannot see (copyPages taken through a
+  // variable, a computed name, a helper in another module).
+  const PDF_LIB_WRAP = (real) => String.raw`export * from ${JSON.stringify(real)}; import { PDFDocument } from ${JSON.stringify(real)};
+const orig = PDFDocument.prototype.copyPages;
+PDFDocument.prototype.copyPages = function (...a) {
+  const st = String(new Error().stack); globalThis.__cpCalls = (globalThis.__cpCalls || 0) + 1;
+  if (!/\/pdf-pages(\.[0-9a-f]+)?\.js/.test(st)) (globalThis.__cpOutside ||= []).push(st.split('\n').slice(1, 4).join(' | '));
+  return orig.apply(this, a);
+};`;
   async function tool(lang, id, files, setup, check) {
     const ctx = await browser.newContext({ acceptDownloads: true });
+    await ctx.route(/\/vendor\/pdf-lib\.esm\.min(\.[0-9a-f]+)?\.js$/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: PDF_LIB_WRAP(new URL(r.request().url()).pathname + '?real') }));
     const pg = await ctx.newPage();
     pg.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', ''].includes(u.hostname) && !r.url().startsWith('blob:') && !r.url().startsWith('data:')) external.push(r.url()); });
     pg.on('pageerror', (e) => errors.push(`${id}: ${e}`));
@@ -172,6 +196,10 @@ async function fixtures(browser) {
       blobs.push({ name: l.name, buf: Buffer.from(b64, 'base64') });
     }
     await check(blobs, status);
+    const cp = await pg.evaluate(() => ({ calls: globalThis.__cpCalls || 0, outside: globalThis.__cpOutside || [] }));
+    assert.deepEqual(cp.outside, [], `${id}: copyPages called outside src/pdf-pages.js`);
+    if (/^(merge|split)-pdf$/.test(id)) assert.ok(cp.calls > 0, `${id}: the copyPages watch saw no call (wrapper not loaded?)`);
+    copyPagesWatched += cp.calls;
     results.push(`${lang}/${id}: ok (${links.map((l) => l.name).join(', ')})${status.includes('notes') ? ' with note' : ''}`);
     await ctx.close();
   }
@@ -434,6 +462,7 @@ async function fixtures(browser) {
     }
     const ctx = await browser.newContext({ acceptDownloads: true });
     const pg = await ctx.newPage();
+    const pgPickers = pickers(pg);
     pg.on('pageerror', (e) => errors.push(`kbd: ${e}`));
     await pg.goto(`${base}/en/merge-pdf/`, { waitUntil: 'networkidle' });
     const active = () => pg.evaluate(() => { const e = document.activeElement; return e === document.body ? 'BODY' : `${e.tagName}#${e.id}.${e.className}|${e.getAttribute('aria-label') || e.textContent.trim().slice(0, 30)}`; });
@@ -446,14 +475,15 @@ async function fixtures(browser) {
     // Both keys must open the native picker. Each key gets the first picker of a fresh page: right after a
     // cancelled picker, Chromium sometimes ignores the next one (2 of 8 runs timed out when Enter followed Space
     // on the same page), which made this test flaky without saying anything about the site.
-    const openPicker = async (p, key) => {
+    // (A second cause was found later: the race described at pickers() at the top of this file.)
+    const openPicker = async (p, pk, key) => {
       await p.focus('#file');
-      const chooser = p.waitForEvent('filechooser', { timeout: 10000 });
+      const chooser = pk.next();
       await p.keyboard.press(key);
       return chooser;
     };
-    { const sp = await ctx.newPage(); await sp.goto(`${base}/en/merge-pdf/`, { waitUntil: 'networkidle' }); await (await openPicker(sp, 'Space')).setFiles([]); await sp.close(); }
-    await (await openPicker(pg, 'Enter')).setFiles([path.join(FIX, 'two.pdf'), path.join(FIX, 'three.pdf')]);
+    { const sp = await ctx.newPage(); const spPickers = pickers(sp); await sp.goto(`${base}/en/merge-pdf/`, { waitUntil: 'networkidle' }); await (await openPicker(sp, spPickers, 'Space')).setFiles([]); await sp.close(); }
+    await (await openPicker(pg, pgPickers, 'Enter')).setFiles([path.join(FIX, 'two.pdf'), path.join(FIX, 'three.pdf')]);
     await pg.waitForSelector('#filelist li');
     assert.equal(await pg.locator('button', { hasText: 'Remove' }).first().getAttribute('aria-label'), 'Remove: two.pdf');
     await pg.getByRole('button', { name: 'Down: two.pdf' }).focus();
@@ -1019,11 +1049,11 @@ async function fixtures(browser) {
       results.push('drop anywhere: a file dropped on the footer is listed (dragover and drop prevented, box highlighted); a text drop is left alone');
     }
     { // phone: after choosing files, Start is on screen without scrolling
-      const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }); const pg = await ctx.newPage();
+      const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }); const pg = await ctx.newPage(); const pk = pickers(pg);
       const out = [];
       for (const [id, f] of [['images-to-pdf', ['a.jpg', 'b.png', 'c.webp']], ['compress-image', ['a.jpg', 'b.png', 'c.webp']], ['resize-image', ['a.jpg']]]) {
         await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
-        const [fc] = await Promise.all([pg.waitForEvent('filechooser'), pg.tap('label.picker')]);
+        const [fc] = await Promise.all([pk.next(), pg.tap('label.picker')]);
         await fc.setFiles(f.map((x) => path.join(FIX, x)));
         await pg.waitForTimeout(300);
         const r = await pg.$eval('#run', (e) => { const b = e.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; });
@@ -1290,7 +1320,20 @@ async function fixtures(browser) {
   const pdfPages = async (buf) => (await PDFDocument.load(buf)).getPageCount();
   const pngSize = (buf) => [buf.readUInt32BE(16), buf.readUInt32BE(20)];
 
+  // Static: pdf-lib copyPages also copies every other page a link, note or form field points at (hidden pages that
+  // keep what the user left out). Only src/pdf-pages.js may call it; every tool goes through copyPagesClean().
+  // Limit: a text search; it misses a call through a variable or a computed name (o['copy' + 'Pages']). The run-time
+  // watch in tool() (PDF_LIB_WRAP) covers those for the tool runs.
+  function sourceChecks() {
+    const SRC = path.join(ROOT, 'src'), ALLOWED = path.join(SRC, 'pdf-pages.js'), found = [];
+    const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (/\.(m?js|cjs|html)$/.test(e.name) && p !== ALLOWED) fs.readFileSync(p, 'utf8').split('\n').forEach((l, i) => { if (/\.\s*copyPages\s*\(|\[\s*['"`]copyPages['"`]\s*\]/.test(l)) found.push(`${path.relative(ROOT, p)}:${i + 1}`); }); } };
+    walk(SRC);
+    assert.deepEqual(found, [], 'direct copyPages call outside src/pdf-pages.js (use copyPagesClean): ' + found.join(', '));
+    results.push('source: no copyPages call outside src/pdf-pages.js');
+  }
+
   try {
+    sourceChecks();
     await tool('en', 'images-to-pdf', ['a.jpg', 'b.png', 'c.webp'], null, async (b) => { assert.equal(b.length, 1); assert.equal(await pdfPages(b[0].buf), 3); });
     await tool('en', 'images-to-pdf', ['a.jpg', 'b.png'], (pg) => pg.selectOption('#pagesize', 'a4'), async (b) => { const d = await PDFDocument.load(b[0].buf); assert.equal(d.getPageCount(), 2); assert.equal(Math.round(d.getPage(0).getWidth()), 595); });
     await tool('en', 'images-to-pdf', ['rot6.jpg'], null, async (b) => { const d = await PDFDocument.load(b[0].buf); const pg = d.getPage(0); assert.deepEqual([Math.round(pg.getWidth()), Math.round(pg.getHeight())], [600, 800], 'EXIF orientation 6 should become portrait'); });
@@ -1391,6 +1434,7 @@ async function fixtures(browser) {
     assert.deepEqual(external, [], 'external requests: ' + external.join(', '));
     assert.deepEqual(errors, [], 'page errors: ' + errors.join(' | '));
     console.log(results.join('\n'));
+    console.log(`copyPages at run time: ${copyPagesWatched} calls in tool runs, all from src/pdf-pages.js`);
     console.log('external requests: 0 · page errors: 0');
     console.log('E2E OK');
   } catch (e) {

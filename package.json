@@ -5,7 +5,7 @@
   "scripts": {
     "build": "node build.mjs",
     "test": "node tests/e2e.cjs",
-    "deploy": "wrangler pages deploy dist --project-name tabgarden --branch main --commit-dirty=true",
+    "deploy": "echo 'Not from here: deploy with bets/webtools/deploy.sh (clean tree, release build, e2e, deploy, live checks, engine sync in one go).' >&2; exit 1",
     "preview": "wrangler dev"
   },
   "devDependencies": {
