@@ -44,7 +44,7 @@ h1 { font-size: 28px; margin: 16px 0 4px; }
 .options label { display: inline-flex; align-items: center; gap: 6px; min-height: 48px; }
 .options label[hidden] { display: none; }
 .options select, .options input[type=number], .options input[type=text] { min-height: 48px; padding: 0 8px; font: inherit; }
-.options label.wide { flex: 1 1 100%; flex-wrap: wrap; max-width: 100%; } .options label.wide select { width: 100%; max-width: min(100%, 26em); } /* Compress PDF: the select takes the whole line (long option names wrap this label, not the page), so a wider fallback font still fits; other tools' option rows are untouched */
+.options label.wide { flex: 1 1 100%; flex-wrap: wrap; max-width: 100%; } .options label.wide select { width: 100%; max-width: min(100%, 26em); } /* Compress PDF: long option names wrap this label, not the page */
 .options input[type=checkbox] { width: 22px; height: 22px; margin: 0; }
 .options input[type=range] { height: 44px; margin: 0; }
 .options label:has(input:disabled) { opacity: .55; } /* Quality while a target size is set */
@@ -112,24 +112,44 @@ main:focus { outline: none; }
 .ps-more summary { display: flex; align-items: center; min-height: 48px; padding-block: 0; }
 .ps-set { display: flex; flex-wrap: wrap; gap: 4px 18px; padding-bottom: 8px; }
 .options .ps-set input[type=text]#ps-margin { width: 4.5em; }
-/* a select is as wide as its longest option ("Shrink only (…)" is ~420 px): on a phone let the label wrap and the
-   select take at most the row, so nothing pushes the page sideways (360/320 px, pre-registered row 17) */
+/* a select is as wide as its longest option (~420 px): on a phone it takes at most the row (no sideways scroll) */
 .ps, .ps > *, .ps label, .ps select, .ps input[type=text] { min-width: 0; max-width: 100%; }
-.ps-set label { flex-wrap: wrap; } /* the page size label stays one row (menu and settings link: 2 rows of 48 px, e2e); its select shrinks instead */
-/* Compress Image's options (with the target size help) are drawn by its script, sometimes after the first paint;
-   their space is kept until then so the page below does not jump. Heights a little under the drawn ones
-   (measured 2026-11-28: 290 px at 320 wide, 268 at 360-390, 246 at 412, 194 at 480, 171 at 600, 97 from 768). */
-.options[data-tool="compress-image"]:empty { min-height: 96px; }
-@media (max-width: 767px) { .options[data-tool="compress-image"]:empty { min-height: 168px; } }
-@media (max-width: 479px) { .options[data-tool="compress-image"]:empty { min-height: 244px; } }
-@media (max-width: 359px) { .options[data-tool="compress-image"]:empty { min-height: 288px; } }
+.ps-set label { flex-wrap: wrap; } /* the page size label stays one row; its select shrinks */
+/* options space kept until the script draws them (no layout shift): 2 px under the drawn heights, 2026-11-30 */
+@media (scripting: enabled) { .options:empty { min-height: var(--o, 0); } }
+[data-tool=images-to-pdf] { --o: 46px; }
+[data-tool=pdf-to-images] { --o: 46px; }
+[data-tool=split-pdf] { --o: 72px; }
+[data-tool=compress-pdf] { --o: 117px; }
+[data-tool=watermark-pdf] { --o: 225px; }
+[data-tool=compress-image] { --o: 150px; }
+[data-tool=resize-image] { --o: 98px; }
+@media (max-width: 839px) { [data-tool=split-pdf] { --o: 94px; } }
+@media (max-width: 781px) { [data-tool=compress-pdf] { --o: 139px; } }
+@media (max-width: 615px) { [data-tool=compress-pdf] { --o: 162px; } }
+@media (max-width: 509px) { [data-tool=compress-pdf] { --o: 212px; } }
+@media (max-width: 429px) { [data-tool=compress-pdf] { --o: 235px; } }
+@media (max-width: 383px) { [data-tool=compress-pdf] { --o: 257px; } }
+@media (max-width: 343px) { [data-tool=compress-pdf] { --o: 280px; } }
+@media (max-width: 701px) { [data-tool=compress-image] { --o: 173px; } }
+@media (max-width: 695px) { [data-tool=watermark-pdf] { --o: 277px; } }
+@media (max-width: 595px) { [data-tool=split-pdf] { --o: 146px; } }
+@media (max-width: 531px) { [data-tool=resize-image] { --o: 150px; } }
+@media (max-width: 501px) { [data-tool=compress-image] { --o: 225px; } }
+@media (max-width: 471px) { [data-tool=watermark-pdf] { --o: 374px; } }
+@media (max-width: 451px) { [data-tool=split-pdf] { --o: 169px; } }
+@media (max-width: 429px) { [data-tool=watermark-pdf] { --o: 448px; } }
+@media (max-width: 423px) { [data-tool=images-to-pdf] { --o: 98px; } }
+@media (max-width: 396px) { [data-tool=compress-image] { --o: 270px; } }
+@media (max-width: 367px) { [data-tool=resize-image] { --o: 254px; } }
+@media (max-width: 365px) { [data-tool=pdf-to-images] { --o: 98px; } }
+@media (max-width: 339px) { [data-tool=watermark-pdf] { --o: 522px; } }
 /* Organize PDF Pages: a sticky row of page tools over a grid of page cards (preview button + two 44 px buttons) */
 .organizer { flex-basis: 100%; min-width: 0; }
 .organizer[hidden] { display: none; }
 .pg-bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0; background: var(--soft); }
-/* the row stays at the top while the grid scrolls only where it is one short row of a large screen; on a phone it
-   took 22 % of the screen (3 rows), so there it scrolls away with the page. Focus is kept clear of it by
-   organize-pdf.js (clearOfBar) and by scroll-padding for anything the browser scrolls into view itself */
+/* sticky only on a large screen (3 rows, 22 % of a phone screen); focus is kept clear of it by organize-pdf.js
+   (clearOfBar) and scroll-padding */
 @media (min-width: 720px) and (min-height: 600px) {
   .pg-bar { position: sticky; top: 0; z-index: 2; }
   html:has(.organizer:not([hidden])) { scroll-padding-top: calc(var(--org-bar, 0px) + 8px); }

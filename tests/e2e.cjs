@@ -252,6 +252,40 @@ async function fixtures(browser) {
       p.node.set(PDFName.of('Contents'), d.context.register(d.context.flateStream('/F0 Do')));
     }));
     fs.writeFileSync(path.join(FIX, 'cp-scan.pdf'), await doc(async (d) => { const im = await d.embedJpg(scan); d.addPage([288, 360]).drawImage(im, { x: 0, y: 0, width: 288, height: 360 }); }));
+    // level order on more kinds (live site 2026-11-30: a textured 480 ppi photo came back unchanged at Smaller file and
+    // Balanced, its page view at 120-165 dpi below their floor, while Better quality made it 65.7% smaller): textured photos,
+    // and a mixed file (text page, textured photo, grey scan, small photo); drawn here, no outside pictures
+    const texture = (spec) => pg.evaluate(async ([kind, w, h, seed, q]) => {
+      let s = seed; const r = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; };
+      const c = new OffscreenCanvas(w, h), x = c.getContext('2d');
+      if (kind === 'rough') {
+        // noise at several scales, each drawn small and stretched (smooth blobs), shapes on top, then fine sensor noise
+        x.fillStyle = '#808080'; x.fillRect(0, 0, w, h);
+        for (const [o, a] of [[240, 0.5], [80, 0.4], [24, 0.4], [8, 0.6]]) {
+          const sw = Math.max(2, Math.round(w / o)), sh = Math.max(2, Math.round(h / o)), t = new OffscreenCanvas(sw, sh), tx = t.getContext('2d'), id = tx.createImageData(sw, sh);
+          for (let i = 0; i < id.data.length; i += 4) { id.data[i] = r() * 255; id.data[i + 1] = r() * 255; id.data[i + 2] = r() * 255; id.data[i + 3] = 255; }
+          tx.putImageData(id, 0, 0); x.globalAlpha = a; x.imageSmoothingQuality = 'high'; x.drawImage(t, 0, 0, w, h);
+        }
+        x.globalAlpha = 1;
+        for (let i = 0; i < 14; i++) { const z = w / 12 + r() * w / 6; x.fillStyle = `rgb(${r() * 255},${r() * 255},${r() * 255})`; if (r() < 0.5) { x.beginPath(); x.ellipse(r() * w, r() * h, z / 2, z / 4, 0, 0, 7); x.fill(); } else x.fillRect(r() * w, r() * h, z, z / 2); }
+        const img = x.getImageData(0, 0, w, h), d = img.data; for (let i = 0; i < d.length; i += 4) { const n = (r() + r() + r() - 1.5) * 7; d[i] += n; d[i + 1] += n; d[i + 2] += n; } x.putImageData(img, 0, 0);
+      } else { // grey scan: lines of dark word boxes on paper with noise
+        x.fillStyle = '#eeeeee'; x.fillRect(0, 0, w, h);
+        for (let y = w * 0.09; y < h - w * 0.09; y += w * 0.03) for (let xx = w * 0.08; xx < w * 0.84;) { const ww = w * (0.03 + r() * 0.07); const v = 20 + r() * 50; x.fillStyle = `rgb(${v},${v},${v})`; x.fillRect(xx, y, ww, w * 0.014); xx += ww + w * 0.016; }
+        const img = x.getImageData(0, 0, w, h), d = img.data; for (let i = 0; i < d.length; i += 4) { const n = (r() + r() + r() - 1.5) * 10; d[i] += n; d[i + 1] = d[i]; d[i + 2] = d[i]; } x.putImageData(img, 0, 0);
+      }
+      const u = new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: q })).arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 0x8000) t += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(t);
+    }, spec).then((b) => new Uint8Array(Buffer.from(b, 'base64')));
+    const rough1 = await texture(['rough', 3000, 2000, 101, 0.93]), rough2 = await texture(['rough', 3000, 2000, 102, 0.93]);
+    const paper = await texture(['scan', 2480, 3508, 201, 0.88]), smallRough = await texture(['rough', 1200, 800, 301, 0.45]);
+    fs.writeFileSync(path.join(FIX, 'cp-rough.pdf'), await doc(async (d) => { for (const b of [rough1, rough2]) d.addPage([612, 792]).drawImage(await d.embedJpg(b), { x: 81, y: 250, width: 450, height: 300 }); }));
+    fs.writeFileSync(path.join(FIX, 'cp-mixed.pdf'), await doc(async (d) => {
+      const f = await d.embedFont(StandardFonts.Helvetica);
+      const t = d.addPage([612, 792]); for (let k = 0; k < 20; k++) t.drawText(`Line ${k}: the quick brown fox jumps over the lazy dog`, { x: 40, y: 740 - k * 18, size: 11, font: f });
+      d.addPage([612, 792]).drawImage(await d.embedJpg(rough1), { x: 81, y: 250, width: 450, height: 300 });
+      d.addPage([612, 792]).drawImage(await d.embedJpg(paper), { x: 0, y: 0, width: 612, height: 792 });
+      d.addPage([612, 792]).drawImage(await d.embedJpg(smallRough), { x: 156, y: 300, width: 300, height: 200 });
+    }));
     // a page at the largest PDF size (14400 pt = 200 in): a small picture stretched over all of it (368 million screen
     // pixels at 96 dpi: too large to check, left as it was) and a photo drawn at a usual size on the same page (checked)
     const small = await photo(300, 300, 'image/jpeg', 0.5);
@@ -1512,7 +1546,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.equal(await r.pg.inputValue('#level'), DEFAULT, 'the page opens at the default level');
       const names = { smaller: 'Smaller file', balanced: 'Balanced', better: 'Better quality' };
       assert.deepEqual(await r.pg.$$eval('#level option', (o) => o.map((x) => [x.value, x.textContent])), Object.entries(LV).map(([k, v]) => [k, `${names[k]}: ${v.dpi} dpi, JPEG ${v.q[0]}`]), 'setting names carry the dpi and JPEG quality of LEVELS');
-      const hintOf = (k) => `${names[k]}: pictures keep at most ${LV[k].dpi} dpi${LV[k].start < LV[k].dpi ? ` (first tried at ${LV[k].start} dpi)` : ''} and are saved as JPEG at quality ${LV[k].q[0]} (0 to 100), or higher, up to ${LV[k].q.at(-1)}, where that would lose too much detail in the picture or on its page at 100% zoom; if even that would, they stay as they were.`;
+      const hintOf = (k) => `${names[k]}: pictures keep at most ${LV[k].dpi} dpi${LV[k].start < LV[k].dpi ? ` (first tried at ${LV[k].start} dpi)` : ''} and are saved as JPEG at quality ${LV[k].q[0]} (0 to 100), or higher, up to ${LV[k].q.at(-1)}, where that would lose too much detail in the picture or on its page at 100% zoom; if even that would, ${k !== 'better' ? 'they are tried with the gentler settings, and stay as they were only if none of those keeps the detail' : 'they stay as they were'}.`;
       assert.equal(await r.pg.$eval('#level-hint', (e) => e.textContent), hintOf(DEFAULT), 'hint repeats the chosen setting in a line that wraps');
       for (const k of ['better', 'smaller', DEFAULT]) { await r.pg.selectOption('#level', k); assert.equal(await r.pg.$eval('#level-hint', (e) => e.textContent), hintOf(k), `hint follows the select (${k})`); }
       assert.ok(r.workers.filter((u) => /\/assets\/compress-core(\.[0-9a-f]+)?\.js$/.test(u)).length >= 1, 'pictures worked on in workers: ' + r.workers);
@@ -1573,6 +1607,17 @@ PDFDocument.prototype.copyPages = function (...a) {
       }
       assert.ok(sz[0] <= sz[1] && sz[1] <= sz[2], 'cp-scan level order by size ' + sz);
       out.push('grey scan ' + sz.join(' <= ') + ' bytes');
+    }
+    { // more kinds: a smaller setting never gives a larger file than a gentler one; a picture that misses the chosen
+      // setting's floors is saved with a gentler setting's steps (and the result line says how many), not left as it was
+      for (const f of ['cp-rough.pdf', 'cp-mixed.pdf']) {
+        const sz = [], said = [];
+        for (const lv of ['smaller', 'balanced', 'better']) { const r = await runCp(f, lv); sz.push(r.buf.length); said.push(r.summary); await r.ctx.close(); }
+        assert.ok(sz[0] <= sz[1] && sz[1] <= sz[2], `${f} level order by size ${sz}`);
+        assert.ok(/Saved with a gentler setting, because at this one they would have fallen below its quality floor: \d+\./.test(said[0]), `${f} smaller: gentler setting said: ${said[0]}`);
+        assert.ok(sz[0] < fs.statSync(path.join(FIX, f)).size * 0.85, `${f} smaller: made smaller (${sz[0]})`);
+        out.push(`${f} ${sz.join(' <= ')} bytes`);
+      }
     }
     { // v3: the model of a page view (src/compress-core.js placement, drawView) against Poppler's own drawing of the
       // same pages, at 96 and 192 dpi: inside every picture, at most 2 grey levels apart (research/compress-pdf/view-model.csv)
@@ -1705,6 +1750,8 @@ PDFDocument.prototype.copyPages = function (...a) {
     { // already small: never bigger, the picture is kept and that is said
       const r = await runCp('cp-small.pdf'); assert.ok(r.buf.length <= r.size, 'cp-small not bigger');
       assert.ok(/did not make it smaller, so you get the original file back unchanged/.test(r.status) || /Left as they were: 1,/.test(r.summary), r.status + ' / ' + r.summary);
+      // when the original comes back, the reason for its one picture is said too (live site 2026-11-30: only "would have saved only 0%")
+      if (/original file back unchanged/.test(r.status)) assert.ok(/The picture in cp-small\.pdf would have lost too much detail at this setting and every gentler one, or would not have got smaller, so it was left as it was\./.test(r.status), 'cp-small reason: ' + r.status);
       out.push('already small: not bigger, picture kept'); await r.ctx.close();
     }
     { // a page object left behind by an earlier edit is not in the result: page objects = pages shown
@@ -2492,9 +2539,41 @@ PDFDocument.prototype.copyPages = function (...a) {
     results.push(`early pick (scripts held until the file was set): file kept, Start available, run done on ${out.length} tools (${out.join(', ')})`);
   }
 
+  // Layout shift when a tool's script draws its options after the first paint (live site 2026-11-30: Watermark PDF
+  // CLS 0.094 on Lighthouse mobile). The tool script is held 600 ms so the first paint comes first; the space kept by
+  // style.css (.options:empty) must keep the page below in place. Without JavaScript no space is kept.
+  async function clsChecks() {
+    const out = [];
+    for (const [w, h, mob] of [[360, 740, true], [1280, 800, false]]) for (const id of TOOL_IDS) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: mob, hasTouch: mob }); const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => errors.push(`${id} cls: ${e}`));
+      await ctx.route(/\/assets\/tools\/[a-z-]+(\.[0-9a-f]+)?\.js$/, async (r) => { await new Promise((ok) => setTimeout(ok, 600)); await r.continue(); });
+      await pg.addInitScript(() => { window.__ls = 0; new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__ls += e.value; }).observe({ type: 'layout-shift', buffered: true }); });
+      await pg.goto(`${base}/en/${id}/`, { waitUntil: 'load' });
+      // (a poll, not waitForFunction: no 'unsafe-eval' in the CSP) until the held tool script has arrived, then time to run
+      const arrived = () => pg.evaluate(() => performance.getEntriesByType('resource').some((x) => /\/assets\/tools\//.test(x.name)));
+      for (let t = Date.now(); Date.now() - t < 10000 && !(await arrived()); await pg.waitForTimeout(100));
+      assert.ok(await arrived(), id + ': tool script never arrived');
+      await pg.waitForTimeout(500);
+      assert.ok(id === 'merge-pdf' || await pg.$eval('#options', (e) => e.children.length > 0), id + ': options not drawn yet (the test would prove nothing)');
+      const cls = await pg.evaluate(() => window.__ls);
+      assert.ok(cls <= 0.01, `${id} at ${w} px: layout shift ${cls.toFixed(4)} while the options were drawn (want <= 0.01)`);
+      out.push(cls);
+      await ctx.close();
+    }
+    const ctx = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 360, height: 740 } }); const pg = await ctx.newPage();
+    for (const id of TOOL_IDS) {
+      await pg.goto(`${base}/en/${id}/`, { waitUntil: 'load' });
+      assert.equal(await pg.$eval('#options', (e) => e.getBoundingClientRect().height), 0, id + ': without JavaScript no empty options space');
+    }
+    await ctx.close();
+    results.push(`layout shift with the tool script held 600 ms: max ${Math.max(...out).toFixed(4)} over ${TOOL_IDS.length} tools at 360 and 1280 px; no kept space without JavaScript`);
+  }
+
   try {
     sourceChecks();
     await earlyPickChecks();
+    await clsChecks();
     await tool('en', 'images-to-pdf', ['a.jpg', 'b.png', 'c.webp'], null, async (b) => { assert.equal(b.length, 1); assert.equal(await pdfPages(b[0].buf), 3); });
     await tool('en', 'images-to-pdf', ['a.jpg', 'b.png'], (pg) => pg.selectOption('#pagesize', 'a4'), async (b) => { const d = await PDFDocument.load(b[0].buf); assert.equal(d.getPageCount(), 2); assert.equal(Math.round(d.getPage(0).getWidth()), 595); });
     await tool('en', 'images-to-pdf', ['rot6.jpg'], null, async (b) => { const d = await PDFDocument.load(b[0].buf); const pg = d.getPage(0); assert.deepEqual([Math.round(pg.getWidth()), Math.round(pg.getHeight())], [600, 800], 'EXIF orientation 6 should become portrait'); });
@@ -2598,8 +2677,15 @@ PDFDocument.prototype.copyPages = function (...a) {
         for (const s of [t.description.en]) for (const m of t.accept.split(',')) assert.ok(new RegExp(`\\b${FORMAT_LABEL[m]}\\b`).test(s), `${t.id}: "${s}" does not name ${FORMAT_LABEL[m]}`);
       }
       const c = TOOLS.find((x) => x.id === 'compress-image');
-      assert.ok(!/\bPNG\b/.test(c.short.en) && /JPG or WebP/.test(c.short.en), 'Compress Image: its lead names what it writes (JPG or WebP), not PNG: ' + c.short.en);
-      results.push('format lists: image tools name every accepted format (JPG, PNG, WebP, GIF, BMP, AVIF); Compress Image says it writes JPG or WebP');
+      // its lead (also the home card) names what it writes: JPG or WebP (quality or a size in KB) and the two PNG formats
+      // with the words of their menu labels
+      const lbl = (k) => c.strings.en[k].replace(/^PNG, /, '');
+      assert.ok(/JPG or WebP/.test(c.short.en) && /\bKB\b/.test(c.short.en) && /\bPNG\b/.test(c.short.en) && c.short.en.includes(lbl('pngSameLabel')) && c.short.en.includes(lbl('pngFewerLabel')), 'Compress Image: its lead names JPG or WebP, a size in KB and both PNG formats: ' + c.short.en);
+      // Organize PDF Pages: before a file is chosen the page size choice is not shown, so its lead says it can resize pages
+      const { UI: U } = await import(path.join(ROOT, 'tools.mjs'));
+      const o = TOOLS.find((x) => x.id === 'organize-pdf');
+      assert.ok(/\bresize\b/.test(o.short.en) && o.short.en.includes(U.en.a4) && o.short.en.includes(U.en.letter), 'Organize PDF Pages: its lead names resizing to A4 and US Letter: ' + o.short.en);
+      results.push('format lists: image tools name every accepted format (JPG, PNG, WebP, GIF, BMP, AVIF); Compress Image lead: JPG or WebP, KB, both PNG formats; Organize lead: resize to A4, US Letter');
     }
     { // files of other types are named at pick time instead of vanishing
       const ctx = await browser.newContext(); const pg = await ctx.newPage();

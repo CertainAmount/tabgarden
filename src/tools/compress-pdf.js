@@ -9,7 +9,10 @@ const { PDFDocument, PDFName, PDFDict, PDFArray, PDFRef, PDFRawStream, PDFNumber
 // page it is drawn on is compared with the original page as a PDF viewer draws it at 100% zoom (96 dpi; Better
 // quality also at 200%, 192 dpi), in grey, by SSIM. When either misses the floor of the chosen setting, the picture is
 // saved again at the next higher JPEG quality, then resampled with a softer filter and tried again; a picture that
-// misses the floors at every step, or does not get smaller, is left exactly as it was.
+// misses the floors at every step of the setting is tried with the steps of the gentler settings after it (Smaller file:
+// Balanced, then Better quality; Balanced: Better quality), still against the chosen setting's floors, so that a smaller
+// setting does not leave a picture larger than a gentler one would save it; one that misses them all, or does not get
+// smaller, is left exactly as it was.
 // Everything else stays: text (still selectable), fonts, vector drawings, links, form fields, document details.
 // The file is changed in place and saved once (no page copying, so no page can come along hidden).
 // The floors and the measurements behind the settings: research/compress-pdf (published with this site).
@@ -58,7 +61,7 @@ const NAMES = { smaller: T.cpSmaller, balanced: T.cpBalanced, better: T.cpBetter
 // the hint under the select says the chosen setting's numbers again, in a line that can wrap (a narrow screen or a
 // wider fallback font could cut the closed select's text)
 const hint = el('p', { id: 'level-hint', class: 'hint' });
-const showHint = () => { const v = LEVELS[level.value]; hint.textContent = fmt(T.cpHint, { name: NAMES[level.value], dpi: v.dpi, first: v.start < v.dpi ? fmt(T.cpHintFirst, { start: v.start }) : '', q: v.q[0], qmax: v.q.at(-1) }); };
+const showHint = () => { const v = LEVELS[level.value]; hint.textContent = fmt(T.cpHint, { name: NAMES[level.value], dpi: v.dpi, first: v.start < v.dpi ? fmt(T.cpHintFirst, { start: v.start }) : '', q: v.q[0], qmax: v.q.at(-1), then: level.value !== 'better' ? T.cpHintGentler : T.cpHintKeep }); };
 level.addEventListener('change', showHint); showHint();
 opts.append(el('label', { class: 'wide' }, T.cpLevel + ' ', level), hint); /* full width on narrow screens: the setting name, dpi and JPEG quality keep room to spare */
 
@@ -207,7 +210,9 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   const [file] = picker.files;
   if (!file) throw new UserError(T.needFile);
   const { processPicture, drawnSizes, drawnPpi, placement, VIEW_MAX } = await loadCore();
-  const L = LEVELS[level.value] || LEVELS[DEFAULT_LEVEL];
+  const key = LEVELS[level.value] ? level.value : DEFAULT_LEVEL, L = LEVELS[key];
+  // the chosen setting, then the gentler ones (see the top of this file)
+  const chain = Object.keys(LEVELS).slice(Object.keys(LEVELS).indexOf(key)).map((k) => LEVELS[k]);
   // document details (title, author, dates, producer) stay exactly as they are: pdf-lib would otherwise set its own
   const doc = await readPdf(PDFDocument, file, { updateMetadata: false });
   const ctx = doc.context;
@@ -279,7 +284,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       viewsOf.set(ref, vs);
     }
 
-    let done = 0, kindSkipped = 0, qualityKept = 0, viewUnknown = 0, viewLarge = 0, raised = 0, failed = 0;
+    let done = 0, kindSkipped = 0, qualityKept = 0, viewUnknown = 0, viewLarge = 0, raised = 0, gentler = 0, failed = 0;
     const largePages = new Set();
     // pictures done in this thread go one at a time: each one finishes (and moves the progress line) before the next
     let pageQueue = Promise.resolve();
@@ -296,11 +301,18 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       const w = d.lookup(N('Width'))?.asNumber?.(), h = d.lookup(N('Height'))?.asNumber?.();
       // no more pixels per inch than the setting, at the largest size the picture is drawn
       const ppi = usable && w && h ? drawnPpi(sizes.get(key), w, h) : 0;
-      const stages = ppi > L.dpi ? stagesOf(L).map(([dpi, filter]) => ({ tw: Math.max(1, Math.round(w * dpi / ppi)), th: Math.max(1, Math.round(h * dpi / ppi)), filter })) : [{ tw: w, th: h, filter: 'lanczos' }];
-      // the steps, cheapest first by a rough guess of the JPEG size (pixels x QCOST), the softer filter after all others
-      const group = (f) => stages.flatMap((st, si) => (st.filter === f ? L.q.map((q) => [si, q, st.tw * st.th * QCOST(q)]) : [])).sort((a, b) => a[2] - b[2] || a[0] - b[0]);
-      const steps = [...group('lanczos'), ...group('triangle')].map(([si, q]) => [si, q]);
-      return { ref, img, key, comps, usable, w, h, stages, steps, views: viewsOf.get(key) || [], state: 'todo', r: null };
+      // each setting of the chain in turn: its sizes, and its steps, cheapest first by a rough guess of the JPEG size
+      // (pixels x QCOST), the softer filter after all others; a size or step an earlier setting already has is not repeated.
+      // own: how many steps are the chosen setting's (the later ones are the gentler settings')
+      const stages = [], steps = [], seen = new Set(); let own = 0;
+      for (const [c, Lc] of chain.entries()) {
+        const mine = ppi > Lc.dpi ? stagesOf(Lc).map(([dpi, filter]) => ({ tw: Math.max(1, Math.round(w * dpi / ppi)), th: Math.max(1, Math.round(h * dpi / ppi)), filter })) : [{ tw: w, th: h, filter: 'lanczos' }];
+        const idx = mine.map((st) => { const i = stages.findIndex((x) => x.tw === st.tw && x.th === st.th && x.filter === st.filter); if (i >= 0) return i; stages.push(st); return stages.length - 1; });
+        const group = (f) => mine.flatMap((st, k) => (st.filter === f ? Lc.q.map((q) => [idx[k], q, st.tw * st.th * QCOST(q)]) : [])).sort((a, b) => a[2] - b[2] || a[0] - b[0]);
+        for (const [si, q] of [...group('lanczos'), ...group('triangle')]) if (!seen.has(si + ' ' + q)) { seen.add(si + ' ' + q); steps.push([si, q]); }
+        if (c === 0) own = steps.length;
+      }
+      return { ref, img, key, comps, usable, w, h, stages, steps, own, views: viewsOf.get(key) || [], state: 'todo', r: null };
     });
     // where each page and view dpi stands: the SSIM sums of every picture saved again on it (see compress-core.js)
     const onPage = new Map(); // "page dpi" -> Map(picture index -> { sumS, nS, sumD, nD })
@@ -440,7 +452,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
         // the browser writes 3-component JPEG files; an RGB colour space (with its profile) can stay, grey becomes RGB
         nd.set(N('ColorSpace'), I.comps === 3 ? d.get(N('ColorSpace')) : N('DeviceRGB'));
         ctx.assign(I.ref, PDFRawStream.of(nd, r.jpeg));
-        done++; if (r.step) raised++;
+        done++; if (r.step >= I.own) gentler++; else if (r.step) raised++;
       }
     }
     // other streams stored without compression (page contents, fonts, images of a kind not re-encoded above) are
@@ -462,7 +474,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       const ps = [...largePages].sort((a, b) => a - b), list = ps.slice(0, 5).join(', ') + (ps.length > 5 ? ' …' : '');
       note(fmt(images.length === 1 ? T.cpViewLargeOnly : viewLarge === 1 ? T.cpViewLargeOne : T.cpViewLarge, { file: file.name, n: viewLarge, total: images.length, pages: fmt(ps.length > 1 ? T.cpOnPages : T.cpOnPage, { list }) }));
     }
-    return { bytes: await doc.save({ useObjectStreams: true }), done, total: images.length, qualityKept, raised, signed: signed.v };
+    return { bytes: await doc.save({ useObjectStreams: true }), done, total: images.length, qualityKept, raised, gentler, signed: signed.v };
   });
   const name = `${stem}-compressed.pdf`;
   let blob = new Blob([out.bytes], { type: 'application/pdf' });
@@ -472,10 +484,12 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   if (blob.size > file.size * (1 - MIN_GAIN)) {
     const smaller = blob.size < file.size, pctWas = Math.round((1 - blob.size / file.size) * 1000) / 10;
     note(fmt(smaller ? T.cpSmallGain : out.total ? T.cpKeptOriginal : T.cpKeptOriginalNoImages, { file: file.name, pct: pctWas, min: MIN_GAIN * 100 }));
-    blob = file; out.done = 0; out.qualityKept = 0; out.raised = 0; // nothing in the returned file was saved again
+    // why: pictures that no setting from the chosen one to Better quality could save without losing too much detail
+    if (out.qualityKept) note(fmt(out.total === 1 ? T.cpKeptWhyOnly : T.cpKeptWhy, { file: file.name, n: out.qualityKept, total: out.total }));
+    blob = file; out.done = 0; out.qualityKept = 0; out.raised = 0; out.gentler = 0; // nothing in the returned file was saved again
   } else if (out.signed) note(fmt(T.cpSigned, { file: file.name })); // only a re-saved file loses its signature
   addDownload(blob, name, `${T.before} ${humanSize(file.size)} → ${T.after}`);
   const pct = Math.round((1 - blob.size / file.size) * 1000) / 10;
   document.getElementById('output').append(el('p', { class: 'hint', id: 'cp-summary' }, fmt(T.cpSummary, { file: file.name, before: humanSize(file.size), after: humanSize(blob.size), pct, done: out.done, total: out.total })
-    + (out.raised ? ' ' + fmt(T.cpRaised, { n: out.raised }) : '') + (out.qualityKept ? ' ' + fmt(T.cpQualityKept, { n: out.qualityKept }) : '')));
+    + (out.raised ? ' ' + fmt(T.cpRaised, { n: out.raised }) : '') + (out.gentler ? ' ' + fmt(T.cpGentler, { n: out.gentler }) : '') + (out.qualityKept ? ' ' + fmt(T.cpQualityKept, { n: out.qualityKept }) : '')));
 }));

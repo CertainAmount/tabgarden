@@ -134,6 +134,17 @@ async function pngChecks({ browser, base, results, external, errors }) {
   assert.ok(steps.length >= 3 && steps.length <= 11, 'status line in 10% steps: ' + JSON.stringify(said));
   assert.equal(await pg.$eval('#progress', (e) => e.hidden), true, 'bar hidden again when done');
   results.push(`png: one ${BIG.w} x ${BIG.h} file (${(BIG.w * BIG.h / 1e6).toFixed(1)} MP): bar rose through ${new Set(pct).size} percent values to ${pct.at(-1)}% in ${(took / 1000).toFixed(1)} s (percent unchanged at most ${(gap / 1000).toFixed(1)} s), status line ${steps.length} times (10% steps), bar hidden when done`);
+  { // the same big file with fewer colours (2026-11-30 rehearsal: 25% -> 15% -> 25%, the colour stage then encoding)
+    await open('png-fewer');
+    await pg.evaluate(() => { const box = document.getElementById('progress'); window.__pngBar = []; new MutationObserver(() => { if (!box.hidden) window.__pngBar.push(box.querySelector('span').textContent); }).observe(box, { attributes: true, childList: true, subtree: true, characterData: true }); });
+    const sf = await runOk(['big.png']);
+    assert.ok(sf.cls.includes('ok'), sf.text);
+    const pf = (await pg.evaluate(() => window.__pngBar)).map((t) => +t.split('%')[0]);
+    const order = pf.filter((v, i) => i === 0 || v !== pf[i - 1]);
+    assert.ok(order.length >= 10, 'fewer colours, big file: percent shown ' + order.join(' '));
+    assert.ok(order.every((v, i) => i === 0 || v > order[i - 1]), 'fewer colours, big file: percent went back: ' + order.join(' '));
+    results.push(`png fewer colours: ${BIG.w} x ${BIG.h} file, percent ${order[0]}% -> ${order.at(-1)}% in ${order.length} steps, never back`);
+  }
 
   // the worker stops after it was ready (for example ended by the browser): the next file starts a new worker
   const urls = [];

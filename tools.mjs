@@ -55,7 +55,7 @@ export const TOOLS = [
   {
     id: 'organize-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,
     name: { en: 'Organize PDF Pages', ko: 'PDF 쪽 정리' },
-    short: { en: 'See every page of a PDF, then rotate, remove or reorder pages and save.', ko: 'PDF의 모든 쪽을 보면서 돌리고, 빼고, 순서를 바꿔 저장합니다.' },
+    short: { en: 'Preview PDF pages, then rotate, remove, reorder or resize them to A4 or US Letter.', ko: 'PDF의 모든 쪽을 보면서 돌리고, 빼고, 순서를 바꿔 저장합니다.' },
     title: { en: 'Organize PDF Pages: Rotate, Delete and Reorder, No Upload' },
     description: { en: 'See a preview of every PDF page, then rotate, remove or drag pages into a new order and save a new PDF. The previews are drawn on your device.' },
     guides: ['what-merging-pdfs-keeps-and-loses', 'extract-pages-from-pdf', 'online-file-converters-and-privacy'],
@@ -73,6 +73,7 @@ export const TOOLS = [
     guides: ['pdf-page-size-and-dpi', 'image-quality-vs-file-size', 'scan-documents-to-pdf-with-phone-photos'],
     measured: 'toolMeasuredCompress', // newer than the live-site measurements of the other seven tools (improve/data/round8-compress-pdf)
     uses: ['src/pdf-pages.js', 'src/compress-core.js'], // objects nothing points at any more are not saved again; how pictures and pages are checked
+    jsKeys: ['cpHintKeep', 'cpHintGentler', 'cpGentler', 'cpKeptWhy', 'cpKeptWhyOnly'], // strings only this page's script reads
   },
   {
     id: 'watermark-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,
@@ -89,7 +90,7 @@ export const TOOLS = [
   {
     id: 'compress-image', group: 'image', accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true,
     name: { en: 'Compress Image', ko: '이미지 용량 줄이기' },
-    short: { en: 'Shrink pictures as JPG or WebP with a quality slider.', ko: '화질 슬라이더로 이미지를 JPG나 WebP로 다시 저장해 용량을 줄입니다.' },
+    short: { en: 'Shrink pictures as JPG or WebP (quality or size in KB) or PNG (same pixels or fewer colours).', ko: '화질 슬라이더로 이미지를 JPG나 WebP로 다시 저장해 용량을 줄입니다.' },
     title: { en: 'Compress JPG, PNG and WebP Images Without Uploading' },
     description: { en: 'Shrink JPG, PNG, WebP, GIF, BMP and AVIF images by saving them as JPG or WebP at a quality from 30 to 95 or under a target size in KB or MB. No upload.' },
     guides: ['image-quality-vs-file-size', 'shrink-photos-for-upload-limits', 'jpg-png-webp'],
@@ -187,8 +188,12 @@ export const UI = {
     errAllRemoved: 'Every page is marked to be left out, so there is nothing to save. Press Keep page on at least one page.',
     errPreviewEngine: 'The PDF engine that draws the page previews could not be loaded (check your internet connection, then choose the file again). Save PDF still saves every page unchanged.',
     cpLevel: 'Compression', cpSmaller: 'Smaller file', cpBalanced: 'Balanced', cpBetter: 'Better quality', cpOption: '{name}: {dpi} dpi, JPEG {q}',
-    cpHint: '{name}: pictures keep at most {dpi} dpi{first} and are saved as JPEG at quality {q} (0 to 100), or higher, up to {qmax}, where that would lose too much detail in the picture or on its page at 100% zoom; if even that would, they stay as they were.',
+    cpHint: '{name}: pictures keep at most {dpi} dpi{first} and are saved as JPEG at quality {q} (0 to 100), or higher, up to {qmax}, where that would lose too much detail in the picture or on its page at 100% zoom; if even that would, {then}.',
     cpHintFirst: ' (first tried at {start} dpi)',
+    cpHintKeep: 'they stay as they were', cpHintGentler: 'they are tried with the gentler settings, and stay as they were only if none of those keeps the detail',
+    cpGentler: 'Saved with a gentler setting, because at this one they would have fallen below its quality floor: {n}.',
+    cpKeptWhy: '{n} of the {total} pictures in {file} would have lost too much detail at this setting and every gentler one, or would not have got smaller, so they were left as they were.',
+    cpKeptWhyOnly: 'The picture in {file} would have lost too much detail at this setting and every gentler one, or would not have got smaller, so it was left as it was.',
     cpSummary: '{file}: {before} before, {after} after ({pct}% smaller). Pictures saved again: {done} of {total}.',
     cpRaised: 'Saved at a higher JPEG quality or resolution than the setting starts with, to keep their detail: {n}.',
     cpQualityKept: 'Left as they were: {n}, because saving them again would not have made them smaller or would have lost too much detail.',
@@ -344,8 +349,12 @@ export const UI = {
     zipFailed: '브라우저가 ZIP을 끝까지 쓰지 못해(메모리가 부족했을 수 있습니다) ZIP을 만들지 않았습니다. 파일을 하나씩 받으세요.',
     errNoPagesInPdf: '{file} 파일에는 쪽이 없어 꺼낼 것이 없습니다.', errMemoryAll: '브라우저 메모리가 부족해졌습니다. 한 번에 더 적거나 작은 파일로 해 보세요.',
     cpLevel: '압축', cpSmaller: '더 작게', cpBalanced: '균형', cpBetter: '화질 우선', cpOption: '{name}: {dpi} dpi, JPEG {q}',
-    cpHint: '{name}: 그림은 {dpi} dpi를 넘지 않고{first} JPEG 품질 {q}(0~100)로 저장합니다. 그림이나 100% 보기의 쪽에서 세부가 너무 사라지면 {qmax}까지 더 높은 품질로, 그래도 사라지면 그대로 둡니다.',
+    cpHint: '{name}: 그림은 {dpi} dpi를 넘지 않고{first} JPEG 품질 {q}(0~100)로 저장합니다. 그림이나 100% 보기의 쪽에서 세부가 너무 사라지면 {qmax}까지 더 높은 품질로, 그래도 사라지면 {then}.',
     cpHintFirst: ' (먼저 {start} dpi로 시도)',
+    cpHintKeep: '그대로 둡니다', cpHintGentler: '더 약한 설정들로 다시 시도하고, 그래도 안 되면 그대로 둡니다',
+    cpGentler: '{n}개는 이 설정으로는 화질 바닥 아래로 떨어져 더 약한 설정으로 저장했습니다.',
+    cpKeptWhy: '{file} 파일의 그림 {total}개 중 {n}개는 이 설정과 더 약한 모든 설정에서 세부가 너무 사라지거나 작아지지 않아 그대로 두었습니다.',
+    cpKeptWhyOnly: '{file} 파일의 그림은 이 설정과 더 약한 모든 설정에서 세부가 너무 사라지거나 작아지지 않아 그대로 두었습니다.',
     cpSummary: '{file}: 전 {before}, 후 {after}({pct}% 작아짐). 다시 저장한 그림: {total}개 중 {done}개.',
     cpRaised: '{n}개는 세부를 지키려고 설정의 시작값보다 높은 JPEG 품질이나 해상도로 저장했습니다.',
     cpQualityKept: '{n}개는 다시 저장해도 작아지지 않거나 세부가 너무 많이 사라져 그대로 두었습니다.',

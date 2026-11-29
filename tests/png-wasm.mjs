@@ -93,6 +93,9 @@ for (const [k, n] of [['same', 'photo-2.png'], ['fewer', 'photo-2.png']].filter(
   progressSeen = []; run(k, read(n));
   assert.ok(progressSeen.length > 20, `${k} ${n}: progress sent ${progressSeen.length} times`);
   assert.ok(progressSeen.every((t, i) => t >= 0 && t <= 1000 && (i === 0 || t !== progressSeen[i - 1])), `${k} ${n}: progress values 0..1000, only when changed`);
+  // never back (2026-11-30: fewer colours went 250 -> 150 -> 250 between colour reduction and encoding)
+  const back = progressSeen.findIndex((t, i) => i > 0 && t < progressSeen[i - 1]);
+  assert.equal(back, -1, `${k} ${n}: progress went back ${progressSeen.slice(Math.max(0, back - 2), back + 2).join(' -> ')}`);
   assert.ok(progressSeen.at(-1) >= 900, `${k} ${n}: progress ends at ${progressSeen.at(-1)}`);
   ok(`${k} ${n}: progress reported ${progressSeen.length} times, last ${progressSeen.at(-1)}/1000`);
 }

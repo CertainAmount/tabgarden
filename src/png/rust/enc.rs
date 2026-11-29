@@ -522,7 +522,8 @@ pub fn encode(d: &mut Decoded, crc: &Crc, palette_only: bool) -> Encoded {
     let in_gray = matches!(d.hdr.ct, 0 | 4);
     let (allow_gray, allow_colour) = if d.iccp { (in_gray, !in_gray) } else { (true, true) };
     let deep = d.px8.is_empty();
-    crate::progress(150, 150, 0, 1);
+    // fewer colours has used 100-250 already (quant.rs): it goes on from there, so the percent never goes back
+    crate::progress(if palette_only { 250 } else { 150 }, 250, 0, 1);
     let (fmts, colours) = if deep {
         (formats16(&d.px16, allow_gray, allow_colour), 257)
     } else {

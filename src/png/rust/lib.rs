@@ -20,7 +20,8 @@ use alloc::vec::Vec;
 
 /// Progress of the run, in thousandths, sent to the page's worker through the one imported function
 /// (`env.tg_progress`), so a long run on a big image shows its progress. Stages: reading 0-100, fewer colours
-/// 100-250, comparing filters 250-400, filtering 400-450, compressing 450-1000. Sent only when the value changes.
+/// 100-250 (otherwise 150 while the formats are chosen), comparing filters 250-400, filtering 400-450, compressing
+/// 450-1000; each stage starts at or above where the one before ended. Sent only when the value changes.
 pub fn progress(lo: u32, hi: u32, done: usize, total: usize) {
     static mut LAST: u32 = u32::MAX;
     let p = lo + ((hi - lo) as u64 * done.min(total) as u64 / total.max(1) as u64) as u32;
