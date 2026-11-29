@@ -1,6 +1,6 @@
 // End-to-end: serve dist/, run every tool in headless Chromium with generated fixtures,
 // check outputs, and assert zero requests to any other host.
-const { chromium } = require(process.env.PW_CORE || '/home/user/.cache/venture-tools/node_modules/playwright-core');
+const { chromium } = require(require('./paths.cjs').pwCore);
 const http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert');
 const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
@@ -15,7 +15,7 @@ const otherUnzip = (buf) => JSON.parse(require('child_process').execFileSync('py
   'print(json.dumps({"bad":z.testzip(),"names":z.namelist(),"sha":{n:hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist()}}))'],
   { input: buf, maxBuffer: 1 << 20 }).toString());
 const sha256 = (b) => require('crypto').createHash('sha256').update(b).digest('hex');
-const AXE = process.env.AXE_JS || '/home/user/.cache/venture-tools/node_modules/axe-core/axe.min.js';
+const AXE = require('./paths.cjs').axeJs;
 // File pickers: Playwright turns on picker interception only when the first 'filechooser' listener is added, and it
 // sends that switch without waiting for it (playwright-core 1.46 channelOwner._updateSubscription). With
 // waitForEvent right before the key press, the key can reach Chromium first (read from the code, not observed): the event never
@@ -154,6 +154,8 @@ async function fixtures(browser) {
       const PL = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
       const LO = await import(path.join(__dirname, 'pdf-pages-leftout.mjs'));
       for (const name of Object.keys(LO.CASES)) fs.writeFileSync(path.join(FIX, `leftout-${name}.pdf`), Buffer.from(await LO.makeCase(PL, name)));
+      // Page size option of Organize PDF Pages: 8 pages of mixed sizes, turns, crop box, UserUnit, a link, a field, bookmarks
+      fs.writeFileSync(path.join(FIX, 'pagesize-mixed.pdf'), Buffer.from(await (await import(path.join(__dirname, 'page-size.mjs'))).makeMixed(PL)));
     }
     const m = await PDFDocument.create(); for (let i = 0; i < 520; i++) m.addPage([200, 260]);
     fs.writeFileSync(path.join(FIX, 'many.pdf'), Buffer.from(await m.save()));
@@ -180,7 +182,7 @@ async function fixtures(browser) {
       }
     };
   }
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/home/user/.cache/ms-playwright/chromium-1134/chrome-linux/chrome', args: ['--no-sandbox'] });
+  const browser = await chromium.launch({ executablePath: require('./paths.cjs').chromeBin, args: ['--no-sandbox'] });
   await fixtures(browser);
   const { PDFDocument } = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
   const { MEASURED, TOOLS } = await import(path.join(ROOT, 'tools.mjs')); // page-weight figures live in one place
@@ -726,7 +728,7 @@ PDFDocument.prototype.copyPages = function (...a) {
             .filter((e) => e.getClientRects().length).map((e) => [e.tagName + '.' + e.className + ' ' + (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 25), e.getBoundingClientRect()]).filter(([, r]) => r.height < 47.5 || r.width < 47.5).map(([n, r]) => `${n} ${Math.round(r.width)}x${Math.round(r.height)}`);
           const a = document.querySelector('#output a.dl').getBoundingClientRect();
           const where = { top: +a.top.toFixed(2), bottom: +a.bottom.toFixed(2), innerHeight, scrollY, outputHeight: document.getElementById('output').offsetHeight, pageCards: document.querySelectorAll('.pages > li').length, ms: Math.round(performance.now()) };
-          return { small, hscroll: document.scrollingElement.scrollWidth - innerWidth, firstLinkVisible: a.top >= 0 && a.bottom <= innerHeight, where, first: document.querySelector('#output a.dl').getAttribute('download') };
+          return { small, hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, firstLinkVisible: a.top >= 0 && a.bottom <= innerHeight, where, first: document.querySelector('#output a.dl').getAttribute('download') };
         });
         assert.deepEqual(m.small, [], `${id}: targets under 48 px`);
         assert.equal(m.hscroll, 0, `${id}: sideways scroll`);
@@ -812,7 +814,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal(hr.h.get('cache-control'), 'public, max-age=31536000, immutable', a.url);
         assert.equal(pr.h.get('cache-control'), 'no-cache', plain);
       }
-      assert.equal(n, 10, 'src files in manifest');
+      assert.equal(n, 11, 'src files in manifest'); // 11 with src/page-size.js (2026-11-29)
       for (const [plain, d] of Object.entries(man.dirs)) {
         const r = await get(d.url + (plain.includes('cmaps') ? 'UniJIS-UCS2-H.bcmap' : 'FoxitSerif.pfb'));
         assert.equal(r.status, 200, d.url); assert.equal(r.h.get('cache-control'), 'public, max-age=31536000, immutable', d.url);
@@ -984,7 +986,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true }); const pg = await ctx.newPage();
       for (const g of ['image-quality-vs-file-size', 'shrink-photos-for-upload-limits', 'pdf-page-size-and-dpi']) {
         await pg.goto(`${base}/en/guides/${g}/`, { waitUntil: 'load' });
-        assert.equal(await pg.evaluate(() => document.scrollingElement.scrollWidth - innerWidth), 0, g + ': sideways scroll at 360 px');
+        assert.equal(await pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth), 0, g + ': sideways scroll at 360 px');
       }
       await ctx.close();
     }
@@ -995,7 +997,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         const ctx = await browser.newContext({ viewport: { width, height: 740 }, isMobile: true }); const pg = await ctx.newPage();
         for (const p of pages) {
           await pg.goto(`${base}${p}`, { waitUntil: 'load' });
-          assert.equal(await pg.evaluate(() => document.scrollingElement.scrollWidth - innerWidth), 0, `${p}: sideways scroll at ${width} px`);
+          assert.equal(await pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth), 0, `${p}: sideways scroll at ${width} px`);
         }
         await ctx.close();
       }
@@ -1091,7 +1093,7 @@ PDFDocument.prototype.copyPages = function (...a) {
           mask: getComputedStyle(document.querySelector('.tools-nav')).maskImage || getComputedStyle(document.querySelector('.tools-nav')).webkitMaskImage,
           navMore: (() => { const n = document.querySelector('.tools-nav'); return n.scrollWidth > n.clientWidth; })(),
           drop: document.querySelector('#drop span') ? document.querySelector('#drop span').checkVisibility() : null,
-          hscroll: document.scrollingElement.scrollWidth - innerWidth,
+          hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth,
         }));
         low.push(...m.low.map((x) => u + ' ' + x));
         assert.ok(/gradient/.test(m.mask) && m.navMore, `${u}: menu scrolls sideways with a fade (${m.mask})`);
@@ -1348,7 +1350,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     for (const width of [360, 320]) { // phone widths: no sideways scroll, every page control at least 44 px
       const ctx = await browser.newContext({ viewport: { width, height: 740 }, isMobile: true, hasTouch: true });
       const pg = await open(ctx, 'sizes.pdf');
-      const m = await pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - innerWidth,
+      const m = await pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth,
         small: [...document.querySelectorAll('.pg-bar button, .pg-acts button, .pg-thumb, #run')].map((e) => [e.getAttribute('aria-label') || e.textContent.trim(), e.getBoundingClientRect()]).filter(([, r]) => r.width < 44 || r.height < 44).map(([t, r]) => `${t} ${Math.round(r.width)}x${Math.round(r.height)}`) }));
       assert.equal(m.hscroll, 0, `organize ${width} px: sideways scroll`);
       assert.deepEqual(m.small, [], `organize ${width} px: targets under 44 px`);
@@ -1363,18 +1365,19 @@ PDFDocument.prototype.copyPages = function (...a) {
         const ctx = await browser.newContext({ viewport: { width: w, height: h }, ...(w < 500 ? { isMobile: true, hasTouch: true } : {}) });
         const pg = await open(ctx, 'many.pdf');
         assert.equal(await pg.$eval('.pg-bar', (e) => getComputedStyle(e).position), sticky ? 'sticky' : 'static', `${w} px: row of page tools sticky only on a large screen`);
+        assert.equal(await pg.$eval('.run-bar', (e) => getComputedStyle(e).position), 'sticky', `${w} px: the Save PDF band stays at the bottom`);
         await pg.focus('.pages > li:first-child .pg-thumb');
         let worst = Infinity;
         for (const k of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'End', 'Home']) {
           await pg.keyboard.press(k);
-          const m = await pg.evaluate(() => { const r = document.activeElement.closest('li').getBoundingClientRect(), b = document.querySelector('.pg-bar').getBoundingClientRect(); const stuck = getComputedStyle(document.querySelector('.pg-bar')).position === 'sticky' && b.top <= 0.5; return { gap: r.top - (stuck ? b.bottom : 0), bottom: innerHeight - r.bottom }; });
-          assert.ok(m.gap >= 0 && m.bottom >= 0, `${w} px after ${k}: focused card overlaps the row or the screen edge ${JSON.stringify(m)}`);
+          const m = await pg.evaluate(() => { const r = document.activeElement.closest('li').getBoundingClientRect(), b = document.querySelector('.pg-bar').getBoundingClientRect(); const stuck = getComputedStyle(document.querySelector('.pg-bar')).position === 'sticky' && b.top <= 0.5; const band = document.querySelector('.run-bar').getBoundingClientRect(); return { gap: r.top - (stuck ? b.bottom : 0), bottom: Math.min(innerHeight, band.top) - r.bottom }; });
+          assert.ok(m.gap >= 0 && m.bottom >= 0, `${w} px after ${k}: focused card overlaps the row, the Save PDF band or the screen edge ${JSON.stringify(m)}`);
           worst = Math.min(worst, m.gap);
         }
         seen.push(`${w}px min gap ${Math.round(worst)}`);
         await ctx.close();
       }
-      out.push('focused page clear of the sticky row (' + seen.join(', ') + ')');
+      out.push('focused page clear of the sticky row and the Save PDF band (' + seen.join(', ') + ')');
     }
     { // font data: a PDF whose fonts are not inside it makes the previews fetch character maps from this site only;
       // offline the line above the grid says preview text may be missing
@@ -1473,6 +1476,126 @@ PDFDocument.prototype.copyPages = function (...a) {
       }
       out.push(`left-out pages' annotations (${names.join(', ')}): Organize, Split (page 1, each page) and Merge keep the text of kept pages' annotations only`);
     }
+    { // Page size (2026-11-29): hidden until a file is chosen, then A4 for every page, or only listed pages; the saved
+      // file read here (pdf-lib) has the sizes, the status line says what it read back and how many bookmarks and
+      // fields were not carried over; field errors name the field, an example and the page count; Keep = as before
+      const PS = await import(path.join(ROOT, 'src/page-size.js'));
+      const PLm = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
+      const shownSizes = async (b64) => (await PS.readBack(PLm, Buffer.from(b64, 'base64'))).map(([w, h]) => `${Math.round(w)}x${Math.round(h)}`);
+      const saveB64 = async (pg) => { await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 }); const st = await status(pg); const b64 = (await pg.$('#output a.dl')) ? await pg.$eval('#output a.dl', async (x) => { const u = new Uint8Array(await (await fetch(x.href)).arrayBuffer()); let s = ''; for (const v of u) s += String.fromCharCode(v); return btoa(s); }) : null; return { st, b64 }; };
+      const ctx = await browser.newContext({ acceptDownloads: true });
+      const pg0 = await open(ctx, null);
+      assert.equal(await pg0.$eval('.ps', (e) => e.hidden), true, 'page size row hidden before a file is chosen');
+      await pg0.close();
+      const pg = await open(ctx, 'pagesize-mixed.pdf');
+      assert.equal(await pg.$eval('.ps', (e) => e.hidden), false, 'page size row shown with a file');
+      assert.equal(await pg.$eval('.ps-more', (e) => e.hidden), true, 'more settings hidden while the size is kept');
+      await pg.selectOption('#ps-size', 'a4');
+      assert.equal(await pg.$eval('.ps-more', (e) => e.hidden || e.open), false, 'more settings offered, closed');
+      let r = await saveB64(pg);
+      assert.ok(/^Done\. Please note: Page size: 8 pages resized\. Read back from the saved file: 4 pages 595\.28 × 841\.89 pt \(A4 portrait\), 4 pages 841\.89 × 595\.28 pt \(A4 landscape\)\. Not carried into the new file, as with every save here: 2 bookmarks and 1 form field/.test(r.st), 'A4 status: ' + r.st);
+      assert.deepEqual(await shownSizes(r.b64), ['595x842', '842x595', '842x595', '595x842', '595x842', '842x595', '842x595', '595x842'], 'A4, each page by its own orientation');
+      await copyPagesSeen(pg, 'organize-pdf', 'organize page size');
+      // only pages 1 and 3, shrink only, landscape; the user turned page 1
+      await pg.click('.pages > li:nth-child(1) [data-act=rotate]');
+      await pg.click('.ps-more summary');
+      await pg.selectOption('#ps-mode', 'shrink'); await pg.selectOption('#ps-orient', 'landscape'); await pg.selectOption('#ps-which', 'list');
+      for (const [v, re] of [['', /The Page numbers field under Page size is empty\. .*such as 1-3, 5 \(this PDF has 8 pages\)/], ['1,,2', /has "1,,2", which is not a page number or a range\. .*such as 1-3, 5 \(this PDF has 8 pages\)/], ['9', /has "9", past the end of this PDF, which has 8 pages\. Use pages 1 to 8, such as 1-3, 5\./]]) {
+        await pg.fill('#ps-pages', v); r = await saveB64(pg);
+        assert.ok(/^The task did not finish\. /.test(r.st) && re.test(r.st) && !r.b64 && !/undefined|NaN/.test(r.st), `page list "${v}": ${r.st}`);
+        assert.equal(await pg.$eval('#ps-pages', (e) => e.getAttribute('aria-invalid')), 'true', 'the field is marked');
+      }
+      await pg.fill('#ps-pages', '1, 3');
+      for (const [v, re] of [['-5', /The Margin field under Page size has "-5"\. Enter a number from 0 to 52\.5 mm for this page size, such as 10 mm \(this PDF has 8 pages\)\./], ['60', /has "60"\. Enter a number from 0 to 52\.5 mm/]]) {
+        await pg.fill('#ps-margin', v); r = await saveB64(pg);
+        assert.ok(re.test(r.st) && !r.b64, `margin "${v}": ${r.st}`);
+      }
+      await pg.fill('#ps-margin', '10');
+      r = await saveB64(pg);
+      assert.ok(/Page size: 2 pages resized\. Read back from the saved file: 2 pages 841\.89 × 595\.28 pt \(A4 landscape\)\. The other 6 pages keep their size\./.test(r.st), 'listed pages: ' + r.st);
+      assert.deepEqual(await shownSizes(r.b64), ['842x595', '792x612', '842x595', '450x700', '600x800', '300x200', '792x612', '612x792'], 'pages 1 and 3 on landscape A4, the rest as they were');
+      // keep: no note, the same sizes as without the option
+      await pg.selectOption('#ps-size', 'keep'); await pg.click('.pages > li:nth-child(1) [data-act=rotate]'); await pg.click('.pages > li:nth-child(1) [data-act=rotate]'); await pg.click('.pages > li:nth-child(1) [data-act=rotate]');
+      r = await saveB64(pg);
+      assert.ok(/^Done again \(run 3\)\. Your browser/.test(r.st), 'keep: plain status ' + r.st);
+      assert.deepEqual(await shownSizes(r.b64), ['420x595', '792x612', '842x595', '450x700', '600x800', '300x200', '792x612', '612x792'], 'keep: sizes as in the file');
+      await ctx.close();
+      for (const scheme of ['light', 'dark']) { // axe with the settings open
+        const c2 = await browser.newContext({ colorScheme: scheme }); const p2 = await open(c2, 'pagesize-mixed.pdf');
+        await p2.selectOption('#ps-size', 'letter'); await p2.click('.ps-more summary'); await p2.selectOption('#ps-which', 'list');
+        await p2.evaluate(AXE_SRC);
+        const v = await p2.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((x) => x.violations.map((y) => `${y.id}(${y.nodes.length}): ${y.nodes[0].target}`)));
+        assert.deepEqual(v, [], `axe ${scheme} page size settings: ${v.join(' | ')}`);
+        await c2.close();
+      }
+      const seen = [];
+      for (const width of [360, 320]) { // phones: no sideways scroll, controls >= 44 px, the page size row (menu, and the settings link under it once a size is picked: 2 rows of 48 px) seen whole right after choosing
+        // the file (the row of page tools is not sticky on phones, style.css, so it is not measured here)
+        const c3 = await browser.newContext({ acceptDownloads: true, viewport: { width, height: 740 }, isMobile: true, hasTouch: true }); const p3 = await open(c3, 'pagesize-mixed.pdf');
+        await p3.selectOption('#ps-size', 'first');
+        const m = await p3.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, ps: [document.querySelector('.ps').getBoundingClientRect().top, document.querySelector('.ps').getBoundingClientRect().bottom], h: innerHeight,
+          small: [...document.querySelectorAll('.ps select, .ps-more summary')].map((e) => [e.id || e.textContent.trim(), e.getBoundingClientRect()]).filter(([, r]) => r.width < 44 || r.height < 44).map(([t, r]) => `${t} ${Math.round(r.width)}x${Math.round(r.height)}`) }));
+        assert.ok(m.hscroll === 0 && !m.small.length && m.ps[0] >= 0 && m.ps[1] <= m.h && m.ps[1] - m.ps[0] <= 104, `page size ${width} px: ${JSON.stringify(m)}`);
+        await p3.click('.ps-more summary');
+        const m2 = await p3.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, small: [...document.querySelectorAll('.ps-set select, .ps-set input')].filter((e) => e.offsetParent).map((e) => [e.id, e.getBoundingClientRect()]).filter(([, r]) => r.height < 44).map(([t]) => t) }));
+        assert.ok(m2.hscroll === 0 && !m2.small.length, `page size settings open ${width} px: ${JSON.stringify(m2)}`);
+        // every settings combination with the settings open (pre-registered row 17, reviewer 2026-11-30: "Shrink only (…)"
+        // made the scaling select ~420 px and the page 506-507 px wide). With isMobile the layout viewport grows to the
+        // content, so innerWidth grew with it and "scrollWidth - innerWidth" stayed 0: compare with the device width.
+        // Focus goes into the field that is showing (page list or margin): focus must not shift the page sideways either.
+        for (const which of ['list', 'all']) for (const mode of ['shrink', 'fit']) for (const unit of ['in', 'mm']) {
+          await p3.selectOption('#ps-mode', mode); await p3.selectOption('#ps-orient', 'landscape'); await p3.selectOption('#ps-unit', unit); await p3.selectOption('#ps-which', which);
+          if (which === 'list') await p3.fill('#ps-pages', '1-3, 5'); else await p3.focus('#ps-margin');
+          const k = await p3.evaluate(() => { const r = document.querySelector('#run').getBoundingClientRect();
+            return { sw: document.scrollingElement.scrollWidth, iw: innerWidth, sx: scrollX, pagesShown: !!document.querySelector('#ps-pages').offsetParent,
+              run: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)], hit: (document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) || {}).id, h: innerHeight }; });
+          const at = `settings open ${width} px ${which}/${mode}/${unit}: ${JSON.stringify(k)}`;
+          assert.ok(k.sw <= width && k.iw === width && k.sx === 0, `no sideways scroll, ${at}`);
+          assert.equal(k.pagesShown, which === 'list', `page list field shown only for listed pages, ${at}`);
+          assert.ok(k.run[0] >= 0 && k.run[2] <= width && k.run[1] >= 0 && k.run[3] <= k.h && k.hit === 'run', `Save PDF on the screen and not covered, ${at}`);
+        }
+        { const r = await p3.evaluate(() => { const b = document.querySelector('#run').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; });
+          await p3.mouse.click(r[0], r[1]); await p3.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+          assert.ok(/^Done\. .*Page size: \d+ pages? resized/.test(await status(p3)), `settings open ${width} px: Save PDF pressed in place saves: ${await status(p3)}`); }
+        seen.push(`${width}px page size row ${Math.round(m.ps[0])}-${Math.round(m.ps[1])} of ${m.h}`);
+        await c3.close();
+      }
+      out.push(`page size: hidden before a file, A4 on 8 mixed pages (4 portrait, 4 landscape, read back), pages 1 and 3 only with shrink + landscape + 10 mm, 3 page-list and 2 margin errors with the page count, Keep = plain save; axe 0 light/dark; ${seen.join(', ')}`);
+    }
+    { // Save PDF without a scroll (pre-registered row 16, 2026-11-30): with 7 and 14 pages the grid pushed Save PDF below
+      // the screen. Choose the file, pick a size, then Save PDF must be on the screen and not covered (the point at its
+      // middle is the button), the size menu and the settings link under it not under the Save PDF band, and a mouse
+      // press at those coordinates (no scrolling by the test) must save. 1280x800, 360x740 and 320x640 phones.
+      const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-runbar-'));
+      const SZ = [[595.28, 841.89], [612, 792], [841.89, 595.28], [420, 595], [600, 800], [792, 612], [300, 200]];
+      const files = {};
+      for (const [name, sizes] of [['seven.pdf', Array(7).fill([595.28, 841.89])], ['fourteen-mixed.pdf', [...SZ, ...SZ]]]) {
+        const d = await PDFDocument.create(); for (const s of sizes) d.addPage(s); files[name] = path.join(dir, name); fs.writeFileSync(files[name], await d.save());
+      }
+      const seen = [];
+      for (const [w, h] of [[1280, 800], [360, 740], [320, 640]]) for (const [f, size, n] of [['seven.pdf', 'letter', 7], ['fourteen-mixed.pdf', 'first', 14]]) {
+        const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: w, height: h }, ...(w < 500 ? { isMobile: true, hasTouch: true } : {}) });
+        const pg = await open(ctx, null, { wait: 1500 });
+        await pg.setInputFiles('#file', [files[f]]); await pg.waitForSelector(`.pages > li:nth-child(${n}) .pg-thumb`, { timeout: 15000 });
+        await pg.selectOption('#ps-size', size); await pg.waitForTimeout(200);
+        const m = await pg.evaluate(() => {
+          const box = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom), r.left + r.width / 2, r.top + r.height / 2]; };
+          const run = box('#run'), band = document.querySelector('.run-bar'), bandTop = Math.round(band.getBoundingClientRect().top);
+          return { run: run.slice(0, 2), hit: (document.elementFromPoint(run[2], run[3]) || {}).id, x: run[2], y: run[3], h: innerHeight, scrollY: Math.round(scrollY), sticky: getComputedStyle(band).position, bandTop,
+            menu: box('#ps-size').slice(0, 2), more: box('.ps-more summary').slice(0, 2), below: document.documentElement.scrollHeight - scrollY - innerHeight };
+        });
+        const where = `${w}x${h} ${f}: ${JSON.stringify(m)}`;
+        assert.ok(m.below > 0, `${where}: the page goes on below the screen (otherwise this checks nothing)`);
+        assert.ok(m.run[0] >= 0 && m.run[1] <= m.h && m.hit === 'run', `Save PDF on the screen and not covered without a scroll, ${where}`);
+        assert.ok(m.menu[0] >= 0 && m.more[0] >= 0 && m.more[1] <= m.bandTop, `size menu and settings link on the screen, clear of the Save PDF band, ${where}`);
+        await pg.mouse.click(m.x, m.y); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+        assert.ok(/^Done\. .*Page size: \d+ pages? resized/.test(await status(pg)), `${where}: saved with the size: ${await status(pg)}`);
+        seen.push(`${w}x${h} ${n} pages Save PDF ${m.run[0]}-${m.run[1]} of ${m.h}`);
+        await ctx.close();
+      }
+      fs.rmSync(dir, { recursive: true, force: true });
+      out.push(`Save PDF on the screen after choosing a file and a size, pressed without a scroll (${seen.join(', ')})`);
+    }
     results.push('organize-pdf: ' + out.join('; '));
   }
 
@@ -1492,7 +1615,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     // `uses` in tools.mjs (what dates a tool page besides its own script) names exactly the declared shared scripts
     // each tool script imports: a tool that starts or stops importing src/pdf-pages.js must say so there
     const declared = [...new Set(TOOLS.flatMap((x) => x.uses || []))];
-    assert.deepEqual(declared, ['src/pdf-pages.js'], 'shared scripts declared in tools.mjs uses');
+    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/page-size.js'], 'shared scripts declared in tools.mjs uses');
     for (const x of TOOLS) {
       const imports = [...fs.readFileSync(path.join(SRC, 'tools', `${x.id}.js`), 'utf8').matchAll(/^\s*import\b[^'"]*['"]([^'"]+)['"]/gm)].map((m) => path.relative(ROOT, path.resolve(SRC, 'tools', m[1])));
       assert.deepEqual(declared.filter((u) => imports.includes(u)), x.uses || [], `${x.id}: tools.mjs uses = the declared shared scripts it imports`);
@@ -1502,6 +1625,10 @@ PDFDocument.prototype.copyPages = function (...a) {
     const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'pdf-pages-leftout.mjs')], { encoding: 'utf8', env: { ...process.env, PDF_LIB: path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js') } });
     assert.equal(r.status, 0, 'tests/pdf-pages-leftout.mjs:\n' + r.stdout + r.stderr);
     results.push('pdf-pages (node): ' + r.stdout.trim().split('\n').pop());
+    // the Page size option of Organize PDF Pages in Node: sizes, turns, crop and UserUnit, annotations, page lists
+    const rs = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'page-size.mjs')], { encoding: 'utf8', env: { ...process.env, PDF_LIB: path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js') } });
+    assert.equal(rs.status, 0, 'tests/page-size.mjs:\n' + rs.stdout + rs.stderr);
+    results.push(rs.stdout.trim().split('\n').pop());
   }
 
   // A file chosen while the page's scripts are still downloading (slow connection) must not be lost: the UX audit of

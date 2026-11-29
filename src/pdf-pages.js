@@ -233,3 +233,25 @@ export function dropUnreachable(L, doc) {
   for (const [ref] of ctx.enumerateIndirectObjects()) if (!keep.has(ref.toString())) ctx.delete(ref);
 }
 
+// Document info for a new file made with PDFDocument.create(): pdf-lib puts Producer, ModDate, Creator and
+// CreationDate into it. Title, Author, Subject and Keywords come from the source; Creator and CreationDate keep the
+// source's value or are removed when the source had none, so the only keys the new file can add are Producer and
+// ModDate. src must be loaded with { updateMetadata: false } (otherwise pdf-lib has already added Creator and
+// CreationDate to the source in memory). Other keys of the source are not copied.
+export function copyInfo(L, src, out) {
+  const { PDFDict, PDFName, PDFString, PDFHexString } = L;
+  try {
+    const t = src.getTitle(), a = src.getAuthor(), s = src.getSubject(), kw = src.getKeywords();
+    if (t) out.setTitle(t); if (a) out.setAuthor(a); if (s) out.setSubject(s); if (kw) out.setKeywords([kw]);
+  } catch { /* unusual info dictionary: leave it out */ }
+  let from = null;
+  try { const d = src.context.lookup(src.context.trailerInfo.Info); if (d instanceof PDFDict) from = d; } catch { /* no usable info */ }
+  const info = out.getInfoDict();
+  for (const k of ['Creator', 'CreationDate']) {
+    const key = PDFName.of(k);
+    let v = null;
+    try { v = from && from.lookup(key); } catch { v = null; }
+    if (v instanceof PDFString || v instanceof PDFHexString) info.set(key, v.clone());
+    else info.delete(key);
+  }
+}

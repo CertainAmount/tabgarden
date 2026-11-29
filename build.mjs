@@ -44,7 +44,7 @@ const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 const HASH_LEN = 10;
 const pkgVer = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', name, 'package.json'), 'utf8')).version;
 const ASSET_FILES = [ // [file in this folder, published plain path, how the manifest names the source]
-  ['src/common.js', '/assets/common.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/style.css', '/assets/style.css'],
+  ['src/common.js', '/assets/common.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/style.css', '/assets/style.css'],
   ...fs.readdirSync(path.join(ROOT, 'src/tools')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/tools/${f}`, `/assets/tools/${f}`]),
   ['node_modules/pdf-lib/dist/pdf-lib.esm.min.js', '/vendor/pdf-lib.esm.min.js', `npm pdf-lib@${pkgVer('pdf-lib')} dist/pdf-lib.esm.min.js`],
   ['node_modules/pdfjs-dist/build/pdf.min.mjs', '/vendor/pdfjs/pdf.min.mjs', `npm pdfjs-dist@${pkgVer('pdfjs-dist')} build/pdf.min.mjs`],
@@ -352,7 +352,9 @@ function loadGuides(lang) {
 const JS_KEYS = ['a4', 'letter', 'orientation', 'portrait', 'landscape', 'orientAuto', 'margin', 'marginNone', 'marginNarrow', 'marginWide', 'noEnlarge', 'warnNotEnlarged', 'warnAnimated', 'needFiles', 'needFile', 'needTwo', 'errWidth', 'errPercent', 'errRange', 'errRangeOut', 'errFirstPage', 'errFirstPageLow', 'errEngine', 'startDisabled', 'warnFontData', 'after', 'before', 'choose', 'chooseOne', 'done', 'download', 'downloadAll', 'eachPage', 'error', 'fit', 'format', 'height', 'keepRatio', 'moveDown', 'moveUp', 'pageSize', 'pages', 'percent', 'quality', 'remove', 'scale', 'selected', 'unit', 'width', 'working',
   'doneNotes', 'moreNotes', 'details', 'skippedPdf', 'skippedImage', 'warnTruncated', 'warnKeptOriginal', 'warnKeptFormat', 'errEmpty', 'errEncrypted', 'errPassword', 'errBadPdf', 'errBadImage', 'errMemory', 'errUnknownFile', 'errUnknown', 'errCanvas', 'hintCanvasImage', 'errCanvasTarget', 'errPageTooBig', 'tryDpi', 'noDpiFits', 'errTooMuch', 'errStopped', 'zipTooBig', 'zipNotLoaded', 'pagesHint', 'autoSaved', 'errNoPages', 'autoSavedZip', 'zipFailed', 'errNoPagesInPdf', 'errMemoryAll', 'runAgain', 'doneAgain', 'doneNotesAgain',
   'pageTools', 'pagesLabel', 'rotateLeft', 'rotateRight', 'moveEarlier', 'moveLater', 'removePage', 'keepPage', 'pagesHelp', 'pageName', 'pageMoved', 'pageRotated', 'pageRemoved', 'removedShort', 'rotatePageN', 'removePageN', 'keepPageN',
-  'saidRotated', 'saidMoved', 'saidRemoved', 'saidKept', 'pagesLoading', 'pagesReady', 'pagesReadyOne', 'previewFonts', 'pagesBig', 'errAllRemoved', 'errPreviewEngine'];
+  'saidRotated', 'saidMoved', 'saidRemoved', 'saidKept', 'pagesLoading', 'pagesReady', 'pagesReadyOne', 'previewFonts', 'pagesBig', 'errAllRemoved', 'errPreviewEngine',
+  'psKeep', 'psLegal', 'psA3', 'psA5', 'psFirst', 'psLargest', 'psMore', 'psScaling', 'psFit', 'psShrink', 'psOrientAuto', 'psUnit', 'psApply', 'psAll', 'psListed', 'psPages', 'psCount', 'psCountOne',
+  'psErrPagesEmpty', 'psErrPagesBad', 'psErrPagesOut', 'psErrMargin', 'psDone', 'psOthers', 'psOthersOne', 'psWrong', 'psLost', 'psAnd', 'psBookmarks', 'psBookmarkOne', 'psFields', 'psFieldOne', 'psShared', 'psSharedOne', 'psSigned', 'psSignedOne'];
 // a tool can name its main button differently (Organize PDF Pages: Save PDF); the hint and the label after a run that name it go along
 const jsStrings = (t, tool, lang) => ({ ...Object.fromEntries(JS_KEYS.map((k) => [k, t[k]])), ...(tool.startDisabled?.[lang] ? { startDisabled: tool.startDisabled[lang] } : {}), ...(tool.runAgain?.[lang] ? { runAgain: tool.runAgain[lang] } : {}) });
 // The guide list says under each guide what its test measured, with a link to the raw data (trust round, 2026-11-29).
@@ -400,7 +402,7 @@ ${madeLine(lang, modified)}
   <div id="drop" class="drop"><label class="btn picker primary">${esc(tool.multiple ? t.choose : t.chooseOne)}<input id="file" class="vh" type="file" accept="${tool.accept}" ${tool.multiple ? 'multiple' : ''}></label> <span>${esc(tool.multiple ? t.drop : t.dropOne)}</span></div>
   <ul id="filelist" class="filelist"></ul>
   <div id="options" class="options"></div>
-  <button id="run" class="btn primary" type="button" aria-disabled="true" aria-describedby="run-hint">${esc(tool.run?.[lang] || t.run)}</button>
+  ${tool.id === 'organize-pdf' ? '<div class="run-bar">' : ''}<button id="run" class="btn primary" type="button" aria-disabled="true" aria-describedby="run-hint">${esc(tool.run?.[lang] || t.run)}</button>${tool.id === 'organize-pdf' ? '</div>' : ''}
   <p id="run-hint" class="hint">${esc(tool.startDisabled?.[lang] || t.startDisabled)}</p>
   <p id="status" class="status" role="status" tabindex="-1"></p>
   <div id="progress" class="progress" aria-hidden="true" hidden><progress max="1" value="0"></progress> <span></span></div>

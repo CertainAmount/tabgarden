@@ -1,5 +1,6 @@
 import { T, el, fmt, filePicker, run, addDownload, importAgain, baseName, withFile, readPdf, explain, setStatus, UserError } from '../common.js';
-import { copyPagesClean, dropUnreachable } from '../pdf-pages.js';
+import { copyPagesClean, dropUnreachable, copyInfo } from '../pdf-pages.js';
+import * as PS from '../page-size.js';
 import * as PL from '../../vendor/pdf-lib.esm.min.js';
 const { PDFDocument, degrees } = PL;
 
@@ -67,7 +68,30 @@ const bar = el('div', { class: 'pg-bar', role: 'group', 'aria-label': T.pageTool
 const help = el('p', { id: 'pages-help', class: 'hint' }, T.pagesHelp);
 const grid = el('ul', { id: 'pages', class: 'pages', 'aria-label': T.pagesLabel, 'aria-describedby': 'pages-help' });
 const box = el('div', { class: 'organizer', hidden: '' }, bar, big, grid, help);
-opts.append(info, box);
+
+// ---------- page size (optional): one paper size for all or some pages, see page-size.js ----------
+// Shown once a file is chosen (hidden before, so nothing below moves while the page loads); the settings other than
+// the size itself sit in a closed disclosure, so on a phone the row of page tools stays near the top.
+const opt = (v, t) => el('option', { value: v }, t);
+const psSize = el('select', { id: 'ps-size' }, opt('keep', T.psKeep), opt('a4', T.a4), opt('letter', T.letter), opt('legal', T.psLegal), opt('a3', T.psA3), opt('a5', T.psA5), opt('first', T.psFirst), opt('largest', T.psLargest));
+const psMode = el('select', { id: 'ps-mode' }, opt('fit', T.psFit), opt('shrink', T.psShrink));
+const psOrient = el('select', { id: 'ps-orient' }, opt('auto', T.psOrientAuto), opt('portrait', T.portrait), opt('landscape', T.landscape));
+const psMargin = el('input', { id: 'ps-margin', type: 'text', inputmode: 'decimal', value: '0', autocomplete: 'off' });
+const psUnit = el('select', { id: 'ps-unit', 'aria-label': T.psUnit }, opt('mm', 'mm'), opt('in', 'in'));
+const psWhich = el('select', { id: 'ps-which' }, opt('all', T.psAll), opt('list', T.psListed));
+const psPages = el('input', { id: 'ps-pages', type: 'text', placeholder: '1-3, 5', autocomplete: 'off' });
+const psPagesLabel = el('label', { hidden: '' }, T.psPages + ' ', psPages);
+const psMore = el('details', { class: 'ps-more', hidden: '' }, el('summary', {}, T.psMore),
+  el('div', { class: 'ps-set' }, el('label', {}, T.psScaling + ' ', psMode), el('label', {}, T.orientation + ' ', psOrient),
+    el('label', {}, T.margin + ' ', psMargin, psUnit), el('label', {}, T.psApply + ' ', psWhich), psPagesLabel));
+const psRow = el('div', { class: 'ps', hidden: '' }, el('label', {}, T.pageSize + ' ', psSize), psMore);
+// the settings link (and the settings once opened) can land under the Save PDF band on a phone: bring it up
+const clearOfRunBar = (what, keep) => { const over = what.getBoundingClientRect().bottom - (visibleBottom() - 8); if (over > 0) scrollBy(0, Math.max(0, Math.min(over, keep.getBoundingClientRect().top - 8))); };
+psSize.addEventListener('change', () => { psMore.hidden = psSize.value === 'keep'; if (!psMore.hidden) clearOfRunBar(psMore, psSize); });
+psMore.addEventListener('toggle', () => { if (psMore.open) clearOfRunBar(psMore, psMore.firstChild); });
+psWhich.addEventListener('change', () => { psPagesLabel.hidden = psWhich.value !== 'list'; });
+for (const f of [psMargin, psPages]) f.addEventListener('input', () => f.removeAttribute('aria-invalid'));
+opts.append(info, psRow, box);
 const tbtn = (action, label, key) => el('button', { type: 'button', class: 'btn small', 'data-act': action, 'aria-keyshortcuts': key }, label);
 const B = { left: tbtn('left', T.rotateLeft, 'Shift+R'), right: tbtn('right', T.rotateRight, 'R'), earlier: tbtn('earlier', T.moveEarlier, 'Shift+ArrowLeft'), later: tbtn('later', T.moveLater, 'Shift+ArrowRight'), remove: tbtn('remove', T.removePage, 'Delete') };
 // Save PDF is also in this row, which stays at the top of the screen while the grid scrolls, so a long PDF
@@ -77,9 +101,16 @@ const saveTop = el('button', { type: 'button', class: 'btn small', 'data-act': '
 const mirror = () => { saveTop.classList.toggle('primary', runBtn.classList.contains('primary')); saveTop.disabled = runBtn.disabled; if (saveTop.textContent !== runBtn.textContent) saveTop.textContent = runBtn.textContent; };
 new MutationObserver(mirror).observe(runBtn, { attributes: true, attributeFilter: ['class', 'disabled'], childList: true, characterData: true, subtree: true });
 bar.append(B.left, B.right, B.earlier, B.later, B.remove, saveTop);
+// Save PDF sits in a band (build.mjs) kept at the bottom of the screen while the grid runs past it (style.css), so a
+// long grid does not push it off the screen; focus keeps clear of it (clearOfBar, scroll-padding-bottom)
+const runBar = runBtn.parentElement;
+const runBarStuck = () => getComputedStyle(runBar).position === 'sticky';
+// the lowest point of the screen not under the band
+const visibleBottom = () => (runBarStuck() ? Math.min(innerHeight, runBar.getBoundingClientRect().top) : innerHeight);
+new ResizeObserver(() => document.documentElement.style.setProperty('--run-bar', `${runBar.offsetHeight}px`)).observe(runBar);
 
 let doc = null, docFile = null, token = 0; // the open PDF.js document, the file it came from, and a counter that cancels old loads
-let pages = []; // in the current order: { orig (0-based page number in the file), rot (90° steps added by the user), removed, li, btn, cap, canvas }
+let pages = []; // in the current order: { orig (0-based page number in the file), rot (90° steps added by the user), removed, li, btn, cap, state, canvas }
 let current = null; // the selected page (the one the toolbar and the keys act on)
 
 const posOf = (p) => pages.indexOf(p);
@@ -96,7 +127,9 @@ function paint(p) {
   if (p === current) p.btn.setAttribute('aria-current', 'true'); else p.btn.removeAttribute('aria-current');
   p.li.classList.toggle('removed', p.removed);
   p.li.classList.toggle('sel', p === current);
-  p.cap.textContent = (p.rot ? `${p.orig + 1} · ${p.rot}°` : String(p.orig + 1)) + (p.removed ? ` · ${T.removedShort}` : '');
+  // the button shows only the number its name contains (WCAG 2.5.3); turn and "left out" on the line under it
+  p.cap.textContent = String(p.orig + 1);
+  p.state.textContent = [p.rot ? `${p.rot}°` : '', p.removed ? T.removedShort : ''].filter(Boolean).join(' · ');
   if (p.canvas) p.canvas.style.transform = p.rot ? `rotate(${p.rot}deg)` : '';
   p.rm.textContent = p.removed ? '↶' : '✕';
   p.rm.setAttribute('aria-label', fmt(p.removed ? T.keepPageN : T.removePageN, { page: p.orig + 1 }));
@@ -120,9 +153,9 @@ const kept = () => pages.filter((p) => !p.removed).length;
 function clearOfBar(li) {
   const stuck = getComputedStyle(bar).position === 'sticky';
   const top = (stuck ? Math.max(0, bar.getBoundingClientRect().bottom) : 0) + 8;
-  const r = li.getBoundingClientRect();
+  const r = li.getBoundingClientRect(), bottom = visibleBottom() - 8;
   if (r.top < top) scrollBy(0, r.top - top);
-  else if (r.bottom > innerHeight - 8) scrollBy(0, Math.min(r.bottom - innerHeight + 8, r.top - top));
+  else if (r.bottom > bottom) scrollBy(0, Math.min(r.bottom - bottom, r.top - top));
 }
 new ResizeObserver(() => document.documentElement.style.setProperty('--org-bar', `${bar.offsetHeight}px`)).observe(bar);
 function showFontNote() { if (!info.textContent.includes(T.previewFonts)) info.textContent += ' ' + T.previewFonts; }
@@ -212,7 +245,7 @@ grid.addEventListener('pointermove', (e) => {
   clearMark();
   const d = dropTarget(e.clientX, e.clientY);
   if (d && d.t !== drag.p) d.t.li.classList.add(d.after ? 'drop-after' : 'drop-before');
-  if (e.clientY < 48) scrollBy(0, -24); else if (e.clientY > innerHeight - 48) scrollBy(0, 24);
+  if (e.clientY < 48) scrollBy(0, -24); else if (e.clientY > visibleBottom() - 48) scrollBy(0, 24);
 });
 const endDrag = (e, cancel) => {
   if (!drag || (e && e.pointerId !== drag.id)) return;
@@ -329,8 +362,9 @@ async function open(file) {
       const thumb = btn.firstChild;
       const rot = el('button', { type: 'button', class: 'btn small pg-act', 'data-act': 'rotate', tabindex: '-1', 'aria-label': fmt(T.rotatePageN, { page: i + 1 }) }, '↻');
       const rm = el('button', { type: 'button', class: 'btn small pg-act', 'data-act': 'toggle', tabindex: '-1' });
-      const li = el('li', {}, btn, el('span', { class: 'pg-acts' }, rot, rm));
-      const p = { orig: i, rot: 0, removed: false, li, btn, cap, thumb, rm, canvas: null };
+      const state = el('span', { class: 'pg-state', 'aria-hidden': 'true' });
+      const li = el('li', {}, btn, state, el('span', { class: 'pg-acts' }, rot, rm));
+      const p = { orig: i, rot: 0, removed: false, li, btn, cap, state, thumb, rm, canvas: null };
       li.__page = p;
       pages.push(p); frag.append(li);
     }
@@ -346,6 +380,8 @@ async function open(file) {
     const u = explain(e, file, 'pdf');
     if (u.detail) console.warn(e);
     box.hidden = true; grid.replaceChildren(); pages = []; current = null;
+    // a file that cannot be saved has no page size to choose; without the preview engine Save PDF still works
+    if (u.message !== T.errPreviewEngine) psRow.hidden = true;
     info.textContent = u.message;
   }
 }
@@ -369,19 +405,69 @@ async function hasEncrypt(file) {
 // that never starts cannot hold Save; past the bound every page is kept as it is (the plan below).
 const OPEN_WAIT_MS = 10000;
 let opening = null;
-const picker = filePicker({ accept: 'application/pdf', multiple: false, reorder: false, onChange: (files) => { if (files[0] && files[0] !== docFile) opening = open(files[0]); else if (!files[0]) { opening = null; clearGrid(); } } });
+const picker = filePicker({ accept: 'application/pdf', multiple: false, reorder: false, onChange: (files) => { psRow.hidden = !files[0]; if (files[0] && files[0] !== docFile) opening = open(files[0]); else if (!files[0]) { opening = null; clearGrid(); } } });
+
+// The page size settings, checked against the file (its page count goes into every sentence about a field).
+// Returns null when the sizes are kept as they are.
+const countText = (n) => fmt(n === 1 ? T.psCountOne : T.psCount, { n });
+const example = (n) => (n >= 5 ? '1-3, 5' : n >= 2 ? `1-${n}` : '1');
+function fieldError(field, msg) { psMore.open = true; field.setAttribute('aria-invalid', 'true'); return new UserError(msg); }
+function sizeSettings(n, keep, src) {
+  if (psSize.value === 'keep') return null;
+  let selected = null;
+  if (psWhich.value === 'list') {
+    try { selected = PS.parsePageList(psPages.value, n); } catch (e) {
+      if (!(e instanceof PS.PageListError)) throw e;
+      const v = { part: e.part, count: countText(n), n, example: example(n) };
+      throw fieldError(psPages, fmt(e.reason === 'empty' ? T.psErrPagesEmpty : e.reason === 'out' ? T.psErrPagesOut : T.psErrPagesBad, v));
+    }
+  }
+  const paper = PS.paperFor(psSize.value, PS.savedSizes(PL, src, keep));
+  const unit = psUnit.value, margin = PS.marginPoints(psMargin.value, unit, paper);
+  if (margin === null) {
+    const max = Math.floor((paper[0] / 4 / PS.UNITS[unit]) * 100 + 1e-6) / 100; // 52.5 mm for A4, not 52.49
+    throw fieldError(psMargin, fmt(T.psErrMargin, { text: psMargin.value.trim(), max: String(max), unit, example: unit === 'in' ? '0.5' : '10', count: countText(n) }));
+  }
+  return { paper, selected, opts: { mode: psMode.value, orient: psOrient.value, margin } };
+}
+// "595.28 × 841.89 pt": at most two decimals, as pdfinfo and most viewers show page sizes
+const pt = (x) => String(Math.round(x * 100) / 100);
+const PAPER_NAME = { a4: T.a4, letter: T.letter, legal: T.psLegal, a3: T.psA3, a5: T.psA5 };
+const paperName = { a4: T.a4, letter: T.letter, legal: T.psLegal, a3: T.psA3, a5: T.psA5 };
+const sizeName = (w, h) => { const k = paperName[psSize.value]; return `${pt(w)} × ${pt(h)} pt${k ? ` (${k} ${(w > h ? T.landscape : T.portrait).toLowerCase()})` : ''}`; };
+// What the saved file says, read again from its bytes: the size of every changed page (grouped), the others, and
+// what the document had that is not in the new file
+function sizeNotes(note, expect, back, changed, lost) {
+  const groups = new Map(), wrong = [];
+  expect.forEach((e, i) => {
+    if (!e) return;
+    const [w, h] = back[i];
+    if (Math.abs(w - e[0]) > 0.01 || Math.abs(h - e[1]) > 0.01) wrong.push(fmt(T.psWrong, { page: i + 1, got: `${pt(w)} × ${pt(h)} pt`, want: `${pt(e[0])} × ${pt(e[1])} pt` }));
+    const key = sizeName(w, h); groups.set(key, (groups.get(key) || 0) + 1);
+  });
+  const list = [...groups].map(([k, c]) => `${countText(c)} ${k}`).join(', ');
+  note(fmt(T.psDone, { changed: countText(changed), sizes: list }) + (expect.length > changed ? ' ' + fmt(expect.length - changed === 1 ? T.psOthersOne : T.psOthers, { n: expect.length - changed }) : ''));
+  wrong.forEach(note);
+  const gone = [lost.outline && fmt(lost.outline === 1 ? T.psBookmarkOne : T.psBookmarks, { n: lost.outline }), lost.fields && fmt(lost.fields === 1 ? T.psFieldOne : T.psFields, { n: lost.fields })].filter(Boolean);
+  if (gone.length) note(fmt(T.psLost, { list: gone.join(T.psAnd) }));
+  if (lost.shared) note(lost.shared === 1 ? T.psSharedOne : fmt(T.psShared, { n: lost.shared }));
+  if (lost.signatures) note(lost.signatures === 1 ? T.psSignedOne : fmt(T.psSigned, { n: lost.signatures }));
+}
 
 // ---------- save ----------
-document.getElementById('run').addEventListener('click', () => run(async () => {
+document.getElementById('run').addEventListener('click', () => run(async (note) => {
   const [file] = picker.files;
   if (!file) throw new UserError(T.needFile);
   if (opening) { let t; await Promise.race([opening, new Promise((r) => { t = setTimeout(r, OPEN_WAIT_MS); })]); clearTimeout(t); }
-  const src = await readPdf(PDFDocument, file);
+  // updateMetadata: false, so the source's info is read as it is in the file (copyInfo below)
+  const src = await readPdf(PDFDocument, file, { updateMetadata: false });
   // the grid is the plan; without it (previews could not be opened) every page is kept as it is
   const plan = docFile === file && pages.length ? pages : [...Array(src.getPageCount()).keys()].map((orig) => ({ orig, rot: 0, removed: false }));
   const keep = plan.filter((p) => !p.removed);
   if (!keep.length) throw new UserError(T.errAllRemoved);
   if (plan === pages && src.getPageCount() !== pages.length) throw new UserError(fmt(T.errBadPdf, { file: file.name }), `pdf-lib reads ${src.getPageCount()} pages, PDF.js ${pages.length}`);
+  // page size: settings checked before anything is copied (a field error names the field and the page count)
+  const size = await withFile(file, 'pdfRead', async () => sizeSettings(src.getPageCount(), keep, src));
   const out = await PDFDocument.create();
   // links, notes and form fields that point to other pages are re-pointed, or dropped with a left-out page (pdf-pages.js)
   const copied = await withFile(file, 'pdfRead', () => copyPagesClean(PL, src, out, keep.map((p) => p.orig)));
@@ -390,12 +476,14 @@ document.getElementById('run').addEventListener('click', () => run(async () => {
     if (keep[k].rot) pg.setRotation(degrees((normRotate(pg.getRotation().angle) + keep[k].rot) % 360));
     out.addPage(pg);
   });
-  // the document's title, author, subject and keywords come along (bookmarks and forms do not: see the article)
-  try {
-    const t = src.getTitle(), a = src.getAuthor(), s = src.getSubject(), kw = src.getKeywords();
-    if (t) out.setTitle(t); if (a) out.setAuthor(a); if (s) out.setSubject(s); if (kw) out.setKeywords([kw]);
-  } catch { /* unusual info dictionary: leave it out */ }
+  // the document's title, author, subject, keywords, creator and creation date come along; no info key the source did
+  // not have is added except Producer and ModDate (bookmarks and forms do not come along: see the article)
+  copyInfo(PL, src, out);
+  const done = size && PS.resizeSaved(PL, out, copied, keep, size.paper, size.opts, size.selected);
   dropUnreachable(PL, out);
   const bytes = await out.save();
+  // bookmarks and fields of the saved pages only (one that points at a left-out page would not be there anyway)
+  const savedPages = new Set(keep.map((p) => p.orig));
+  if (size) sizeNotes(note, done.expect, await PS.readBack(PL, bytes), done.changed, { outline: PS.countOutline(PL, src, savedPages), fields: PS.countFields(PL, src, savedPages), signatures: PS.countSignatures(PL, src, savedPages), shared: done.shared });
   addDownload(new Blob([bytes], { type: 'application/pdf' }), `${baseName(file.name)}-organized.pdf`);
 }));

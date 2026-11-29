@@ -7,7 +7,7 @@
 // the browser fetch modules before the import map and caused that error; build.mjs asks Pages not to send them.
 // Every sitemap page must also answer 200 at its own address.
 // Usage: node tests/live-console.cjs [base URL] (RUNS=3 by default)
-const { chromium } = require(process.env.PW_CORE || '/home/user/.cache/venture-tools/node_modules/playwright-core');
+const { chromium } = require(require('./paths.cjs').pwCore);
 const BASE = process.argv[2] || 'https://tabgarden.com';
 const RUNS = Number(process.env.RUNS || 3);
 (async () => {
@@ -15,7 +15,7 @@ const RUNS = Number(process.env.RUNS || 3);
   const sm = await (await fetch(BASE + '/sitemap.xml')).text();
   const urls = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
   if (!urls.length) { console.log('no pages in the sitemap'); process.exit(1); }
-  const b = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/home/user/.cache/ms-playwright/chromium-1134/chrome-linux/chrome', args: ['--no-sandbox'] });
+  const b = await chromium.launch({ executablePath: require('./paths.cjs').chromeBin, args: ['--no-sandbox'] });
   let bad = 0, loads = 0;
   for (const u of urls) {
     const msgs = [];

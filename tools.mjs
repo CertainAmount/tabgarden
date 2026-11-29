@@ -59,7 +59,7 @@ export const TOOLS = [
     title: { en: 'Organize PDF Pages: Rotate, Delete and Reorder, No Upload' },
     description: { en: 'See a preview of every PDF page, then rotate, remove or drag pages into a new order and save a new PDF. The previews are drawn on your device.' },
     guides: ['what-merging-pdfs-keeps-and-loses', 'extract-pages-from-pdf', 'online-file-converters-and-privacy'],
-    uses: ['src/pdf-pages.js'], // what is copied with the pages and what is left out
+    uses: ['src/pdf-pages.js', 'src/page-size.js'], // what is copied with the pages and what is left out; how pages are resized
     measured: 'toolMeasuredOrganize', // measured on the live site with the other six tools (improve/data/round6-live); its line adds the preview font note
     // this tool's main button saves the arranged PDF, so it says so (other tools: Start)
     run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
@@ -138,6 +138,19 @@ export const UI = {
     pagesLoading: 'Opening {file}…', pagesReady: '{file}: {n} pages. Previews are drawn as they come into view.', pagesReadyOne: '{file}: 1 page.', previewFonts: 'Some text in the previews may be missing: this PDF uses fonts that are not inside it, and their data could not be downloaded from this site (are you offline?). The saved PDF is not affected.', pagesBig: 'This PDF has {n} pages. The previews are drawn on this device as you scroll, which can be slow on a phone. Saving works the same; for very long files, Split PDF can take out a part first.',
     errAllRemoved: 'Every page is marked to be left out, so there is nothing to save. Press Keep page on at least one page.',
     errPreviewEngine: 'The PDF engine that draws the page previews could not be loaded (check your internet connection, then choose the file again). Save PDF still saves every page unchanged.',
+    psKeep: "Keep each page's size", psLegal: 'US Legal', psA3: 'A3', psA5: 'A5', psFirst: 'Same as the first page', psLargest: 'Same as the largest page',
+    psMore: 'Scaling, orientation, margin and pages', psScaling: 'Scaling', psFit: 'Fit to the new size', psShrink: 'Shrink only (content smaller than the sheet is not enlarged)', psOrientAuto: 'Match each page', psUnit: 'Margin unit',
+    psApply: 'Apply to', psAll: 'All pages', psListed: 'Only the pages listed', psPages: 'Page numbers', psCount: '{n} pages', psCountOne: '1 page',
+    psErrPagesEmpty: 'The Page numbers field under Page size is empty. Type the pages to resize, such as {example} (this PDF has {count}), or set Apply to back to All pages.',
+    psErrPagesBad: 'The Page numbers field under Page size has "{part}", which is not a page number or a range. Use page numbers and ranges such as {example} (this PDF has {count}).',
+    psErrPagesOut: 'The Page numbers field under Page size has "{part}", past the end of this PDF, which has {count}. Use pages 1 to {n}, such as {example}.',
+    psErrMargin: 'The Margin field under Page size has "{text}". Enter a number from 0 to {max} {unit} for this page size, such as {example} {unit} (this PDF has {count}).',
+    psDone: 'Page size: {changed} resized. Read back from the saved file: {sizes}.', psOthers: 'The other {n} pages keep their size.', psOthersOne: 'The other page keeps its size.',
+    psWrong: 'Page {page} of the saved file is {got}, not {want}.', psLost: 'Not carried into the new file, as with every save here: {list}.', psAnd: ' and ',
+    psBookmarks: '{n} bookmarks', psBookmarkOne: '1 bookmark', psFields: '{n} form fields (their boxes stay on the pages, but the file no longer lists them as a form)', psFieldOne: '1 form field (its box stays on the page, but the file no longer lists it as a form)',
+    psShared: '{n} annotations (links, comments or form boxes) were each listed on more than one page. Those pages were resized differently, so each now stays on the first of its pages only.',
+    psSharedOne: '1 annotation (a link, comment or form box) was listed on more than one page. Those pages were resized differently, so it now stays on the first of them only.',
+    psSigned: 'This file has {n} signature fields. Changing its pages can make an existing signature fail to verify.', psSignedOne: 'This file has a signature field. Changing its pages can make an existing signature fail to verify.',
     // measured claims (improve/advantages.md; data in improve/data/round2-advantages = live site, round2-build = local
     // copy of this version). Offline, 0-request and page-weight figures: live site after the round 6 deploy
     // (improve/data/round6-live); re-measure everything when ads are added.
