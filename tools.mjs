@@ -65,6 +65,18 @@ export const TOOLS = [
     run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
   },
   {
+    id: 'watermark-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,
+    name: { en: 'Watermark PDF', ko: 'PDF 워터마크' },
+    short: { en: 'Stamp a word like DRAFT or CONFIDENTIAL across PDF pages as text.', ko: 'DRAFT나 CONFIDENTIAL 같은 낱말을 PDF 쪽 위에 글자로 찍습니다.' },
+    title: { en: 'Add a Text Watermark to a PDF in Your Browser, No Upload' },
+    description: { en: 'Put DRAFT, CONFIDENTIAL or your own words on all or some pages of a PDF, diagonal or level, once or repeated. Written as text. Nothing is uploaded.' },
+    guides: ['online-file-converters-and-privacy', 'what-merging-pdfs-keeps-and-loses', 'extract-pages-from-pdf'],
+    uses: ['src/pdf-stamp.js'], // how the watermark is written into the file
+    jsKeys: ['wmText', 'wmTextHint', 'wmBadChars', 'wmSize', 'sizeSmall', 'sizeMedium', 'sizeLarge', 'wmOpacity', 'wmAngle', 'angleDiagonal', 'angleLevel', 'wmLayout', 'layoutCenter', 'layoutTile', 'wmColor', 'colorGray', 'colorRed', 'colorBlue', 'colorBlack', 'wmPagesHint', 'errWmText', 'errWmChars', 'errWmNoPages', 'warnSigned'], // strings only this page's script reads
+    measured: 'toolMeasuredWatermark', // measured on a local copy before it was published (the other tools: live site)
+    run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
+  },
+  {
     id: 'compress-image', group: 'image', accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true,
     name: { en: 'Compress Image', ko: '이미지 용량 줄이기' },
     short: { en: 'Shrink pictures as JPG or WebP with a quality slider.', ko: '화질 슬라이더로 이미지를 JPG나 WebP로 다시 저장해 용량을 줄입니다.' },
@@ -145,6 +157,15 @@ export const UI = {
     pagesLoading: 'Opening {file}…', pagesReady: '{file}: {n} pages. Previews are drawn as they come into view.', pagesReadyOne: '{file}: 1 page.', previewFonts: 'Some text in the previews may be missing: this PDF uses fonts that are not inside it, and their data could not be downloaded from this site (are you offline?). The saved PDF is not affected.', pagesBig: 'This PDF has {n} pages. The previews are drawn on this device as you scroll, which can be slow on a phone. Saving works the same; for very long files, Split PDF can take out a part first.',
     errAllRemoved: 'Every page is marked to be left out, so there is nothing to save. Press Keep page on at least one page.',
     errPreviewEngine: 'The PDF engine that draws the page previews could not be loaded (check your internet connection, then choose the file again). Save PDF still saves every page unchanged.',
+    wmText: 'Watermark text', wmTextHint: 'Letters, digits and punctuation of Western European languages (the Windows-1252 set). Korean, Chinese, Japanese, Greek, Cyrillic and other scripts cannot be written as text yet.',
+    wmBadChars: 'These characters cannot be written as text yet: {chars}. Use Western European letters, digits and punctuation instead.',
+    wmSize: 'Size', sizeSmall: 'Small', sizeMedium: 'Medium', sizeLarge: 'Large', wmOpacity: 'Opacity', wmAngle: 'Angle', angleDiagonal: 'Diagonal', angleLevel: 'Level',
+    wmLayout: 'Place', layoutCenter: 'Once, in the middle', layoutTile: 'Repeated across the page', wmColor: 'Colour', colorGray: 'Gray', colorRed: 'Red', colorBlue: 'Blue', colorBlack: 'Black',
+    wmPagesHint: 'Leave Pages empty to put the watermark on every page.',
+    errWmText: 'Type the watermark text, then press Save PDF.',
+    errWmChars: 'The watermark text has characters this tool cannot write as text yet: {chars}. Use Western European letters, digits and punctuation, then press Save PDF again.',
+    errWmNoPages: '{file} has no pages, so there is nothing to put a watermark on.',
+    warnSigned: '{file} has a digital signature. Any change to the file, this watermark too, means the signature will no longer verify.',
     psKeep: "Keep each page's size", psLegal: 'US Legal', psA3: 'A3', psA5: 'A5', psFirst: 'Same as the first page', psLargest: 'Same as the largest page',
     psMore: 'Scaling, orientation, margin and pages', psScaling: 'Scaling', psFit: 'Fit to the new size', psShrink: 'Shrink only (content smaller than the sheet is not enlarged)', psOrientAuto: 'Match each page', psUnit: 'Margin unit',
     psApply: 'Apply to', psAll: 'All pages', psListed: 'Only the pages listed', psPages: 'Page numbers', psCount: '{n} pages', psCountOne: '1 page',
@@ -163,15 +184,16 @@ export const UI = {
     // (improve/data/round6-live); re-measure everything when ads are added.
     toolMeasured: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and starting a task made 0 network requests.',
     toolMeasuredOrganize: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and drawing the page previews and saving made 0 network requests. A PDF whose fonts are not stored inside it makes the previews download font data from this site; offline, that text is missing from the previews only, and the tool says so.',
+    toolMeasuredWatermark: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and adding the watermark and saving made 0 network requests.',
     measuredData: 'Scripts and raw data', // link from the measured lines (home, tool pages) to research/site-measurements/SOURCES.md
     toolMeasuredFonts: 'A PDF whose fonts are not stored inside the file (common for Chinese, Japanese and Korean text) makes this tool download font data from this site; offline, that text can be missing and the tool says so.',
     homeMeasured: {
       title: 'What we measured',
       items: [
-        ['Works offline.', 'Open a tool, then disconnect: all 7 tools still finished the job in our test with sample files on the live site.'],
-        ['No network requests while your files are processed.', 'In the same test, starting a task made 0 requests on each of the 7 tools. (PDF to Images, and Organize PDF Pages for its page previews, may download font data from this site for PDFs that do not include their fonts.)'],
+        ['Works offline.', 'Open a tool, then disconnect: the 7 tools that were on the site then still finished the job in our test with sample files on the live site (Watermark PDF, added later, was tested on a local copy; its page says so).'],
+        ['No network requests while your files are processed.', 'In the same test, starting a task made 0 requests on each of those 7 tools. (PDF to Images, and Organize PDF Pages for its page previews, may download font data from this site for PDFs that do not include their fonts.)'],
         ['Accessible.', 'Lighthouse accessibility score 100 and 0 axe-core issues on the pages we tested, in light and dark mode.'],
-        ['Light pages.', `Five of the seven tool pages we measured loaded with ${MEASURED.toolRequests} requests and ${MEASURED.toolKb} on the live site. PDF to Images and Organize PDF Pages also download their PDF engine in the background so that they work offline: ${MEASURED.pdfToImagesRequests} requests and ${MEASURED.pdfToImagesKb} for PDF to Images, ${MEASURED.organizeRequests} requests and ${MEASURED.organizeKb} for Organize PDF Pages. The 4 other PDF and image sites we compared loaded 43 to 259 requests and 745 to 1,841 KB.`],
+        ['Light pages.', `Five of the seven tool pages we measured on November 28 (Watermark PDF is not part of this count) loaded with ${MEASURED.toolRequests} requests and ${MEASURED.toolKb} on the live site. PDF to Images and Organize PDF Pages also download their PDF engine in the background so that they work offline: ${MEASURED.pdfToImagesRequests} requests and ${MEASURED.pdfToImagesKb} for PDF to Images, ${MEASURED.organizeRequests} requests and ${MEASURED.organizeKb} for Organize PDF Pages. The 4 other PDF and image sites we compared loaded 43 to 259 requests and 745 to 1,841 KB.`],
         ['No cookies, one outside service.', 'Our only third-party request is Cloudflare Web Analytics, which sets no cookies.'],
         ['No sign-up, no login, no upgrade buttons.', ''],
       ],

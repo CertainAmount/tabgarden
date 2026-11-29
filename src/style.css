@@ -100,6 +100,11 @@ main:focus { outline: none; }
 .article td.n, .article th.n { text-align: right; font-variant-numeric: tabular-nums; }
 .table-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .options .hint { flex-basis: 100%; margin: 0; }
+/* Watermark PDF: the text field takes a whole row (min-width 0 lets it shrink on a 320 px phone); a hint that names
+   characters the tool cannot write is shown in the error colour */
+.options label.wide { flex-basis: 100%; min-width: 0; }
+.options label.wide input[type=text] { flex: 1; min-width: 0; width: auto; }
+.options .hint.warn { color: var(--err); }
 /* Organize PDF Pages: page size row (shown once a file is chosen), the other settings in a disclosure */
 .ps { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; flex-basis: 100%; }
 .ps[hidden], .ps-more[hidden] { display: none; }

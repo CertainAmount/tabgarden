@@ -6,7 +6,7 @@ const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const FIX = path.join(ROOT, 'fixtures');
 const ADS = !!require('fs').existsSync(path.join(ROOT, 'dist', 'ads.txt'));
-const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-image', 'resize-image'];
+const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'watermark-pdf', 'compress-image', 'resize-image'];
 const { serve } = require('./serve.cjs'); // Pages-like: _redirects, 404.html, directory index
 // A second ZIP reader that is not fflate (the site writes ZIPs with fflate; reading them back only with fflate
 // would not catch a fault both sides share): Python's zipfile checks every CRC and returns names and SHA-256s.
@@ -156,6 +156,11 @@ async function fixtures(browser) {
       for (const name of Object.keys(LO.CASES)) fs.writeFileSync(path.join(FIX, `leftout-${name}.pdf`), Buffer.from(await LO.makeCase(PL, name)));
       // Page size option of Organize PDF Pages: 8 pages of mixed sizes, turns, crop box, UserUnit, a link, a field, bookmarks
       fs.writeFileSync(path.join(FIX, 'pagesize-mixed.pdf'), Buffer.from(await (await import(path.join(__dirname, 'page-size.mjs'))).makeMixed(PL)));
+    }
+    { // signed.pdf: a form whose /SigFlags says the file has signatures (Watermark PDF warns that a change breaks them)
+      const sd = await PDFDocument.create(); const f = await sd.embedFont(StandardFonts.Helvetica); sd.addPage([300, 300]).drawText('Signed text', { x: 20, y: 200, size: 20, font: f });
+      sd.catalog.set(PDFName.of('AcroForm'), sd.context.obj({ Fields: [], SigFlags: 3 }));
+      fs.writeFileSync(path.join(FIX, 'signed.pdf'), Buffer.from(await sd.save()));
     }
     const m = await PDFDocument.create(); for (let i = 0; i < 520; i++) m.addPage([200, 260]);
     fs.writeFileSync(path.join(FIX, 'many.pdf'), Buffer.from(await m.save()));
@@ -556,13 +561,13 @@ PDFDocument.prototype.copyPages = function (...a) {
     assert.equal(hres.headers.get('strict-transport-security'), 'max-age=31536000'); assert.equal(hres.headers.get('x-robots-tag'), null, 'no noindex on the main host');
     assert.ok(/http-equiv="Content-Security-Policy"/.test(await hres.text()), 'CSP stays in <meta>');
     // measured claims: home block, a line on every tool page, and the method page (in the sitemap, with its tables)
-    assert.ok(/<section class="measured"[^>]*>[\s\S]*all 7 tools still finished[\s\S]*href="\/en\/how-we-measure\/"/.test(home), 'home measured block');
+    assert.ok(/<section class="measured"[^>]*>[\s\S]*the 7 tools that were on the site then still finished[\s\S]*href="\/en\/how-we-measure\/"/.test(home), 'home measured block');
     for (const id of TOOL_IDS) assert.ok(/<p class="measured">[^<]*0 network requests[^<]*<a href="\/en\/how-we-measure\/">/.test((await get(`/en/${id}/`)).text), id + ' measured line');
     assert.ok(locs.includes('/en/how-we-measure/'), 'method page in sitemap');
-    assert.ok(!/local copy/.test(home) && /on the live site/.test(home) && /Five of the seven tool pages we measured/.test(home) && /all 7 tools still finished/.test(home) && !/added after this test|six tools|6 tools/.test(home) && home.includes(MEASURED.toolKb) && home.includes(MEASURED.pdfToImagesKb) && home.includes(MEASURED.organizeKb) && home.includes(MEASURED.organizeRequests + ' requests'), 'home: live-site figures, PDF to Images and Organize PDF Pages with their own weight');
+    assert.ok((home.match(/local copy/g) || []).length === 1 && /Watermark PDF, added later, was tested on a local copy; its page says so/.test(home) && /on the live site/.test(home) && /Five of the seven tool pages we measured on November 28 \(Watermark PDF is not part of this count\)/.test(home) && /the 7 tools that were on the site then still finished/.test(home) && /Watermark PDF, added later, was tested on a local copy/.test(home) && /on each of those 7 tools/.test(home) && !/all 7 tools/.test(home) && !/added after this test|six tools|6 tools/.test(home) && home.includes(MEASURED.toolKb) && home.includes(MEASURED.pdfToImagesKb) && home.includes(MEASURED.organizeKb) && home.includes(MEASURED.organizeRequests + ' requests'), 'home: live-site figures, PDF to Images and Organize PDF Pages with their own weight');
     assert.ok(/font data/.test((await get('/en/pdf-to-images/')).text.match(/<p class="measured">[^]*?<\/p>/)[0]), 'pdf-to-images line names the font-data exception');
     const hm = (await get('/en/how-we-measure/')).text;
-    assert.ok(/before any advertising/.test(hm) && /7 of 7 tools finished/.test(hm) && !/local copy|local test|before publishing|added afterwards|23 pages/.test(hm) && /5 to 22/.test(hm) && /95 to 99/.test(hm) && /all 24 pages/.test(hm) && /11 Tab presses/.test(hm) && hm.includes(MEASURED.toolKb) && hm.includes(MEASURED.pdfToImagesKb) && hm.includes(MEASURED.organizeKb) && hm.includes(MEASURED.when) && !/\{\{M:/.test(hm) && (hm.match(/<table>/g) || []).length === 2 && /<th scope="row">/.test(hm), 'method page content');
+    assert.ok(/before any advertising/.test(hm) && /7 of the 7 tools then on the site finished/.test(hm) && /Watermark PDF, added on November 30, was measured on a local copy of this site before it was published/.test(hm) && !/all seven tools on the site|7 of 7 tools|local test|before publishing|added afterwards|23 pages/.test(hm) && /5 to 22/.test(hm) && /95 to 99/.test(hm) && /all 24 pages/.test(hm) && /11 Tab presses/.test(hm) && hm.includes(MEASURED.toolKb) && hm.includes(MEASURED.pdfToImagesKb) && hm.includes(MEASURED.organizeKb) && hm.includes(MEASURED.when) && !/\{\{M:/.test(hm) && (hm.match(/<table>/g) || []).length === 2 && /<th scope="row">/.test(hm), 'method page content');
     // source code link: footer of every page, about and method page, with the verify-live.sh note
     const SRC = 'href="https://github.com/CertainAmount/tabgarden"';
     for (const p of locs) assert.ok(/<footer>[\s\S]*href="https:\/\/github\.com\/CertainAmount\/tabgarden"[\s\S]*<\/footer>/.test((await get(p)).text), p + ' footer source link');
@@ -841,7 +846,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }); const pg = await ctx.newPage();
       for (const id of TOOL_IDS) {
         await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
-        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'] }[id] || ['a.jpg', 'b.png'];
+        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'] }[id] || ['a.jpg', 'b.png'];
         await pg.setInputFiles('#file', f.map((x) => path.join(FIX, x)));
         if (id === 'split-pdf') await pg.check('#each');
         await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
@@ -881,8 +886,8 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.ok(/\bok\b/.test(m.st) && m.top >= 0 && m.bottom <= m.innerHeight, `late grid: first result link not in view once the grid is in ${JSON.stringify(m)}`);
       results.push(`organize-pdf Save before the grid is ready (PDF.js held ${held}): Save waits for the grid, link in view after (top ${m.top}, bottom ${m.bottom} of ${m.innerHeight})`);
     }
-    { // offline: open the page online, cut the network, then run every tool (all 6 must finish, 0 requests tried)
-      const files = { 'organize-pdf': ['sizes.pdf'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'] };
+    { // offline: open the page online, cut the network, then run every tool (each of TOOL_IDS must finish, 0 requests tried)
+      const files = { 'organize-pdf': ['sizes.pdf'], 'watermark-pdf': ['sizes.pdf'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'] };
       const ok = []; let offlineThumbs = 0;
       for (const id of TOOL_IDS) {
         const ctx = await browser.newContext({ serviceWorkers: 'block' }); const pg = await ctx.newPage();
@@ -936,7 +941,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal(hr.h.get('cache-control'), 'public, max-age=31536000, immutable', a.url);
         assert.equal(pr.h.get('cache-control'), 'no-cache', plain);
       }
-      assert.equal(n, 11, 'src files in manifest'); // 11 with src/page-size.js (2026-11-29)
+      assert.equal(n, 13, 'src files in manifest'); // 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30)
       for (const [plain, d] of Object.entries(man.dirs)) {
         const r = await get(d.url + (plain.includes('cmaps') ? 'UniJIS-UCS2-H.bcmap' : 'FoxitSerif.pfb'));
         assert.equal(r.status, 200, d.url); assert.equal(r.h.get('cache-control'), 'public, max-age=31536000, immutable', d.url);
@@ -1164,7 +1169,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const seen = [];
       for (const [id, files, setup, want, zipOf] of [
         ['merge-pdf', ['three.pdf', 'two.pdf'], null, 'three-merged.pdf'], ['split-pdf', ['three.pdf'], (p) => p.fill('#ranges', '2'), 'three-extract.pdf'], ['compress-image', ['a.jpg'], null, 'a-small.jpg'],
-        ['organize-pdf', ['three.pdf'], null, 'three-organized.pdf'],
+        ['organize-pdf', ['three.pdf'], null, 'three-organized.pdf'], ['watermark-pdf', ['three.pdf'], null, 'three-watermarked.pdf'],
         ['pdf-to-images', ['three.pdf'], null, 'three-images.zip', ['three-001.png', 'three-002.png', 'three-003.png']],
         ['split-pdf', ['three.pdf'], null, 'three-pages.zip', ['three-p001.pdf', 'three-p002.pdf', 'three-p003.pdf']],
         ['compress-image', ['a.jpg', 'c.webp'], null, 'compressed-images.zip', ['a-small.jpg', 'c-small.webp']],
@@ -1195,7 +1200,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         const prim = await pg.$$eval('#run.primary, label.picker.primary, #output a.dl.primary', (l) => l.map((e) => e.id || e.className));
         assert.deepEqual(prim, zipOf ? ['dl btn primary'] : [], id + ': main buttons after the run');
         // ...and its label says it runs again (UX audit 2026-11-28: a plain "Start" did not read as "run once more")
-        assert.equal(await pg.$eval('#run', (e) => e.textContent), id === 'organize-pdf' ? 'Save PDF again' : 'Start again', id + ': label after the run');
+        assert.equal(await pg.$eval('#run', (e) => e.textContent), /^(organize|watermark)-pdf$/.test(id) ? 'Save PDF again' : 'Start again', id + ': label after the run');
         if (id === 'organize-pdf') assert.equal(await pg.$eval('.pg-bar [data-act=save]', (e) => e.textContent), 'Save PDF again', 'the Save PDF copy in the page row follows');
         if (id === 'compress-image' && zipOf) { await pg.locator('#quality').fill('50'); assert.equal(await pg.$eval('#run', (e) => e.classList.contains('primary')), true, 'option changed: Start is the main button again'); assert.equal(await pg.$eval('#run', (e) => e.textContent), 'Start', 'option changed: label back to Start'); }
         seen.push(`${id}${zipOf ? ' x' + zipOf.length : ''}:${dls.length} (${dls[0].suggestedFilename()})`);
@@ -1315,7 +1320,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     { // phone: after choosing files, Start is on screen without scrolling
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }); const pg = await ctx.newPage(); const pk = pickers(pg);
       const out = [];
-      for (const [id, f] of [['images-to-pdf', ['a.jpg', 'b.png', 'c.webp']], ['compress-image', ['a.jpg', 'b.png', 'c.webp']], ['resize-image', ['a.jpg']]]) {
+      for (const [id, f] of [['images-to-pdf', ['a.jpg', 'b.png', 'c.webp']], ['compress-image', ['a.jpg', 'b.png', 'c.webp']], ['resize-image', ['a.jpg']], ['watermark-pdf', ['three.pdf']]]) {
         await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
         const [fc] = await Promise.all([pk.next(), pg.tap('label.picker')]);
         await fc.setFiles(f.map((x) => path.join(FIX, x)));
@@ -1330,6 +1335,81 @@ PDFDocument.prototype.copyPages = function (...a) {
   }
 
   // ---------- Organize PDF Pages (2026-11-28): previews, rotate / remove / reorder by mouse and by keyboard ----------
+  // Watermark PDF: the saved file has the words as text on the chosen pages (pdftotext), nothing else changed (pages,
+  // /Rotate as stored, document information, no image added), refusals in words, the live note under the text field
+  async function wmChecks() {
+    const { execFileSync } = require('child_process'); const os = require('os');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-wm-e2e-'));
+    const pdfText = (buf, page) => { const f = path.join(tmp, 'x.pdf'); fs.writeFileSync(f, buf); return execFileSync('pdftotext', ['-layout', '-f', String(page), '-l', String(page), f, '-'], { encoding: 'utf8' }); };
+    const imgs = (buf) => { const f = path.join(tmp, 'y.pdf'); fs.writeFileSync(f, buf); return execFileSync('pdfimages', ['-list', f], { encoding: 'utf8' }).trim().split('\n').length - 2; };
+    const { PDFName: N, PDFDict: D } = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
+    const facts = async (buf) => { const d = await PDFDocument.load(buf, { updateMetadata: false }); const ctx = d.context; const info = ctx.lookupMaybe(ctx.trailerInfo.Info, D);
+      return { n: d.getPageCount(), rot: d.getPages().map((p) => String(p.node.get(N.of('Rotate')) ?? '-')).join(' '), size: d.getPages().map((p) => p.getWidth() + 'x' + p.getHeight()).join(' '), info: info ? info.entries().map(([k, v]) => `${k}=${ctx.lookup(v)}`).sort().join('|') : '' }; };
+    const out = [];
+    // defaults (CONFIDENTIAL, diagonal, every page) on three.pdf
+    await tool('en', 'watermark-pdf', ['three.pdf'], null, async (b, st) => {
+      const src = fs.readFileSync(path.join(FIX, 'three.pdf'));
+      assert.deepEqual(b.map((x) => x.name), ['three-watermarked.pdf']);
+      assert.deepEqual(await facts(b[0].buf), await facts(src), 'watermark: pages, /Rotate, sizes and document information unchanged');
+      for (let p = 1; p <= 3; p++) { const t = pdfText(b[0].buf, p); assert.ok(/\bCONFIDENTIAL\b/.test(t) && new RegExp(`Three page ${p}`).test(t), `watermark page ${p}: text ${JSON.stringify(t)}`); }
+      assert.equal(imgs(b[0].buf), imgs(src), 'watermark: no image added');
+      assert.ok(b[0].buf.length - src.length <= 5120, `watermark: grew by ${b[0].buf.length - src.length} bytes`);
+      assert.ok(!/notes/.test(st), st);
+      out.push(`three.pdf +${b[0].buf.length - src.length} bytes, CONFIDENTIAL on 3/3 pages`);
+    });
+    // turned pages (90, -90, 45, 450 and 180 from the page tree), level, pages 2-4 only, red, 100 %, repeated
+    await tool('en', 'watermark-pdf', ['rot.pdf'], async (pg) => { await pg.fill('#wm-text', 'DRAFT'); await pg.selectOption('#wm-angle', 'horizontal'); await pg.selectOption('#wm-layout', 'tile'); await pg.selectOption('#wm-color', 'red'); await pg.selectOption('#wm-opacity', '1'); await pg.fill('#ranges', '2-4'); }, async (b) => {
+      const src = fs.readFileSync(path.join(FIX, 'rot.pdf'));
+      assert.deepEqual(await facts(b[0].buf), await facts(src), 'watermark rot.pdf: /Rotate values kept as stored');
+      const got = [1, 2, 3, 4, 5].map((p) => (pdfText(b[0].buf, p).match(/\bDRAFT\b/g) || []).length);
+      assert.ok(got[0] === 0 && got[4] === 0 && got.slice(1, 4).every((x) => x > 1), 'watermark rot.pdf pages 2-4 only, repeated: ' + got);
+      out.push(`rot.pdf pages 2-4 repeated: DRAFT copies per page ${got.join(',')}`);
+    });
+    await tool('en', 'watermark-pdf', ['signed.pdf'], null, async (b, st) => { assert.ok(/notes/.test(st) && /signed\.pdf has a digital signature/.test(st), st); out.push('signed.pdf: note about the signature'); });
+    await toolErr('en', 'watermark-pdf', ['three.pdf'], (pg) => pg.fill('#wm-text', '비밀문서 DRAFT'), /^The task did not finish\. The watermark text has characters this tool cannot write as text yet: 비 밀 문 서\. Use Western European letters, digits and punctuation, then press Save PDF again\.$/);
+    // white space of other kinds (em space, tab, U+2028, no-break space) is written as ordinary spaces, not called a broken file
+    await tool('en', 'watermark-pdf', ['three.pdf'], (pg) => pg.fill('#wm-text', 'DRAFT\u2003COPY\tONE\u2028TWO\u00a0END'), async (b, st) => { const t = pdfText(b[0].buf, 1); assert.ok(/DRAFT COPY ONE TWO END/.test(t), 'white space as spaces: ' + JSON.stringify(t)); out.push('em space, tab, U+2028, no-break space written as spaces'); });
+    // an invisible character the font cannot write is named by its code
+    await toolErr('en', 'watermark-pdf', ['three.pdf'], (pg) => pg.fill('#wm-text', 'DR\u200bAFT'), /^The task did not finish\. The watermark text has characters this tool cannot write as text yet: U\+200B\. /);
+    await toolErr('en', 'watermark-pdf', ['three.pdf'], (pg) => pg.fill('#wm-text', '   '), /^The task did not finish\. Type the watermark text, then press Save PDF\.$/);
+    await toolErr('en', 'watermark-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', '2-9'), /The page range "2-9" is outside this PDF, which has pages 1 to 3\./);
+    { // the note under the text field names characters it cannot write while typing, in the error colour; axe 0 in that state
+      const axeSrc = fs.readFileSync(AXE, 'utf8');
+      for (const scheme of ['light', 'dark']) {
+        const ctx = await browser.newContext({ colorScheme: scheme }); const pg = await ctx.newPage();
+        pg.on('pageerror', (e) => errors.push(`watermark hint: ${e}`));
+        await pg.goto(`${base}/en/watermark-pdf/`, { waitUntil: 'networkidle' });
+        await pg.setInputFiles('#file', [path.join(FIX, 'three.pdf')]);
+        await pg.fill('#wm-text', 'Тест DRAFT');
+        await pg.waitForSelector('#wm-text-hint.warn', { timeout: 5000 });
+        assert.equal(await pg.$eval('#wm-text-hint', (e) => e.textContent), 'These characters cannot be written as text yet: Т е с т. Use Western European letters, digits and punctuation instead.');
+        assert.equal(await pg.getAttribute('#wm-text', 'aria-describedby'), 'wm-text-hint');
+        await pg.evaluate(axeSrc);
+        const v = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
+        assert.deepEqual(v, [], `axe ${scheme} watermark-pdf with the character note: ${v.join(' | ')}`);
+        await pg.fill('#wm-text', 'DRAFT');
+        await pg.waitForSelector('#wm-text-hint:not(.warn)', { timeout: 5000 });
+        await ctx.close();
+      }
+      out.push('character note while typing, axe 0 with it (light, dark)');
+    }
+    { // 320 and 360 px with a file chosen: no sideways scroll, every option at least 48 px tall, Save PDF on screen
+      for (const [w, h] of [[360, 740], [320, 640]]) {
+        const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true }); const pg = await ctx.newPage();
+        await pg.goto(`${base}/en/watermark-pdf/`, { waitUntil: 'networkidle' });
+        await pg.setInputFiles('#file', [path.join(FIX, 'three.pdf')]); await pg.waitForTimeout(300);
+        const m = await pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth,
+          small: [...document.querySelectorAll('.options label, .options select, .options input')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().height < 47.5).map((e) => e.id || e.textContent.slice(0, 20)),
+          run: (() => { const r = document.getElementById('run').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })() }));
+        assert.deepEqual(m, { hscroll: 0, small: [], run: true }, `watermark ${w} px: ${JSON.stringify(m)}`);
+        await ctx.close();
+      }
+      out.push('320 and 360 px: no sideways scroll, options >= 48 px, Save PDF on screen after choosing');
+    }
+    fs.rmSync(tmp, { recursive: true, force: true });
+    results.push('watermark-pdf: ' + out.join('; '));
+  }
+
   async function orgChecks() {
     const AXE_SRC = fs.readFileSync(AXE, 'utf8');
     const read = async (buf) => { const d = await PDFDocument.load(buf); return { title: d.getTitle(), w: d.getPages().map((p) => Math.round(p.getWidth())), rot: d.getPages().map((p) => p.getRotation().angle) }; };
@@ -1760,7 +1840,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     // counted: static `import … from '…'` / `import '…'` / `export … from '…'`, and import('…') or importAgain('…')
     // with a written-out path; a dynamic import whose path is not a plain string fails the check (it cannot be read)
     const declared = [...new Set(TOOLS.flatMap((x) => x.uses || []))];
-    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/page-size.js'], 'shared scripts declared in tools.mjs uses');
+    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/page-size.js', 'src/pdf-stamp.js'], 'shared scripts declared in tools.mjs uses');
     const importsOf = (code) => {
       const q = `(?:'([^'\\n]+)'|"([^"\\n]+)"|\`([^\`$\\n]+)\`)`;
       const paths = [
@@ -1787,6 +1867,10 @@ PDFDocument.prototype.copyPages = function (...a) {
     const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'pdf-pages-leftout.mjs')], { encoding: 'utf8', env: { ...process.env, PDF_LIB: path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js') } });
     assert.equal(r.status, 0, 'tests/pdf-pages-leftout.mjs:\n' + r.stdout + r.stderr);
     results.push('pdf-pages (node): ' + r.stdout.trim().split('\n').pop());
+    // the watermark engine in Node, read back with Poppler (tests/watermark.mjs)
+    const w = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'watermark.mjs')], { encoding: 'utf8', env: { ...process.env, PDF_LIB: path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js') } });
+    assert.equal(w.status, 0, 'tests/watermark.mjs:\n' + w.stdout + w.stderr);
+    results.push('pdf-stamp (node): ' + w.stdout.trim().split('\n').pop());
     // the Page size option of Organize PDF Pages in Node: sizes, turns, crop and UserUnit, annotations, page lists
     const rs = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'page-size.mjs')], { encoding: 'utf8', env: { ...process.env, PDF_LIB: path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js') } });
     assert.equal(rs.status, 0, 'tests/page-size.mjs:\n' + rs.stdout + rs.stderr);
@@ -1794,10 +1878,10 @@ PDFDocument.prototype.copyPages = function (...a) {
   }
 
   // A file chosen while the page's scripts are still downloading (slow connection) must not be lost: the UX audit of
-  // 2026-11-28 found the choice dropped and Start never available on all 7 tools (scripts held 4 s). Here every
+  // 2026-11-28 found the choice dropped and Start never available on all 7 tools of that day (scripts held 4 s). Here every
   // script is held until the file has been set, then the tool must list the file, offer Start and finish a run.
   async function earlyPickChecks() {
-    const EARLY = { 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'] };
+    const EARLY = { 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'] };
     assert.deepEqual(Object.keys(EARLY).sort(), [...TOOL_IDS].sort(), 'early pick: every tool');
     const out = [];
     for (const [id, files] of Object.entries(EARLY)) {
@@ -1869,6 +1953,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     await toolErr('en', 'merge-pdf', ['two.pdf', 'enc.pdf'], null, /enc\.pdf is encrypted/);
     await toolErr('en', 'split-pdf', ['enc.pdf'], null, /enc\.pdf is encrypted/);
     await toolErr('en', 'organize-pdf', ['enc.pdf'], null, /enc\.pdf is encrypted/);
+    await toolErr('en', 'watermark-pdf', ['enc.pdf'], null, /enc\.pdf is encrypted/);
     await toolErr('en', 'merge-pdf', ['two.pdf', 'trunc.jpg'], null, /^The task did not finish\. Merging needs at least two PDF files\. Add another file, then press Start\.$/); // the .jpg is skipped at pick time
     await toolErr('en', 'split-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', 'abc'), /^The task did not finish\. The page range "abc" is not valid\. Use page numbers and ranges such as 1-3, 5\.$/);
     await toolErr('en', 'split-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', '2-9'), /The page range "2-9" is outside this PDF, which has pages 1 to 3\./);
@@ -1887,8 +1972,10 @@ PDFDocument.prototype.copyPages = function (...a) {
       const table = [];
       for (const [f, text] of Object.entries(want)) {
         const re = new RegExp(`^The task did not finish\\. ${esc(text)}$`);
-        for (const [id, files, setup] of [['split-pdf', [f]], ['split-pdf', [f], (pg) => pg.fill('#ranges', '1')], ['merge-pdf', ['two.pdf', f]], ['pdf-to-images', [f]], ['organize-pdf', [f]]]) {
-          await toolErr('en', id, files, setup, re);
+        // Watermark PDF says what it could not do with a page-less PDF in its own words (review 2026-11-30)
+        const own = { 'watermark-pdf': { 'nopages.pdf': 'nopages.pdf has no pages, so there is nothing to put a watermark on.' } };
+        for (const [id, files, setup] of [['split-pdf', [f]], ['split-pdf', [f], (pg) => pg.fill('#ranges', '1')], ['merge-pdf', ['two.pdf', f]], ['pdf-to-images', [f]], ['organize-pdf', [f]], ['watermark-pdf', [f]]]) {
+          await toolErr('en', id, files, setup, own[id]?.[f] ? new RegExp(`^The task did not finish\\. ${esc(own[id][f])}$`) : re);
           table.push(`${id}${setup ? '(1)' : ''}×${f}`);
         }
       }
@@ -1953,6 +2040,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       results.push('en/merge-pdf: .pdf with odd reported type accepted');
     }
     await orgChecks();
+    await wmChecks();
     await siteChecks();
     await a11yChecks();
     assert.deepEqual(external, [], 'external requests: ' + external.join(', '));

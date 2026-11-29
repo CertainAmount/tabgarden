@@ -44,7 +44,7 @@ const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 const HASH_LEN = 10;
 const pkgVer = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', name, 'package.json'), 'utf8')).version;
 const ASSET_FILES = [ // [file in this folder, published plain path, how the manifest names the source]
-  ['src/common.js', '/assets/common.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/style.css', '/assets/style.css'],
+  ['src/common.js', '/assets/common.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/pdf-stamp.js', '/assets/pdf-stamp.js'], ['src/style.css', '/assets/style.css'],
   ...fs.readdirSync(path.join(ROOT, 'src/tools')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/tools/${f}`, `/assets/tools/${f}`]),
   ['node_modules/pdf-lib/dist/pdf-lib.esm.min.js', '/vendor/pdf-lib.esm.min.js', `npm pdf-lib@${pkgVer('pdf-lib')} dist/pdf-lib.esm.min.js`],
   ['node_modules/pdfjs-dist/build/pdf.min.mjs', '/vendor/pdfjs/pdf.min.mjs', `npm pdfjs-dist@${pkgVer('pdfjs-dist')} build/pdf.min.mjs`],
@@ -221,6 +221,9 @@ function sourceDates(sources) {
         if (!log.length) { dateProblems.push(`${rel}: no git history`); dirty = true; continue; }
         if (!published || Date.parse(log[log.length - 1]) < Date.parse(published)) published = log[log.length - 1];
         seen(log[0]);
+        // --follow leaves out merge commits; a merge whose result differs from both sides (both changed the file) is a
+        // change too, and plain log lists it (the e2e lastmod check uses plain log)
+        seen(gitTimes(git(['log', '-1', '--format=%cI', '--', rel]))[0]);
         if (git(['status', '--porcelain', '--', rel]).trim()) { dateProblems.push(`${rel}: uncommitted changes`); dirty = true; }
         // a page that shows {{M:…}} figures changes when those figures change
         if (/\{\{M:\w+\}\}/.test(fs.readFileSync(path.join(ROOT, rel), 'utf8'))) sources.push({ file: 'tools.mjs', ranges: [MEASURED_LINES] });
@@ -366,7 +369,8 @@ const JS_KEYS = ['a4', 'letter', 'orientation', 'portrait', 'landscape', 'orient
   'psKeep', 'psLegal', 'psA3', 'psA5', 'psFirst', 'psLargest', 'psMore', 'psScaling', 'psFit', 'psShrink', 'psOrientAuto', 'psUnit', 'psApply', 'psAll', 'psListed', 'psPages', 'psCount', 'psCountOne',
   'psErrPagesEmpty', 'psErrPagesBad', 'psErrPagesOut', 'psErrMargin', 'psDone', 'psOthers', 'psOthersOne', 'psWrong', 'psLost', 'psAnd', 'psBookmarks', 'psBookmarkOne', 'psFields', 'psFieldOne', 'psShared', 'psSharedOne', 'psSigned', 'psSignedOne'];
 // a tool can name its main button differently (Organize PDF Pages: Save PDF); the hint and the label after a run that name it go along
-const jsStrings = (t, tool, lang) => ({ ...Object.fromEntries(JS_KEYS.map((k) => [k, t[k]])), ...(tool.startDisabled?.[lang] ? { startDisabled: tool.startDisabled[lang] } : {}), ...(tool.runAgain?.[lang] ? { runAgain: tool.runAgain[lang] } : {}) });
+// a tool's own strings (`jsKeys` in its tools.mjs entry) go into its page only, so other tool pages do not grow
+const jsStrings = (t, tool, lang) => ({ ...Object.fromEntries([...JS_KEYS, ...(tool.jsKeys || [])].map((k) => { if (!(k in UI.en)) { console.error(`tools.mjs: ${tool.id} names a string ${k} that UI.en does not have`); process.exit(1); } return [k, t[k]]; })), ...(tool.startDisabled?.[lang] ? { startDisabled: tool.startDisabled[lang] } : {}), ...(tool.runAgain?.[lang] ? { runAgain: tool.runAgain[lang] } : {}) });
 // The guide list says under each guide what its test measured, with a link to the raw data (trust round, 2026-11-29).
 // The lines live in content/<lang>/_guide-list.md ("slug: text", one per guide) and not in the guides, so a change
 // to them dates the list page, not the guides. Every guide needs a line and every line a guide.
