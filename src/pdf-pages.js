@@ -9,6 +9,12 @@
 // copied: a link or GoTo action to it is removed, a /P entry is dropped, and an annotation that belonged to it
 // (a widget of a field spanning pages, the comment a reply answers) is unhooked. Links that name their target
 // (/Dest (chapter3)) are first resolved through the file's /Dests or /Names tree, which is not copied.
+// An annotation belongs to the pages whose /Annots list it in the source file, not to the page its /P names (/P is
+// optional and can be wrong). One that only left-out pages list is never copied: every reference to it from what is
+// copied (a reply's /IRT, a pop-up's /Parent, a note's /Popup, a field's /Kids) is cut before copying; a reply then
+// stays on its page as a plain note (its /RT goes too), and a pop-up whose note is gone is removed. A form field
+// whose widgets are all on left-out pages is cut the same way, value and all, from the field tree that a kept
+// widget reaches through /Parent.
 // L: the pdf-lib module (passed in, so pages without PDFs do not load it). dropUnreachable() then removes every
 // object that the saved file would not reach from its catalog or document info.
 export async function copyPagesClean(L, src, out, indices) {
@@ -69,12 +75,42 @@ export async function copyPagesClean(L, src, out, indices) {
       resolveAction(a.lookup(N('A')));
     }
   }
-  // 2) markers in place of references to pages (and page-tree nodes), everywhere reachable from the copied pages
+  // 2) markers in place of references to pages (and page-tree nodes), everywhere reachable from the copied pages;
+  // a reference to an annotation that only left-out pages list gets the cut marker instead, so it is not copied
+  const annotPages = new Map(); // annotation ref -> page numbers in src whose /Annots list it
+  pages.forEach((p, i) => { const an = p.node.Annots(); if (an) for (let j = 0; j < an.size(); j++) { const r = an.get(j); if (r instanceof PDFRef) { const k = r.toString(); if (!annotPages.has(k)) annotPages.set(k, new Set()); annotPages.get(k).add(i); } } });
+  // a form field belongs to the pages that list its widgets (any depth below it): a widget on a kept page reaches its
+  // field through /Parent, and from there the field's other branches through /Kids. A branch whose widgets are all
+  // on left-out pages is cut like such an annotation, with its value (/V) and everything below it (review
+  // 2026-11-29: root -> f2 /V stayed in the file with an empty /Kids). A field none of whose widgets is listed on
+  // any page (a hidden field, or a /Kids that was empty in the file) gives no sign of a page and is kept.
+  const fieldPages = new Map(); // field ref -> page numbers in src that list one of its widgets
+  pages.forEach((pg, i) => {
+    const an = pg.node.Annots(); if (!an) return;
+    for (let j = 0; j < an.size(); j++) {
+      let p = an.lookup(j);
+      if (!(p instanceof PDFDict) || p.get(N('Subtype')) !== N('Widget')) continue;
+      for (let depth = 0, at = new Set(); depth < 100; depth++) { // up the field tree, a loop in it stops the walk
+        const up = p.get(N('Parent'));
+        if (!(up instanceof PDFRef) || at.has(up.toString())) break;
+        at.add(up.toString());
+        const f = up.toString(); if (!fieldPages.has(f)) fieldPages.set(f, new Set()); fieldPages.get(f).add(i);
+        p = src.context.lookup(up);
+        if (!(p instanceof PDFDict)) break;
+      }
+    }
+  });
+  const kept = new Set(indices);
+  const none = (m, k) => m.has(k) && ![...m.get(k)].some((i) => kept.has(i));
+  // an annotation goes by the pages that list it; anything else that is a field, by the pages of its widgets
+  const leftOut = (k) => (annotPages.has(k) ? none(annotPages, k) : none(fieldPages, k));
+  const cut = N(`TgCut-${nonce}`);
   const seen = new Set();
   const handle = (v, set) => {
     if (v instanceof PDFRef) {
       const k = v.toString();
       if (pageIdx.has(k)) { set(mark(pageIdx.get(k))); undo.push(() => set(v)); return; }
+      if (leftOut(k)) { set(cut); undo.push(() => set(v)); return; }
       const t = src.context.lookup(v);
       if (t instanceof PDFDict && t.get(N('Type')) === N('Pages')) { set(mark(-1)); undo.push(() => set(v)); return; }
       visit(t);
@@ -97,13 +133,18 @@ export async function copyPagesClean(L, src, out, indices) {
   // 3) point the markers at the copies, or clean up where the page was not copied
   const re = new RegExp(`^/TgPage-${nonce}-(-?\\d+)$`);
   const newRef = new Map(indices.map((i, k) => [i, copied[k].ref]));
-  const deadDests = new Set(), orphans = new Set();
+  const deadDests = new Set(), orphans = new Set(), cutFrom = new Map(); // dict -> keys whose annotation was cut
   const seen2 = new Set();
   const fix = (o, top) => {
     if (!o || seen2.has(o)) return;
     seen2.add(o);
     const d = asDict(o);
-    const check = (v, set, del, pos) => {
+    const check = (v, set, del, pos, key) => {
+      if (v === cut) { // an annotation of a left-out page: the entry goes (from an array: the element)
+        del();
+        if (d) { if (!cutFrom.has(d)) cutFrom.set(d, new Set()); cutFrom.get(d).add(key); }
+        return;
+      }
       if (v instanceof PDFName) {
         const m = re.exec(v.asString());
         if (!m) return;
@@ -113,8 +154,8 @@ export async function copyPagesClean(L, src, out, indices) {
         else { del(); if (d && top && (d.has(N('Subtype')) || d.get(N('Type')) === N('Bead'))) orphans.add(top.toString()); }
       } else if (v instanceof PDFDict || v instanceof PDFArray || v instanceof PDFStream) fix(v, null);
     };
-    if (d) for (const [k, v] of d.entries()) check(v, (nv) => d.set(k, nv), () => d.delete(k));
-    else if (o instanceof PDFArray) for (let i = 0; i < o.size(); i++) check(o.get(i), (nv) => o.set(i, nv), () => o.set(i, PDFNull), i);
+    if (d) for (const [k, v] of d.entries()) check(v, (nv) => d.set(k, nv), () => d.delete(k), undefined, k);
+    else if (o instanceof PDFArray) for (let i = o.size() - 1; i >= 0; i--) check(o.get(i), (nv) => o.set(i, nv), () => (o.get(i) === cut ? o.remove(i) : o.set(i, PDFNull)), i);
   };
   for (const [ref, obj] of out.context.enumerateIndirectObjects()) fix(obj, ref);
   for (const pg of copied) fix(pg.node, pg.ref);
@@ -122,6 +163,10 @@ export async function copyPagesClean(L, src, out, indices) {
   const onPage = new Set();
   for (const pg of copied) { const an = pg.node.Annots(); if (an) for (let j = 0; j < an.size(); j++) { const r = an.get(j); if (r instanceof PDFRef) onPage.add(r.toString()); } }
   for (const r of onPage) orphans.delete(r);
+  // a reply whose note was cut is a plain note now (/RT means nothing without /IRT); a pop-up whose note was cut has
+  // nothing to show and is removed from its page below
+  for (const [dict, keys] of cutFrom) if (keys.has(N('IRT'))) dict.delete(N('RT'));
+  const lostParent = (a) => a.get(N('Subtype')) === N('Popup') && !!cutFrom.get(a)?.has(N('Parent'));
   const deadDest = (x) => x instanceof PDFArray && deadDests.has(x);
   const deadAction = (act, depth = 0) => { // true: the action itself goes nowhere; dead parts of its /Next chain are cut
     if (!(act instanceof PDFDict) || depth > 20) return false;
@@ -140,7 +185,7 @@ export async function copyPagesClean(L, src, out, indices) {
       const r = an.get(j), a = an.lookup(j);
       if (!(a instanceof PDFDict)) continue;
       if (r instanceof PDFRef && orphans.has(r.toString())) continue;
-      if (deadDest(a.lookup(N('Dest'))) || deadAction(a.lookup(N('A')))) an.remove(j);
+      if (deadDest(a.lookup(N('Dest'))) || deadAction(a.lookup(N('A'))) || lostParent(a)) an.remove(j);
     }
   }
   // annotations of pages that were not copied (a widget of a field on several pages, the note a reply answers):
@@ -152,9 +197,26 @@ export async function copyPagesClean(L, src, out, indices) {
       seen3.add(o);
       const d = asDict(o);
       if (d) for (const [k, v] of d.entries()) { if (v instanceof PDFRef && orphans.has(v.toString())) d.delete(k); else if (!(v instanceof PDFRef)) unhook(v); }
-      else if (o instanceof PDFArray) for (let i = o.size() - 1; i >= 0; i--) { const v = o.get(i); if (v instanceof PDFRef && orphans.has(v.toString())) o.remove(i); else if (!(v instanceof PDFRef)) unhook(v); }
+      else if (o instanceof PDFArray) for (let i = o.size() - 1; i >= 0; i--) { const v = o.get(i); if (v instanceof PDFRef && orphans.has(v.toString())) { o.remove(i); emptied.add(o); } else if (!(v instanceof PDFRef)) unhook(v); }
     };
+    const emptied = new Set(); // arrays that lost an element here
     for (const [ref, obj] of out.context.enumerateIndirectObjects()) if (!orphans.has(ref.toString())) unhook(obj);
+    // a field left with no widgets this way (its only widget named a left-out page in /P and no page listed it)
+    // goes from its parent's /Kids with its value, and so on up the field tree
+    let gone = new Set();
+    const objs = [...out.context.enumerateIndirectObjects()];
+    const kidsOf = (o) => { const d = asDict(o), k = d && d.get(N('Kids')); return k instanceof PDFArray ? k : k instanceof PDFRef && out.context.lookup(k) instanceof PDFArray ? out.context.lookup(k) : null; };
+    for (const [ref, obj] of objs) { const k = kidsOf(obj); if (k && emptied.has(k) && k.size() === 0 && asDict(obj).get(N('Type')) !== N('Pages')) gone.add(ref.toString()); }
+    for (let round = 0; gone.size && round < 100; round++) {
+      const next = new Set();
+      for (const [ref, obj] of objs) {
+        const k = kidsOf(obj); if (!k || gone.has(ref.toString())) continue;
+        const before = k.size();
+        for (let i = k.size() - 1; i >= 0; i--) { const v = k.get(i); if (v instanceof PDFRef && gone.has(v.toString())) k.remove(i); }
+        if (before && !k.size() && asDict(obj).get(N('Type')) !== N('Pages')) next.add(ref.toString());
+      }
+      gone = next;
+    }
   }
   return copied;
 }

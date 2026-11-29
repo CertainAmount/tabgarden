@@ -2,6 +2,8 @@
 // and is written with AI assistance and reviewed per page against measurements (no machine-translated bulk pages).
 // `title`/`description` are the page <title> and meta description (fall back to name/short when a language
 // has none); `guides` are hand-picked related guide slugs shown on the tool page.
+// `uses`: shared scripts (besides src/tools/<id>.js) whose behaviour the page describes, so a change to them moves
+// the page's Last updated date and lastmod (build.mjs, and tests/e2e.cjs checks the same list against the imports).
 // Public languages. Korean content is kept in the repo but not published until AdSense approval (operator decision 2026-11-28).
 export const LANGS = ['en'];
 export const ALL_LANGS = ['en', 'ko'];
@@ -39,6 +41,7 @@ export const TOOLS = [
     title: { en: 'Merge PDF Files in Your Browser, No Upload Needed' },
     description: { en: 'Combine several PDF files into one, page by page, in the order you set with Up and Down. The files are joined inside your browser and never uploaded.' },
     guides: ['what-merging-pdfs-keeps-and-loses', 'extract-pages-from-pdf', 'online-file-converters-and-privacy'],
+    uses: ['src/pdf-pages.js'], // what is copied with the pages and what is left out
   },
   {
     id: 'split-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,
@@ -47,6 +50,7 @@ export const TOOLS = [
     title: { en: 'Split PDF: Extract Pages or Save Each Page, No Upload' },
     description: { en: 'Pull pages out of a PDF with ranges like 1-3, 5, or save every page as its own PDF with a ZIP download. It all runs in your browser; nothing is uploaded.' },
     guides: ['extract-pages-from-pdf', 'what-merging-pdfs-keeps-and-loses', 'online-file-converters-and-privacy'],
+    uses: ['src/pdf-pages.js'], // what is copied with the pages and what is left out
   },
   {
     id: 'organize-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,
@@ -55,6 +59,7 @@ export const TOOLS = [
     title: { en: 'Organize PDF Pages: Rotate, Delete and Reorder, No Upload' },
     description: { en: 'See a preview of every PDF page, then rotate, remove or drag pages into a new order and save a new PDF. The previews are drawn on your device.' },
     guides: ['what-merging-pdfs-keeps-and-loses', 'extract-pages-from-pdf', 'online-file-converters-and-privacy'],
+    uses: ['src/pdf-pages.js'], // what is copied with the pages and what is left out
     measured: 'toolMeasuredOrganize', // measured on the live site with the other six tools (improve/data/round6-live); its line adds the preview font note
     // this tool's main button saves the arranged PDF, so it says so (other tools: Start)
     run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },

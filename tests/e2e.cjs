@@ -149,6 +149,12 @@ async function fixtures(browser) {
         d.catalog.set(PDFName.of('Names'), ctx.obj({ Dests: ctx.register(ctx.obj({ Names: [PDFString.of('sec2'), ctx.obj([pg[1].ref, PDFName.of('Fit')]), PDFString.of('sec3'), ctx.obj({ D: [pg[2].ref, PDFName.of('Fit')] }), PDFString.of('sec4'), ctx.obj([pg[3].ref, PDFName.of('Fit')])] })) }));
         annot(pg[0], { Subtype: 'Link', Dest: PDFString.of('sec2') }); annot(pg[0], { Subtype: 'Link', A: { S: 'GoTo', D: PDFString.of('sec3') } }); annot(pg[0], { Subtype: 'Link', A: { S: 'GoTo', D: PDFString.of('sec4') } }); });
     }
+    { // annotations of a left-out page that a kept page points at without /P (2026-11-29 review: a reply's /IRT to a
+      // note on page 3 left the note's text in the file): leftout-<case>.pdf, built by tests/pdf-pages-leftout.mjs
+      const PL = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
+      const LO = await import(path.join(__dirname, 'pdf-pages-leftout.mjs'));
+      for (const name of Object.keys(LO.CASES)) fs.writeFileSync(path.join(FIX, `leftout-${name}.pdf`), Buffer.from(await LO.makeCase(PL, name)));
+    }
     const m = await PDFDocument.create(); for (let i = 0; i < 520; i++) m.addPage([200, 260]);
     fs.writeFileSync(path.join(FIX, 'many.pdf'), Buffer.from(await m.save()));
   }
@@ -309,7 +315,10 @@ PDFDocument.prototype.copyPages = function (...a) {
       const gitT = (...args) => ex('git', args, { cwd: ROOT, encoding: 'utf8' }).split('\n').filter((l) => W3C.test(l));
       const commits = new Set(gitT('log', '--format=%cI', '--', '.'));
       const dirty = (f) => !!ex('git', ['status', '--porcelain', '--', f], { cwd: ROOT, encoding: 'utf8' }).trim();
-      const ownFiles = (p) => p === '/' ? ['content/en/_home.md'] : TOOL_IDS.some((id) => p === `/en/${id}/`) ? [`content/en/${p.split('/')[2]}.md`, `src/tools/${p.split('/')[2]}.js`]
+      // a tool page's files include the shared scripts its tools.mjs entry declares in `uses` (checked against the
+      // imports in sourceChecks), the same rule as build.mjs
+      const usesOf = (id) => TOOLS.find((x) => x.id === id)?.uses || [];
+      const ownFiles = (p) => p === '/' ? ['content/en/_home.md'] : TOOL_IDS.some((id) => p === `/en/${id}/`) ? [`content/en/${p.split('/')[2]}.md`, `src/tools/${p.split('/')[2]}.js`, ...usesOf(p.split('/')[2])]
         : /^\/en\/guides\/[^/]+\/$/.test(p) ? [`content/en/guides/${p.split('/')[3]}.md`] : /^\/en\/(how-we-measure|about|contact|terms|privacy)\/$/.test(p) ? [`content/en/_${p.split('/')[2]}.md`] : [];
       // upper bound, worked out here on its own: the newest commit of everything a page is made from (whole files,
       // folders whose files were added or removed, and the tools.mjs lines it shows, without the "{" / "}," lines
@@ -338,7 +347,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         if (p === '/') return bound(['content/en/_home.md'], ['content/en/guides', 'src/tools'], [R.ui(/^\s+siteName: .*tagline: /), R.inner(/^ {4}homeMeasured: \{$/, /^ {4}\},$/), MEAS, ...TOOLS.flatMap((x) => [R.key(x.id, 'name'), R.key(x.id, 'short')])], gfiles.map((f) => [f, 1, 1]));
         if (p === '/en/guides/') return bound(['content/en/_guide-list.md'], ['content/en/guides'], [R.ui(/guidesIntro: /), R.ui(/rawData: /)], gfiles.map((f) => [f, 1, 2]));
         const tool = TOOLS.find((x) => p === `/en/${x.id}/`);
-        if (tool) return bound([`content/en/${tool.id}.md`, `src/tools/${tool.id}.js`], [], [R.tool(tool.id), R.ui(new RegExp(`^\\s+${tool.measured || 'toolMeasured'}: `)), tool.id === 'pdf-to-images' ? R.ui(/^\s+toolMeasuredFonts: /) : null]);
+        if (tool) return bound([`content/en/${tool.id}.md`, `src/tools/${tool.id}.js`, ...usesOf(tool.id)], [], [R.tool(tool.id), R.ui(new RegExp(`^\\s+${tool.measured || 'toolMeasured'}: `)), tool.id === 'pdf-to-images' ? R.ui(/^\s+toolMeasuredFonts: /) : null]);
         return bound(ownFiles(p), [], []);
       };
       const lastmods = {}; let exact = 0, bounded = 0, toolDated = 0;
@@ -716,15 +725,37 @@ PDFDocument.prototype.copyPages = function (...a) {
           const small = [...document.querySelectorAll('.tools-nav a, .picker, #run, .options label, .options select, .options input:not([type=checkbox]):not([type=range]), .filelist button, #output a.dl')]
             .filter((e) => e.getClientRects().length).map((e) => [e.tagName + '.' + e.className + ' ' + (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 25), e.getBoundingClientRect()]).filter(([, r]) => r.height < 47.5 || r.width < 47.5).map(([n, r]) => `${n} ${Math.round(r.width)}x${Math.round(r.height)}`);
           const a = document.querySelector('#output a.dl').getBoundingClientRect();
-          return { small, hscroll: document.scrollingElement.scrollWidth - innerWidth, firstLinkVisible: a.top >= 0 && a.bottom <= innerHeight, first: document.querySelector('#output a.dl').getAttribute('download') };
+          const where = { top: +a.top.toFixed(2), bottom: +a.bottom.toFixed(2), innerHeight, scrollY, outputHeight: document.getElementById('output').offsetHeight, pageCards: document.querySelectorAll('.pages > li').length, ms: Math.round(performance.now()) };
+          return { small, hscroll: document.scrollingElement.scrollWidth - innerWidth, firstLinkVisible: a.top >= 0 && a.bottom <= innerHeight, where, first: document.querySelector('#output a.dl').getAttribute('download') };
         });
         assert.deepEqual(m.small, [], `${id}: targets under 48 px`);
         assert.equal(m.hscroll, 0, `${id}: sideways scroll`);
-        assert.ok(m.firstLinkVisible, `${id}: first result link not in view after the run`);
+        assert.ok(m.firstLinkVisible, `${id}: first result link not in view after the run ${JSON.stringify(m.where)}`);
         if (f.length > 1 || id === 'pdf-to-images' || id === 'split-pdf') assert.ok(/\.zip$/.test(m.first) || id === 'images-to-pdf' || id === 'merge-pdf', `${id}: first link ${m.first}`);
       }
       await ctx.close();
       results.push(`mobile 360 px: every control and download link >= 48 px on ${TOOL_IDS.length} tools,`+' no sideways scroll, first result in view (ZIP first)');
+    }
+    { // organize-pdf, Save pressed before the page grid is ready (a slow phone): the grid used to be put in above the
+      // result after the result had been scrolled into view, pushing the download link off the screen. The PDF.js
+      // module is held so the order is the same on every machine: Save must wait for the grid, then scroll.
+      const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }); const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => errors.push(`organize late grid: ${e}`));
+      let release; const gate = new Promise((r) => { release = r; }); let held = 0;
+      await ctx.route(/\/vendor\/pdfjs\/pdf\.min(\.[0-9a-f]{10})?\.mjs(\?|$)/, async (r) => { held++; await gate; await r.continue(); });
+      await pg.goto(`${base}/en/organize-pdf/`, { waitUntil: 'load' }); // not networkidle: the held module stays in flight
+      await pg.setInputFiles('#file', [path.join(FIX, 'three.pdf')]);
+      await pg.tap('#run'); await pg.waitForTimeout(1500);
+      const before = await pg.evaluate(() => ({ st: document.getElementById('status').className, cards: document.querySelectorAll('.pages > li').length }));
+      release();
+      await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+      await pg.waitForSelector('.pages > li:nth-child(3)', { timeout: 30000 });
+      const m = await pg.evaluate(() => { const a = document.querySelector('#output a.dl').getBoundingClientRect(); return { top: +a.top.toFixed(2), bottom: +a.bottom.toFixed(2), innerHeight, scrollY, cards: document.querySelectorAll('.pages > li').length, st: document.getElementById('status').className }; });
+      await ctx.close();
+      assert.ok(held > 0 && before.cards === 0, `late grid: the PDF.js module was not held (${held}) or the grid came early (${JSON.stringify(before)})`);
+      assert.ok(!/\bok\b/.test(before.st), `late grid: Save finished before the page grid was ready (${JSON.stringify(before)})`);
+      assert.ok(/\bok\b/.test(m.st) && m.top >= 0 && m.bottom <= m.innerHeight, `late grid: first result link not in view once the grid is in ${JSON.stringify(m)}`);
+      results.push(`organize-pdf Save before the grid is ready (PDF.js held ${held}): Save waits for the grid, link in view after (top ${m.top}, bottom ${m.bottom} of ${m.innerHeight})`);
     }
     { // offline: open the page online, cut the network, then run every tool (all 6 must finish, 0 requests tried)
       const files = { 'organize-pdf': ['sizes.pdf'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'] };
@@ -1267,12 +1298,19 @@ PDFDocument.prototype.copyPages = function (...a) {
       const first = await pg.$$eval('.pg-box.drawn', (l) => l.length);
       assert.ok(first > 0 && first < 80, 'previews drawn at first: ' + first);
       for (let y = 0; y < 6; y++) { await pg.evaluate(() => scrollBy(0, innerHeight * 4)); await pg.waitForTimeout(150); }
-      await pg.evaluate(() => document.querySelector('.pages > li:last-child').scrollIntoView({ block: 'end' })); await pg.waitForTimeout(1500);
+      await pg.evaluate(() => document.querySelector('.pages > li:last-child').scrollIntoView({ block: 'end' }));
+      // wait for the condition (the last card drawn), not a fixed time: a slow CPU only makes it later. The site CSP has
+      // no unsafe-eval, so waitForFunction cannot run there; poll with evaluate. Upper bound 30 s; the wait goes in the log.
+      const t0 = Date.now(); let lastMs = -1;
+      while (Date.now() - t0 < 30000) {
+        if (await pg.evaluate(() => document.querySelector('.pages > li:last-child .pg-box').classList.contains('drawn'))) { lastMs = Date.now() - t0; break; }
+        await pg.waitForTimeout(50);
+      }
       const end = await pg.evaluate(() => ({ drawn: document.querySelectorAll('.pg-box.drawn').length, canvases: document.querySelectorAll('.pages canvas').length, firstDrawn: document.querySelector('.pages > li .pg-box').classList.contains('drawn'), lastDrawn: document.querySelector('.pages > li:last-child .pg-box').classList.contains('drawn') }));
-      assert.ok(end.lastDrawn && !end.firstDrawn && end.canvases < 150 && end.canvases === end.drawn, 'lazy previews: ' + JSON.stringify(end));
+      assert.ok(end.lastDrawn && !end.firstDrawn && end.canvases < 150 && end.canvases === end.drawn, 'lazy previews: ' + JSON.stringify({ ...end, waitedMs: Date.now() - t0 }));
       const r = await save(pg);
       assert.equal(r.w.length, 520);
-      await ctx.close(); out.push(`520 pages: ${first} previews at first, ${end.canvases} canvases after scrolling to the end (first ones released), 520 pages saved`);
+      await ctx.close(); out.push(`520 pages: ${first} previews at first, ${end.canvases} canvases after scrolling to the end (first ones released), last card drawn after ${lastMs} ms, 520 pages saved`);
     }
     { // files it cannot open: a sentence at once, the grid stays hidden, and Save PDF gives the same sentence
       const ctx = await browser.newContext();
@@ -1411,6 +1449,30 @@ PDFDocument.prototype.copyPages = function (...a) {
       }
       out.push(`pages pointing at pages (${rows.join(', ')}): Organize, Split (page 1 and each page) and Merge save exactly the pages shown, no hidden page text, named links resolved`);
     }
+    { // annotations of a left-out page (reply-no-p: the 2026-11-29 case; reply-wrong-p, popup-parent, irt-chain,
+      // irt-through, field-no-p; kept: what must stay): no text of a left-out page's annotation or page in the saved
+      // file (decompressed), every text of a kept one still there. tests/pdf-pages-leftout.mjs runs the same in Node.
+      const LO = await import(path.join(__dirname, 'pdf-pages-leftout.mjs'));
+      const names = Object.keys(LO.CASES), ctx = await browser.newContext();
+      const srcOf = (name) => fs.readFileSync(path.join(FIX, `leftout-${name}.pdf`));
+      const none = (bad, what) => assert.deepEqual(bad, [], what);
+      for (const name of names) {
+        const pg = await open(ctx, `leftout-${name}.pdf`);
+        await pg.click('.pages > li:nth-child(3) [data-act=toggle]');
+        await pg.click('#run'); await pg.waitForSelector('#status.ok');
+        const b64 = await pg.$eval('#output a.dl', async (x) => { const u = new Uint8Array(await (await fetch(x.href)).arrayBuffer()); let s = ''; for (const v of u) s += String.fromCharCode(v); return btoa(s); });
+        none(LO.check(srcOf(name), Buffer.from(b64, 'base64'), name, [1, 2, 4]), `organize leftout-${name} (page 3 left out)`);
+        await copyPagesSeen(pg, 'organize-pdf', `organize leftout-${name}`);
+        await pg.close();
+      }
+      await ctx.close();
+      for (const name of names) {
+        await tool('en', 'split-pdf', [`leftout-${name}.pdf`], (pg) => pg.fill('#ranges', '1'), async (b) => none(LO.check(srcOf(name), b[0].buf, name, [1]), `split leftout-${name} page 1`));
+        await tool('en', 'split-pdf', [`leftout-${name}.pdf`], null, async (b) => { const pdfs = b.filter((y) => y.name.endsWith('.pdf')); assert.equal(pdfs.length, 4, `split each leftout-${name}`); for (const x of pdfs) none(LO.check(srcOf(name), x.buf, name, [+x.name.match(/-p(\d+)\.pdf$/)[1]]), `split each leftout-${name} ${x.name}`); });
+        await tool('en', 'merge-pdf', [`leftout-${name}.pdf`, 'two.pdf'], null, async (b) => none(LO.check(srcOf(name), b[0].buf, name, [1, 2, 3, 4]), `merge leftout-${name}: everything stays`));
+      }
+      out.push(`left-out pages' annotations (${names.join(', ')}): Organize, Split (page 1, each page) and Merge keep the text of kept pages' annotations only`);
+    }
     results.push('organize-pdf: ' + out.join('; '));
   }
 
@@ -1427,6 +1489,19 @@ PDFDocument.prototype.copyPages = function (...a) {
     walk(SRC);
     assert.deepEqual(found, [], 'direct copyPages call outside src/pdf-pages.js (use copyPagesClean): ' + found.join(', '));
     results.push('source: no copyPages call outside src/pdf-pages.js');
+    // `uses` in tools.mjs (what dates a tool page besides its own script) names exactly the declared shared scripts
+    // each tool script imports: a tool that starts or stops importing src/pdf-pages.js must say so there
+    const declared = [...new Set(TOOLS.flatMap((x) => x.uses || []))];
+    assert.deepEqual(declared, ['src/pdf-pages.js'], 'shared scripts declared in tools.mjs uses');
+    for (const x of TOOLS) {
+      const imports = [...fs.readFileSync(path.join(SRC, 'tools', `${x.id}.js`), 'utf8').matchAll(/^\s*import\b[^'"]*['"]([^'"]+)['"]/gm)].map((m) => path.relative(ROOT, path.resolve(SRC, 'tools', m[1])));
+      assert.deepEqual(declared.filter((u) => imports.includes(u)), x.uses || [], `${x.id}: tools.mjs uses = the declared shared scripts it imports`);
+    }
+    results.push(`source: tools.mjs uses matches the imports (${TOOLS.filter((x) => x.uses).map((x) => x.id).join(', ')} use ${declared.join(', ')})`);
+    // the same left-out-annotation cases in Node, with more page choices and structure checks than the tool runs
+    const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'pdf-pages-leftout.mjs')], { encoding: 'utf8', env: { ...process.env, PDF_LIB: path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js') } });
+    assert.equal(r.status, 0, 'tests/pdf-pages-leftout.mjs:\n' + r.stdout + r.stderr);
+    results.push('pdf-pages (node): ' + r.stdout.trim().split('\n').pop());
   }
 
   // A file chosen while the page's scripts are still downloading (slow connection) must not be lost: the UX audit of

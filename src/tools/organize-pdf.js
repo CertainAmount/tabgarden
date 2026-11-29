@@ -363,12 +363,19 @@ async function hasEncrypt(file) {
   return false;
 }
 
-const picker = filePicker({ accept: 'application/pdf', multiple: false, reorder: false, onChange: (files) => { if (files[0] && files[0] !== docFile) open(files[0]); else if (!files[0]) clearGrid(); } });
+// Save waits for the grid of the file being opened: on a slow phone a Save pressed before the previews were ready
+// finished first, then the grid (747 px tall for 3 pages at 360 px wide) was put in above the result,
+// which had already been scrolled into view, and pushed the download link off the screen. Bounded, so a preview engine
+// that never starts cannot hold Save; past the bound every page is kept as it is (the plan below).
+const OPEN_WAIT_MS = 10000;
+let opening = null;
+const picker = filePicker({ accept: 'application/pdf', multiple: false, reorder: false, onChange: (files) => { if (files[0] && files[0] !== docFile) opening = open(files[0]); else if (!files[0]) { opening = null; clearGrid(); } } });
 
 // ---------- save ----------
 document.getElementById('run').addEventListener('click', () => run(async () => {
   const [file] = picker.files;
   if (!file) throw new UserError(T.needFile);
+  if (opening) { let t; await Promise.race([opening, new Promise((r) => { t = setTimeout(r, OPEN_WAIT_MS); })]); clearTimeout(t); }
   const src = await readPdf(PDFDocument, file);
   // the grid is the plan; without it (previews could not be opened) every page is kept as it is
   const plan = docFile === file && pages.length ? pages : [...Array(src.getPageCount()).keys()].map((orig) => ({ orig, rot: 0, removed: false }));

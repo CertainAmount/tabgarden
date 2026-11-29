@@ -176,7 +176,8 @@ const breadcrumbs = (items) => ({ '@type': 'BreadcrumbList', itemListElement: it
 // Thh:mm:ssTZD"; Google: lastmod "should reflect the date and time of the last significant update", build-sitemap).
 // Before 2026-11-28 it was the day only. The visible date is the calendar day written in that value.
 // "What it is made from" (Google, 2023 lastmod post: primary text, structured data or links count; sidebar and
-// footer do not): the page's own Markdown, a tool's script, and only the lines of tools.mjs that hold its own
+// footer do not): the page's own Markdown, a tool's script and the shared scripts its entry lists in `uses`, and only
+// the lines of tools.mjs that hold its own
 // visible text (git log -L follows those lines through history), never the template in build.mjs.
 // A release build refuses dates it cannot vouch for: no git history, a shallow clone, or a source with
 // uncommitted changes (its date would only be the build time). The test suite builds releases from a working tree
@@ -383,10 +384,12 @@ for (const lang of LANGS) {
     const related = [...others.filter((x) => x.group === tool.group), ...others.filter((x) => x.group !== tool.group)].slice(0, Math.max(3, others.filter((x) => x.group === tool.group).length)).map((x) => `<li><a href="/${lang}/${x.id}/">${esc(x.name[lang])}</a> — ${esc(x.short[lang])}</li>`).join('');
     const tg = (tool.guides || []).map((s) => { if (guides.length && !guideBySlug[s]) { console.error(`tools.mjs: ${tool.id} links missing guide ${s}`); process.exit(1); } return guideBySlug[s]; }).filter(Boolean);
     const relatedGuides = tg.length ? `<aside class="related" aria-labelledby="related-guides"><h2 id="related-guides">${esc(t.relatedGuides)}</h2><ul>${tg.map((g) => `<li><a href="/${lang}/guides/${g.slug}/">${esc(g.title)}</a> — ${esc(g.description)}</li>`).join('')}</ul></aside>` : '';
-    // a tool page's date (sitemap lastmod, the visible date and dateModified): its article, its script, its own entry
-    // in tools.mjs (name, lead, title, related guides) and its measured sentence; not the rest of tools.mjs, so a new
-    // tool or a button label elsewhere does not move it
-    const modified = sourceDates([`content/${lang}/${tool.id}.md`, `src/tools/${tool.id}.js`, { file: 'tools.mjs', ranges: [lineRange.tool(tool.id),
+    // a tool page's date (sitemap lastmod, the visible date and dateModified): its article, its script, the shared
+    // scripts its entry declares in `uses` (src/pdf-pages.js for the three PDF page tools: what a saved file keeps),
+    // its own entry in tools.mjs (name, lead, title, related guides) and its measured sentence; not the rest of
+    // tools.mjs, so a new tool or a button label elsewhere does not move it
+    for (const u of tool.uses || []) if (!fs.existsSync(path.join(ROOT, u))) { console.error(`tools.mjs: ${tool.id} uses missing ${u}`); process.exit(1); }
+    const modified = sourceDates([`content/${lang}/${tool.id}.md`, `src/tools/${tool.id}.js`, ...(tool.uses || []), { file: 'tools.mjs', ranges: [lineRange.tool(tool.id),
       lineRange.ui(lang, new RegExp(`^\\s+${tool.measured || 'toolMeasured'}: `)), ...(tool.id === 'pdf-to-images' ? [lineRange.ui(lang, /^\s+toolMeasuredFonts: /)] : [])] }]).modified;
     const body = `
 <h1>${esc(tool.name[lang])}</h1>
