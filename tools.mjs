@@ -88,6 +88,18 @@ export const TOOLS = [
     run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
   },
   {
+    id: 'remove-location', group: 'image', accept: 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,video/quicktime,video/mp4,.mov,.mp4', multiple: true,
+    name: { en: 'Remove Location', ko: '위치 정보 지우기' },
+    short: { en: 'Take the GPS position out of photos and videos without re-saving them.', ko: '사진과 영상을 다시 저장하지 않고 GPS 위치만 지웁니다.' },
+    title: { en: 'Remove GPS Location from Photos and Videos, No Upload' },
+    description: { en: 'Delete the GPS position and place names from JPG, PNG, WebP, HEIC, MOV and MP4 files. Picture and video data stay byte for byte the same. No upload.' },
+    guides: ['phone-photos-sideways-exif-orientation', 'online-file-converters-and-privacy', 'shrink-photos-for-upload-limits'],
+    uses: ['src/location-meta.js'], // which fields count as location and how they are removed
+    limit: { en: 'Removes only the fields listed under What it removes; it can miss other places a location is stored.' }, // one line above the tool (fact check 2026-11-30)
+    jsKeys: ['slSkipped', 'slWorking', 'slFound', 'slFoundOne', 'slNone', 'slNoneButUnread', 'slNoneCount', 'slNoneCountOne', 'slLeft2', 'slLeft2Bin', 'slWarn', 'slWarnMakerNote', 'slWarnAttached', 'slWarnComment', 'slWarnTrack', 'slWarnGpsBox', 'slWarnUnread', 'slWarnPlace', 'slWarnPlaceField', 'slMismatch', 'slCut', 'slUnsupported', 'slLeft', 'slUnknown'], // strings only this page's script reads
+    measured: 'toolMeasuredLocation', // measured on a local copy before it was published (the other tools: live site)
+  },
+  {
     id: 'compress-image', group: 'image', accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true,
     name: { en: 'Compress Image', ko: '이미지 용량 줄이기' },
     short: { en: 'Shrink pictures as JPG or WebP (quality or size in KB) or PNG (same pixels or fewer colours).', ko: '화질 슬라이더로 이미지를 JPG나 WebP로 다시 저장해 용량을 줄입니다.' },
@@ -234,6 +246,23 @@ export const UI = {
     psOffBox: '{n} annotations (links, comments or form boxes) lay wholly outside the visible part of their pages, so they were not shown. Moved with the pages they would have become visible, so they were left out of the new file.',
     psOffBoxOne: '1 annotation (a link, comment or form box) lay wholly outside the visible part of its page, so it was not shown. Moved with the page it would have become visible, so it was left out of the new file.',
     psSigned: 'This file has {n} signature fields. Changing its pages can make an existing signature fail to verify.', psSignedOne: 'This file has a signature field. Changing its pages can make an existing signature fail to verify.',
+    slSkipped: 'Skipped, not a JPG, PNG, WebP, HEIC, MOV or MP4 file by its name or type: {files}. If it is one, rename it to end in .jpg, .png, .webp, .heic, .mov or .mp4.',
+    slWorking: 'Reading {file}…',
+    slFound: '{file}: removed {n} location fields ({list}). Read back from the new copy: 0 of the location fields this tool reads are left.',
+    slFoundOne: '{file}: removed 1 location field ({list}). Read back from the new copy: 0 of the location fields this tool reads are left.',
+    slNone: '{file}: none of the location fields this tool reads were in the file to begin with, so no copy was made; your original is unchanged. Places this tool does not read (see the list on this page) were not checked.',
+    slNoneButUnread: '{file}: this tool found none of the location fields it reads, but the file has parts it could not read (see the note before this sentence), so it cannot say that the file holds no location. No copy was made; your original is unchanged.',
+    slNoneCount: 'No copy for {n} files: they had none of the location fields this tool reads (see the line for each file).', slNoneCountOne: 'No copy for 1 file: it had none of the location fields this tool reads (see its line).',
+    slMismatch: '{file} is a {real} file with a .{ext} name, so it was not changed. Rename it to end in .{realExt}, then add it again.',
+    slCut: '{file} looks cut off (it ends before its own structure says it should), so no copy was made. Try the complete file.',
+    slUnsupported: '{file} has a structure this tool does not handle ({why}), so no copy was made.',
+    slLeft: '{file}: after removing, {n} location fields could still be read back, so no copy was made.',
+    slLeft2: '{file}: after removing, the position {value} from one of its location fields was still found elsewhere in the file (in a caption, a comment or a maker note, for example), so no copy was made. A photo editor that shows every metadata field can remove it; or share a screenshot of the picture instead.',
+    slLeft2Bin: '{file}: after removing, the stored latitude or longitude was still found elsewhere in the file (as the same bytes, in a part this tool does not change), so no copy was made. A photo editor that shows every metadata field can remove it; or share a screenshot of the picture instead.',
+    slWarn: 'Note: {file} has parts this tool does not read ({list}). A location could be stored there.', slWarnMakerNote: 'a camera maker note', slWarnAttached: 'pictures or a video attached after the photo (MPF, motion photo)', slWarnComment: 'a JPG comment', slWarnTrack: 'a data, text or subtitle track in the video', slWarnGpsBox: 'a GPS box of a dashboard camera', slWarnUnread: 'metadata in a place this tool does not read (it found something that looks like XMP, Exif, IPTC or a position)',
+    slWarnPlaceField: 'Note: {file} has fields where a place or an address may be written in words ({fields}). This tool does not change them; check them before you share the file.',
+    slWarnPlace: 'Note: the place name {places} from a removed field of {file} is also written in another field (a caption, keywords or a title, for example), which this tool did not change.',
+    slUnknown: '{file} could not be read as a JPG, PNG, WebP, HEIC, MOV or MP4 file. It may be damaged, or its contents may not match its name. It was not changed.',
     // measured claims (improve/advantages.md; data in improve/data/round2-advantages = live site, round2-build = local
     // copy of this version). Offline, 0-request and page-weight figures: live site after the round 6 deploy
     // (improve/data/round6-live); re-measure everything when ads are added.
@@ -265,6 +294,7 @@ export const UI = {
     errCropNarrow: 'The selection is too small to keep only its inside in {file}: make it reach past the next {gw} × {gh} px grid line, or choose Keep a little more.',
     toolMeasured: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and starting a task made 0 network requests.',
     toolMeasuredOrganize: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and drawing the page previews and saving made 0 network requests. A PDF whose fonts are not stored inside it makes the previews download font data from this site; offline, that text is missing from the previews only, and the tool says so.',
+    toolMeasuredLocation: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and removing the location and saving made 0 network requests.',
     toolMeasuredCrop: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and cropping and saving made 0 network requests.',
     toolMeasuredCompress: 'Runs in this tab. In our automated test with sample files on November 28, 2026 (a copy of this site on a test computer, before ads), it kept working after the network was cut, and compressing made 0 network requests. It is newer than the live-site figures on the home page.',
     toolMeasuredWatermark: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and adding the watermark and saving made 0 network requests.',

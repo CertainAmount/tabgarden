@@ -6,7 +6,7 @@ const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const FIX = path.join(ROOT, 'fixtures');
 const ADS = !!require('fs').existsSync(path.join(ROOT, 'dist', 'ads.txt'));
-const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'compress-image', 'resize-image', 'crop-image'];
+const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'remove-location', 'compress-image', 'resize-image', 'crop-image'];
 const { serve } = require('./serve.cjs'); // Pages-like: _redirects, 404.html, directory index
 // A second ZIP reader that is not fflate (the site writes ZIPs with fflate; reading them back only with fflate
 // would not catch a fault both sides share): Python's zipfile checks every CRC and returns names and SHA-256s.
@@ -28,6 +28,9 @@ const otherUnzip = (buf) => {
 };
 const sha256 = (b) => require('crypto').createHash('sha256').update(b).digest('hex');
 const AXE = require('./paths.cjs').axeJs;
+// Remove Location gives a copy only of files with a location field; its runs use the development test files of its test
+// plan (generated, made-up positions), relative to FIX so the loops that join FIX can name them
+const LOC_DEV = '../../improve/data/round15-strip-location/dev/';
 // File pickers: Playwright turns on picker interception only when the first 'filechooser' listener is added, and it
 // sends that switch without waiting for it (playwright-core 1.46 channelOwner._updateSubscription). With
 // waitForEvent right before the key press, the key can reach Chromium first (read from the code, not observed): the event never
@@ -999,7 +1002,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }); const pg = await ctx.newPage();
       for (const id of TOOL_IDS) {
         await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
-        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'compress-pdf': ['cp-photo.pdf'] , 'crop-image': ['a.jpg'] }[id] || ['a.jpg', 'b.png'];
+        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'compress-pdf': ['cp-photo.pdf'] , 'crop-image': ['a.jpg'], 'remove-location': [LOC_DEV + 'j01-basic.jpg', LOC_DEV + 'm01-hevc-keys-faststart.mov'] }[id] || ['a.jpg', 'b.png'];
         await pg.setInputFiles('#file', f.map((x) => path.join(FIX, x)));
         if (id === 'split-pdf') await pg.check('#each');
         await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
@@ -1040,7 +1043,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       results.push(`organize-pdf Save before the grid is ready (PDF.js held ${held}): Save waits for the grid, link in view after (top ${m.top}, bottom ${m.bottom} of ${m.innerHeight})`);
     }
     { // offline: open the page online, cut the network, then run every tool (each of TOOL_IDS must finish, 0 requests tried)
-      const files = { 'organize-pdf': ['sizes.pdf'], 'watermark-pdf': ['sizes.pdf'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'] };
+      const files = { 'remove-location': [LOC_DEV + 'h01-basic.heic'], 'organize-pdf': ['sizes.pdf'], 'watermark-pdf': ['sizes.pdf'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'] };
       const ok = []; let offlineThumbs = 0;
       for (const id of TOOL_IDS) {
         const ctx = await browser.newContext({ serviceWorkers: 'block' }); const pg = await ctx.newPage();
@@ -1094,7 +1097,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal(hr.h.get('cache-control'), 'public, max-age=31536000, immutable', a.url);
         assert.equal(pr.h.get('cache-control'), 'no-cache', plain);
       }
-      assert.equal(n, 23, 'src files in manifest'); // 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
+      assert.equal(n, 25, 'src files in manifest'); // 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
       for (const [plain, d] of Object.entries(man.dirs)) {
         const r = await get(d.url + (plain.includes('cmaps') ? 'UniJIS-UCS2-H.bcmap' : 'FoxitSerif.pfb'));
         assert.equal(r.status, 200, d.url); assert.equal(r.h.get('cache-control'), 'public, max-age=31536000, immutable', d.url);
@@ -1487,6 +1490,156 @@ PDFDocument.prototype.copyPages = function (...a) {
     }
   }
 
+
+  // ---------- Remove Location (2026-11-30): the development test files of the test plan through the page ----------
+  // (bets/webtools/improve/data/round15-strip-location/dev, generated files with made-up positions; tests/location-meta.mjs
+  // checks the same files in Node in more depth). Here: one batch of all 19, the line per file, the saved copies read
+  // with exiftool, refusals in words, phone width, axe with results shown, keyboard only, the page text.
+  async function locChecks() {
+    const DEV = path.join(ROOT, '../improve/data/round15-strip-location/dev');
+    const { execFileSync } = require('child_process'); const os = require('os');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-loc-e2e-'));
+    const LOCTAG = /^(GPS\w*|City|State|Province-State|Country|Country-Primary\w+|Sub-?location|Location\w*|\w*ISO6709|\w*Coordinates|Latitude|Longitude|\w*LocationShown\w*|\w*LocationCreated\w*)$/i;
+    const locLeft = (f) => Object.keys(JSON.parse(execFileSync('exiftool', ['-a', '-G1', '-s', '-j', f], { encoding: 'utf8' }))[0]).filter((k) => !/^(Composite|File|System|ExifTool):/.test(k) && k.includes(':') && LOCTAG.test(k.split(':')[1]) && !/GPSVersionID$/.test(k));
+    const good = fs.readdirSync(DEV).filter((x) => /^[jphwmv]\d\d/.test(x)).sort();
+    const bad = { 'x01-truncated.jpg': /x01-truncated\.jpg looks cut off/, 'x02-text-named.jpg': /x02-text-named\.jpg could not be read as a JPG, PNG, WebP, HEIC, MOV or MP4 file/, 'x03-empty.png': /x03-empty\.png is empty \(0 bytes\)/,
+      'x04-jpeg-named.heic': /x04-jpeg-named\.heic is a JPG file with a \.heic name, so it was not changed\. Rename it to end in \.jpg/, 'x05-truncated.mov': /x05-truncated\.mov looks cut off/ };
+    const out = [];
+    const open = async (opts = {}) => { const ctx = await browser.newContext({ acceptDownloads: true, ...opts }); const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => errors.push(`remove-location: ${e}`)); pg.on('console', (m) => { if (m.type() === 'error') errors.push(`remove-location: ${m.text()}`); });
+      pg.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', ''].includes(u.hostname) && !/^(blob|data):/.test(r.url())) external.push(r.url()); });
+      await pg.goto(`${base}/en/remove-location/`, { waitUntil: 'networkidle' }); return [ctx, pg]; };
+    const blobOf = (pg, href) => pg.evaluate(async (h) => { const buf = new Uint8Array(await (await fetch(h)).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s); }, href).then((b) => Buffer.from(b, 'base64'));
+    { // the whole batch, plus the 5 broken files: 19 copies, 5 sentences, a ZIP, nothing requested while working
+      const [ctx, pg] = await open();
+      await pg.setInputFiles('#file', [...good, ...Object.keys(bad)].map((x) => path.join(DEV, x)));
+      assert.equal(await pg.$$eval('#filelist li', (l) => l.length), 24, 'remove-location: 24 files listed (HEIC, MOV, MP4 accepted)');
+      const reqs = []; pg.on('request', (r) => reqs.push(r.url()));
+      await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 60000 });
+      const st = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent);
+      assert.ok(/\bok\b/.test(st), 'remove-location batch: ' + st);
+      const shown = await pg.$$eval('#output .notes li', (l) => l.map((e) => e.textContent));
+      for (const [f, re] of Object.entries(bad)) assert.ok(shown.some((t) => re.test(t)) || re.test(st), `remove-location batch: no sentence for ${f}: ${st} ${shown.join(' | ')}`);
+      const rows = await pg.$$eval('#output .dl-row', (l) => l.map((r) => ({ name: (r.querySelector('a.dl') || {}).getAttribute?.('download'), href: (r.querySelector('a.dl') || {}).href, line: (r.querySelector('.sl-result') || {}).textContent || '' })));
+      const zip = rows.find((r) => r.name === 'location-removed.zip'); assert.ok(zip, 'remove-location: ZIP of all copies');
+      const files = rows.filter((r) => r.name && r.name !== 'location-removed.zip');
+      assert.equal(files.length, good.length - 2, 'remove-location: one copy per file with a location, none for j04, m04 and the broken ones');
+      const lines = await pg.$$eval('#output .sl-result', (l) => l.map((e) => e.textContent));
+      assert.ok(shown.some((t) => t === 'No copy for 2 files: they had none of the location fields this tool reads (see the line for each file).') || st.includes('No copy for 2 files'), 'remove-location: note about files without a copy: ' + st);
+      for (const f of good) {
+        if (/^(j04|m04)/.test(f)) { // no location field: no copy, only the line
+          assert.ok(!files.some((x) => x.name.startsWith(f.replace(/\.\w+$/, ''))), f + ': no copy without a location');
+          assert.ok(lines.includes(`${f}: none of the location fields this tool reads were in the file to begin with, so no copy was made; your original is unchanged. Places this tool does not read (see the list on this page) were not checked.`), f + ': line ' + lines.join(' | '));
+          continue;
+        }
+        const r = files.find((x) => x.name === f.replace(/\.(\w+)$/, '-location-removed.$1')); assert.ok(r, 'copy of ' + f);
+        const buf = await blobOf(pg, r.href), dst = path.join(tmp, f); fs.writeFileSync(dst, buf);
+        assert.deepEqual(locLeft(dst), [], `remove-location ${f}: exiftool location tags in the copy`);
+        const orig = fs.readFileSync(path.join(DEV, f));
+        assert.match(r.line, new RegExp(`^${f.replace('.', '\\.')}: removed \\d+ location fields? \\(.+\\)\\. Read back from the new copy: 0 of the location fields this tool reads are left\\.$`)); assert.ok(!buf.equals(orig), f + ': copy changed');
+        if (/\.(heic|mov|mp4|png|webp)$/.test(f)) assert.equal(buf.length, orig.length, f + ': same size');
+      }
+      assert.deepEqual(reqs.filter((u) => /^https?:/.test(u)), [], 'remove-location: requests while working');
+      // axe with the results and notes on screen, light and dark
+      const axeSrc = fs.readFileSync(AXE, 'utf8');
+      for (const scheme of ['light', 'dark']) {
+        await pg.emulateMedia({ colorScheme: scheme }); await pg.evaluate(axeSrc);
+        const v = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
+        assert.deepEqual(v, [], `axe ${scheme} remove-location with results: ${v.join(' | ')}`);
+      }
+      await ctx.close();
+      out.push(`batch of 24: 17 copies named -location-removed with 0 exiftool location tags (HEIC/MOV/MP4/PNG/WebP same size), j04 and m04 no copy and their line, 5 refusals in words, ZIP, 0 requests; axe 0 light/dark with results`);
+    }
+    for (const [f, re] of Object.entries(bad)) { // alone: the run ends in that sentence and offers no file
+      const [ctx, pg] = await open();
+      await pg.setInputFiles('#file', [path.join(DEV, f)]); await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+      const [cls, msg] = await pg.$eval('#status', (e) => [e.className, e.textContent]);
+      assert.ok(/err/.test(cls) && re.test(msg) && !RAW.test(msg), `remove-location ${f}: ${msg}`);
+      assert.equal(await pg.$$eval('#output a.dl', (l) => l.length), 0, f + ': no download');
+      await ctx.close();
+    }
+    out.push('5 broken files alone: error sentence with the file name, no download');
+    { // review cases (tests/location-cases): a part this tool does not read is named before the line; a location in
+      // a top-level box is removed; a hostile file ends in a sentence quickly
+      const CASES = path.join(__dirname, 'location-cases');
+      const [ctx, pg] = await open();
+      await pg.setInputFiles('#file', ['j11-makernote-only.jpg', 'tl-meta.mp4', 'v05-texttrack.mp4'].map((x) => path.join(CASES, x)));
+      await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+      const lines = await pg.$$eval('#output .sl-result', (l) => l.map((e) => [e.className, e.textContent]));
+      assert.ok(lines.some(([c, t]) => /sl-warn/.test(c) && t.startsWith('Note: j11-makernote-only.jpg has parts this tool does not read (a camera maker note') && t.includes('j11-makernote-only.jpg: this tool found none of the location fields it reads, but the file has parts it could not read')), 'maker note warning: ' + JSON.stringify(lines));
+      assert.ok(lines.some(([c, t]) => t.startsWith('Note: v05-texttrack.mp4 has parts this tool does not read (a data, text or subtitle track in the video).')), 'track warning: ' + JSON.stringify(lines));
+      assert.ok(lines.some(([, t]) => t.startsWith('tl-meta.mp4: removed 1 location field')), 'top-level meta: ' + JSON.stringify(lines));
+      await ctx.close();
+      const [c2, p2] = await open(); const t0 = Date.now();
+      await p2.setInputFiles('#file', [path.join(CASES, 'hc-iloc-huge-v2.heic')]); await p2.click('#run'); await p2.waitForSelector('#status.ok, #status.err', { timeout: 10000 });
+      const msg = await p2.$eval('#status', (e) => e.textContent);
+      assert.ok(/^The task did not finish\. hc-iloc-huge-v2\.heic has a structure this tool does not handle \(an item list longer than its box\), so no copy was made\.$/.test(msg) && Date.now() - t0 < 10000, 'hostile HEIC: ' + msg);
+      await c2.close();
+      { // a place name left in another field: a copy with a note; a coordinate left: no copy, a sentence with what to do
+        const [c3, p3] = await open();
+        await p3.setInputFiles('#file', ['f1-iptc-caption-city.jpg', 'f5-bytes-in-icc.jpg'].map((x) => path.join(CASES, x)));
+        await p3.click('#run'); await p3.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+        const l3 = await p3.$$eval('#output .sl-result', (l) => l.map((e) => e.textContent)), st3 = await p3.$eval('#status', (e) => e.textContent);
+        assert.ok(l3.some((t) => t.startsWith('Note: the place name "Seoul" from a removed field of f1-iptc-caption-city.jpg is also written in another field')), 'place note: ' + JSON.stringify(l3));
+        assert.ok(/f5-bytes-in-icc\.jpg: after removing, the stored latitude or longitude was still found elsewhere in the file .*so no copy was made\. A photo editor that shows every metadata field can remove it/.test(st3), 'coordinate left: ' + st3);
+        await c3.close();
+      }
+      out.push('notes for a maker note and a data track before the line, top-level meta box cleaned, hostile HEIC refused in words, place name note, coordinate-left refusal');
+    }
+    { // the file name is shown as text, never as markup
+      const [ctx, pg] = await open();
+      await pg.setInputFiles('#file', [{ name: '<img src=x onerror=alert(1)>.jpg', mimeType: 'image/jpeg', buffer: fs.readFileSync(path.join(DEV, 'j01-basic.jpg')) }]);
+      await pg.click('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+      assert.equal(await pg.$$eval('#output img, #filelist img', (l) => l.length), 0, 'file name became markup');
+      assert.ok((await pg.$eval('#output .sl-result', (e) => e.textContent)).startsWith('<img src=x onerror=alert(1)>.jpg: removed 12 location fields'), 'file name as text');
+      await ctx.close();
+    }
+    { // keyboard only: Tab to the picker, Enter, choose; Tab to Start, Enter; the next Tab reaches the download
+      const [ctx, pg] = await open(); const pk = pickers(pg);
+      let tabs = 0; while (tabs++ < 40 && !(await pg.evaluate(() => document.activeElement && document.activeElement.id === 'file'))) await pg.keyboard.press('Tab');
+      assert.ok(tabs < 40, 'keyboard: picker not reached');
+      const [fc] = await Promise.all([pk.next(), pg.keyboard.press('Enter')]);
+      await fc.setFiles([path.join(DEV, 'h01-basic.heic'), path.join(DEV, 'v01-h264-udta-faststart.mp4')]);
+      tabs = 0; while (tabs++ < 20 && !(await pg.evaluate(() => document.activeElement && document.activeElement.id === 'run'))) await pg.keyboard.press('Tab');
+      assert.ok(tabs < 20, 'keyboard: Start not reached');
+      await pg.keyboard.press('Enter'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+      tabs = 0; while (tabs++ < 10 && !(await pg.evaluate(() => document.activeElement && document.activeElement.matches('#output a.dl')))) await pg.keyboard.press('Tab');
+      assert.ok(tabs < 10, 'keyboard: download not reached');
+      await ctx.close();
+      out.push('keyboard only: choose (Enter), Start (Enter), download link reached by Tab');
+    }
+    { // 360 and 320 px: Start on screen after choosing 3 files, no sideways scroll before and after (long names too); header
+      for (const [w, h] of [[360, 740], [320, 640]]) {
+        const [ctx, pg] = await open({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true });
+        const long = 'a-very-long-file-name-without-spaces-from-a-messaging-app-' + 'x'.repeat(120) + '.mov';
+        const asBuf = (f, type) => ({ name: f, mimeType: type, buffer: fs.readFileSync(path.join(DEV, f)) }); /* Playwright takes paths or buffers, not both */
+        await pg.setInputFiles('#file', [asBuf('j01-basic.jpg', 'image/jpeg'), asBuf('h02-orient6.heic', 'image/heic'), { name: long, mimeType: 'video/quicktime', buffer: fs.readFileSync(path.join(DEV, 'm01-hevc-keys-faststart.mov')) }]);
+        await pg.waitForTimeout(300);
+        const m1 = await pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, run: (() => { const r = document.getElementById('run').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })() }));
+        assert.deepEqual(m1, { hscroll: 0, run: true }, `remove-location ${w} px after choosing: ${JSON.stringify(m1)}`);
+        await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+        const m2 = await pg.evaluate(() => { const hd = document.querySelector('header.top').getBoundingClientRect(), nav = document.querySelector('.tools-nav');
+          return { hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, header: Math.round(hd.height), navScrolls: nav.scrollWidth > nav.clientWidth, navLinks: nav.querySelectorAll('a').length }; });
+        assert.equal(m2.hscroll, 0, `remove-location ${w} px after the run: ${JSON.stringify(m2)}`);
+        assert.ok(m2.header <= 120, `header at ${w} px is ${m2.header} px tall`);
+        out.push(`${w} px: Start on screen after choosing, no sideways scroll (long name too); header ${m2.header} px, ${m2.navLinks} nav links${m2.navScrolls ? ' in a sideways-scrolling row' : ''}`);
+        await ctx.close();
+      }
+    }
+    { // page text: the list of fields read and the limits are there; claims the tests do not back are not
+      const html = await (await fetch(`${base}/en/remove-location/`)).text();
+      const text = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ');
+      assert.ok(html.includes('<p class="tool-limit">Removes only the fields listed under What it removes; it can miss other places a location is stored.</p>'), 'remove-location: one-line limit above the tool');
+      for (const must of ['cannot promise the file holds no location anywhere', 'street sign', 'already sent or uploaded are not changed', 'What it removes', 'Exif GPS', 'LocationShown', 'IPTC', '©xyz', 'loci', 'com.apple.quicktime.location.ISO6709', 'What it does not read', 'maker note', 'files we generated', 'not with files straight from a phone or camera', 'does not decode or re-save'])
+        assert.ok(text.includes(must), `remove-location page: missing "${must}"`);
+      const banned = /\b(only tool|the only|unique|unlimited|no (file )?size limit|without (any )?limit|100 ?%|completely anonymous|fully anonymous|safe to share|iPhone|Galaxy|other tools (can't|cannot|do not)|patent)/i;
+      assert.ok(!banned.test(text), 'remove-location page: claim not backed by the tests: ' + (text.match(banned) || [])[0]);
+      for (const id of ['compress-image', 'resize-image']) assert.ok((await (await fetch(`${base}/en/${id}/`)).text()).includes('href="/en/remove-location/"'), id + ' links Remove Location');
+      out.push('page: field list and limits present, no banned claims; Compress Image and Resize Image link to it');
+    }
+    fs.rmSync(tmp, { recursive: true, force: true });
+    results.push('remove-location: ' + out.join('; '));
+  }
   // ---------- Compress PDF (2026-11-28, v2): the e2e set and its expected ranges ----------
   // improve/2026-11-28-compress-pdf-prereg-v2.md: resolution as declared (pdfimages ppi), page views at 96 dpi
   // (Poppler, grey, SSIM with the same definition as the tool's own check: src/compress-core.js), text per page.
@@ -2467,7 +2620,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     const PNG_NOT_DATED = ['src/png/rust/deflate.rs'];
     const rustFiles = fs.readdirSync(path.join(SRC, 'png/rust')).filter((f) => f.endsWith('.rs')).map((f) => `src/png/rust/${f}`).sort();
     assert.deepEqual(rustFiles, [...PNG_EXTRA.filter((u) => u.endsWith('.rs')), ...PNG_NOT_DATED].sort(), 'src/png/rust files = the dated ones in tools.mjs uses + PNG_NOT_DATED');
-    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/crop-engine.js'], 'shared scripts declared in tools.mjs uses');
+    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/location-meta.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/crop-engine.js'], 'shared scripts declared in tools.mjs uses');
     const importsOf = (code) => {
       const q = `(?:'([^'\\n]+)'|"([^"\\n]+)"|\`([^\`$\\n]+)\`)`;
       const paths = [
@@ -2503,13 +2656,17 @@ PDFDocument.prototype.copyPages = function (...a) {
     const rs = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'page-size.mjs')], { encoding: 'utf8', env: { ...process.env, PDF_LIB: path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js') } });
     assert.equal(rs.status, 0, 'tests/page-size.mjs:\n' + rs.stdout + rs.stderr);
     results.push(rs.stdout.trim().split('\n').pop());
+    // the Remove Location engine in Node on the development test files, read back with exiftool, Pillow, djpeg, sips, ffmpeg
+    const rl = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'location-meta.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26 });
+    assert.equal(rl.status, 0, 'tests/location-meta.mjs:\n' + rl.stdout + rl.stderr);
+    results.push(rl.stdout.trim().split('\n').pop());
   }
 
   // A file chosen while the page's scripts are still downloading (slow connection) must not be lost: the UX audit of
   // 2026-11-28 found the choice dropped and Start never available on all 7 tools of that day (scripts held 4 s). Here every
   // script is held until the file has been set, then the tool must list the file, offer Start and finish a run.
   async function earlyPickChecks() {
-    const EARLY = { 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'] };
+    const EARLY = { 'remove-location': ['a.jpg'], 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'] };
     assert.deepEqual(Object.keys(EARLY).sort(), [...TOOL_IDS].sort(), 'early pick: every tool');
     const out = [];
     for (const [id, files] of Object.entries(EARLY)) {
@@ -2555,7 +2712,8 @@ PDFDocument.prototype.copyPages = function (...a) {
       for (let t = Date.now(); Date.now() - t < 10000 && !(await arrived()); await pg.waitForTimeout(100));
       assert.ok(await arrived(), id + ': tool script never arrived');
       await pg.waitForTimeout(500);
-      assert.ok(id === 'merge-pdf' || await pg.$eval('#options', (e) => e.children.length > 0), id + ': options not drawn yet (the test would prove nothing)');
+      // Merge PDF and Remove Location draw no options (no space is kept for them), so there is nothing to wait for
+      assert.ok(/^(merge-pdf|remove-location)$/.test(id) || await pg.$eval('#options', (e) => e.children.length > 0), id + ': options not drawn yet (the test would prove nothing)');
       const cls = await pg.evaluate(() => window.__ls);
       assert.ok(cls <= 0.01, `${id} at ${w} px: layout shift ${cls.toFixed(4)} while the options were drawn (want <= 0.01)`);
       out.push(cls);
@@ -2672,7 +2830,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       results.push('wrong files only: "Files selected: 0" and the reason on their own lines, same frame on PDF and image tools (' + got.join(', ') + ')');
     }
     { // what the pages say a tool takes matches what it accepts: every format of an image tool's accept list is named
-      const FORMAT_LABEL = { 'image/jpeg': 'JPG', 'image/png': 'PNG', 'image/webp': 'WebP', 'image/gif': 'GIF', 'image/bmp': 'BMP', 'image/avif': 'AVIF' };
+      const FORMAT_LABEL = { 'image/jpeg': 'JPG', 'image/png': 'PNG', 'image/webp': 'WebP', 'image/gif': 'GIF', 'image/bmp': 'BMP', 'image/avif': 'AVIF', 'image/heic': 'HEIC', 'image/heif': 'HEIC', '.heic': 'HEIC', '.heif': 'HEIC', 'video/quicktime': 'MOV', '.mov': 'MOV', 'video/mp4': 'MP4', '.mp4': 'MP4' }; // the last ones: Remove Location
       for (const t of TOOLS.filter((x) => x.accept.startsWith('image/'))) {
         for (const s of [t.description.en]) for (const m of t.accept.split(',')) assert.ok(new RegExp(`\\b${FORMAT_LABEL[m]}\\b`).test(s), `${t.id}: "${s}" does not name ${FORMAT_LABEL[m]}`);
       }
@@ -2685,7 +2843,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const { UI: U } = await import(path.join(ROOT, 'tools.mjs'));
       const o = TOOLS.find((x) => x.id === 'organize-pdf');
       assert.ok(/\bresize\b/.test(o.short.en) && o.short.en.includes(U.en.a4) && o.short.en.includes(U.en.letter), 'Organize PDF Pages: its lead names resizing to A4 and US Letter: ' + o.short.en);
-      results.push('format lists: image tools name every accepted format (JPG, PNG, WebP, GIF, BMP, AVIF); Compress Image lead: JPG or WebP, KB, both PNG formats; Organize lead: resize to A4, US Letter');
+      results.push('format lists: image tools name every accepted format (JPG, PNG, WebP, GIF, BMP, AVIF; HEIC, MOV, MP4 on Remove Location); Compress Image lead: JPG or WebP, KB, both PNG formats; Organize lead: resize to A4, US Letter');
     }
     { // files of other types are named at pick time instead of vanishing
       const ctx = await browser.newContext(); const pg = await ctx.newPage();
@@ -2711,6 +2869,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     await wmChecks();
     await require('./png-e2e.cjs').pngChecks({ browser, base, results, external, errors }); // Compress Image PNG formats
     await cropChecks();
+    await locChecks();
     await siteChecks();
     await a11yChecks();
     assert.deepEqual(external, [], 'external requests: ' + external.join(', '));

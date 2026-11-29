@@ -44,7 +44,7 @@ const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 const HASH_LEN = 10;
 const pkgVer = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', name, 'package.json'), 'utf8')).version;
 const ASSET_FILES = [ // [file in this folder, published plain path, how the manifest names the source]
-  ['src/common.js', '/assets/common.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/pdf-stamp.js', '/assets/pdf-stamp.js'], ['src/compress-core.js', '/assets/compress-core.js'], ['src/style.css', '/assets/style.css'],
+  ['src/common.js', '/assets/common.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/pdf-stamp.js', '/assets/pdf-stamp.js'], ['src/compress-core.js', '/assets/compress-core.js'], ['src/location-meta.js', '/assets/location-meta.js'], ['src/style.css', '/assets/style.css'],
   ...fs.readdirSync(path.join(ROOT, 'src/tools')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/tools/${f}`, `/assets/tools/${f}`]),
   // Crop & Rotate Image: the engine (also imported by the page), its worker, and the WebAssembly build of IJG
   // libjpeg's lossless transform, built by src/jpegtran/build.sh and committed (src/jpegtran/README.md)
@@ -430,7 +430,7 @@ for (const lang of LANGS) {
 <h1>${esc(tool.name[lang])}</h1>
 ${madeLine(lang, modified)}
 <p class="lead">${esc(tool.short[lang])}</p>
-<section class="tool" aria-label="${esc(tool.name[lang])}">
+${tool.limit?.[lang] ? `<p class="tool-limit">${esc(tool.limit[lang])}</p>\n` : ''}<section class="tool" aria-label="${esc(tool.name[lang])}">
   <p class="privacy-note">🔒 ${esc(t.privacy)}</p>
   <div id="drop" class="drop"><label class="btn picker primary">${esc(tool.multiple ? t.choose : t.chooseOne)}<input id="file" class="vh" type="file" accept="${tool.accept}" ${tool.multiple ? 'multiple' : ''}></label> <span>${esc(tool.multiple ? t.drop : t.dropOne)}</span></div>
   <ul id="filelist" class="filelist"></ul>

@@ -122,7 +122,7 @@ export function baseName(name) {
 }
 
 // ---------- file types ----------
-const EXT_TYPE = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', avif: 'image/avif' };
+const EXT_TYPE = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', avif: 'image/avif', heic: 'image/heic', heif: 'image/heif', hif: 'image/heif', mov: 'video/quicktime', qt: 'video/quicktime', mp4: 'video/mp4', m4v: 'video/mp4' }; // the last seven: Remove Location only (other tools do not accept them)
 // MIME type from the browser, or from the file name when the browser gives none
 export function mimeOf(f) {
   // Some systems report unusual types for ordinary files (application/x-pdf, application/octet-stream),
@@ -299,7 +299,8 @@ function setReady(v) {
   if (hint) hint.hidden = ready;
   if (pick) pick.classList.toggle('primary', !ready);
 }
-export function filePicker({ accept, multiple, reorder, onChange }) {
+// skipped: the sentence for files of other types (default: the PDF or the image one)
+export function filePicker({ accept, multiple, reorder, onChange, skipped: skippedText }) {
   setReady(false);
   const input = document.getElementById('file');
   const zone = document.getElementById('drop');
@@ -336,7 +337,7 @@ export function filePicker({ accept, multiple, reorder, onChange }) {
     pickNote = '';
     if (skipped.length) {
       const names = skipped.slice(0, 5).join(', ') + (skipped.length > 5 ? ` (+${skipped.length - 5})` : '');
-      const why = fmt(accepts.includes('application/pdf') ? T.skippedPdf : T.skippedImage, { files: names });
+      const why = fmt(skippedText || (accepts.includes('application/pdf') ? T.skippedPdf : T.skippedImage), { files: names });
       msg += '\n' + why; // on its own line (the status keeps line breaks)
       if (!files.length) pickNote = why;
     }

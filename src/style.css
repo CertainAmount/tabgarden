@@ -53,7 +53,7 @@ h1 { font-size: 28px; margin: 16px 0 4px; }
 .status.ok { color: var(--ok); } .status.err { color: var(--err); } .status.ok.notes { color: var(--fg); }
 .notes { font-size: 14px; margin: 8px 0; padding-left: 20px; } .tech { font-size: 13px; color: var(--muted); margin: 8px 0; } .tech code { word-break: break-all; }
 summary { padding-block: 12px; cursor: pointer; }
-.output .dl-row { padding: 4px 0; }
+.output .dl-row { padding: 4px 0; } .output .sl-result { margin: 4px 0 8px; overflow-wrap: anywhere; } /* Remove Location: one line per file, long names wrap */
 .output .dl { width: 100%; justify-content: flex-start; text-align: left; overflow-wrap: anywhere; }
 .article { margin-top: 28px; }
 .article a, .lead a, main p a, main li a { overflow-wrap: anywhere; }
@@ -72,7 +72,7 @@ summary { padding-block: 12px; cursor: pointer; }
 footer { max-width: 860px; margin: 40px auto 24px; padding: 16px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
 /* footer and breadcrumb links: 44 px tall touch targets (they were 20 px), still on one line where they fit */
 footer > a, .crumbs a { display: inline-flex; align-items: center; min-height: 44px; }
-code { background: var(--soft); padding: 1px 4px; border-radius: 4px; }
+code { background: var(--soft); padding: 1px 4px; border-radius: 4px; overflow-wrap: anywhere; } /* long names such as com.apple.quicktime.location.ISO6709 wrap on a phone */
 .crumbs { font-size: 14px; margin: 16px 0 0; }
 .vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .picker { position: relative; }
