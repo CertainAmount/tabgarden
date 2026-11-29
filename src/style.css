@@ -44,6 +44,7 @@ h1 { font-size: 28px; margin: 16px 0 4px; }
 .options label { display: inline-flex; align-items: center; gap: 6px; min-height: 48px; }
 .options label[hidden] { display: none; }
 .options select, .options input[type=number], .options input[type=text] { min-height: 48px; padding: 0 8px; font: inherit; }
+.options label.wide { flex: 1 1 100%; flex-wrap: wrap; max-width: 100%; } .options label.wide select { width: 100%; max-width: min(100%, 26em); } /* Compress PDF: the select takes the whole line (long option names wrap this label, not the page), so a wider fallback font still fits; other tools' option rows are untouched */
 .options input[type=checkbox] { width: 22px; height: 22px; margin: 0; }
 .options input[type=range] { height: 44px; margin: 0; }
 .options label:has(input:disabled) { opacity: .55; } /* Quality while a target size is set */

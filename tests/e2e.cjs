@@ -6,14 +6,26 @@ const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const FIX = path.join(ROOT, 'fixtures');
 const ADS = !!require('fs').existsSync(path.join(ROOT, 'dist', 'ads.txt'));
-const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'watermark-pdf', 'compress-image', 'resize-image'];
+const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'compress-image', 'resize-image'];
 const { serve } = require('./serve.cjs'); // Pages-like: _redirects, 404.html, directory index
 // A second ZIP reader that is not fflate (the site writes ZIPs with fflate; reading them back only with fflate
 // would not catch a fault both sides share): Python's zipfile checks every CRC and returns names and SHA-256s.
-const otherUnzip = (buf) => JSON.parse(require('child_process').execFileSync('python3', ['-I', '-c',
-  'import sys,zipfile,io,json,hashlib\nz=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read()))\n' +
-  'print(json.dumps({"bad":z.testzip(),"names":z.namelist(),"sha":{n:hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist()}}))'],
-  { input: buf, maxBuffer: 1 << 20 }).toString());
+// At most 60 s: under load a python3 child once sat at 0% CPU for 32 minutes and held the whole run
+// (bets/webtools/improve/data/2026-11-30-compress-v3-fix/e2e-merged-4.log); past the limit it is ended and the run fails saying so.
+const UNZIP_MS = 60000;
+const otherUnzip = (buf) => {
+  let out;
+  try {
+    out = require('child_process').execFileSync('python3', ['-I', '-c',
+      'import sys,zipfile,io,json,hashlib\nz=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read()))\n' +
+      'print(json.dumps({"bad":z.testzip(),"names":z.namelist(),"sha":{n:hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist()}}))'],
+      { input: buf, maxBuffer: 1 << 20, timeout: UNZIP_MS, killSignal: 'SIGKILL' });
+  } catch (e) {
+    if (e.code === 'ETIMEDOUT' || e.signal === 'SIGKILL') throw new Error(`otherUnzip: python3 zipfile check gave no answer within ${UNZIP_MS / 1000} s (ZIP of ${buf.length} bytes); the test harness stopped, not the site`);
+    throw e;
+  }
+  return JSON.parse(out.toString());
+};
 const sha256 = (b) => require('crypto').createHash('sha256').update(b).digest('hex');
 const AXE = require('./paths.cjs').axeJs;
 // File pickers: Playwright turns on picker interception only when the first 'filechooser' listener is added, and it
@@ -173,6 +185,105 @@ async function fixtures(browser) {
     const d = await PDFDocument.create(); d.addPage([100, 100]);
     for (let k = 0; k < 2; k++) { const pg = d.addPage([800, 1000]); for (let i = 0; i < 2500; i++) pg.drawRectangle({ x: (i * 37) % 790, y: (i * 53) % 990, width: 9, height: 9, color: rgb(((i * 7) % 255) / 255, ((i * 13) % 255) / 255, ((i * 29) % 255) / 255) }); }
     fs.writeFileSync(path.join(FIX, 'uneven.pdf'), Buffer.from(await d.save()));
+  }
+  { // Compress PDF (pre-registered set, improve/2026-11-28-compress-pdf-prereg.md §3-2): a drawn "photo" (gradients,
+    // shapes, fine noise) as JPEG and as PNG, text only, an already small JPEG, a page left behind by an earlier edit,
+    // a CMYK picture stored without compression
+    const L = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
+    const { StandardFonts, PDFName, pushGraphicsState, popGraphicsState, concatTransformationMatrix, drawObject } = L;
+    const pg = await browser.newPage();
+    const photo = (w, h, type, q) => pg.evaluate(async ([w, h, type, q]) => {
+      let s = 42; const r = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; };
+      const c = new OffscreenCanvas(w, h), x = c.getContext('2d');
+      const g = x.createLinearGradient(0, 0, w, h); g.addColorStop(0, '#2a5d8f'); g.addColorStop(0.5, '#e8c27a'); g.addColorStop(1, '#3d6b35'); x.fillStyle = g; x.fillRect(0, 0, w, h);
+      for (let i = 0; i < 60; i++) { const rg = x.createRadialGradient(r() * w, r() * h, 0, r() * w, r() * h, 40 + r() * w / 5); rg.addColorStop(0, `hsla(${r() * 360},60%,60%,0.7)`); rg.addColorStop(1, 'hsla(0,0%,50%,0)'); x.fillStyle = rg; x.fillRect(0, 0, w, h); }
+      const img = x.getImageData(0, 0, w, h), d = img.data; for (let i = 0; i < d.length; i += 4) { const n = (r() - 0.5) * 6; d[i] += n; d[i + 1] += n; d[i + 2] += n; } x.putImageData(img, 0, 0);
+      const u = new Uint8Array(await (await c.convertToBlob({ type, quality: q })).arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 0x8000) t += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(t);
+    }, [w, h, type, q]).then((b) => new Uint8Array(Buffer.from(b, 'base64'))); // own ArrayBuffer: pdf-lib's JPEG reader ignores byteOffset (a small pooled Buffer gave "SOI not found")
+    const doc = async (fill) => { const d = await PDFDocument.create(); await fill(d); return Buffer.from(await d.save()); };
+    const big = await photo(2400, 1800, 'image/jpeg', 0.95);
+    fs.writeFileSync(path.join(FIX, 'cp-photo.pdf'), await doc(async (d) => { for (let i = 0; i < 2; i++) { const im = await d.embedJpg(big); d.addPage([612, 792]).drawImage(im, { x: 36, y: 216, width: 540, height: 405 }); } }));
+    fs.writeFileSync(path.join(FIX, 'cp-png.pdf'), await doc(async (d) => { const im = await d.embedPng(await photo(2400, 1800, 'image/png')); d.addPage([612, 792]).drawImage(im, { x: 36, y: 216, width: 540, height: 405 }); }));
+    fs.writeFileSync(path.join(FIX, 'cp-small.pdf'), await doc(async (d) => { const im = await d.embedJpg(await photo(600, 450, 'image/jpeg', 0.4)); d.addPage([612, 792]).drawImage(im, { x: 36, y: 216, width: 540, height: 405 }); }));
+    fs.writeFileSync(path.join(FIX, 'cp-text.pdf'), await doc(async (d) => { const f = await d.embedFont(StandardFonts.Helvetica); for (let k = 0; k < 5; k++) { const p = d.addPage([612, 792]); for (let y = 740; y > 60; y -= 16) p.drawText(`Page ${k + 1}, line ${y}: plain text that is already stored compactly in the file.`, { x: 60, y, size: 10, font: f }); } }));
+    fs.writeFileSync(path.join(FIX, 'cp-orphan.pdf'), await doc(async (d) => { const f = await d.embedFont(StandardFonts.Helvetica); for (let k = 1; k <= 3; k++) d.addPage([300, 300]).drawText('Secret page ' + k, { x: 20, y: 150, size: 18, font: f }); d.removePage(1); }));
+    fs.writeFileSync(path.join(FIX, 'cp-cmyk.pdf'), await doc(async (d) => {
+      const w = 200, h = 150, px = new Uint8Array(w * h * 4); for (let i = 0; i < w * h; i++) { px[i * 4] = (i % w) & 255; px[i * 4 + 1] = (i / w) & 255; px[i * 4 + 2] = 80; px[i * 4 + 3] = 20; }
+      const ref = d.context.register(d.context.stream(px, { Type: 'XObject', Subtype: 'Image', Width: w, Height: h, ColorSpace: 'DeviceCMYK', BitsPerComponent: 8 }));
+      const p = d.addPage([612, 792]); p.node.setXObject(PDFName.of('Im1'), ref);
+      p.pushOperators(pushGraphicsState(), concatTransformationMatrix(400, 0, 0, 300, 100, 300), drawObject('Im1'), popGraphicsState()); }));
+    fs.writeFileSync(path.join(FIX, 'cp-zero.pdf'), Buffer.alloc(0));
+    fs.writeFileSync(path.join(FIX, 'cp-signed.pdf'), await doc(async (d) => { // a signature field with a value (not a real signature)
+      const im = await d.embedJpg(big); d.addPage([612, 792]).drawImage(im, { x: 36, y: 216, width: 540, height: 405 });
+      const sig = d.context.register(d.context.obj({ FT: 'Sig', T: L.PDFString.of('Signature1'), V: d.context.obj({ Type: 'Sig', Filter: 'Adobe.PPKLite' }) }));
+      d.catalog.set(PDFName.of('AcroForm'), d.context.obj({ Fields: [sig], SigFlags: 3 })); }));
+    // v2 (improve/2026-11-28-compress-pdf-prereg-v2.md): a picture drawn through a form XObject inside nested
+    // q / cm, after a string and an inline image whose bytes look like drawing operators: drawn 4 x 3 in,
+    // so 2400 px = 600 ppi. And a grey "scan" page (1200 x 1500 px drawn 4 x 5 in = 300 ppi, text strokes and grain).
+    fs.writeFileSync(path.join(FIX, 'cp-drawn.pdf'), await doc(async (d) => {
+      const im = await d.embedJpg(big), f = await d.embedFont(StandardFonts.Helvetica);
+      const form = d.context.register(d.context.flateStream('q 1 0 0 1 0 0 cm 144 0 0 108 10 20 cm /Im1 Do Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 612, 792], Resources: { XObject: { Im1: im.ref } } }));
+      const p = d.addPage([612, 792]); p.node.setXObject(PDFName.of('Fm1'), form);
+      p.drawText('Label', { x: 40, y: 740, size: 12, font: f }); // the page's own content stream, then ours after it
+      // read wrongly, the string or the inline image data would scale the drawing 9 times (to 36 in: 67 ppi, no downscale)
+      const raw = Buffer.from('/Span << /ActualText (a \\) 9 0 0 9 0 0 cm /Fm1 Do \\( b) >> BDC EMC\nBI /W 15 /H 1 /CS /G /BPC 8 ID 9 0 0 9 0 0 cm  EI\nq 2 0 0 2 0 0 cm /Fm1 Do Q\n', 'latin1');
+      const cs = d.context.register(d.context.flateStream(raw));
+      const c0 = p.node.get(PDFName.of('Contents')); p.node.set(PDFName.of('Contents'), d.context.obj([...(c0 instanceof L.PDFArray ? c0.asArray() : [c0]), cs]));
+    }));
+    const scan = await pg.evaluate(async () => {
+      let s = 7; const r = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; };
+      const c = new OffscreenCanvas(1200, 1500), x = c.getContext('2d'); x.fillStyle = '#efefea'; x.fillRect(0, 0, 1200, 1500); x.fillStyle = '#1b1b1b';
+      for (let y = 120; y < 1400; y += 46) { x.font = '30px serif'; x.fillText('Invoice 4471 total amount due payment received thank you'.slice(0, 20 + (y % 37)), 90, y); }
+      const img = x.getImageData(0, 0, 1200, 1500), dd = img.data; for (let i = 0; i < dd.length; i += 4) { const n = (r() - 0.5) * 10; dd[i] += n; dd[i + 1] = dd[i]; dd[i + 2] = dd[i]; } x.putImageData(img, 0, 0);
+      const u = new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: 0.92 })).arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 0x8000) t += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(t);
+    }).then((b) => new Uint8Array(Buffer.from(b, 'base64')));
+    // two different pictures (2400 and 1600 px wide), for the fault cases: a fault is injected for the 2400 px one only
+    const mid = await photo(1600, 1200, 'image/jpeg', 0.95);
+    fs.writeFileSync(path.join(FIX, 'cp-two.pdf'), await doc(async (d) => { for (const b of [big, mid]) { const im = await d.embedJpg(b); d.addPage([612, 792]).drawImage(im, { x: 36, y: 216, width: 540, height: 405 }); } }));
+    // forms F0..F7 each drawing the next one 10 times, F8 drawing the picture: 10^8 drawings if followed to the end
+    fs.writeFileSync(path.join(FIX, 'cp-bomb.pdf'), await doc(async (d) => {
+      const im = await d.embedJpg(big); let inner = im.ref, name = 'Im1';
+      for (let k = 8; k >= 0; k--) {
+        const body = k === 8 ? `q 540 0 0 405 36 216 cm /${name} Do Q` : Array.from({ length: 10 }, () => `/${name} Do`).join(' ');
+        inner = d.context.register(d.context.flateStream(body, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 612, 792], Resources: { XObject: { [name]: inner } } }));
+        name = 'F' + k;
+      }
+      const p = d.addPage([612, 792]); p.node.setXObject(PDFName.of('F0'), inner);
+      p.node.set(PDFName.of('Contents'), d.context.register(d.context.flateStream('/F0 Do')));
+    }));
+    fs.writeFileSync(path.join(FIX, 'cp-scan.pdf'), await doc(async (d) => { const im = await d.embedJpg(scan); d.addPage([288, 360]).drawImage(im, { x: 0, y: 0, width: 288, height: 360 }); }));
+    // a page at the largest PDF size (14400 pt = 200 in): a small picture stretched over all of it (368 million screen
+    // pixels at 96 dpi: too large to check, left as it was) and a photo drawn at a usual size on the same page (checked)
+    const small = await photo(300, 300, 'image/jpeg', 0.5);
+    fs.writeFileSync(path.join(FIX, 'cp-giant.pdf'), await doc(async (d) => { const p = d.addPage([14400, 14400]); p.drawImage(await d.embedJpg(small), { x: 0, y: 0, width: 14400, height: 14400 }); p.drawImage(await d.embedJpg(big), { x: 36, y: 216, width: 540, height: 405 }); }));
+    // v3 page check: pictures stored as uncompressed-then-Flate pixels (so the test can read them without a JPEG
+    // decoder) drawn on turned pages, mirrored, turned a quarter, much larger than their pixels, larger in one
+    // direction only, on a page whose media box does not start at 0, with numbers that have many decimals; and one
+    // picture drawn at 30 degrees (not modelled: left as it is)
+    fs.writeFileSync(path.join(FIX, 'cp-turned.pdf'), await doc(async (d) => {
+      let sd = 99; const r = () => { sd = (sd * 1103515245 + 12345) & 0x7fffffff; return sd / 0x7fffffff; };
+      const pic = (w, h, grey) => {
+        const n = grey ? 1 : 3, px = new Uint8Array(w * h * n);
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < n; c++) {
+          const v = 128 + 90 * Math.sin((x * (c + 1)) / 7 + y / 11) * Math.cos(y / (5 + c)) + (((x >> 4) + (y >> 4)) & 1 ? 20 : -20) + (r() - 0.5) * 8;
+          px[(y * w + x) * n + c] = Math.max(0, Math.min(255, Math.round(v)));
+        }
+        return d.context.register(d.context.flateStream(px, { Type: 'XObject', Subtype: 'Image', Width: w, Height: h, ColorSpace: grey ? 'DeviceGray' : 'DeviceRGB', BitsPerComponent: 8 }));
+      };
+      const A = pic(900, 600), B = pic(700, 500, true), S = pic(20, 15), Tt = pic(400, 10), E = pic(300, 200);
+      const page = (box, rotate, ops, xo) => {
+        const p = d.addPage([box[2] - box[0], box[3] - box[1]]);
+        p.node.set(PDFName.of('MediaBox'), d.context.obj(box)); if (rotate) p.node.set(PDFName.of('Rotate'), d.context.obj(rotate));
+        for (const [k, v] of Object.entries(xo)) p.node.setXObject(PDFName.of(k), v);
+        p.node.set(PDFName.of('Contents'), d.context.register(d.context.flateStream(ops)));
+      };
+      page([0, 0, 600.2, 400.3], 90, 'q 300.45 0 0 200.123456789 37.77 81.1 cm /A Do Q', { A });
+      page([0, 0, 612, 792], 0, 'q -250.5 0 0 180.25 300.3 500.7 cm /A Do Q q 200 0 0 -150 50 300 cm /B Do Q', { A, B });
+      page([0, 0, 595.28, 841.89], 270, 'q 1 0 0 1 0.3333333 0.6666667 cm 0 210.5 -300.25 0 400.4 100.2 cm /A Do Q', { A });
+      page([50, 60, 662, 852], 180, 'q 200 0 0 150 100 200 cm /S Do Q q 100 0 0 300 400 400 cm /T Do Q', { S, T: Tt });
+      page([0, 0, 612, 792], 0, 'q 173.2 100 -100 173.2 250 200 cm /E Do Q', { E });
+    }));
+    await pg.close();
   }
 }
 
@@ -451,9 +562,10 @@ PDFDocument.prototype.copyPages = function (...a) {
       const find = (re, from = 0) => headT.findIndex((l, i) => i >= from && re.test(l));
       const enAt = headT.indexOf('  en: {');
       const R = {
-        tool: (id) => { const i = find(new RegExp(`id: '${id}'`)); return [i + 1, find(/^  \},$/, i) ]; },
-        key: (id, k) => { const i = find(new RegExp(`id: '${id}'`)); const n = find(new RegExp(`^\\s+${k}: `), i); return [n + 1, n + 1]; },
-        ui: (re) => { const n = find(re, enAt); return n < 0 ? null : [n + 1, n + 1]; },
+        // 'missing': the lines are not in HEAD yet (a tool or text added and not committed), so the page counts as uncommitted
+        tool: (id) => { const i = find(new RegExp(`id: '${id}'`)); return i < 0 ? 'missing' : [i + 1, find(/^  \},$/, i) ]; },
+        key: (id, k) => { const i = find(new RegExp(`id: '${id}'`)); if (i < 0) return 'missing'; const n = find(new RegExp(`^\\s+${k}: `), i); return [n + 1, n + 1]; },
+        ui: (re) => { const n = find(re, enAt); return n < 0 ? 'missing' : [n + 1, n + 1]; },
         inner: (re, end) => { const i = find(re); return [i + 2, find(end, i)]; },
       };
       const MEAS = R.inner(/^export const MEASURED = \{$/, /^\};$/);
@@ -461,9 +573,10 @@ PDFDocument.prototype.copyPages = function (...a) {
         let t = [], dirtyAny = false;
         for (const f of files) { t.push(...gitT('log', '-1', '--format=%cI', '--', f)); if (dirty(f)) dirtyAny = true; if (/\{\{M:/.test(fs.readFileSync(path.join(ROOT, f), 'utf8'))) ranges = [...ranges, MEAS]; }
         for (const d of sets) t.push(...gitT('log', '-1', '--format=%cI', '--diff-filter=ADR', '--', d));
-        for (const [a, b] of ranges.filter(Boolean)) { if (!workT.includes(headT.slice(a - 1, b).join('\n'))) dirtyAny = true; t.push(...gitT('log', '-1', '--format=%cI', '-s', '-L', `${a},${b}:tools.mjs`)); }
+        if (ranges.includes('missing')) dirtyAny = true;
+        for (const [a, b] of ranges.filter((r) => r && r !== 'missing')) { if (!workT.includes(headT.slice(a - 1, b).join('\n'))) dirtyAny = true; t.push(...gitT('log', '-1', '--format=%cI', '-s', '-L', `${a},${b}:tools.mjs`)); }
         for (const [f, a, b] of fileRanges) { if (dirty(f)) dirtyAny = true; t.push(...gitT('log', '-1', '--format=%cI', '-s', '-L', `${a},${b}:${f}`)); }
-        return { max: t.reduce((x, y) => (Date.parse(y) > Date.parse(x) ? y : x)), dirty: dirtyAny };
+        return { max: t.length ? t.reduce((x, y) => (Date.parse(y) > Date.parse(x) ? y : x)) : null, dirty: dirtyAny || !t.length }; /* no commit at all: a new, uncommitted page */
       };
       const gfiles = guideSlugs.map((g) => `content/en/guides/${g}.md`);
       const sourcesOf = (p) => {
@@ -566,10 +679,10 @@ PDFDocument.prototype.copyPages = function (...a) {
     assert.ok(/<section class="measured"[^>]*>[\s\S]*the 7 tools that were on the site then still finished[\s\S]*href="\/en\/how-we-measure\/"/.test(home), 'home measured block');
     for (const id of TOOL_IDS) assert.ok(/<p class="measured">[^<]*0 network requests[^<]*<a href="\/en\/how-we-measure\/">/.test((await get(`/en/${id}/`)).text), id + ' measured line');
     assert.ok(locs.includes('/en/how-we-measure/'), 'method page in sitemap');
-    assert.ok((home.match(/local copy/g) || []).length === 1 && /Watermark PDF, added later, was tested on a local copy; its page says so/.test(home) && /on the live site/.test(home) && /Five of the seven tool pages we measured on November 28 \(Watermark PDF is not part of this count\)/.test(home) && /the 7 tools that were on the site then still finished/.test(home) && /Watermark PDF, added later, was tested on a local copy/.test(home) && /on each of those 7 tools/.test(home) && !/all 7 tools/.test(home) && !/added after this test|six tools|6 tools/.test(home) && home.includes(MEASURED.toolKb) && home.includes(MEASURED.pdfToImagesKb) && home.includes(MEASURED.organizeKb) && home.includes(MEASURED.organizeRequests + ' requests'), 'home: live-site figures, PDF to Images and Organize PDF Pages with their own weight');
+    assert.ok((home.match(/local copy/g) || []).length === 1 && /tools added after that date were tested on a local copy; each of their pages says so/.test(home) && /on the live site/.test(home) && /Five of the seven tool pages we measured on November 28 \(tools added later are not part of this count\)/.test(home) && /the 7 tools that were on the site then still finished/.test(home) && /on each of those 7 tools/.test(home) && !/all 7 tools/.test(home) && !/added after this test|six tools|6 tools/.test(home) && home.includes(MEASURED.toolKb) && home.includes(MEASURED.pdfToImagesKb) && home.includes(MEASURED.organizeKb) && home.includes(MEASURED.organizeRequests + ' requests'), 'home: live-site figures, PDF to Images and Organize PDF Pages with their own weight');
     assert.ok(/font data/.test((await get('/en/pdf-to-images/')).text.match(/<p class="measured">[^]*?<\/p>/)[0]), 'pdf-to-images line names the font-data exception');
     const hm = (await get('/en/how-we-measure/')).text;
-    assert.ok(/before any advertising/.test(hm) && /7 of the 7 tools then on the site finished/.test(hm) && /Watermark PDF, added on November 30, was measured on a local copy of this site before it was published/.test(hm) && !/all seven tools on the site|7 of 7 tools|local test|before publishing|added afterwards|23 pages/.test(hm) && /5 to 22/.test(hm) && /95 to 99/.test(hm) && /all 24 pages/.test(hm) && /11 Tab presses/.test(hm) && hm.includes(MEASURED.toolKb) && hm.includes(MEASURED.pdfToImagesKb) && hm.includes(MEASURED.organizeKb) && hm.includes(MEASURED.when) && !/\{\{M:/.test(hm) && (hm.match(/<table>/g) || []).length === 2 && /<th scope="row">/.test(hm), 'method page content');
+    assert.ok(/before any advertising/.test(hm) && /7 of the 7 tools then on the site finished/.test(hm) && /Tools added after November 28, 2026 were measured on a local copy of this site before they were published, as each of their pages says, and have not been measured on the live address yet\./.test(hm) && !/all seven tools on the site|7 of 7 tools|local test|before publishing|added afterwards|23 pages/.test(hm) && /5 to 22/.test(hm) && /95 to 99/.test(hm) && /all 24 pages/.test(hm) && /11 Tab presses/.test(hm) && hm.includes(MEASURED.toolKb) && hm.includes(MEASURED.pdfToImagesKb) && hm.includes(MEASURED.organizeKb) && hm.includes(MEASURED.when) && !/\{\{M:/.test(hm) && (hm.match(/<table>/g) || []).length === 2 && /<th scope="row">/.test(hm), 'method page content');
     // source code link: footer of every page, about and method page, with the verify-live.sh note
     const SRC = 'href="https://github.com/CertainAmount/tabgarden"';
     for (const p of locs) assert.ok(/<footer>[\s\S]*href="https:\/\/github\.com\/CertainAmount\/tabgarden"[\s\S]*<\/footer>/.test((await get(p)).text), p + ' footer source link');
@@ -852,7 +965,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }); const pg = await ctx.newPage();
       for (const id of TOOL_IDS) {
         await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
-        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'] }[id] || ['a.jpg', 'b.png'];
+        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'compress-pdf': ['cp-photo.pdf'] }[id] || ['a.jpg', 'b.png'];
         await pg.setInputFiles('#file', f.map((x) => path.join(FIX, x)));
         if (id === 'split-pdf') await pg.check('#each');
         await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
@@ -893,7 +1006,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       results.push(`organize-pdf Save before the grid is ready (PDF.js held ${held}): Save waits for the grid, link in view after (top ${m.top}, bottom ${m.bottom} of ${m.innerHeight})`);
     }
     { // offline: open the page online, cut the network, then run every tool (each of TOOL_IDS must finish, 0 requests tried)
-      const files = { 'organize-pdf': ['sizes.pdf'], 'watermark-pdf': ['sizes.pdf'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'] };
+      const files = { 'organize-pdf': ['sizes.pdf'], 'watermark-pdf': ['sizes.pdf'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'] };
       const ok = []; let offlineThumbs = 0;
       for (const id of TOOL_IDS) {
         const ctx = await browser.newContext({ serviceWorkers: 'block' }); const pg = await ctx.newPage();
@@ -947,7 +1060,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal(hr.h.get('cache-control'), 'public, max-age=31536000, immutable', a.url);
         assert.equal(pr.h.get('cache-control'), 'no-cache', plain);
       }
-      assert.equal(n, 17, 'src files in manifest'); // 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files
+      assert.equal(n, 19, 'src files in manifest'); // 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script
       for (const [plain, d] of Object.entries(man.dirs)) {
         const r = await get(d.url + (plain.includes('cmaps') ? 'UniJIS-UCS2-H.bcmap' : 'FoxitSerif.pfb'));
         assert.equal(r.status, 200, d.url); assert.equal(r.h.get('cache-control'), 'public, max-age=31536000, immutable', d.url);
@@ -1338,6 +1451,273 @@ PDFDocument.prototype.copyPages = function (...a) {
       await ctx.close();
       results.push('mobile: Start in view right after choosing files (' + out.join(', ') + ')');
     }
+  }
+
+  // ---------- Compress PDF (2026-11-28, v2): the e2e set and its expected ranges ----------
+  // improve/2026-11-28-compress-pdf-prereg-v2.md: resolution as declared (pdfimages ppi), page views at 96 dpi
+  // (Poppler, grey, SSIM with the same definition as the tool's own check: src/compress-core.js), text per page.
+  async function compressChecks() {
+    const os = require('os'), { spawnSync } = require('child_process');
+    const { PDFDict, PDFName } = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
+    const CORE = await import(path.join(ROOT, 'src/compress-core.js'));
+    const SRC = fs.readFileSync(path.join(ROOT, 'src/tools/compress-pdf.js'), 'utf8');
+    const LV = Object.fromEntries([...SRC.matchAll(/^\s+(smaller|balanced|better): \{ dpi: (\d+), q: \[([\d, ]+)\], start: (\d+),/gm)].map((m) => [m[1], { dpi: +m[2], q: m[3].split(',').map(Number), start: +m[4] }]));
+    assert.deepEqual(Object.keys(LV), ['smaller', 'balanced', 'better'], 'LEVELS read from src/tools/compress-pdf.js');
+    const DEFAULT = (SRC.match(/^const DEFAULT_LEVEL = '(\w+)'/m) || [])[1];
+    assert.ok(TOOLS.find((t) => t.id === 'compress-pdf').description.en.includes(`${LV.smaller.dpi}, ${LV.balanced.dpi} or ${LV.better.dpi} dpi`), 'page description names the dpi of LEVELS');
+    const tmp = (b, n) => { const f = path.join(os.tmpdir(), `tg-cp-${process.pid}-${n}.pdf`); fs.writeFileSync(f, b); return f; };
+    const pgm = (f, page, dpi) => { const o = f + '-p'; spawnSync('pdftoppm', ['-r', String(dpi), '-gray', '-f', String(page), '-l', String(page), '-singlefile', f, o]); const b = fs.readFileSync(o + '.pgm'); fs.rmSync(o + '.pgm'); const m = b.toString('latin1', 0, 64).match(/^P5\s+(\d+)\s+(\d+)\s+255\s/); return { w: +m[1], h: +m[2], px: new Uint8Array(b.subarray(m[0].length)) }; };
+    const ppiList = (f) => String(spawnSync('pdfimages', ['-list', f], { encoding: 'utf8' }).stdout).split('\n').slice(2).map((l) => l.trim().split(/\s+/)).filter((c) => c.length >= 14 && c[2] === 'image').map((c) => ({ w: +c[3], h: +c[4], ppi: +c[12] }));
+    const inspect = async (buf, src) => {
+      const d = await PDFDocument.load(buf, { updateMetadata: false }); let objs = 0;
+      for (const [, o] of d.context.enumerateIndirectObjects()) if (o instanceof PDFDict && o.get(PDFName.of('Type')) === PDFName.of('Page')) objs++;
+      const fo = tmp(buf, 'o'), fi = src && tmp(fs.readFileSync(path.join(FIX, src)), 'i');
+      const txt = (f) => (spawnSync('pdftotext', [f, '-'], { encoding: 'utf8' }).stdout || '');
+      const r = { objs, shown: d.getPageCount(), text: txt(fo), view: [], ppi: ppiList(fo) };
+      if (fi) {
+        r.textSame = txt(fi).replace(/\s+/g, '') === r.text.replace(/\s+/g, '');
+        for (let p = 1; p <= r.shown; p++) { const a = pgm(fi, p, 96), b = pgm(fo, p, 96); assert.deepEqual([a.w, a.h], [b.w, b.h], 'page drawn at the same size'); r.view.push(CORE.compareGrey(a.px, b.px, a.w, a.h)); }
+        fs.rmSync(fi);
+      }
+      fs.rmSync(fo); return r;
+    };
+    // V96, Balanced / Better floors of the plan: every page SSIM >= 0.90, mean >= 0.93, detail mean >= 0.88
+    const viewOk = (v) => Math.min(...v.map((x) => x.ssim)) >= 0.90 && v.reduce((t, x) => t + x.ssim, 0) / v.length >= 0.93 && v.filter((x) => !Number.isNaN(x.detail)).every((x, _, l) => l.reduce((t, y) => t + y.detail, 0) / l.length >= 0.88);
+    const fmtView = (v) => v.map((x) => `${x.ssim.toFixed(3)}/${Number.isNaN(x.detail) ? '-' : x.detail.toFixed(3)}`).join(' ');
+    // ppi as declared: above the setting it ends within 0.90 to 1.05 times it
+    const ppiOk = (list, dpi) => list.length > 0 && list.every((i) => i.ppi <= dpi * 1.05 && i.ppi >= dpi * 0.9);
+    const runCp = async (file, level, { scheme = 'light', width } = {}) => {
+      const ctx = await browser.newContext({ acceptDownloads: true, colorScheme: scheme, ...(width ? { viewport: { width, height: 740 } } : {}) });
+      await watchCopyPages(ctx);
+      const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => errors.push(`compress-pdf: ${e}`));
+      pg.on('console', (m) => { if (m.type() === 'error') errors.push(`compress-pdf: ${m.text()}`); });
+      await pg.goto(`${base}/en/compress-pdf/`, { waitUntil: 'networkidle' });
+      const reqs = []; ctx.on('request', (q) => { if (/^https?:/.test(q.url())) reqs.push(q.url()); });
+      await pg.setInputFiles('#file', [path.join(FIX, file)]);
+      if (level) await pg.selectOption('#level', level);
+      await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 60000 });
+      const [cls, status] = await pg.$eval('#status', (e) => [e.className, e.textContent]);
+      assert.ok(/\bok\b/.test(cls), `compress-pdf ${file}: ${status}`);
+      const summary = await pg.$eval('#cp-summary', (e) => e.textContent);
+      const [name, b64] = await pg.$eval('#output a.dl', async (a) => { const u = new Uint8Array(await (await fetch(a.href)).arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 0x8000) t += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return [a.getAttribute('download'), btoa(t)]; });
+      assert.deepEqual(reqs, [], `compress-pdf ${file}: requests from choosing the file to the result`);
+      assert.equal(await copyPagesSeen(pg, 'compress-pdf'), 0, 'compress-pdf copies no pages');
+      return { ctx, pg, status, summary, name, buf: Buffer.from(b64, 'base64'), size: fs.statSync(path.join(FIX, file)).size, workers: pg.workers().map((w) => w.url()) };
+    };
+    const out = [];
+    { // default level, as the page opens; the setting names show their real dpi and JPEG quality
+      const r = await runCp('cp-photo.pdf');
+      assert.equal(DEFAULT, 'balanced', 'default level (pre-registered rule section 4 on the development set, research/compress-pdf)');
+      assert.equal(await r.pg.inputValue('#level'), DEFAULT, 'the page opens at the default level');
+      const names = { smaller: 'Smaller file', balanced: 'Balanced', better: 'Better quality' };
+      assert.deepEqual(await r.pg.$$eval('#level option', (o) => o.map((x) => [x.value, x.textContent])), Object.entries(LV).map(([k, v]) => [k, `${names[k]}: ${v.dpi} dpi, JPEG ${v.q[0]}`]), 'setting names carry the dpi and JPEG quality of LEVELS');
+      const hintOf = (k) => `${names[k]}: pictures keep at most ${LV[k].dpi} dpi${LV[k].start < LV[k].dpi ? ` (first tried at ${LV[k].start} dpi)` : ''} and are saved as JPEG at quality ${LV[k].q[0]} (0 to 100), or higher, up to ${LV[k].q.at(-1)}, where that would lose too much detail in the picture or on its page at 100% zoom; if even that would, they stay as they were.`;
+      assert.equal(await r.pg.$eval('#level-hint', (e) => e.textContent), hintOf(DEFAULT), 'hint repeats the chosen setting in a line that wraps');
+      for (const k of ['better', 'smaller', DEFAULT]) { await r.pg.selectOption('#level', k); assert.equal(await r.pg.$eval('#level-hint', (e) => e.textContent), hintOf(k), `hint follows the select (${k})`); }
+      assert.ok(r.workers.filter((u) => /\/assets\/compress-core(\.[0-9a-f]+)?\.js$/.test(u)).length >= 1, 'pictures worked on in workers: ' + r.workers);
+      const i = await inspect(r.buf, 'cp-photo.pdf');
+      assert.equal(r.name, 'cp-photo-compressed.pdf');
+      assert.ok(r.buf.length <= 0.5 * r.size, `cp-photo: ${r.buf.length} of ${r.size} bytes, expected at most half`);
+      assert.ok(/Pictures saved again: 2 of 2\./.test(r.summary), r.summary);
+      assert.deepEqual([i.objs, i.shown], [2, 2], 'cp-photo page objects = pages');
+      assert.ok(i.textSame, 'cp-photo text the same');
+      assert.ok(ppiOk(i.ppi, LV[DEFAULT].dpi), `cp-photo ppi ${JSON.stringify(i.ppi)} for ${LV[DEFAULT].dpi} dpi`);
+      assert.ok(viewOk(i.view), 'cp-photo pages at 96 dpi (SSIM/detail) ' + fmtView(i.view));
+      out.push(`photo JPEG ${(100 * (1 - r.buf.length / r.size)).toFixed(1)}% smaller, ${i.ppi.map((x) => x.ppi).join('/')} ppi, 96 dpi view ${fmtView(i.view)}`);
+      // axe on the finished page (summary, notes, download link), light and dark, and 360 / 320 px layout
+      const AXE_SRC = fs.readFileSync(AXE, 'utf8');
+      const ax = async (pg) => { await pg.evaluate(AXE_SRC); return pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((x) => x.violations.map((v) => `${v.id}(${v.nodes.length})`))); };
+      assert.deepEqual(await ax(r.pg), [], 'axe light compress-pdf after a run');
+      await r.ctx.close();
+      for (const [scheme, width] of [['dark', 360], ['light', 320], ['light', 360], ['dark', 320]]) {
+        const q = await runCp('cp-cmyk.pdf', null, { scheme, width });
+        assert.deepEqual(await ax(q.pg), [], `axe ${scheme} ${width} px compress-pdf after a run with a note`);
+        const m = await q.pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - innerWidth,
+          small: [...document.querySelectorAll('.picker, #run, .options label, .options select, #output a.dl')].filter((e) => e.getClientRects().length).map((e) => [e.id || e.className, e.getBoundingClientRect()]).filter(([, b]) => b.height < 44 || b.width < 44).map(([n]) => n) }));
+        // the closed select shows the whole setting name, dpi and JPEG quality: it is as wide as it would be with no
+        // width limit (the browser sizes a select to its longest option; narrower means the shown text is cut)
+        const cut = await q.pg.evaluate(() => { const s = document.getElementById('level'), w = s.getBoundingClientRect().width; s.style.maxWidth = 'none'; s.style.width = 'auto'; const free = s.getBoundingClientRect().width; s.style.maxWidth = ''; s.style.width = ''; return free - w > 0.5 ? [w, free] : []; });
+        assert.deepEqual(cut, [], `compress-pdf ${width} px: setting names cut in the closed select`);
+        assert.equal(m.hscroll, 0, `compress-pdf ${width} px: sideways scroll`); assert.deepEqual(m.small, [], `compress-pdf ${width} px: targets under 44 px`);
+        await q.ctx.close();
+      }
+      out.push('axe 0 after a run (light; light and dark at 360 and 320 px), no sideways scroll, targets >= 44 px, setting names not cut');
+    }
+    { // the three levels: Smaller file <= Balanced <= Better quality, each at its own dpi
+      const sz = [];
+      for (const lv of ['smaller', 'balanced', 'better']) {
+        const r = await runCp('cp-photo.pdf', lv); sz.push(r.buf.length);
+        const p = ppiList(tmp(r.buf, 'lv')); assert.ok(ppiOk(p, LV[lv].dpi), `${lv}: ppi ${JSON.stringify(p)}`); await r.ctx.close();
+      }
+      assert.ok(sz[0] <= sz[1] && sz[1] <= sz[2], 'level order by size ' + sz);
+      out.push('levels ' + sz.join(' <= ') + ' bytes, ppi as declared');
+    }
+    { // drawn size read through a form XObject and nested q / cm, past a string and inline image data that look like operators
+      const r = await runCp('cp-drawn.pdf'); const i = await inspect(r.buf, 'cp-drawn.pdf');
+      const big = i.ppi.filter((x) => x.w > 15);
+      assert.equal(big.length, 1, 'one picture besides the inline image ' + JSON.stringify(i.ppi));
+      assert.ok(ppiOk(big, LV[DEFAULT].dpi) && [LV[DEFAULT].start, LV[DEFAULT].dpi].map((d) => Math.round(2400 * d / 600)).includes(big[0].w), `cp-drawn: drawn 4 in wide, 2400 px -> ${JSON.stringify(big)}`);
+      assert.ok(viewOk(i.view) && i.textSame, 'cp-drawn view ' + fmtView(i.view));
+      out.push(`picture drawn through a form: ${big[0].w} px = ${big[0].ppi} ppi`); await r.ctx.close();
+    }
+    { // a grey scan page at 300 ppi, at every level: ppi as declared, view at 96 dpi for Balanced and Better
+      const sz = [];
+      for (const lv of ['smaller', 'balanced', 'better']) {
+        const r = await runCp('cp-scan.pdf', lv); const i = await inspect(r.buf, 'cp-scan.pdf'); sz.push(r.buf.length);
+        if (Buffer.compare(r.buf, fs.readFileSync(path.join(FIX, 'cp-scan.pdf'))) !== 0) {
+          if (LV[lv].dpi < 300) assert.ok(ppiOk(i.ppi, LV[lv].dpi), `cp-scan ${lv} ppi ${JSON.stringify(i.ppi)}`); else assert.deepEqual(i.ppi.map((x) => x.ppi), [300], 'cp-scan at or below the setting keeps its ppi');
+          if (lv !== 'smaller') assert.ok(viewOk(i.view), `cp-scan ${lv} view ${fmtView(i.view)}`); else assert.ok(Math.min(...i.view.map((x) => x.ssim)) >= 0.85, `cp-scan smaller view ${fmtView(i.view)}`);
+        }
+        await r.ctx.close();
+      }
+      assert.ok(sz[0] <= sz[1] && sz[1] <= sz[2], 'cp-scan level order by size ' + sz);
+      out.push('grey scan ' + sz.join(' <= ') + ' bytes');
+    }
+    { // v3: the model of a page view (src/compress-core.js placement, drawView) against Poppler's own drawing of the
+      // same pages, at 96 and 192 dpi: inside every picture, at most 2 grey levels apart (research/compress-pdf/view-model.csv)
+      const zlib = require('zlib'), L = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
+      const f = path.join(FIX, 'cp-turned.pdf'), d = await L.PDFDocument.load(fs.readFileSync(f));
+      const sb = async (st) => (st.dict.get(PDFName.of('Filter')) ? new Uint8Array(zlib.inflateSync(st.contents)) : st.contents);
+      const { pages } = await CORE.drawnSizes(L, d, sb);
+      const grey = (ref) => { const o = d.context.lookup(L.PDFRef.of(+ref.split(' ')[0], 0)), w = o.dict.get(PDFName.of('Width')).asNumber(), h = o.dict.get(PDFName.of('Height')).asNumber(), px = new Uint8Array(zlib.inflateSync(o.contents)); const n = o.dict.get(PDFName.of('ColorSpace')) === PDFName.of('DeviceGray') ? 1 : 3; const rgba = new Uint8Array(w * h * 4); if (n === 1) return { g: px, w, h }; for (let i = 0; i < w * h; i++) { rgba[i * 4] = px[i * 3]; rgba[i * 4 + 1] = px[i * 3 + 1]; rgba[i * 4 + 2] = px[i * 3 + 2]; rgba[i * 4 + 3] = 255; } return { g: CORE.viewGrey(rgba, 4, w * h), w, h }; };
+      const worst = [];
+      for (const [pi, pg] of pages.entries()) for (const dpi of [96, 192]) {
+        const pls = pg.draws.map((x) => ({ ref: x.ref, p: CORE.placement(x, pg, dpi) }));
+        if (pi === 4) { assert.ok(pls.every((x) => x.p === null), 'a picture at 30 degrees is not modelled'); continue; }
+        const real = pgm(f, pi + 1, dpi), W = pls[0].p.W, H = pls[0].p.H;
+        assert.deepEqual([real.w, real.h], [W, H], `cp-turned page ${pi + 1} at ${dpi} dpi: page size`);
+        let max = 0;
+        for (const { ref, p } of pls) {
+          const sx = Math.max(0, p.x0), sy = Math.max(0, p.y0), sw = Math.min(W, p.x0 + p.dw) - sx, sh = Math.min(H, p.y0 + p.dh) - sy, g = grey(ref);
+          const part = CORE.drawView({ sx, sy, sw, sh, draws: [p] }, g.g, g.w, g.h);
+          for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) max = Math.max(max, Math.abs(part[y * sw + x] - real.px[(sy + y) * W + sx + x]));
+        }
+        worst.push(max);
+        assert.ok(max <= 2, `cp-turned page ${pi + 1} at ${dpi} dpi: model and Poppler differ by ${max} grey levels`);
+      }
+      // the tool on the same file: the turned picture stays with its note, the others are saved and every page keeps
+      // the Balanced page floors when Poppler draws it
+      const r = await runCp('cp-turned.pdf'); const i = await inspect(r.buf, 'cp-turned.pdf');
+      assert.ok(/could not check how their pages would look \(for example a picture drawn at an angle or inside a pattern\): 1 of 5\./.test(r.status), r.status);
+      assert.ok(/Pictures saved again: [1-4] of 5\./.test(r.summary), r.summary);
+      assert.ok(viewOk(i.view) && i.textSame, 'cp-turned view ' + fmtView(i.view));
+      out.push(`page view model vs Poppler on turned, mirrored and enlarged pictures: at most ${Math.max(...worst)} grey levels apart; tool keeps the page floors (${fmtView(i.view)})`); await r.ctx.close();
+    }
+    { // a picture drawn over a 200-inch page: its page check would need too much memory, so it stays as it was with a
+      // note naming the page, at every level, without a long stall; a usual-size picture on the same page is still saved
+      // (v3 before this check: no answer within 150 s on this page, bets/webtools/improve/data/2026-11-30-compress-v3-fix)
+      const a0 = Math.ceil(2384 * 96 / 72) * Math.ceil(3370 * 96 / 72), a0x2 = Math.ceil(2384 * 192 / 72) * Math.ceil(3370 * 192 / 72);
+      assert.ok(CORE.VIEW_MAX >= a0 + a0x2 && CORE.VIEW_MAX < 19200 * 19200, `VIEW_MAX ${CORE.VIEW_MAX}: a whole A0 page at 96 and 192 dpi (${a0 + a0x2}) fits, a 14400 pt page at 96 dpi does not`);
+      const src = await PDFDocument.load(fs.readFileSync(path.join(FIX, 'cp-giant.pdf')));
+      const imgs = (d) => { const m = new Map(); for (const [ref, o] of d.context.enumerateIndirectObjects()) if (o.dict && o.dict.get(PDFName.of('Subtype')) === PDFName.of('Image')) m.set(ref.toString(), [o.dict.get(PDFName.of('Width')).asNumber(), Buffer.from(o.contents)]); return m; };
+      const before = imgs(src), giantRef = [...before].find(([, [w]]) => w === 300)[0];
+      for (const lv of ['smaller', 'balanced', 'better']) {
+        const t0 = Date.now(); const r = await runCp('cp-giant.pdf', lv); const secs = (Date.now() - t0) / 1000;
+        assert.ok(/1 of the 2 pictures in cp-giant\.pdf is drawn so large on its page \(page 1\) that checking how the page would look needs more memory than this tool uses at once, so it was left as it was\./.test(r.status), `cp-giant ${lv}: ${r.status}`);
+        assert.ok(/Pictures saved again: 1 of 2\./.test(r.summary), `cp-giant ${lv}: ${r.summary}`);
+        const after = imgs(await PDFDocument.load(r.buf));
+        assert.ok(Buffer.compare(after.get(giantRef)[1], before.get(giantRef)[1]) === 0, `cp-giant ${lv}: the stretched picture keeps its bytes`);
+        assert.ok(secs < 30, `cp-giant ${lv}: ${secs} s`);
+        await r.ctx.close();
+      }
+      out.push('picture over a 14400 pt page: left as it was with a note naming the page, the other picture saved, at every level');
+    }
+    { // the picture code cannot be loaded: a sentence, no result; once it loads again, the next Start works
+      const ctx = await browser.newContext({ acceptDownloads: true }); const pg = await ctx.newPage();
+      let block = true; await ctx.route(/\/assets\/compress-core(\.[0-9a-f]+)?\.js(\?retry=\d+)?$/, (q) => (block ? q.abort() : q.continue()));
+      pg.on('pageerror', (e) => errors.push(`compress-pdf core blocked: ${e}`));
+      await pg.goto(`${base}/en/compress-pdf/`, { waitUntil: 'networkidle' });
+      await pg.setInputFiles('#file', [path.join(FIX, 'cp-photo.pdf')]); await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 60000 });
+      const st = await pg.$eval('#status', (e) => [e.className, e.textContent]);
+      assert.ok(/\berr\b/.test(st[0]) && /^The task did not finish\. The picture code of this page could not be loaded, so nothing was compressed\./.test(st[1]) && (await pg.$$('#output a.dl')).length === 0, 'core blocked: ' + st[1]);
+      block = false; await pg.click('#run'); await pg.waitForSelector('#status.ok', { timeout: 60000 });
+      assert.equal((await pg.$$('#output a.dl')).length, 1, 'after the code loads again, Start works');
+      out.push('picture code blocked: sentence, then works on the next Start'); await ctx.close();
+    }
+    { // faults while working on a picture (injected into src/compress-core.js for the 2400 px picture only)
+      const INJECT = {
+        worker: "if (job.w === 2400 && typeof WorkerGlobalScope !== 'undefined') throw new Error('injected fault');",
+        everywhere: "if (job.w === 2400) throw new Error('injected fault');",
+        stop: "if (job.w === 2400 && typeof WorkerGlobalScope !== 'undefined') { globalThis.close(); return new Promise(() => {}); }",
+      };
+      const runFault = async (mode) => {
+        const ctx = await browser.newContext({ acceptDownloads: true }); const pg = await ctx.newPage();
+        if (mode) await ctx.route(/\/assets\/compress-core(\.[0-9a-f]+)?\.js(\?retry=\d+)?$/, async (q) => { const r = await q.fetch(); const body = (await r.text()).replace('export async function processPicture(job) {', '$&\n  ' + INJECT[mode]); assert.ok(body.includes('injected') || mode === 'stop', 'fault injected'); await q.fulfill({ response: r, body }); });
+        pg.on('pageerror', (e) => errors.push(`compress-pdf fault ${mode}: ${e}`));
+        await pg.goto(`${base}/en/compress-pdf/`, { waitUntil: 'networkidle' });
+        await pg.waitForTimeout(500); // the workers have started (idle after load)
+        if (mode === 'stop') await pg.clock.install(); // the page's timers from here on: the worker deadline is moved forward below
+        await pg.setInputFiles('#file', [path.join(FIX, 'cp-two.pdf')]); await pg.click('#run');
+        let still = '';
+        for (let i = 0; !(await pg.$('#status.ok, #status.err')); i++) {
+          assert.ok(i < 240, `fault ${mode}: no end`);
+          if (mode === 'stop' && i > 4) await pg.clock.fastForward('00:30');
+          await new Promise((r) => setTimeout(r, 250));
+          const t = await pg.$eval('#status', (e) => e.textContent).catch(() => '');
+          if (/the current one has taken \d+ s so far/.test(t)) still = t;
+        }
+        if (mode === 'stop') assert.ok(/^Working… [01] of 2 pictures done; the current one has taken \d+ s so far/.test(still), `fault stop: the status line says the tab is still working while a picture hangs (${still})`);
+        const [cls, status] = await pg.$eval('#status', (e) => [e.className, e.textContent]);
+        const summary = await pg.$eval('#cp-summary', (e) => e.textContent).catch(() => '');
+        const buf = /\bok\b/.test(cls) ? Buffer.from(await pg.$eval('#output a.dl', async (a) => { const u = new Uint8Array(await (await fetch(a.href)).arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 0x8000) t += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(t); }), 'base64') : null;
+        await ctx.close(); return { cls, status, summary, buf };
+      };
+      const ok = await runFault(null);
+      assert.ok(/Pictures saved again: 2 of 2\./.test(ok.summary), ok.summary);
+      for (const mode of ['worker', 'stop']) { // the picture is done again in the page: same result, no note
+        const r = await runFault(mode);
+        assert.ok(/\bok\b/.test(r.cls) && r.buf && Buffer.compare(r.buf, ok.buf) === 0 && !/could not be worked on/.test(r.status), `fault ${mode}: ${r.status} ${r.summary}`);
+      }
+      const ev = await runFault('everywhere'); // fails in the page too: kept, and said as an error, not as a kind of picture
+      assert.ok(/\bok\b/.test(ev.cls) && /1 of the 2 pictures in cp-two\.pdf could not be worked on because of an error in this browser, so they were left as they were\./.test(ev.status) && !/does not re-encode/.test(ev.status) && /Pictures saved again: 1 of 2\./.test(ev.summary), `fault everywhere: ${ev.status} ${ev.summary}`);
+      out.push('picture fault in a worker or a stopped worker: done again in the page, same bytes; fault everywhere: kept with its own note');
+    }
+    { // nested forms that would draw the picture 10^8 times: the page is given up after a cap. v3: where the picture is
+      // drawn is then unknown, so its page cannot be checked and the picture stays as it was, with a note (v2 resized it
+      // for the page's long side without a page check)
+      const t0 = Date.now(); const r = await runCp('cp-bomb.pdf'); const ms = Date.now() - t0;
+      const d = await PDFDocument.load(r.buf, { updateMetadata: false }); const ws = [];
+      for (const [, o] of d.context.enumerateIndirectObjects()) if (o.dict && o.dict.get(PDFName.of('Subtype')) === PDFName.of('Image')) ws.push(o.dict.get(PDFName.of('Width')).asNumber());
+      assert.deepEqual(ws, [2400], `cp-bomb: picture left as it was: ${ws}`);
+      assert.ok(/Pictures in cp-bomb\.pdf left as they were because this tool could not check how their pages would look \(for example a picture drawn at an angle or inside a pattern\): 1 of 1\./.test(r.status), r.status);
+      assert.ok(ms < 30000, `cp-bomb took ${ms} ms`);
+      out.push(`nested forms (10^8 drawings): capped, picture left as it was with the note, ${(ms / 1000).toFixed(1)} s`); await r.ctx.close();
+    }
+    { // without workers (they fail to start) the same file comes out byte for byte, worked on in the page itself
+      const ctx = await browser.newContext({ acceptDownloads: true }); const pg = await ctx.newPage();
+      let n = 0; await ctx.route(/\/assets\/compress-core(\.[0-9a-f]+)?\.js$/, (q) => (++n > 1 ? q.abort() : q.continue())); // the page's own import loads, the workers' do not
+      pg.on('pageerror', (e) => errors.push(`compress-pdf no workers: ${e}`));
+      await pg.goto(`${base}/en/compress-pdf/`, { waitUntil: 'networkidle' });
+      await pg.setInputFiles('#file', [path.join(FIX, 'cp-photo.pdf')]); await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 60000 });
+      const b64 = await pg.$eval('#output a.dl', async (a) => { const u = new Uint8Array(await (await fetch(a.href)).arrayBuffer()); let t = ''; for (let i = 0; i < u.length; i += 0x8000) t += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(t); });
+      const w = await runCp('cp-photo.pdf');
+      assert.ok(n > 1, 'the workers tried to load'); assert.equal(Buffer.compare(Buffer.from(b64, 'base64'), w.buf), 0, 'same result with and without workers');
+      out.push('same bytes without workers'); await w.ctx.close(); await ctx.close();
+    }
+    { const r = await runCp('cp-png.pdf'); assert.ok(r.buf.length <= 0.5 * r.size, `cp-png: ${r.buf.length} of ${r.size}`); out.push(`photo PNG ${(100 * (1 - r.buf.length / r.size)).toFixed(1)}% smaller`); await r.ctx.close(); }
+    { // text only: nothing to re-encode; the original comes back byte for byte (or smaller and drawn the same) and the note says so
+      const r = await runCp('cp-text.pdf'); const orig = fs.readFileSync(path.join(FIX, 'cp-text.pdf'));
+      assert.equal(Buffer.compare(r.buf, orig), 0, 'cp-text: the original back, byte for byte (no gain of 15% or more)');
+      assert.ok((/cp-text\.pdf has no pictures that this tool can save again/.test(r.status) || /Compressing cp-text\.pdf would have saved only [\d.]+% \(less than 15%\)/.test(r.status)) && /Pictures saved again: 0 of 0\./.test(r.summary), r.status);
+      out.push('text only: original returned unchanged, with the note'); await r.ctx.close();
+    }
+    { // already small: never bigger, the picture is kept and that is said
+      const r = await runCp('cp-small.pdf'); assert.ok(r.buf.length <= r.size, 'cp-small not bigger');
+      assert.ok(/did not make it smaller, so you get the original file back unchanged/.test(r.status) || /Left as they were: 1,/.test(r.summary), r.status + ' / ' + r.summary);
+      out.push('already small: not bigger, picture kept'); await r.ctx.close();
+    }
+    { // a page object left behind by an earlier edit is not in the result: page objects = pages shown
+      const r = await runCp('cp-orphan.pdf'); const i = await inspect(r.buf);
+      const before = await (async () => { const d = await PDFDocument.load(fs.readFileSync(path.join(FIX, 'cp-orphan.pdf'))); let n = 0; for (const [, o] of d.context.enumerateIndirectObjects()) if (o instanceof PDFDict && o.get(PDFName.of('Type')) === PDFName.of('Page')) n++; return n; })();
+      assert.equal(before, 3, 'cp-orphan.pdf holds a hidden page object'); assert.deepEqual([i.objs, i.shown], [2, 2], 'cp-orphan: page objects = pages shown');
+      assert.deepEqual([...i.text.matchAll(/Secret page (\d)/g)].map((m) => +m[1]), [1, 3], 'cp-orphan: the removed page text is gone');
+      out.push('hidden page left by an earlier edit removed (3 page objects -> 2 = pages shown)'); await r.ctx.close();
+    }
+    { const r = await runCp('cp-signed.pdf'); assert.ok(r.buf.length < r.size && /cp-signed\.pdf has a digital signature\. Saving the file again means that signature is no longer valid/.test(r.status), r.status); out.push('signed file: smaller, with the signature note'); await r.ctx.close(); }
+    { const r = await runCp('cp-cmyk.pdf'); assert.ok(r.buf.length <= r.size && /that this tool does not re-encode, so they were left as they were: 1 of 1/.test(r.status), r.status); out.push('CMYK picture left as it was, with the note'); await r.ctx.close(); }
+    for (const [f, re] of [['enc.pdf', /^The task did not finish\. enc\.pdf is encrypted/], ['cp-zero.pdf', /^The task did not finish\. cp-zero\.pdf is empty \(0 bytes\)\.$/]]) await toolErr('en', 'compress-pdf', [f], null, re);
+    results.push('compress-pdf: ' + out.join('; '));
   }
 
   // ---------- Organize PDF Pages (2026-11-28): previews, rotate / remove / reorder by mouse and by keyboard ----------
@@ -1866,20 +2246,20 @@ PDFDocument.prototype.copyPages = function (...a) {
     const PNG_NOT_DATED = ['src/png/rust/deflate.rs'];
     const rustFiles = fs.readdirSync(path.join(SRC, 'png/rust')).filter((f) => f.endsWith('.rs')).map((f) => `src/png/rust/${f}`).sort();
     assert.deepEqual(rustFiles, [...PNG_EXTRA.filter((u) => u.endsWith('.rs')), ...PNG_NOT_DATED].sort(), 'src/png/rust files = the dated ones in tools.mjs uses + PNG_NOT_DATED');
-    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/page-size.js', 'src/pdf-stamp.js', 'src/png-compress.js', ...PNG_EXTRA], 'shared scripts declared in tools.mjs uses');
+    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/png-compress.js', ...PNG_EXTRA], 'shared scripts declared in tools.mjs uses');
     const importsOf = (code) => {
       const q = `(?:'([^'\\n]+)'|"([^"\\n]+)"|\`([^\`$\\n]+)\`)`;
       const paths = [
         ...code.matchAll(new RegExp(`^\\s*(?:import|export)\\b[^'"\`;]*?\\bfrom\\s*${q}`, 'gm')),
         ...code.matchAll(new RegExp(`^\\s*import\\s*${q}`, 'gm')),
-        ...code.matchAll(new RegExp(`\\b(?:import|importAgain)\\s*\\(\\s*${q}`, 'g')),
+        ...code.matchAll(new RegExp(`\\b(?:import|importAgain|import\\.meta\\.resolve)\\s*\\(\\s*${q}`, 'g')), // import.meta.resolve: a module started as a worker (Compress PDF)
       ].map((m) => m[1] || m[2] || m[3]);
       const calls = [...code.matchAll(/\b(?:import|importAgain)\s*\(/g)].length, literal = [...code.matchAll(new RegExp(`\\b(?:import|importAgain)\\s*\\(\\s*${q}`, 'g'))].length;
       return { paths, unread: calls - literal };
     };
     { // the check itself: a dynamic import is seen, a computed one is refused
-      const t = importsOf("import { a } from '../common.js';\nimport '../x.js';\nconst m = await import('../pdf-pages.js');\nimportAgain(\"../y.js\", import.meta, 0);\nexport { b } from `../z.js`;");
-      assert.deepEqual(t.paths.sort(), ['../common.js', '../pdf-pages.js', '../x.js', '../y.js', '../z.js'], 'importsOf sees static and dynamic imports: ' + t.paths);
+      const t = importsOf("import { a } from '../common.js';\nimport '../x.js';\nconst m = await import('../pdf-pages.js');\nimportAgain(\"../y.js\", import.meta, 0);\nexport { b } from `../z.js`;\nnew Worker(import.meta.resolve('../w.js'), { type: 'module' });");
+      assert.deepEqual(t.paths.sort(), ['../common.js', '../pdf-pages.js', '../w.js', '../x.js', '../y.js', '../z.js'], 'importsOf sees static and dynamic imports and worker modules: ' + t.paths);
       assert.equal(t.unread, 0); assert.equal(importsOf('import(base + "pdf-pages.js")').unread, 1, 'importsOf refuses a computed import');
     }
     for (const x of TOOLS) {
@@ -1908,7 +2288,7 @@ PDFDocument.prototype.copyPages = function (...a) {
   // 2026-11-28 found the choice dropped and Start never available on all 7 tools of that day (scripts held 4 s). Here every
   // script is held until the file has been set, then the tool must list the file, offer Start and finish a run.
   async function earlyPickChecks() {
-    const EARLY = { 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'] };
+    const EARLY = { 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'] };
     assert.deepEqual(Object.keys(EARLY).sort(), [...TOOL_IDS].sort(), 'early pick: every tool');
     const out = [];
     for (const [id, files] of Object.entries(EARLY)) {
@@ -2001,7 +2381,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         const re = new RegExp(`^The task did not finish\\. ${esc(text)}$`);
         // Watermark PDF says what it could not do with a page-less PDF in its own words (review 2026-11-30)
         const own = { 'watermark-pdf': { 'nopages.pdf': 'nopages.pdf has no pages, so there is nothing to put a watermark on.' } };
-        for (const [id, files, setup] of [['split-pdf', [f]], ['split-pdf', [f], (pg) => pg.fill('#ranges', '1')], ['merge-pdf', ['two.pdf', f]], ['pdf-to-images', [f]], ['organize-pdf', [f]], ['watermark-pdf', [f]]]) {
+        for (const [id, files, setup] of [['split-pdf', [f]], ['split-pdf', [f], (pg) => pg.fill('#ranges', '1')], ['merge-pdf', ['two.pdf', f]], ['pdf-to-images', [f]], ['organize-pdf', [f]], ['watermark-pdf', [f]], ['compress-pdf', [f]]]) {
           await toolErr('en', id, files, setup, own[id]?.[f] ? new RegExp(`^The task did not finish\\. ${esc(own[id][f])}$`) : re);
           table.push(`${id}${setup ? '(1)' : ''}×${f}`);
         }
@@ -2067,6 +2447,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       results.push('en/merge-pdf: .pdf with odd reported type accepted');
     }
     await orgChecks();
+    await compressChecks();
     await wmChecks();
     await require('./png-e2e.cjs').pngChecks({ browser, base, results, external, errors }); // Compress Image PNG formats
     await siteChecks();

@@ -404,11 +404,12 @@ export function loadImage(file) {
 }
 
 // A canvas of w x h with a 2D context, or CanvasLimitError if the browser cannot make one that big.
-export function makeCanvas(w, h) {
+// ctxOptions go to getContext (Compress PDF reads pixels back: willReadFrequently).
+export function makeCanvas(w, h, ctxOptions) {
   checkCanvas(w, h);
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
-  const ctx = c.getContext('2d');
+  const ctx = c.getContext('2d', ctxOptions);
   if (!ctx || c.width !== w || c.height !== h) throw new CanvasLimitError(w, h);
   return [c, ctx];
 }
