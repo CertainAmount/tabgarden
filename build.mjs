@@ -351,6 +351,7 @@ function loadGuides(lang) {
 // only the strings the browser code reads (src/common.js, src/tools/*.js) go into each tool page
 const JS_KEYS = ['a4', 'letter', 'orientation', 'portrait', 'landscape', 'orientAuto', 'margin', 'marginNone', 'marginNarrow', 'marginWide', 'noEnlarge', 'warnNotEnlarged', 'warnAnimated', 'needFiles', 'needFile', 'needTwo', 'errWidth', 'errPercent', 'errRange', 'errRangeOut', 'errFirstPage', 'errFirstPageLow', 'errEngine', 'startDisabled', 'warnFontData', 'after', 'before', 'choose', 'chooseOne', 'done', 'download', 'downloadAll', 'eachPage', 'error', 'fit', 'format', 'height', 'keepRatio', 'moveDown', 'moveUp', 'pageSize', 'pages', 'percent', 'quality', 'remove', 'scale', 'selected', 'unit', 'width', 'working',
   'doneNotes', 'moreNotes', 'details', 'skippedPdf', 'skippedImage', 'warnTruncated', 'warnKeptOriginal', 'warnKeptFormat', 'errEmpty', 'errEncrypted', 'errPassword', 'errBadPdf', 'errBadImage', 'errMemory', 'errUnknownFile', 'errUnknown', 'errCanvas', 'hintCanvasImage', 'errCanvasTarget', 'errPageTooBig', 'tryDpi', 'noDpiFits', 'errTooMuch', 'errStopped', 'zipTooBig', 'zipNotLoaded', 'pagesHint', 'autoSaved', 'errNoPages', 'autoSavedZip', 'zipFailed', 'errNoPagesInPdf', 'errMemoryAll', 'runAgain', 'doneAgain', 'doneNotesAgain',
+  'targetSize', 'targetUnit', 'targetUsed', 'targetHelp', 'errTarget', 'namesMore', 'targetAlready', 'targetJpg', 'targetMissed', 'targetMissedKept',
   'pageTools', 'pagesLabel', 'rotateLeft', 'rotateRight', 'moveEarlier', 'moveLater', 'removePage', 'keepPage', 'pagesHelp', 'pageName', 'pageMoved', 'pageRotated', 'pageRemoved', 'removedShort', 'rotatePageN', 'removePageN', 'keepPageN',
   'saidRotated', 'saidMoved', 'saidRemoved', 'saidKept', 'pagesLoading', 'pagesReady', 'pagesReadyOne', 'previewFonts', 'pagesBig', 'errAllRemoved', 'errPreviewEngine',
   'psKeep', 'psLegal', 'psA3', 'psA5', 'psFirst', 'psLargest', 'psMore', 'psScaling', 'psFit', 'psShrink', 'psOrientAuto', 'psUnit', 'psApply', 'psAll', 'psListed', 'psPages', 'psCount', 'psCountOne',
@@ -401,7 +402,7 @@ ${madeLine(lang, modified)}
   <p class="privacy-note">🔒 ${esc(t.privacy)}</p>
   <div id="drop" class="drop"><label class="btn picker primary">${esc(tool.multiple ? t.choose : t.chooseOne)}<input id="file" class="vh" type="file" accept="${tool.accept}" ${tool.multiple ? 'multiple' : ''}></label> <span>${esc(tool.multiple ? t.drop : t.dropOne)}</span></div>
   <ul id="filelist" class="filelist"></ul>
-  <div id="options" class="options"></div>
+  <div id="options" class="options" data-tool="${tool.id}"></div>
   ${tool.id === 'organize-pdf' ? '<div class="run-bar">' : ''}<button id="run" class="btn primary" type="button" aria-disabled="true" aria-describedby="run-hint">${esc(tool.run?.[lang] || t.run)}</button>${tool.id === 'organize-pdf' ? '</div>' : ''}
   <p id="run-hint" class="hint">${esc(tool.startDisabled?.[lang] || t.startDisabled)}</p>
   <p id="status" class="status" role="status" tabindex="-1"></p>

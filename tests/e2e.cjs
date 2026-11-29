@@ -259,6 +259,110 @@ PDFDocument.prototype.copyPages = function (...a) {
   }
 
 
+  // Compress Image with a target size (#target, unit #target-unit; 1 KB = 1024 bytes): the result fits and its line
+  // names the quality and pixel size of the file; a target it cannot reach says how big the smallest result is
+  // (and only then); bad entries stop with a sentence; an empty target leaves the Quality slider in use.
+  async function targetChecks() {
+    const jpgDim = (buf) => { let o = 2; while (o < buf.length) { const m = buf.readUInt16BE(o), l = buf.readUInt16BE(o + 2); if (m >= 0xffc0 && m <= 0xffc3) return [buf.readUInt16BE(o + 7), buf.readUInt16BE(o + 5)]; o += 2 + l; } };
+    const webpDim = (buf) => { const i = buf.indexOf('VP8 '); return [buf.readUInt16LE(i + 14) & 0x3fff, buf.readUInt16LE(i + 16) & 0x3fff]; };
+    const aSize = fs.statSync(path.join(FIX, 'a.jpg')).size, aKb = Math.floor(aSize / 1024 / 3); // a third: needs fewer pixels
+    let label = '';
+    const set = (v, unit) => async (pg) => { if (unit) await pg.selectOption('#target-unit', unit); await pg.fill('#target', v); assert.equal(await pg.$eval('#quality', (e) => e.disabled), true, 'Quality not in use with a target'); };
+    const lineOf = async (pg) => { label = await pg.$eval('#output a.dl', (a) => a.textContent); };
+    const shown = (buf, dim) => {
+      const m = /\(quality (\d+), (\d+) × (\d+) px\): (\S+) \(([\d.]+) (KB|B|MB)\)$/.exec(label); assert.ok(m, 'result line: ' + label);
+      assert.deepEqual([+m[2], +m[3]], dim, 'shown size = file: ' + label);
+      const n = m[6] === 'B' ? buf.length : buf.length / 1024 / (m[6] === 'MB' ? 1024 : 1); assert.ok(Math.abs(+m[5] - n) < 0.06, 'shown bytes: ' + label);
+      return +m[1];
+    };
+    // reached, with fewer pixels
+    await toolWith('compress-image', ['a.jpg'], set(String(aKb)), lineOf, async (b, st) => {
+      assert.equal(b.length, 1); assert.equal(b[0].name, 'a-small.jpg'); assert.ok(b[0].buf.length <= aKb * 1024, `${b[0].buf.length} > ${aKb} KB`);
+      const d = jpgDim(b[0].buf); assert.ok(d[0] < 800, 'fewer pixels: ' + d); shown(b[0].buf, d); assert.ok(!/could not be brought down/.test(st), st);
+    });
+    // reached by quality alone at the full size (a little under the original)
+    const k90 = Math.floor(aSize * 0.9 / 1024);
+    await toolWith('compress-image', ['a.jpg'], set(String(k90)), lineOf, async (b, st) => {
+      assert.ok(b[0].buf.length <= k90 * 1024); assert.deepEqual(jpgDim(b[0].buf), [800, 600]); assert.ok(shown(b[0].buf, [800, 600]) >= 70, label); assert.ok(!/could not/.test(st), st);
+    });
+    // MB unit: 0.01 MB = 10,485 bytes
+    await toolWith('compress-image', ['a.jpg'], set('0.01', 'MB'), lineOf, async (b, st) => { assert.ok(b[0].buf.length <= 10485, String(b[0].buf.length)); shown(b[0].buf, jpgDim(b[0].buf)); assert.ok(!/could not/.test(st), st); });
+    // WebP stays WebP
+    await toolWith('compress-image', ['c.webp'], set('8'), lineOf, async (b) => { assert.equal(b[0].name, 'c-small.webp'); assert.ok(b[0].buf.length <= 8 * 1024, String(b[0].buf.length)); shown(b[0].buf, webpDim(b[0].buf)); });
+    // not reachable: the smallest result, and its size in the sentence
+    await toolWith('compress-image', ['a.jpg'], set('1'), lineOf, async (b, st) => {
+      assert.ok(b[0].buf.length > 1024);
+      const m = /a\.jpg could not be brought down to 1 KB: even at the lowest setting this tool tries \(quality 30 at 320 × 240 pixels\) it is ([\d.]+) KB\./.exec(st);
+      assert.ok(m, st); assert.ok(Math.abs(+m[1] - b[0].buf.length / 1024) < 0.06, `${m[1]} KB vs ${b[0].buf.length} bytes`); assert.deepEqual(jpgDim(b[0].buf), [320, 240]); shown(b[0].buf, [320, 240]);
+    });
+    // already within the target: the original, unchanged; a huge number is just a large target
+    await toolWith('compress-image', ['a.jpg'], set('1000000000000'), null, async (b, st) => { assert.ok(b[0].buf.equals(fs.readFileSync(path.join(FIX, 'a.jpg'))), 'original returned'); assert.ok(/a\.jpg is already [\d.]+ KB, within your target of 1000000000000 KB, so you get it back unchanged/.test(st), st); });
+    // bad entries: a sentence that names the file, no file
+    for (const v of ['0', '-5', '0.0001', '1e400']) await toolErr('en', 'compress-image', ['a.jpg'], (pg) => pg.fill('#target', v), /^The task did not finish\. Did not compress a\.jpg: enter the target size as a number above 0, such as 500 \(KB\) or 1\.5 \(MB\)/);
+    for (const v of ['e', '1e']) await toolErr('en', 'compress-image', ['a.jpg'], async (pg) => { await pg.click('#target'); await pg.keyboard.type(v); }, /Did not compress a\.jpg: enter the target size as a number above 0/);
+    { // pages in other languages are not built yet: their sentences carry the names the same way
+      const { UI } = await import(path.join(ROOT, 'tools.mjs'));
+      for (const [lang, t] of Object.entries(UI)) { assert.ok(t.errTarget.includes('{files}'), `${lang} errTarget names the files`); assert.ok(/\{files\}.*\{n\}/.test(t.namesMore), `${lang} namesMore`); }
+    }
+    { // every sentence a target entry can lead to (an error, or a note after Done) names the file, as it is shown in the
+      // list under the picker: markup characters stay text, a long name is whole and wraps at 360 px, several files are
+      // named up to three and then counted. Entries: the nine of the target-size check list plus 1e400.
+      const os = require('os'); const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-names-'));
+      const cp = (name) => { const f = path.join(dir, name); fs.copyFileSync(path.join(FIX, 'a.jpg'), f); return f; };
+      const odd = cp('<img src=x onerror="window.__x=1">&amp; 1\'.jpg'), long = cp('L'.repeat(200) + '-photo.jpg');
+      const entry = async (files, how, v, unit, width) => {
+        const ctx = await browser.newContext(width ? { viewport: { width, height: 740 } } : {}); const pg = await ctx.newPage();
+        pg.on('pageerror', (e) => errors.push(`compress-image target names: ${e}`));
+        await pg.goto(`${base}/en/compress-image/`, { waitUntil: 'networkidle' });
+        await pg.setInputFiles('#file', files);
+        if (unit) await pg.selectOption('#target-unit', unit);
+        if (how === 'type') { await pg.click('#target'); await pg.keyboard.type(v); } else await pg.fill('#target', v);
+        await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 60000 });
+        const r = await pg.evaluate(() => { const s = document.getElementById('status'); return { cls: s.className, text: s.textContent, kids: s.childElementCount, links: document.querySelectorAll('#output a.dl').length, x: window.__x === 1, sw: document.documentElement.scrollWidth, iw: innerWidth, sr: s.getBoundingClientRect().right }; });
+        await ctx.close(); return r;
+      };
+      const A = path.join(FIX, 'a.jpg'), seen = [];
+      for (const [how, v, unit] of [['fill', '0'], ['fill', '-5'], ['type', 'e'], ['type', '1e'], ['type', 'abc'], ['fill', '1000000000000'], ['fill', '1000000000000', 'MB'], ['fill', ''], ['fill', '0.5'], ['fill', '1e400']]) {
+        for (const f of [A, odd]) {
+          const name = path.basename(f), r = await entry([f], how, v, unit);
+          assert.ok(!/NaN|undefined|Infinity/.test(r.text), `${v}: ${r.text}`); assert.equal(r.kids, 0, 'status is text only'); assert.equal(r.x, false, 'file name ran as markup');
+          const said = r.cls.includes('err') || r.cls.includes('notes');
+          if (said) assert.ok(r.text.includes(name), `${JSON.stringify(v)} ${unit || 'KB'}: the sentence does not name ${name}: ${r.text}`);
+          if (r.cls.includes('err')) assert.equal(r.links, 0, 'no file after an error'); else assert.ok(r.links >= 1, 'a result');
+          if (f === A) seen.push(`${JSON.stringify(v)} ${unit || 'KB'}: ${r.cls.includes('err') ? 'error' : said ? 'note' : 'done'}`);
+        }
+      }
+      // what each entry did is fixed: letters typed into the number field that it does not take ("abc") leave it empty
+      assert.deepEqual(seen, ['"0" KB: error', '"-5" KB: error', '"e" KB: error', '"1e" KB: error', '"abc" KB: done', '"1000000000000" KB: note', '"1000000000000" MB: note', '"" KB: done', '"0.5" KB: note', '"1e400" KB: error'], seen.join('; '));
+      const lr = await entry([long], 'fill', '0', null, 360);
+      assert.ok(lr.text.includes(path.basename(long)), 'long name whole: ' + lr.text); assert.ok(lr.sw <= lr.iw && lr.sr <= lr.iw, `long name wraps at 360 px: page ${lr.sw}/${lr.iw}, status right ${lr.sr}`);
+      const five = [A, path.join(FIX, 'b.png'), path.join(FIX, 'c.webp'), odd, long];
+      const mr = await entry(five, 'fill', '-1');
+      assert.ok(mr.text.includes(`Did not compress a.jpg, b.png, c.webp and 2 more: enter`), mr.text);
+      const tr = await entry(five.slice(0, 3), 'fill', '-1');
+      assert.ok(tr.text.includes(`Did not compress a.jpg, b.png, c.webp: enter`), tr.text);
+      fs.rmSync(dir, { recursive: true, force: true });
+      results.push(`en/compress-image target entries name the file (${seen.join('; ')}); markup name kept as text, 200-character name whole and wrapped at 360 px, 5 files: 3 named + "2 more"`);
+    }
+    { // the help names the units; emptying the field gives the slider back
+      const ctx = await browser.newContext(); const pg = await ctx.newPage();
+      await pg.goto(`${base}/en/compress-image/`, { waitUntil: 'networkidle' });
+      assert.ok(/1 KB = 1024 bytes, 1 MB = 1024 KB\./.test(await pg.$eval('#target-help', (e) => e.textContent)));
+      assert.equal(await pg.$eval('#target-unit', (e) => e.value), 'KB', 'KB is the default unit');
+      await pg.fill('#target', '300'); assert.equal(await pg.$eval('#quality', (e) => e.disabled), true);
+      assert.equal(await pg.$eval('#quality', (e) => e.getAttribute('aria-describedby')), 'target-help', 'dimmed Quality says why');
+      await pg.fill('#target', ''); assert.equal(await pg.$eval('#quality', (e) => e.disabled), false, 'empty target: Quality in use again');
+      assert.equal(await pg.$eval('#quality', (e) => e.getAttribute('aria-describedby')), null);
+      await ctx.close();
+    }
+    results.push('en/compress-image target size: reached (fewer pixels, quality only, MB unit, WebP), unreachable said with its size, original kept when within, bad entries refused');
+  }
+  // tool() with a hook that reads the page after the run (the result line)
+  async function toolWith(id, files, setup, after, check) {
+    let read = null;
+    await tool('en', id, files, async (pg) => { await setup(pg); read = pg; }, async (b, st) => { if (after) await after(read); await check(b, st); });
+  }
+
   // HTTP behaviour that the Pages host relies on (404.html, _redirects, icons, manifest), and head metadata.
   async function siteChecks() {
     const get = async (p) => { const r = await fetch(base + p, { redirect: 'manual' }); return { status: r.status, type: r.headers.get('content-type') || '', location: r.headers.get('location'), text: await r.text() }; };
@@ -1677,6 +1781,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     await tool('en', 'split-pdf', ['three.pdf'], (pg) => pg.check('#each'), async (b) => { const pdfs = b.filter((x) => x.name.endsWith('.pdf')); assert.equal(pdfs.length, 3); assert.ok(b.some((x) => x.name.endsWith('.zip'))); for (const p of pdfs) assert.equal(await pdfPages(p.buf), 1); });
     await tool('en', 'pdf-to-images', ['two.pdf'], null, async (b) => { const pngs = b.filter((x) => x.name.endsWith('.png')); assert.equal(pngs.length, 2); assert.deepEqual(pngSize(pngs[0].buf), [800, 1000]); assert.ok(b.some((x) => x.name.endsWith('.zip'))); });
     await tool('en', 'compress-image', ['a.jpg', 'b.png'], (pg) => pg.fill('#quality', '50'), async (b) => { const imgs = b.filter((x) => !x.name.endsWith('.zip')); assert.equal(imgs.length, 2); assert.ok(imgs[0].buf.length <= fs.statSync(path.join(FIX, 'a.jpg')).size); assert.ok(imgs[1].name.endsWith('.webp')); });
+    await targetChecks();
     await tool('en', 'resize-image', ['a.jpg'], (pg) => pg.fill('#width', '150'), async (b) => { const jpgDim = (buf) => { let o = 2; while (o < buf.length) { const m = buf.readUInt16BE(o), l = buf.readUInt16BE(o + 2); if (m >= 0xffc0 && m <= 0xffc3) return [buf.readUInt16BE(o + 7), buf.readUInt16BE(o + 5)]; o += 2 + l; } }; assert.deepEqual(jpgDim(b[0].buf), [150, 113]); });
     await tool('en', 'resize-image', ['b.png'], (pg) => pg.fill('#width', '200'), async (b) => { assert.deepEqual(pngSize(b[0].buf), [200, 450]); });
     // ZIP made from Blob slices must unzip to exactly the single downloads

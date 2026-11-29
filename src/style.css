@@ -46,8 +46,9 @@ h1 { font-size: 28px; margin: 16px 0 4px; }
 .options select, .options input[type=number], .options input[type=text] { min-height: 48px; padding: 0 8px; font: inherit; }
 .options input[type=checkbox] { width: 22px; height: 22px; margin: 0; }
 .options input[type=range] { height: 44px; margin: 0; }
+.options label:has(input:disabled) { opacity: .55; } /* Quality while a target size is set */
 .options input[type=number], .options input[type=text] { width: 7em; }
-.status { min-height: 1.6em; font-size: 14px; white-space: pre-line; }
+.status { min-height: 1.6em; font-size: 14px; white-space: pre-line; overflow-wrap: anywhere; }
 .status.ok { color: var(--ok); } .status.err { color: var(--err); } .status.ok.notes { color: var(--fg); }
 .notes { font-size: 14px; margin: 8px 0; padding-left: 20px; } .tech { font-size: 13px; color: var(--muted); margin: 8px 0; } .tech code { word-break: break-all; }
 summary { padding-block: 12px; cursor: pointer; }
@@ -109,6 +110,13 @@ main:focus { outline: none; }
    select take at most the row, so nothing pushes the page sideways (360/320 px, pre-registered row 17) */
 .ps, .ps > *, .ps label, .ps select, .ps input[type=text] { min-width: 0; max-width: 100%; }
 .ps-set label { flex-wrap: wrap; } /* the page size label stays one row (menu and settings link: 2 rows of 48 px, e2e); its select shrinks instead */
+/* Compress Image's options (with the target size help) are drawn by its script, sometimes after the first paint;
+   their space is kept until then so the page below does not jump. Heights a little under the drawn ones
+   (measured 2026-11-28: 290 px at 320 wide, 268 at 360-390, 246 at 412, 194 at 480, 171 at 600, 97 from 768). */
+.options[data-tool="compress-image"]:empty { min-height: 96px; }
+@media (max-width: 767px) { .options[data-tool="compress-image"]:empty { min-height: 168px; } }
+@media (max-width: 479px) { .options[data-tool="compress-image"]:empty { min-height: 244px; } }
+@media (max-width: 359px) { .options[data-tool="compress-image"]:empty { min-height: 288px; } }
 /* Organize PDF Pages: a sticky row of page tools over a grid of page cards (preview button + two 44 px buttons) */
 .organizer { flex-basis: 100%; min-width: 0; }
 .organizer[hidden] { display: none; }

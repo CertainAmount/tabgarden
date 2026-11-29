@@ -414,6 +414,28 @@ export function makeCanvas(w, h) {
 }
 export function freeCanvas(c) { if (c) { c.width = 0; c.height = 0; } }
 
+// Resize Image's way of scaling a picture to tw x th, shared with Compress Image (target size): large reductions
+// are done in halving steps, because a single big downscale in some browsers skips detail instead of averaging it
+// (measured, research/resize-images-without-losing-quality). white: fill the final canvas white first (JPG has no
+// transparency). Returns the final canvas; the caller frees it.
+export function resizeCanvas(img, tw, th, white) {
+  let src = img, sw = img.naturalWidth || img.width, sh = img.naturalHeight || img.height;
+  while (sw / 2 >= tw && sh / 2 >= th) {
+    const [step, sctx] = makeCanvas(Math.max(tw, Math.round(sw / 2)), Math.max(th, Math.round(sh / 2)));
+    sctx.imageSmoothingQuality = 'high';
+    sctx.drawImage(src, 0, 0, step.width, step.height);
+    if (src !== img) freeCanvas(src);
+    src = step; sw = step.width; sh = step.height;
+  }
+  try {
+    const [c, ctx] = makeCanvas(tw, th);
+    ctx.imageSmoothingQuality = 'high';
+    if (white) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, tw, th); }
+    ctx.drawImage(src, 0, 0, tw, th);
+    return c;
+  } finally { if (src !== img) freeCanvas(src); }
+}
+
 // toBlob gives null when the canvas is over the browser's size or memory limit
 export function canvasToBlob(canvas, type, quality) {
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new CanvasLimitError(canvas.width, canvas.height))), type, quality));

@@ -1,4 +1,4 @@
-import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, baseName, loadImage, canvasToBlob, makeCanvas, freeCanvas, canvasFits, isCutOff, isAnimated, withFile, progress, mimeOf, UserError } from '../common.js';
+import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, baseName, loadImage, canvasToBlob, resizeCanvas, freeCanvas, canvasFits, isCutOff, isAnimated, withFile, progress, mimeOf, UserError } from '../common.js';
 preloadZip(); // the ZIP writer, fetched when idle after load and used only for "Download all"
 
 const opts = document.getElementById('options');
@@ -48,22 +48,8 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       const [fw, fh] = targetSize(img.naturalWidth, img.naturalHeight, want);
       if (fw !== tw || fh !== th) note(fmt(T.warnNotEnlarged, { file: f.name, w: tw, h: th }));
       if (!canvasFits(tw, th)) throw new UserError(fmt(T.errCanvasTarget, { file: f.name, w: tw, h: th }));
-      // Large reductions are done in halving steps: a single big downscale in some browsers skips
-      // detail instead of averaging it (measured, research/resize-images-without-losing-quality).
-      let src = img, sw = img.naturalWidth, sh = img.naturalHeight;
-      while (sw / 2 >= tw && sh / 2 >= th) {
-        const [step, sctx] = makeCanvas(Math.max(tw, Math.round(sw / 2)), Math.max(th, Math.round(sh / 2)));
-        sctx.imageSmoothingQuality = 'high';
-        sctx.drawImage(src, 0, 0, step.width, step.height);
-        if (src !== img) freeCanvas(src);
-        src = step; sw = step.width; sh = step.height;
-      }
-      const [c, ctx] = makeCanvas(tw, th);
-      ctx.imageSmoothingQuality = 'high';
       const type = EXT[mimeOf(f)] ? mimeOf(f) : 'image/png'; // GIF, BMP, AVIF come out as PNG (browsers cannot write those)
-      if (type === 'image/jpeg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, tw, th); }
-      ctx.drawImage(src, 0, 0, tw, th);
-      if (src !== img) freeCanvas(src);
+      const c = resizeCanvas(img, tw, th, type === 'image/jpeg'); // halving steps for large reductions (src/common.js)
       const blob = await canvasToBlob(c, type, 0.92);
       freeCanvas(c);
       const ext = EXT[blob.type || type] || 'png'; // browsers without WebP encoding return PNG
