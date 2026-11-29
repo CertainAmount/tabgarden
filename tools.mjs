@@ -163,6 +163,7 @@ export const UI = {
     // (improve/data/round6-live); re-measure everything when ads are added.
     toolMeasured: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and starting a task made 0 network requests.',
     toolMeasuredOrganize: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and drawing the page previews and saving made 0 network requests. A PDF whose fonts are not stored inside it makes the previews download font data from this site; offline, that text is missing from the previews only, and the tool says so.',
+    measuredData: 'Scripts and raw data', // link from the measured lines (home, tool pages) to research/site-measurements/SOURCES.md
     toolMeasuredFonts: 'A PDF whose fonts are not stored inside the file (common for Chinese, Japanese and Korean text) makes this tool download font data from this site; offline, that text can be missing and the tool says so.',
     homeMeasured: {
       title: 'What we measured',
@@ -176,6 +177,7 @@ export const UI = {
       ],
       note: 'Measured November 28, 2026, before any ads were added, with the same scripts on this site and the other sites.',
     },
+    guidesTitle: 'PDF and Image File Guides, With Measured Results', guidesDescription: '{n} guides on PDF page size, merging, splitting, scanning, JPG vs PNG vs WebP, compression, resizing and photo orientation, with test methods and raw data.',
     homeTitle: 'TabGarden: Private PDF and Image Tools in Your Browser',
     homeDescription: 'Free tools to merge, split and convert PDFs and to compress or resize images. Everything runs in your browser, so your files are never uploaded.',
     siteMap: 'Site map', siteMapIntro: 'The pages of TabGarden we want you to find: the tools, the guides and the pages about the site, each with what it is for and the date it last changed.', siteMapSite: 'Start', siteMapTools: 'Tools', siteMapGuideList: 'All guides', siteMapAbout: 'About this site', siteMapXml: 'The same list for search engines:',

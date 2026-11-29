@@ -167,6 +167,12 @@ const OG_IMAGE = `${SITE_URL}/assets/og.png`;
 const SOURCE_URL = 'https://github.com/CertainAmount/tabgarden'; // public copy of src/, build.mjs, tools.mjs, tests/ (publish-engine.sh)
 const OG_ALT = 'TabGarden logo, a seedling inside a browser tab, with the words: PDF and image tools that run in your browser.';
 const ORG = { '@type': 'Organization', name: SITE_NAME, url: SITE_URL + '/' };
+// The home page's Organization (E-E-A-T bundle 2026-11-30, developers.google.com/search/docs/appearance/structured-data/
+// organization: no required properties; logo at least 112 x 112 px, crawlable, a Google Images format). Only what the
+// site shows: the name, the address, the public code repository (footer "Source code") and the contact address, which
+// the home page and the contact page show. The logo is the 512 x 512 PNG icon the site already serves. No street
+// address, phone, founding date or people.
+const ORG_FULL = { ...ORG, logo: `${SITE_URL}/assets/icons/icon-512.png`, sameAs: [SOURCE_URL], ...(CONTACT ? { email: CONTACT } : {}) };
 const ld = (obj) => `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', ...obj }).replace(/</g, '\\u003c')}</script>`;
 const breadcrumbs = (items) => ({ '@type': 'BreadcrumbList', itemListElement: items.map(([name, u], i) => ({ '@type': 'ListItem', position: i + 1, name, item: u })) });
 
@@ -225,7 +231,10 @@ function sourceDates(sources) {
         const head = git(['show', `HEAD:./${rel}`]).split('\n'), work = fs.readFileSync(path.join(ROOT, rel), 'utf8');
         const found = s.ranges.map((r) => r(head)).filter(Boolean);
         for (const r of s.ranges) { const h = r(head); if (!h ? r(work.split('\n')) : !work.includes(head.slice(h[0] - 1, h[1]).join('\n'))) { dateProblems.push(`${rel}: lines for this page changed, not committed`); dirty = true; } }
-        if (found.length) seen(gitTimes(git(['log', '--format=%cI', '-s', ...found.flatMap(([a, b]) => ['-L', `${a},${b}:${rel}`])]))[0]);
+        // one git log per range, the latest of them (as tests/e2e.cjs does). One log over several -L ranges gave the
+        // merge commit of a --no-ff merge whose two sides changed different ranges, dating the page by the merge
+        // although the merge changed none of its lines (review 2026-11-30, /en/organize-pdf/ and /en/sitemap/).
+        for (const [a, b] of found) seen(gitTimes(git(['log', '-1', '--format=%cI', '-s', '-L', `${a},${b}:${rel}`]))[0]);
       }
     } catch (e) { dateProblems.push(`${rel}: git not available (${String(e.message).split('\n')[0]})`); dirty = true; }
   }
@@ -379,6 +388,9 @@ for (const lang of LANGS) {
   const guides = loadGuides(lang);
   const guideBySlug = Object.fromEntries(guides.map((g) => [g.slug, g]));
   const homeCrumb = [t.home, url(lang)];
+  // the site-wide measurements (offline, requests, page weight, Lighthouse, axe) have their own raw data folder; the
+  // method page lists its files and the measured lines on the home and tool pages link its SOURCES.md
+  const siteData = t.measuredData && t.howWeMeasure ? (researchLinks('site-measurements', `/${lang}/how-we-measure/`), ` · <a href="/research/site-measurements/SOURCES.md">${esc(t.measuredData)}</a>`) : '';
   // tool pages
   for (const tool of TOOLS) {
     // a tool article links its own measurement files with {{RESEARCH:slug}} (guides use {{RESEARCH}})
@@ -393,7 +405,7 @@ for (const lang of LANGS) {
     // tools.mjs, so a new tool or a button label elsewhere does not move it
     for (const u of tool.uses || []) if (!fs.existsSync(path.join(ROOT, u))) { console.error(`tools.mjs: ${tool.id} uses missing ${u}`); process.exit(1); }
     const modified = sourceDates([`content/${lang}/${tool.id}.md`, `src/tools/${tool.id}.js`, ...(tool.uses || []), { file: 'tools.mjs', ranges: [lineRange.tool(tool.id),
-      lineRange.ui(lang, new RegExp(`^\\s+${tool.measured || 'toolMeasured'}: `)), ...(tool.id === 'pdf-to-images' ? [lineRange.ui(lang, /^\s+toolMeasuredFonts: /)] : [])] }]).modified;
+      lineRange.ui(lang, new RegExp(`^\\s+${tool.measured || 'toolMeasured'}: `)), lineRange.ui(lang, /^\s+measuredData: /), ...(tool.id === 'pdf-to-images' ? [lineRange.ui(lang, /^\s+toolMeasuredFonts: /)] : [])] }]).modified;
     const body = `
 <h1>${esc(tool.name[lang])}</h1>
 ${madeLine(lang, modified)}
@@ -410,7 +422,7 @@ ${madeLine(lang, modified)}
   <div id="output" class="output"></div>
   <noscript>${esc(t.noJs)}</noscript>
 </section>
-${t.toolMeasured ? `<p class="measured">${esc(tool.measured ? t[tool.measured] : t.toolMeasured)}${tool.id === 'pdf-to-images' && t.toolMeasuredFonts ? ' ' + esc(t.toolMeasuredFonts) : ''} <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure)}</a></p>` : ''}
+${t.toolMeasured ? `<p class="measured">${esc(tool.measured ? t[tool.measured] : t.toolMeasured)}${tool.id === 'pdf-to-images' && t.toolMeasuredFonts ? ' ' + esc(t.toolMeasuredFonts) : ''} <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure)}</a>${siteData}</p>` : ''}
 <article class="article">${article ? md(article) : ''}</article>
 ${relatedGuides}
 <aside class="related" aria-labelledby="related-tools"><h2 id="related-tools">${esc(t.related)}</h2><ul>${related}</ul></aside>
@@ -424,19 +436,19 @@ ${relatedGuides}
   const cards = TOOLS.map((x) => `<li class="card"><a href="/${lang}/${x.id}/"><strong>${esc(x.name[lang])}</strong><span>${esc(x.short[lang])}</span></a></li>`).join('');
   const intro = readContent(lang, '_home');
   write(lang === 'en' ? 'index.html' : `${lang}/index.html`, page({ lang, slug: '', title: t.homeTitle || `${SITE_NAME} — ${t.tagline}`, description: t.homeDescription || t.tagline,
-    body: `<h1>${esc(SITE_NAME)}</h1><p class="lead">${esc(t.tagline)}</p><ul class="cards">${cards}</ul>${t.homeMeasured ? `<section class="measured" aria-labelledby="measured-h"><h2 id="measured-h">${esc(t.homeMeasured.title)}</h2><ul>${t.homeMeasured.items.map(([b, x]) => `<li><strong>${esc(b)}</strong> ${esc(x)}</li>`).join('')}</ul><p>${esc(t.homeMeasured.note)} <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure)}</a></p></section>` : ''}<article class="article">${intro ? md(intro) : ''}</article>${guides.length ? `<section class="home-guides"><h2>${esc(t.guides)}</h2><p>${esc(t.guidesIntro)}</p><ul>${guides.map((g) => `<li><a href="/${lang}/guides/${g.slug}/">${esc(g.title)}</a></li>`).join('')}</ul></section>` : ''}`,
-    jsonld: [{ '@type': 'WebSite', name: SITE_NAME, url: url(lang), inLanguage: lang }] }));
+    body: `<h1>${esc(SITE_NAME)}</h1><p class="lead">${esc(t.tagline)}</p><ul class="cards">${cards}</ul>${t.homeMeasured ? `<section class="measured" aria-labelledby="measured-h"><h2 id="measured-h">${esc(t.homeMeasured.title)}</h2><ul>${t.homeMeasured.items.map(([b, x]) => `<li><strong>${esc(b)}</strong> ${esc(x)}</li>`).join('')}</ul><p>${esc(t.homeMeasured.note)} <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure)}</a>${siteData}</p></section>` : ''}<article class="article">${intro ? md(intro) : ''}</article>${guides.length ? `<section class="home-guides"><h2>${esc(t.guides)}</h2><p>${esc(t.guidesIntro)}</p><ul>${guides.map((g) => `<li><a href="/${lang}/guides/${g.slug}/">${esc(g.title)}</a></li>`).join('')}</ul></section>` : ''}`,
+    jsonld: [{ '@type': 'WebSite', name: SITE_NAME, url: url(lang), inLanguage: lang }, ORG_FULL] }));
   // the home page's lastmod: its intro, its own lines in tools.mjs (lead, measured block and the figures in it, each
   // tool card's name and line) and the guide links it lists (each guide's title line, guides added or removed).
   // Google (2023 lastmod post) allows leaving lastmod out for a page that "just aggregates the other pages", but it
   // also counts changed links as significant, so the date of the last change to those links is a real date.
   addUrl(lang, '', sourceDates([`content/${lang}/_home.md`, { set: `content/${lang}/guides` }, { set: 'src/tools' },
-    { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+siteName: .*tagline: /), lineRange.block(new RegExp(`^ {4}homeMeasured: \\{$`), '    },'), MEASURED_LINES, ...TOOLS.flatMap((x) => [lineRange.toolKey(x.id, 'name'), lineRange.toolKey(x.id, 'short')])] },
+    { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+siteName: .*tagline: /), lineRange.block(new RegExp(`^ {4}homeMeasured: \\{$`), '    },'), lineRange.ui(lang, /^\s+measuredData: /), MEASURED_LINES, ...TOOLS.flatMap((x) => [lineRange.toolKey(x.id, 'name'), lineRange.toolKey(x.id, 'short')])] },
     ...guides.map((g) => ({ file: `content/${lang}/guides/${g.slug}.md`, ranges: [lineRange.head(1)] }))]).modified);
   // legal pages
   for (const [slug, key] of [['about', 'about'], ['privacy', 'privacyPolicy'], ['contact', 'contact'], ['terms', 'terms'], ['how-we-measure', 'howWeMeasure']]) {
     if (!t[key]) continue;
-    const c = readContent(lang, '_' + slug);
+    const c = readContent(lang, '_' + slug)?.replace(/\{\{RESEARCH:([a-z0-9-]+)\}\}/g, (m, r) => researchLinks(r, `/${lang}/${slug}/`));
     write(`${lang}/${slug}/index.html`, page({ lang, slug, title: `${t[key]} — ${SITE_NAME}`, description: t.pageDescriptions?.[slug] || `${t[key]} — ${SITE_NAME}`, body: `<h1>${esc(t[key])}</h1><article class="article">${c ? md(c) : ''}</article>` }));
     addUrl(lang, slug, sourceDates([`content/${lang}/_${slug}.md`]).modified);
   }
@@ -453,11 +465,11 @@ ${relatedGuides}
     addUrl(lang, `guides/${g.slug}`, g.modified);
   }
   const guideLines = guideListLines(lang, guides);
-  write(`${lang}/guides/index.html`, page({ lang, slug: 'guides', title: `${t.guides} — ${SITE_NAME}`, description: t.guidesIntro, body: `<h1>${esc(t.guides)}</h1><p class="lead">${esc(t.guidesIntro)}</p><ul class="cards guide-cards">${guideCards(lang, guides, guideLines)}</ul>`,
+  write(`${lang}/guides/index.html`, page({ lang, slug: 'guides', title: t.guidesTitle ? `${t.guidesTitle} — ${SITE_NAME}` : `${t.guides} — ${SITE_NAME}`, description: t.guidesDescription ? t.guidesDescription.replace('{n}', guides.length) : t.guidesIntro, body: `<h1>${esc(t.guides)}</h1><p class="lead">${esc(t.guidesIntro)}</p><ul class="cards guide-cards">${guideCards(lang, guides, guideLines)}</ul>`,
     jsonld: [breadcrumbs([homeCrumb, [t.guides, url(lang, 'guides')]])] }));
   // the guide list shows each guide's title and description (the first two lines of its file), its lead and the
   // "what we measured" lines (_guide-list.md) with their link label (rawData)
-  addUrl(lang, 'guides', sourceDates([{ set: `content/${lang}/guides` }, ...(fs.existsSync(path.join(ROOT, `content/${lang}/_guide-list.md`)) ? [`content/${lang}/_guide-list.md`] : []), { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+.*guidesIntro: /), lineRange.ui(lang, /^\s+.*rawData: /)] },
+  addUrl(lang, 'guides', sourceDates([{ set: `content/${lang}/guides` }, ...(fs.existsSync(path.join(ROOT, `content/${lang}/_guide-list.md`)) ? [`content/${lang}/_guide-list.md`] : []), { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+.*guidesIntro: /), lineRange.ui(lang, /^\s+.*rawData: /), lineRange.ui(lang, /^\s+guidesTitle: /)] },
     ...guides.map((g) => ({ file: `content/${lang}/guides/${g.slug}.md`, ranges: [lineRange.head(2)] }))]).modified);
   // Site map for people (sitemap decision 2026-11-28). Browsers drop XSLT, so sitemap.xml cannot be styled into a
   // page: Chrome's deprecation page (developer.chrome.com/docs/web-platform/deprecating-xslt, 2025-10-29) says

@@ -387,7 +387,17 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.ok(html.includes('rel="icon"') && html.includes('rel="manifest"'), p + ' icon/manifest links');
       const types = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1])['@type']);
       assert.ok(!types.some((t) => /FAQPage|HowTo|AggregateRating|Review/.test(t)), p + ' unsupported JSON-LD');
-      if (p === '/') assert.deepEqual(types, ['WebSite']);
+      if (p === '/') { // E-E-A-T bundle 2026-11-30: WebSite + Organization, only what the site shows (no address, phone, people)
+        assert.deepEqual(types, ['WebSite', 'Organization']);
+        const org = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1])).find((o) => o['@type'] === 'Organization');
+        const origin = new URL(sel(html, /<link rel="canonical" href="([^"]+)"/)).origin;
+        assert.deepEqual(Object.keys(org).sort(), ['@context', '@type', 'logo', 'name', 'sameAs', 'url', ...(org.email ? ['email'] : [])].sort(), 'Organization: only name, url, logo, sameAs (and email)');
+        assert.equal(org['@context'], 'https://schema.org'); assert.equal(org.name, 'TabGarden'); assert.equal(org.url, origin + '/');
+        assert.equal(org.logo, origin + '/assets/icons/icon-512.png'); assert.equal((await get('/assets/icons/icon-512.png')).status, 200, 'Organization logo answers 200');
+        assert.deepEqual(org.sameAs, ['https://github.com/CertainAmount/tabgarden']); assert.ok(html.includes(`<a href="${org.sameAs[0]}">`), 'sameAs = the footer source link');
+        if (org.email) assert.ok(html.includes(`href="mailto:${org.email}"`), 'Organization email is shown on the home page');
+      }
+      if (p === '/en/guides/') assert.ok(/^PDF and Image File Guides, With Measured Results — TabGarden$/.test(title) && desc.length >= 110 && desc.length <= 155 && desc.startsWith(`${fs.readdirSync(path.join(ROOT, 'content/en/guides')).filter((f) => f.endsWith('.md')).length} guides on `), `guide list title/description: ${title} | ${desc}`);
       if (/^\/en\/guides\/[^/]+\/$/.test(p)) assert.deepEqual(types, ['Article', 'BreadcrumbList'], p);
       if (TOOL_IDS.some((id) => p === `/en/${id}/`)) {
         assert.deepEqual(types, ['WebPage', 'BreadcrumbList'], p);
@@ -450,10 +460,10 @@ PDFDocument.prototype.copyPages = function (...a) {
       };
       const gfiles = guideSlugs.map((g) => `content/en/guides/${g}.md`);
       const sourcesOf = (p) => {
-        if (p === '/') return bound(['content/en/_home.md'], ['content/en/guides', 'src/tools'], [R.ui(/^\s+siteName: .*tagline: /), R.inner(/^ {4}homeMeasured: \{$/, /^ {4}\},$/), MEAS, ...TOOLS.flatMap((x) => [R.key(x.id, 'name'), R.key(x.id, 'short')])], gfiles.map((f) => [f, 1, 1]));
-        if (p === '/en/guides/') return bound(['content/en/_guide-list.md'], ['content/en/guides'], [R.ui(/guidesIntro: /), R.ui(/rawData: /)], gfiles.map((f) => [f, 1, 2]));
+        if (p === '/') return bound(['content/en/_home.md'], ['content/en/guides', 'src/tools'], [R.ui(/^\s+siteName: .*tagline: /), R.inner(/^ {4}homeMeasured: \{$/, /^ {4}\},$/), R.ui(/^\s+measuredData: /), MEAS, ...TOOLS.flatMap((x) => [R.key(x.id, 'name'), R.key(x.id, 'short')])], gfiles.map((f) => [f, 1, 1]));
+        if (p === '/en/guides/') return bound(['content/en/_guide-list.md'], ['content/en/guides'], [R.ui(/guidesIntro: /), R.ui(/rawData: /), R.ui(/^\s+guidesTitle: /)], gfiles.map((f) => [f, 1, 2]));
         const tool = TOOLS.find((x) => p === `/en/${x.id}/`);
-        if (tool) return bound([`content/en/${tool.id}.md`, `src/tools/${tool.id}.js`, ...usesOf(tool.id)], [], [R.tool(tool.id), R.ui(new RegExp(`^\\s+${tool.measured || 'toolMeasured'}: `)), tool.id === 'pdf-to-images' ? R.ui(/^\s+toolMeasuredFonts: /) : null]);
+        if (tool) return bound([`content/en/${tool.id}.md`, `src/tools/${tool.id}.js`, ...usesOf(tool.id)], [], [R.tool(tool.id), R.ui(new RegExp(`^\\s+${tool.measured || 'toolMeasured'}: `)), R.ui(/^\s+measuredData: /), tool.id === 'pdf-to-images' ? R.ui(/^\s+toolMeasuredFonts: /) : null]);
         return bound(ownFiles(p), [], []);
       };
       const lastmods = {}; let exact = 0, bounded = 0, toolDated = 0;
@@ -571,7 +581,15 @@ PDFDocument.prototype.copyPages = function (...a) {
     for (const f of fs.readdirSync(path.join(tmp, 'rel'), { recursive: true }).map(String).filter((x) => x.endsWith('.html'))) {
       const h = fs.readFileSync(path.join(tmp, 'rel', f), 'utf8');
       if (/@[a-z0-9-]+\.[a-z]{2,}/i.test(h)) withMail++;
-      const left = h.replace(/<!--email_off-->[\s\S]*?<!--\/email_off-->/g, '').match(/[a-z0-9._-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}/gi);
+      // JSON-LD (home Organization email) is left out of this check: Cloudflare does not obfuscate addresses inside
+      // <script> or <head> ("email addresses are not obfuscated when they appear in: … <script></script> … <head></head>",
+      // developers.cloudflare.com/waf/tools/scrape-shield/email-address-obfuscation/, read 2026-11-30). The address
+      // there must be the same one the page shows inside email_off.
+      // Every address in any string of a JSON-LD block (email, contactPoint, description …) must be one the page shows.
+      const shown = new Set([...h.matchAll(/<!--email_off--><a href="mailto:([^"]+)">/g)].map((m) => m[1].toLowerCase()));
+      const strings = (v) => (typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(strings) : []);
+      for (const m of h.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) for (const str of strings(JSON.parse(m[1]))) for (const e of str.match(/[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}/gi) || []) assert.ok(shown.has(e.toLowerCase()), `${f}: JSON-LD address ${e} is not shown on the page`);
+      const left = h.replace(/<!--email_off-->[\s\S]*?<!--\/email_off-->/g, '').replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g, '').match(/[a-z0-9._-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}/gi);
       assert.equal(left, null, `${f}: address outside email_off: ${left}`);
     }
     assert.ok(withMail >= 3, 'contact, privacy and about pages carry the address');
@@ -1070,6 +1088,23 @@ PDFDocument.prototype.copyPages = function (...a) {
       for (const u of ['/research/', '/research']) assert.deepEqual(await hop(u), [301, '/en/how-we-measure/'], u);
       for (const g of guides) { assert.deepEqual(await hop(`/research/${g}/`), [301, `/en/guides/${g}/`], g); assert.deepEqual(await hop(`/research/${g}`), [301, `/en/guides/${g}/`], g); }
       assert.deepEqual(await hop('/research/organize-pdf-pages/'), [301, '/en/organize-pdf/'], 'tool research folder');
+      { // E-E-A-T bundle 2026-11-30: the site-wide measurements link their raw data from the method page, the home page
+        // and every tool page's measured line; the folder goes to the method page
+        assert.deepEqual(await hop('/research/site-measurements/'), [301, '/en/how-we-measure/'], 'site-measurements folder');
+        const SM = ' · <a href="/research/site-measurements/SOURCES.md">Scripts and raw data</a></p>';
+        for (const p of ['/', ...TOOL_IDS.map((id) => `/en/${id}/`)]) assert.ok((await get(p)).text.includes(SM), p + ': measured line links the site measurements');
+        const hwm = (await get('/en/how-we-measure/')).text;
+        const sm = [...new Set([...hwm.matchAll(/href="(\/research\/site-measurements\/[^"]+)"/g)].map((m) => m[1]))];
+        for (const f of ['SOURCES.md', 'page-load.csv', 'offline.csv', 'lighthouse.csv']) assert.ok(sm.includes(`/research/site-measurements/${f}`), 'how-we-measure links ' + f);
+        for (const h of sm) { const r = await get(h); assert.ok(r.status === 200 && /^text\/plain/.test(r.type), h); // the other sites appear only as A to D: every "site" column holds this-site or one letter, and every web
+          // address in the published files, and every domain name in the data and SOURCES.md, is this site's (the scripts'
+          // comments explain domain handling with a generic example, so only their addresses are checked)
+          if (/\.csv$/.test(h)) { const [head, ...rows] = r.text.trim().split('\n').map((l) => l.split(',')); const c = head.indexOf('site'); if (c >= 0) for (const row of rows) assert.ok(/^(this-site|[A-D])$/.test(row[c]), `${h}: site value ${row[c]}`); }
+          for (const u of r.text.match(/https?:\/\/[^\s/'"`)]+/gi) || []) assert.ok(/^https?:\/\/(…|tabgarden\.com)$/i.test(u), `${h}: address of another site: ${u}`);
+          if (!/\.c?js$/.test(h)) for (const d of r.text.match(/\b[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|org|net|io|co|kr|de|eu|app|dev)\b/gi) || []) assert.equal(d.toLowerCase(), 'tabgarden.com', `${h}: domain other than this site: ${d}`);
+        }
+        assert.ok(/<h2>Changes to the site<\/h2>/.test(hwm), 'how-we-measure: change history section');
+      }
       assert.equal((await hop('/research/README.txt'))[0], 200, 'files under /research/ are not redirected');
       assert.ok(!/\*/.test(fs.readFileSync(path.join(DIST, '_redirects'), 'utf8')), '_redirects: exact addresses only');
       // US Letter beside A4 in the scanning guide (calculated widths) and both units on the tool pages
