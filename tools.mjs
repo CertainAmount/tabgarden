@@ -178,6 +178,8 @@ export const UI = {
     psBookmarks: '{n} bookmarks', psBookmarkOne: '1 bookmark', psFields: '{n} form fields (their boxes stay on the pages, but the file no longer lists them as a form)', psFieldOne: '1 form field (its box stays on the page, but the file no longer lists it as a form)',
     psShared: '{n} annotations (links, comments or form boxes) were each listed on more than one page. Those pages were resized differently, so each now stays on the first of its pages only.',
     psSharedOne: '1 annotation (a link, comment or form box) was listed on more than one page. Those pages were resized differently, so it now stays on the first of them only.',
+    psOffBox: '{n} annotations (links, comments or form boxes) lay wholly outside the visible part of their pages, so they were not shown. Moved with the pages they would have become visible, so they were left out of the new file.',
+    psOffBoxOne: '1 annotation (a link, comment or form box) lay wholly outside the visible part of its page, so it was not shown. Moved with the page it would have become visible, so it was left out of the new file.',
     psSigned: 'This file has {n} signature fields. Changing its pages can make an existing signature fail to verify.', psSignedOne: 'This file has a signature field. Changing its pages can make an existing signature fail to verify.',
     // measured claims (improve/advantages.md; data in improve/data/round2-advantages = live site, round2-build = local
     // copy of this version). Offline, 0-request and page-weight figures: live site after the round 6 deploy
@@ -266,6 +268,8 @@ export const UI = {
     zipFailed: '브라우저가 ZIP을 끝까지 쓰지 못해(메모리가 부족했을 수 있습니다) ZIP을 만들지 않았습니다. 파일을 하나씩 받으세요.',
     errNoPagesInPdf: '{file} 파일에는 쪽이 없어 꺼낼 것이 없습니다.', errMemoryAll: '브라우저 메모리가 부족해졌습니다. 한 번에 더 적거나 작은 파일로 해 보세요.',
     siteMap: '사이트맵', siteMapIntro: '찾아보시라고 내놓은 TabGarden 페이지입니다. 도구, 가이드, 사이트 소개 페이지마다 무엇을 하는 곳인지와 마지막으로 바뀐 날짜를 적었습니다.', siteMapSite: '시작', siteMapTools: '도구', siteMapGuideList: '가이드 전체', siteMapAbout: '사이트 정보', siteMapXml: '검색엔진용 같은 목록:',
+    psOffBox: '주석(링크, 메모, 양식 상자) {n}개는 쪽의 보이는 부분 밖에 있어 보이지 않던 것입니다. 쪽과 함께 옮기면 보이게 되므로 새 파일에서 뺐습니다.',
+    psOffBoxOne: '주석(링크, 메모, 양식 상자) 1개는 쪽의 보이는 부분 밖에 있어 보이지 않던 것입니다. 쪽과 함께 옮기면 보이게 되므로 새 파일에서 뺐습니다.',
     notFoundTitle: '페이지를 찾을 수 없습니다', notFoundLead: '이 주소에는 페이지가 없습니다. 옮겨졌거나 주소에 오타가 있을 수 있습니다.', notFoundTools: '아래 도구나 가이드를 이용해 보세요:',
   },
 };

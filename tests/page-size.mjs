@@ -58,6 +58,38 @@ export async function makeMixed(PL) {
   return d.save();
 }
 
+// 2026-11-30, content and annotations outside the visible box: 3 pages 600 x 800 with crop box [100 100 500 700]
+// (one with /Rotate 90, one with Q Q at the start of its content). Just outside each edge red text and a red square;
+// annotations (named by /NM): a red FreeText note wholly outside with its pop-up, a link wholly outside, a link that
+// partly meets the box, a link inside, /Text notes given as a point inside, on the edge and outside, and an unseen
+// signature widget [0 0 0 0]. OUTSIDE_KEPT: what stays on each page in order; OUTSIDE_GONE: taken off per page,
+// pop-ups not counted. tests/e2e.cjs runs the same file through the tool.
+export const OUTSIDE_KEPT = ['Link:partly', 'Link:inside', 'Text:point-in', 'Text:point-edge', 'Widget:unseen'];
+export const OUTSIDE_GONE = 3; // note-out, link-out, point-out (and note-out's pop-up)
+export async function makeOutside(PL) {
+  const { PDFDocument, StandardFonts, PDFName, PDFNumber, PDFArray, PDFString, rgb } = PL;
+  const d = await PDFDocument.create(), ctx = d.context, font = await d.embedFont(StandardFonts.Helvetica), red = rgb(1, 0, 0), N = (n) => PDFName.of(n);
+  for (const [rot, qq] of [[0, false], [90, false], [0, true]]) {
+    const pg = d.addPage([600, 800]); pg.setCropBox(100, 100, 400, 600);
+    if (rot) pg.node.set(N('Rotate'), PDFNumber.of(rot));
+    pg.drawText('Inside words', { x: 130, y: 400, size: 14, font });
+    pg.drawText('OUTLEFT', { x: 40, y: 400, size: 10, font, color: red }); pg.drawText('OUTRIGHT', { x: 504, y: 400, size: 10, font, color: red });
+    pg.drawText('OUTTOP', { x: 300, y: 704, size: 10, font, color: red }); pg.drawText('OUTBOTTOM', { x: 300, y: 86, size: 10, font, color: red });
+    for (const [x, y] of [[88, 120], [502, 120], [120, 702], [120, 88]]) pg.drawRectangle({ x, y, width: 10, height: 10, color: red });
+    if (qq) { const cur = pg.node.get(N('Contents')); pg.node.set(N('Contents'), ctx.obj([ctx.register(ctx.stream('Q Q\n')), ...(cur instanceof PDFArray ? cur.asArray() : [cur])])); }
+    const A = (o) => ctx.register(ctx.obj({ Type: 'Annot', ...o, NM: PDFString.of(o.NM) }));
+    const ap = ctx.register(ctx.stream('1 0 0 rg 0 0 60 20 re f BT /F1 8 Tf 0 0 0 rg 2 6 Td (NOTEOUT) Tj ET', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 60, 20], Resources: { Font: { F1: font.ref } } }));
+    const note = A({ Subtype: 'FreeText', NM: 'note-out', Rect: [505, 300, 565, 320], Contents: PDFString.of('NOTEOUT'), DA: PDFString.of('/Helv 8 Tf 0 g'), AP: { N: ap } });
+    const pop = A({ Subtype: 'Popup', NM: 'pop-out', Rect: [505, 330, 590, 400], Parent: note, Open: true });
+    ctx.lookup(note).set(N('Popup'), pop);
+    const link = (nm, r) => A({ Subtype: 'Link', NM: nm, Rect: r, Border: [0, 0, 0], C: [1, 0, 0], A: { S: 'URI', URI: PDFString.of('https://example.com/') } });
+    const point = (nm, x, y) => A({ Subtype: 'Text', NM: nm, Rect: [x, y, x, y], Contents: PDFString.of(nm) }); // no appearance: viewers draw their own icon
+    pg.node.set(N('Annots'), ctx.obj([note, pop, link('link-out', [150, 705, 250, 720]), link('partly', [480, 500, 540, 520]), link('inside', [150, 500, 250, 520]),
+      point('point-in', 300, 300), point('point-edge', 500, 600), point('point-out', 560, 600), A({ Subtype: 'Widget', NM: 'unseen', Rect: [0, 0, 0, 0], F: 2 })]));
+  }
+  return d.save();
+}
+
 // the tool's save path (src/tools/organize-pdf.js), without the browser
 export async function save(PL, PS, PP, bytes, size, keep) {
   const src = await PL.PDFDocument.load(bytes, { updateMetadata: false });
@@ -270,6 +302,45 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       ok(!d.catalog.get(N('Metadata')), `${tag}: no XMP in the saved file`);
     }
   }
+  { // 2026-11-30: nothing that was outside the visible box may show after the change (makeOutside() above). Rendered
+    // with pdftoppm (colour, 36 dpi): no red pixel; pdftotext -raw: no note text; /Annots: the annotations that meet
+    // the box (or, with no area, touch it; or an unseen widget); done.offBox = annotations really taken off, counted
+    // here from /Annots before and after (pop-ups not counted). Content text outside the box is clipped (not drawn)
+    // but still in the stream: pdftotext reads it when it now lies on the larger page; counted below, not asserted.
+    const bytes = await makeOutside(PL);
+    const srcDoc = await PL.PDFDocument.load(bytes);
+    const kinds = (pg) => { const an = pg.node.Annots(); const o = []; if (an) for (let j = 0; j < an.size(); j++) { const a = an.lookup(j, PDFDict); o.push(`${a.lookup(N('Subtype')).decodeText()}:${a.lookup(N('NM')) ? a.lookup(N('NM')).decodeText() : ''}`); } return o; };
+    const srcKinds = srcDoc.getPages().map(kinds);
+    const redOf = (b, tag) => { // red pixels per page
+      const f = path.join(tmp, tag + '.pdf'); fs.writeFileSync(f, b); spawnSync('pdftoppm', ['-r', '36', f, path.join(tmp, tag)]);
+      return fs.readdirSync(tmp).filter((x) => x.startsWith(tag + '-') && x.endsWith('.ppm')).sort().map((fn) => {
+        const px = fs.readFileSync(path.join(tmp, fn)); fs.unlinkSync(path.join(tmp, fn));
+        const m = px.toString('latin1', 0, 30).match(/^P6\s+(\d+)\s+(\d+)\s+255\s/); let n = 0;
+        for (let o = m[0].length; o + 2 < px.length; o += 3) if (px[o] > 150 && px[o + 1] < 110 && px[o + 2] < 110) n++;
+        return n;
+      });
+    };
+    const words = (b, tag, i) => { const f = path.join(tmp, tag + '.pdf'); fs.writeFileSync(f, b); return spawnSync('pdftotext', ['-raw', '-f', String(i + 1), '-l', String(i + 1), f, '-'], { encoding: 'utf8' }).stdout; };
+    let runsOut = 0, clippedRead = 0;
+    for (const spec of ['a4', 'letter', 'first']) for (const mode of ['fit', 'shrink']) for (const margin of [0, 36]) for (const turn of [0, 90]) {
+      const tag = `outside-${spec}-${mode}-${margin}-${turn}`;
+      const { saved, done } = await save(PL, PS, PP, bytes, { spec, opts: { mode, orient: 'auto', margin } }, [0, 1, 2].map((orig) => ({ orig, rot: turn })));
+      runsOut++;
+      const rp = redOf(saved, tag), od = await PL.PDFDocument.load(saved);
+      ok(rp.length === 3 && rp.every((n) => n === 0), `${tag}: no red pixel from outside the old visible box (${rp})`);
+      let lost = 0;
+      for (let i = 0; i < 3; i++) {
+        const t = words(saved, tag, i);
+        ok(t.includes('Inside words') && !t.includes('NOTEOUT'), `${tag} p${i + 1}: inside text kept, note text gone`);
+        if (/OUT(LEFT|RIGHT|TOP|BOTTOM)/.test(t)) clippedRead++;
+        const k = kinds(od.getPage(i));
+        ok(JSON.stringify(k) === JSON.stringify(OUTSIDE_KEPT), `${tag} p${i + 1}: kept ${k.join(' ')} want ${OUTSIDE_KEPT.join(' ')}`);
+        lost += srcKinds[i].filter((x) => !x.startsWith('Popup')).length - k.filter((x) => !x.startsWith('Popup')).length;
+      }
+      ok(done.offBox === lost && lost === 3 * OUTSIDE_GONE, `${tag}: offBox ${done.offBox} = annotations really taken off ${lost} (want ${3 * OUTSIDE_GONE})`);
+    }
+    runs.outside = `${runsOut} runs of 3 pages, clipped text still read by pdftotext on ${clippedRead} of ${runsOut * 3} pages`;
+  }
   // the page list (criteria row 13) and its errors (row 12)
   const L = (t, n) => { try { return [...PS.parsePageList(t, n)].sort((a, b) => a - b).map((x) => x + 1).join(','); } catch (e) { return e instanceof PS.PageListError ? 'ERR ' + e.reason : 'THROW ' + e; } };
   for (const [t, n, w] of [['1', 8, '1'], ['1-3', 8, '1,2,3'], ['1,3', 8, '1,3'], ['1-3,5', 8, '1,2,3,5'], [' 2 - 4 ', 8, '2,3,4'], ['1-3,2-4', 8, '1,2,3,4'], ['1', 1, '1'], ['8', 8, '8'], ['01', 8, '1'],
@@ -282,6 +353,6 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   ok(PS.countOutline(PL, sd) === 2 && PS.countFields(PL, sd) === 1, `counts: ${PS.countOutline(PL, sd)} bookmarks, ${PS.countFields(PL, sd)} fields`);
   ok(PS.num(1e-7) === '0.0000001' && PS.num(-0) === '0' && PS.num(0.1 + 0.2) === '0.30000000000000004', 'num() without exponent or rounding');
   fs.rmSync(tmp, { recursive: true, force: true });
-  console.log(`page-size: ${checks - fails}/${checks} checks passed (${runs.done} runs of ${PAGES.length} pages: ${PS.SPECS.length} sizes x 2 modes x 3 orientations x 2 margins, plus page lists, margins, selected pages, shrink)`);
+  console.log(`page-size: ${checks - fails}/${checks} checks passed (${runs.done} runs of ${PAGES.length} pages: ${PS.SPECS.length} sizes x 2 modes x 3 orientations x 2 margins, plus page lists, margins, selected pages, shrink; outside the visible box: ${runs.outside})`);
   process.exit(fails ? 1 : 0);
 }

@@ -1,7 +1,10 @@
 // Page size for Organize PDF Pages: puts chosen pages on one paper size (A4, US Letter, US Legal, A3, A5, or the
 // size of the first or the largest page) without drawing them again. The page's own content stream stays as it is;
 // two small streams around it scale and centre it (q <matrix> cm <crop rectangle> re W n ... Q), the page boxes are
-// set to the new size, and annotation rectangles and link destinations on the page are moved by the same matrix.
+// set to the new size, and annotation rectangles and link destinations on the page are moved by the same matrix
+// (annotations wholly outside the visible box are taken off, dropOffBox()). The clip hides content drawn outside the
+// old visible box, but text there stays in the stream: pdftotext and PDF.js text extraction still read it when it
+// now falls inside the new, larger page (measured 2026-11-30, Poppler 26.11.0, PDF.js 4.10.38).
 // A content stream with more Q than q (review 2026-11-29: Q Q Q at the start undid the matrix and the clip, in Poppler
 // and PDF.js alike, also when the page was put in a form XObject) gets as many extra q after the clip as it has
 // unmatched Q, so its Q restore to the scaled, clipped state; q it leaves open are closed after it (qBalance()).
@@ -110,8 +113,9 @@ export function placement(g, rot, paper, { mode = 'fit', orient = 'auto', margin
 }
 
 // Applies a placement to a page of doc (pdf-lib PDFPage, already in doc): contents wrapped, boxes set, UserUnit
-// removed, the page's annotations moved. Destinations pointing at it are moved by moveDestinations() afterwards.
-export function applyPlacement(L, doc, page, g, p) {
+// removed, annotations outside the visible box taken off (added to the set offBox, which is returned), the others
+// moved. Destinations pointing at it are moved by moveDestinations() afterwards.
+export function applyPlacement(L, doc, page, g, p, offBox = new Set()) {
   const { PDFArray, PDFName, PDFRef, PDFStream } = L;
   const N = (n) => PDFName.of(n), ctx = doc.context, node = page.node;
   const [x0, y0, x1, y1] = g.box;
@@ -137,7 +141,39 @@ export function applyPlacement(L, doc, page, g, p) {
     if (empty(m)) node.delete(N(b)); else node.set(N(b), ctx.obj(m));
   }
   node.delete(N('UserUnit'));
+  dropOffBox(L, page, g.box, offBox);
   moveAnnotations(L, doc, page, p);
+  return offBox;
+}
+
+// Annotations whose Rect does not meet the visible box were not shown (a viewer shows the crop box only); moved with
+// the page they would land in the margin or beside a narrower page and show, appearance text and all (2026-11-30:
+// a note right of the crop box showed and pdftotext read it on A4 with a margin). They are taken off /Annots, and so
+// is a pop-up whose parent note was. A pop-up whose parent stays is kept wherever it is (closed unless opened). An
+// annotation that only partly meets the box is kept whole: its outer part shows after the change (not clipped).
+// A Rect with no area (a /Text note given as a point [x y x y], a line) is kept when it lies inside the box or on its
+// edge: meet() alone would call it empty and take a note inside off (review 2026-11-30). A widget with no area (an
+// unseen signature box, often [0 0 0 0]) draws nothing wherever it is and is always kept. The annotations taken off, pop-ups not counted (they belong to their note), are added to the set
+// offBox; a set, so one annotation listed on two pages is counted once.
+const touches = (a, b) => a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
+function dropOffBox(L, page, box, offBox) {
+  const { PDFDict, PDFName } = L;
+  const N = (n) => PDFName.of(n), an = page.node.Annots();
+  if (!an) return;
+  const gone = new Set();
+  for (let i = 0; i < an.size(); i++) {
+    const a = an.lookup(i);
+    if (!(a instanceof PDFDict) || a.lookup(N('Subtype')) === N('Popup')) continue;
+    const r = rectOf(L, a.lookup(N('Rect')));
+    const flat = r && empty(r); // no area: a point or a line
+    if (flat && a.lookup(N('Subtype')) === N('Widget')) continue; // draws nothing anywhere (an unseen signature box)
+    if (r && (flat ? !touches(r, box) : empty(meet(r, box)))) { gone.add(a); offBox.add(a); }
+  }
+  for (let i = 0; i < an.size(); i++) {
+    const a = an.lookup(i);
+    if (a instanceof PDFDict && a.lookup(N('Subtype')) === N('Popup') && gone.has(a.lookup(N('Parent')))) gone.add(a);
+  }
+  for (let i = an.size() - 1; i >= 0; i--) if (gone.has(an.lookup(i))) an.remove(i);
 }
 
 // q (save) and Q (restore) in content stream bytes, as operators only: not inside literal or hex strings, names,
@@ -267,6 +303,7 @@ export function savedSizes(L, src, keep) {
 // on one of them); it stays on the first saved page that lists it, moved with that page.
 export function resizeSaved(L, out, copied, keep, paper, opts, selected) {
   const moved = new Map(), expect = [], plan = [];
+  const offBox = new Set();
   copied.forEach((pg, i) => {
     if (selected && !selected.has(keep[i].orig)) { plan.push(null); return; }
     const g = geometry(L, pg);
@@ -276,12 +313,12 @@ export function resizeSaved(L, out, copied, keep, paper, opts, selected) {
   copied.forEach((pg, i) => {
     if (!plan[i]) { expect.push(null); return; }
     const { g, p } = plan[i];
-    applyPlacement(L, out, pg, g, p);
+    applyPlacement(L, out, pg, g, p, offBox);
     moved.set(pg.ref.toString(), p);
     expect.push([p.W, p.H]);
   });
   if (moved.size) moveDestinations(L, out, moved);
-  return { expect, changed: moved.size, shared };
+  return { expect, changed: moved.size, shared, offBox: offBox.size };
 }
 // An annotation listed by several saved pages: kept where the matrices agree (both pages left as they are, or the
 // same k, tx, ty), otherwise removed from the /Annots of every page after the first that lists it. Returns how many

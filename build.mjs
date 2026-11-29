@@ -94,6 +94,8 @@ function inline(s) {
 // row is the header (th scope=col), the first cell of each row is its row header (th scope=row), and cells that
 // are only a number (with an optional unit) are right-aligned. The wrapper scrolls sideways on narrow screens;
 // a captioned one is a named, focusable region so keyboard users can scroll it (axe scrollable-region-focusable).
+// A table without a caption stops the build: its wrapper would have no name and no tabindex, which axe reports at
+// 360 px once the table is wider than the screen (organize-pdf, 2026-11-30).
 let tableNo = 0;
 const NUM = /^[~≈<>]?\s?-?[\d.,]+(\s?(%|KB|MB|GB|dB|px|bytes|B|pt|ms|x|×))?$/;
 function md(text) {
@@ -104,6 +106,7 @@ function md(text) {
     if (list) { out.push(`<${list.tag}>${list.items.map((i) => `<li>${inline(i)}</li>`).join('')}</${list.tag}>`); list = null; }
     if (table) { // first row is the header, the |---| row is skipped; the first cell of each row is its row header
       const [head, ...rows] = table.filter((r) => !/^\|[\s:|-]+\|$/.test(r)).map(cells);
+      if (!caption) throw new Error(`table without a "Table: ..." caption line right before it: ${table[0]}`);
       const id = `tbl-${++tableNo}`;
       const wrap = caption ? `<div class="table-wrap" role="region" aria-labelledby="${id}" tabindex="0">` : '<div class="table-wrap">';
       out.push(`${wrap}<table>${caption ? `<caption id="${id}">${inline(caption)}</caption>` : ''}<thead><tr>${head.map((c, i) => `<th scope="col"${i && rows.every((r) => NUM.test(r[i] || '')) ? ' class="n"' : ''}>${inline(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => (i ? `<td${NUM.test(c) ? ' class="n"' : ''}>${inline(c)}</td>` : `<th scope="row">${inline(c)}</th>`)).join('')}</tr>`).join('')}</tbody></table></div>`);
@@ -367,7 +370,7 @@ const JS_KEYS = ['a4', 'letter', 'orientation', 'portrait', 'landscape', 'orient
   'pageTools', 'pagesLabel', 'rotateLeft', 'rotateRight', 'moveEarlier', 'moveLater', 'removePage', 'keepPage', 'pagesHelp', 'pageName', 'pageMoved', 'pageRotated', 'pageRemoved', 'removedShort', 'rotatePageN', 'removePageN', 'keepPageN',
   'saidRotated', 'saidMoved', 'saidRemoved', 'saidKept', 'pagesLoading', 'pagesReady', 'pagesReadyOne', 'previewFonts', 'pagesBig', 'errAllRemoved', 'errPreviewEngine',
   'psKeep', 'psLegal', 'psA3', 'psA5', 'psFirst', 'psLargest', 'psMore', 'psScaling', 'psFit', 'psShrink', 'psOrientAuto', 'psUnit', 'psApply', 'psAll', 'psListed', 'psPages', 'psCount', 'psCountOne',
-  'psErrPagesEmpty', 'psErrPagesBad', 'psErrPagesOut', 'psErrMargin', 'psDone', 'psOthers', 'psOthersOne', 'psWrong', 'psLost', 'psAnd', 'psBookmarks', 'psBookmarkOne', 'psFields', 'psFieldOne', 'psShared', 'psSharedOne', 'psSigned', 'psSignedOne'];
+  'psErrPagesEmpty', 'psErrPagesBad', 'psErrPagesOut', 'psErrMargin', 'psDone', 'psOthers', 'psOthersOne', 'psWrong', 'psLost', 'psAnd', 'psBookmarks', 'psBookmarkOne', 'psFields', 'psFieldOne', 'psShared', 'psSharedOne', 'psOffBox', 'psOffBoxOne', 'psSigned', 'psSignedOne'];
 // a tool can name its main button differently (Organize PDF Pages: Save PDF); the hint and the label after a run that name it go along
 // a tool's own strings (`jsKeys` in its tools.mjs entry) go into its page only, so other tool pages do not grow
 const jsStrings = (t, tool, lang) => ({ ...Object.fromEntries([...JS_KEYS, ...(tool.jsKeys || [])].map((k) => { if (!(k in UI.en)) { console.error(`tools.mjs: ${tool.id} names a string ${k} that UI.en does not have`); process.exit(1); } return [k, t[k]]; })), ...(tool.startDisabled?.[lang] ? { startDisabled: tool.startDisabled[lang] } : {}), ...(tool.runAgain?.[lang] ? { runAgain: tool.runAgain[lang] } : {}) });

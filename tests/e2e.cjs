@@ -156,6 +156,8 @@ async function fixtures(browser) {
       for (const name of Object.keys(LO.CASES)) fs.writeFileSync(path.join(FIX, `leftout-${name}.pdf`), Buffer.from(await LO.makeCase(PL, name)));
       // Page size option of Organize PDF Pages: 8 pages of mixed sizes, turns, crop box, UserUnit, a link, a field, bookmarks
       fs.writeFileSync(path.join(FIX, 'pagesize-mixed.pdf'), Buffer.from(await (await import(path.join(__dirname, 'page-size.mjs'))).makeMixed(PL)));
+      // 3 pages with content and annotations outside the crop box (tests/page-size.mjs makeOutside)
+      fs.writeFileSync(path.join(FIX, 'pagesize-outside.pdf'), Buffer.from(await (await import(path.join(__dirname, 'page-size.mjs'))).makeOutside(PL)));
     }
     { // signed.pdf: a form whose /SigFlags says the file has signatures (Watermark PDF warns that a change breaks them)
       const sd = await PDFDocument.create(); const f = await sd.embedFont(StandardFonts.Helvetica); sd.addPage([300, 300]).drawText('Signed text', { x: 20, y: 200, size: 20, font: f });
@@ -624,8 +626,12 @@ PDFDocument.prototype.copyPages = function (...a) {
   // axe-core (0 violations, light and dark) and a keyboard-only path to the file input and through a run.
   async function a11yChecks() {
     const axeSrc = fs.readFileSync(AXE, 'utf8');
-    for (const scheme of ['light', 'dark']) {
-      const ctx = await browser.newContext({ colorScheme: scheme });
+    // Light and dark at the default desktop size, then light again as a 360 px phone: a wide table only overflows
+    // (and needs a focusable scroll region, axe scrollable-region-focusable) on a narrow screen. That rule missed a
+    // new uncaptioned table on organize-pdf at the default size (live 360 px run, improve/data/round13-pagesize/LIVE.md).
+    const PHONE = { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 };
+    for (const [scheme, phone] of [['light', false], ['dark', false], ['light', true]]) {
+      const ctx = await browser.newContext({ colorScheme: scheme, ...(phone ? PHONE : {}) });
       // every built page (all tools, guides, legal pages) plus the 404 page
       const pages = ['/', '/this-page-does-not-exist-zz9'];
       (function walk(dir, rel) { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { if (e.isDirectory()) walk(path.join(dir, e.name), rel + e.name + '/'); else if (e.name === 'index.html' && rel.startsWith('en/') && rel !== 'en/') pages.push('/' + rel); } })(DIST, '');
@@ -634,7 +640,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         await pg.goto(base + p, { waitUntil: 'load' });
         await pg.addScriptTag({ content: axeSrc }).catch(async () => pg.evaluate(axeSrc));
         const v = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target.join(' ')}`)));
-        assert.deepEqual(v, [], `axe ${scheme} ${p}: ${v.join(" | ")}`);
+        assert.deepEqual(v, [], `axe ${scheme}${phone ? ' 360px' : ''} ${p}: ${v.join(" | ")}`);
         await pg.close();
       }
       await ctx.close();
@@ -679,7 +685,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     await pg.keyboard.press('Enter');
     assert.equal((await dl).suggestedFilename(), 'three-merged.pdf', 'named after the first file in the list');
     await ctx.close();
-    results.push(`a11y: axe 0 violations (all pages x light/dark); keyboard: skip link, file input after ${reached} Tab(s), Enter/Space open picker, named row buttons, focus kept, status focused, download by Enter`);
+    results.push(`a11y: axe 0 violations (all pages x light/dark, and light at 360 px); keyboard: skip link, file input after ${reached} Tab(s), Enter/Space open picker, named row buttons, focus kept, status focused, download by Enter`);
   }
 
 
@@ -1737,6 +1743,17 @@ PDFDocument.prototype.copyPages = function (...a) {
       r = await saveB64(pg);
       assert.ok(/Page size: 2 pages resized\. Read back from the saved file: 2 pages 841\.89 × 595\.28 pt \(A4 landscape\)\. The other 6 pages keep their size\./.test(r.st), 'listed pages: ' + r.st);
       assert.deepEqual(await shownSizes(r.b64), ['842x595', '792x612', '842x595', '450x700', '600x800', '300x200', '792x612', '612x792'], 'pages 1 and 3 on landscape A4, the rest as they were');
+      { // annotations wholly outside the visible box are left out, and the status line gives their number: the same
+        // number as the annotations (pop-ups not counted) that are on the source pages and not on the saved ones
+        const po = await open(ctx, 'pagesize-outside.pdf');
+        await po.selectOption('#ps-size', 'a4'); await po.click('.ps-more summary'); await po.fill('#ps-margin', '10');
+        const ro = await saveB64(po);
+        const notPopup = async (bytes) => { const d = await PLm.PDFDocument.load(bytes); let n = 0; for (const pg of d.getPages()) { const an = pg.node.Annots(); if (an) for (let j = 0; j < an.size(); j++) if (an.lookup(j, PLm.PDFDict).lookup(PLm.PDFName.of('Subtype')) !== PLm.PDFName.of('Popup')) n++; } return n; };
+        const lostN = (await notPopup(fs.readFileSync(path.join(FIX, 'pagesize-outside.pdf')))) - (await notPopup(Buffer.from(ro.b64, 'base64')));
+        const m = ro.st.match(/(\d+) annotations \(links, comments or form boxes\) lay wholly outside the visible part of their pages, so they were not shown\. Moved with the pages they would have become visible, so they were left out of the new file\./);
+        assert.ok(m && Number(m[1]) === lostN && lostN === 9, `annotations outside the box: status says ${m && m[1]}, really left out ${lostN} (want 9): ${ro.st}`);
+        await po.close();
+      }
       // keep: no note, the same sizes as without the option
       await pg.selectOption('#ps-size', 'keep'); await pg.click('.pages > li:nth-child(1) [data-act=rotate]'); await pg.click('.pages > li:nth-child(1) [data-act=rotate]'); await pg.click('.pages > li:nth-child(1) [data-act=rotate]');
       r = await saveB64(pg);

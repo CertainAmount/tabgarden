@@ -451,6 +451,7 @@ function sizeNotes(note, expect, back, changed, lost) {
   const gone = [lost.outline && fmt(lost.outline === 1 ? T.psBookmarkOne : T.psBookmarks, { n: lost.outline }), lost.fields && fmt(lost.fields === 1 ? T.psFieldOne : T.psFields, { n: lost.fields })].filter(Boolean);
   if (gone.length) note(fmt(T.psLost, { list: gone.join(T.psAnd) }));
   if (lost.shared) note(lost.shared === 1 ? T.psSharedOne : fmt(T.psShared, { n: lost.shared }));
+  if (lost.offBox) note(lost.offBox === 1 ? T.psOffBoxOne : fmt(T.psOffBox, { n: lost.offBox }));
   if (lost.signatures) note(lost.signatures === 1 ? T.psSignedOne : fmt(T.psSigned, { n: lost.signatures }));
 }
 
@@ -484,6 +485,6 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   const bytes = await out.save();
   // bookmarks and fields of the saved pages only (one that points at a left-out page would not be there anyway)
   const savedPages = new Set(keep.map((p) => p.orig));
-  if (size) sizeNotes(note, done.expect, await PS.readBack(PL, bytes), done.changed, { outline: PS.countOutline(PL, src, savedPages), fields: PS.countFields(PL, src, savedPages), signatures: PS.countSignatures(PL, src, savedPages), shared: done.shared });
+  if (size) sizeNotes(note, done.expect, await PS.readBack(PL, bytes), done.changed, { outline: PS.countOutline(PL, src, savedPages), fields: PS.countFields(PL, src, savedPages), signatures: PS.countSignatures(PL, src, savedPages), shared: done.shared, offBox: done.offBox });
   addDownload(new Blob([bytes], { type: 'application/pdf' }), `${baseName(file.name)}-organized.pdf`);
 }));
