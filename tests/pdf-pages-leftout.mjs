@@ -64,6 +64,71 @@ export const CASES = {
     ctx.assign(root, ctx.obj({ T: S('root', true), Kids: [f1, f2, f3] }));
     d.catalog.set(N('AcroForm'), ctx.obj({ Fields: [root] }));
   },
+  // the reviewer's case (2026-11-29, w.mjs radio_value): buttons of one field on pages 1 and 3. The value names the
+  // on state of the button that is on; tags in the state names and export values (/Opt) say whose they are.
+  // r1: the page-3 button is on -> without page 3 the value is /Off and /Opt has the page-1 entry only.
+  // r2: the page-1 button is on -> without page 3 the value stays (no over-deletion); without page 1 it is /Off.
+  // c1: a check box group (same name, no radio flag), the page-3 box ticked; also /DV. ch: a list box shown on
+  // pages 1 and 3 whose /Opt (the field's choices, as many as its widgets) and value stay whatever is kept.
+  'buttons': ({ d, ctx, annot, S, N, tg }) => {
+    const [r1, r2, c1, ch] = Array.from({ length: 4 }, () => ctx.nextRef());
+    const xo = () => ctx.register(ctx.stream('q Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 10, 10] }));
+    const btn = (on, parent, st, as) => annot(on, { Subtype: 'Widget', Parent: parent, Contents: S('w'), AS: N(as ? st : 'Off'), AP: ctx.obj({ N: ctx.obj({ [st]: xo(), Off: xo() }) }) });
+    const group = (ref, ff, onPage) => { // onPage: which button (1 or 3) is on
+      const s1 = tg('p1', 'on'), s3 = tg('p3', 'on');
+      const kids = [btn([0], ref, s1, onPage === 1), btn([2], ref, s3, onPage === 3)];
+      ctx.assign(ref, ctx.obj({ T: S(`b${ff}${onPage}`, true), FT: 'Btn', Ff: ff, V: N(onPage === 1 ? s1 : s3), DV: N(onPage === 1 ? s1 : s3), Opt: [S(tg('p1', 'exp'), true), S(tg('p3', 'exp'), true)], Kids: kids }));
+    };
+    group(r1, 49152, 3); group(r2, 49152, 1); group(c1, 0, 3);
+    const lw = [0, 2].map((i) => annot([i], { Subtype: 'Widget', Parent: ch, Contents: S('w') }));
+    ctx.assign(ch, ctx.obj({ T: S('ch', true), FT: 'Ch', V: S(tg('p1p3', 'chv'), true), Opt: [S(tg('p1p3', 'cha'), true), S(tg('p1p3', 'chb'), true)], Kids: lw }));
+    d.catalog.set(N('AcroForm'), ctx.obj({ Fields: [r1, r2, c1, ch] }));
+  },
+  // radio buttons on pages 1, 3 and 4 whose state names are positions in /Opt ("0", "1", "2"), the page-4 one on:
+  // without page 3 they are renumbered so each kept button's state is still its own /Opt entry, and the value follows
+  'buttons-index': ({ d, ctx, annot, S, N, tg }) => {
+    const g = ctx.nextRef();
+    const xo = () => ctx.register(ctx.stream('q Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 10, 10] }));
+    const kids = [0, 2, 3].map((p, i) => annot([p], { Subtype: 'Widget', Parent: g, Contents: S('w'), AS: N(i === 2 ? '2' : 'Off'), AP: ctx.obj({ N: ctx.obj({ [String(i)]: xo(), Off: xo() }), D: ctx.obj({ [String(i)]: xo(), Off: xo() }) }) }));
+    ctx.assign(g, ctx.obj({ T: S('gi', true), FT: 'Btn', Ff: 49152, V: N('2'), Opt: ['p1', 'p3', 'p4'].map((p) => S(tg(p, 'exp'), true)), Kids: kids }));
+    // gm: /Opt has 3 entries for 2 buttons (pages 1 and 3), so which entry is whose is unknown: with a button cut,
+    // /Opt goes (its entries are not tagged, so the tag check does not ask for them)
+    const gm = ctx.nextRef();
+    const mk = [0, 2].map((p, i) => annot([p], { Subtype: 'Widget', Parent: gm, Contents: S('w'), AS: N('Off'), AP: ctx.obj({ N: ctx.obj({ [String(i)]: xo(), Off: xo() }) }) }));
+    ctx.assign(gm, ctx.obj({ T: S('gm', true), FT: 'Btn', Ff: 49152, V: N('Off'), Opt: [S('a', true), S('b', true), S('c', true)], Kids: mk }));
+    d.catalog.set(N('AcroForm'), ctx.obj({ Fields: [g, gm] }));
+  },
+  // the reviewer's case (2026-11-29, round 3, t4.mjs): radio buttons on pages 1, 3 and 4 whose state names are
+  // positions in /Opt, with the page-3 one on. Without page 3 the page-4 button is renumbered 2 -> 1, so a value
+  // /1 left as it was would turn the left-out button's choice into the page-4 button's. gd: the same with the page-1
+  // button on (its value must stay). gs: pages 1, 3, 4, the kept page-3 and page-4 buttons share one /N dictionary,
+  // page 1 is the default (/DV) and page 4 is on. gh: the value is inherited from a parent field and names the
+  // page-3 button's state. cb: a check box group whose boxes all use the state name /Yes, the page-3 box ticked.
+  'buttons-gap': ({ d, ctx, annot, S, N, tg }) => {
+    const xo = () => ctx.register(ctx.stream('q Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 10, 10] }));
+    const ap = (st) => ctx.obj({ N: ctx.obj({ [st]: xo(), Off: xo() }), D: ctx.obj({ [st]: xo(), Off: xo() }) });
+    const btn = (p, parent, st, on, apd) => annot([p], { Subtype: 'Widget', Parent: parent, Contents: S('w'), AS: N(on ? st : 'Off'), AP: apd || ap(st) });
+    const opt = (pages) => pages.map((p) => S(tg(`p${p + 1}`, 'exp'), true));
+    const [g, gd, gs, gh, hroot, cb] = Array.from({ length: 6 }, () => ctx.nextRef());
+    ctx.assign(g, ctx.obj({ T: S('gp', true), FT: 'Btn', Ff: 49152, V: N('1'), DV: N('1'), Opt: opt([0, 2, 3]), Kids: [0, 2, 3].map((p, i) => btn(p, g, String(i), i === 1)) }));
+    ctx.assign(gd, ctx.obj({ T: S('gd', true), FT: 'Btn', Ff: 49152, V: N('0'), Opt: opt([0, 2, 3]), Kids: [0, 2, 3].map((p, i) => btn(p, gd, String(i), i === 0)) }));
+    const sh = ctx.obj({ N: ctx.obj({ 1: xo(), 2: xo(), Off: xo() }) });
+    ctx.assign(gs, ctx.obj({ T: S('gs', true), FT: 'Btn', Ff: 49152, V: N('2'), DV: N('0'), Opt: [S('a', true), S('b', true), S('c', true)], Kids: [btn(0, gs, '0', false), btn(2, gs, '1', false, sh), btn(3, gs, '2', true, sh)] }));
+    const s1 = tg('p1', 'on'), s3 = tg('p3', 'on');
+    ctx.assign(gh, ctx.obj({ T: S('gh', true), FT: 'Btn', Ff: 49152, Parent: hroot, Kids: [btn(0, gh, s1, false), btn(2, gh, s3, true)] }));
+    ctx.assign(hroot, ctx.obj({ T: S('hroot', true), V: N(s3), Kids: [gh] }));
+    ctx.assign(cb, ctx.obj({ T: S('cb', true), FT: 'Btn', V: N('Yes'), Kids: [0, 2].map((p) => btn(p, cb, 'Yes', p === 2)) }));
+    d.catalog.set(N('AcroForm'), ctx.obj({ Fields: [g, gd, gs, hroot, cb] }));
+  },
+  // a broken field tree (w.mjs loop): f1 and f2 are each other's /Parent and /Kids; f1's widget is on page 1, f2's
+  // on page 3. Each field goes with its own widget's page.
+  'field-loop': ({ d, ctx, annot, S, N, tg }) => {
+    const [f1, f2] = [ctx.nextRef(), ctx.nextRef()];
+    const w1 = annot([0], { Subtype: 'Widget', Parent: f1, Contents: S('w') }), w2 = annot([2], { Subtype: 'Widget', Parent: f2, Contents: S('w') });
+    ctx.assign(f1, ctx.obj({ T: S('f1', true), V: S(tg('p1', 'v1'), true), Parent: f2, Kids: [w1, f2] }));
+    ctx.assign(f2, ctx.obj({ T: S('f2', true), V: S(tg('p3', 'v2'), true), Parent: f1, Kids: [w2, f1] }));
+    d.catalog.set(N('AcroForm'), ctx.obj({ Fields: [f1] }));
+  },
   // what must stay: links between kept pages, a reply to a note on a kept page, a field on two kept pages, an
   // annotation listed on both page 1 and page 3, a note on 1 with a pop-up listed on page 3
   'kept': ({ d, pg, ctx, annot, S, N }) => {
@@ -123,6 +188,32 @@ export function check(srcBuf, outBuf, name, kept) {
   return bad;
 }
 
+// which radio buttons / check boxes are on, by the widget's /Contents tag. On = the field's value (own or inherited)
+// is not /Off, is one of the widget's state names, and is the widget's /AS, or no button of the field has it as
+// /AS (a value written without /AS). Compared between source and output (review 2026-11-29 round 3: a value checked
+// only after renumbering is always "a state of a kept button"; the question is whether the same button is on).
+const inhOf = (PDFDict, N, o, key) => { for (let x = o, n = 0; x instanceof PDFDict && n < 50; n++, x = x.lookup(N('Parent'))) { const v = x.get(N(key)); if (v) return v; } return undefined; };
+export function buttonsOn(PL, doc) {
+  const { PDFDict, PDFArray, PDFName } = PL, N = (n) => PDFName.of(n), inh = (o, key) => inhOf(PDFDict, N, o, key);
+  const res = new Map();
+  for (const [, o] of doc.context.enumerateIndirectObjects()) {
+    if (!(o instanceof PDFDict) || inh(o, 'FT') !== N('Btn') || !(o.lookup(N('Kids')) instanceof PDFArray)) continue;
+    const ff = inh(o, 'Ff'); if (ff && ff.asNumber() & (1 << 16)) continue;
+    const ws = o.lookup(N('Kids')).asArray().map((r) => doc.context.lookup(r)).filter((w) => w instanceof PDFDict && !w.get(N('T')));
+    if (!ws.length) continue;
+    const v = inh(o, 'V'), t = v && v !== N('Off') && typeof v.decodeText === 'function' ? v.decodeText() : null;
+    const st = (w) => { const s = new Set(); const ap = w.lookup(N('AP')); if (ap instanceof PDFDict) for (const k of ['N', 'D']) { const sub = ap.lookup(N(k)); if (sub instanceof PDFDict) for (const [n] of sub.entries()) s.add(n.decodeText()); } const as = w.get(N('AS')); if (as) s.add(as.decodeText()); s.delete('Off'); return s; };
+    const anyAs = ws.some((w) => w.get(N('AS')) && w.get(N('AS')).decodeText() === t);
+    for (const w of ws) { const c = w.lookup(N('Contents')); if (c) res.set(c.decodeText(), !!t && st(w).has(t) && (!anyAs || w.get(N('AS'))?.decodeText() === t)); }
+  }
+  return res;
+}
+// buttons of the source file (by /Contents tag) that are in the output but on where they were off, or the other way
+export async function buttonsMoved(PL, srcBuf, outBuf) {
+  const a = buttonsOn(PL, await PL.PDFDocument.load(srcBuf)), b = buttonsOn(PL, await PL.PDFDocument.load(outBuf));
+  return [...b].filter(([c, on]) => a.has(c) && a.get(c) !== on).map(([c, on]) => `button ${c} is ${on ? 'on' : 'off'}, in the source ${on ? 'off' : 'on'}`);
+}
+
 // ---- run directly ----
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const assert = (await import('node:assert')).default;
@@ -150,6 +241,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const byTag = (d, i, part) => annotsOf(d, i).find(({ a }) => contents(a).includes(`-${part}-`));
   for (const name of Object.keys(CASES)) {
     const srcBuf = await makeCase(PL, name);
+    const onSrc = buttonsOn(PL, await PDFDocument.load(srcBuf));
     for (const [mode, idx] of modes) {
       const kept = idx.map((i) => i + 1);
       const ctl = check(srcBuf, await run([[srcBuf, idx]], true), name, kept);
@@ -193,9 +285,50 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
           if (idx.includes(0)) {
             assert.deepEqual(fields.get('root').lookup(N('Kids')).asArray().map((r) => d.context.lookup(r).lookup(N('T')).decodeText()), idx.includes(2) ? ['f1', 'f2', 'f', 'f4', 'g', 'h1', 'h2'] : ['f1', 'f', 'g', 'h1', 'h2'], 'root keeps its other fields');
             if (!idx.includes(2)) for (const t of ['f', 'g']) assert.equal(fields.get(t).lookup(N('Kids')).size(), 1, `${t} keeps its page-1 widget only`);
-            assert.equal(fields.get('g').get(N('V')), N('A'), 'radio group keeps its value');
           }
+          // changed 2026-11-29 (review round 3): the value is the on button's state name, so it stays only with that
+          // button (page 1, /AS /A); a file with page 3 and not page 1 gets /Off. Before, this only checked that the
+          // value stayed when page 1 was kept, which a leaking value passed too.
+          if (fields.has('g')) assert.equal(fields.get('g').get(N('V')), N(idx.includes(0) ? 'A' : 'Off'), 'radio group value: /A with its button on page 1, else /Off');
           assert.ok(!d.catalog.get(N('AcroForm')), 'AcroForm (with /CO, /DR, XFA) is not copied');
+        }
+        { // every radio button / check box field left in the file: /Opt has one entry per button, each the entry of
+          // that button's page; the value is /Off or a state of a button still in the file
+          const srcPage = new Map(); d.getPages().forEach((p, i) => annotsOf(d, i).forEach(({ r }) => srcPage.set(r.toString(), idx[i] + 1)));
+          const states = (w) => { const s = []; const ap = w.lookup(N('AP')); if (ap) for (const k of ['N', 'D']) { const sub = ap.lookup(N(k)); if (sub instanceof PDFDict) for (const [n] of sub.entries()) if (n.decodeText() !== 'Off') s.push(n.decodeText()); } const as = w.get(N('AS')); if (as && as !== N('Off')) s.push(as.decodeText()); return s; }; // a button with no /AP shows its /AS
+          for (const [, o] of d.context.enumerateIndirectObjects()) {
+            if (!(o instanceof PDFDict) || o.get(N('FT')) !== N('Btn') || !(o.lookup(N('Kids')) instanceof PDFArray)) continue;
+            const kids = o.lookup(N('Kids')).asArray(), ws = kids.map((r) => d.context.lookup(r)), opt = o.lookup(N('Opt'));
+            const t = o.lookup(N('T')).decodeText();
+            if (t === 'gm') { assert.equal(!!opt, kids.length === 2, 'gm: /Opt that does not match /Kids stays only with every button'); continue; }
+            if (opt instanceof PDFArray) {
+              assert.equal(opt.size(), kids.length, `${t}: /Opt one entry per button`);
+              kids.forEach((r, i) => { const m = /-p(\d)-exp-/.exec(opt.lookup(i).decodeText()); if (m) assert.equal(+m[1], srcPage.get(r.toString()), `${t}: /Opt[${i}] is the entry of that button's page`); });
+            }
+            for (const key of ['V', 'DV']) { const v = o.get(N(key)); if (v && v !== N('Off')) assert.ok(ws.some((w) => states(w).includes(v.decodeText())), `${t}: /${key} is a state of a button in the file`); }
+            if (t === 'gi') { // positions in /Opt: each button's state is its own position, the value follows the page-4 button
+              ws.forEach((w, i) => { for (const s of states(w)) assert.equal(s, String(i), `gi: button ${i} state`); assert.ok([String(i), 'Off'].includes(w.get(N('AS')).decodeText()), `gi: button ${i} /AS`); });
+              const at4 = kids.findIndex((r) => srcPage.get(r.toString()) === 4);
+              assert.equal(o.get(N('V')).decodeText(), at4 < 0 ? 'Off' : String(at4), 'gi: value is the page-4 button');
+            }
+          }
+          if (name === 'buttons') {
+            const f = new Map(); for (const [, o] of d.context.enumerateIndirectObjects()) if (o instanceof PDFDict && o.get(N('T'))) f.set(o.lookup(N('T')).decodeText(), o);
+            const p1 = idx.includes(0), p3 = idx.includes(2), onOf = (o, key, p) => o.get(N(key)).decodeText().includes(`-p${p}-on-`);
+            for (const [t, on] of [['b491523', 3], ['b491521', 1], ['b03', 3]]) {
+              if (!f.has(t)) { assert.ok(!p1 && !p3, `${t} is in a file with page 1 or 3`); continue; }
+              const want = on === 1 ? p1 : p3;
+              for (const key of ['V', 'DV']) assert.ok(want ? onOf(f.get(t), key, on) : f.get(t).get(N(key)) === N('Off'), `${t}: /${key} ${want ? 'stays' : 'is /Off'}`);
+            }
+            if (p1 || p3) {
+              assert.equal(f.get('ch').lookup(N('Opt')).size(), 2, 'list box keeps all its choices');
+              assert.ok(f.get('ch').lookup(N('V')), 'list box keeps its value');
+            }
+          }
+        }
+        for (const [c, on] of buttonsOn(PL, d)) assert.equal(on, onSrc.get(c), `button ${c} is ${onSrc.get(c) ? 'on' : 'off'} as in the source file, not ${on ? 'on' : 'off'} (the value did not move to another button)`);
+        if (name === 'buttons-gap') { // what is on in the source stays on: nothing over-deleted
+          for (const [c, on] of onSrc) if (on && idx.includes(+/-p(\d)-w-/.exec(c)[1] - 1)) assert.ok(buttonsOn(PL, d).get(c), `button ${c} stays on`);
         }
         if (name === 'irt-chain' && mode === 'organize') assert.equal(byTag(d, 0, 'r2').a.get(N('IRT')).toString(), byTag(d, 1, 'r1').r.toString(), 'r2 still answers r1');
       } catch (e) { bad.push('structure: ' + e.message); }
@@ -207,12 +340,34 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       const other = await makeCase(PL, 'kept');
       const outBuf = await run([[srcBuf], [other]]);
       const bad = [...check(srcBuf, outBuf, name, [1, 2, 3, 4]), ...check(other, outBuf, 'kept', [1, 2, 3, 4])];
+      bad.push(...await buttonsMoved(PL, srcBuf, outBuf));
       const d = await PDFDocument.load(outBuf);
       if (d.getPageCount() !== 8) bad.push('pages ' + d.getPageCount());
       if (name.startsWith('reply')) { const r = byTag(d, 0, 'reply'), n = byTag(d, 2, 'note'); if (!r || !n || r.a.get(N('IRT'))?.toString() !== n.r.toString()) bad.push('merge: reply lost its note'); }
       if (bad.length) fails++;
       lines.push(`${name.padEnd(14)} merge     control -    | copyPagesClean ${bad.length ? 'FAIL ' + bad.join('; ') : 'ok'}`);
     }
+  }
+  { // the source is put back as it was, also when something throws part way (review 2026-11-29 round 3, t6.mjs: the
+    // k-th context.lookup throws; compared as sorted lines, since restored dictionaries can list keys in another order)
+    const save = (doc) => doc.save({ useObjectStreams: false, updateMetadata: false });
+    const canon = (b) => Buffer.from(b).toString('latin1').split(/\r?\n/).sort().join('\n');
+    let thrown = 0, notRestored = 0;
+    for (const name of ['buttons-gap', 'buttons-index', 'field-tree', 'kept']) {
+      const src = await PDFDocument.load(await makeCase(PL, name), { updateMetadata: false });
+      const before = canon(await save(src));
+      const orig = src.context.lookup.bind(src.context);
+      for (let k = 0; k < 400; k++) { // k = 0: no throw
+        let n = 0;
+        if (k) src.context.lookup = (...a) => { if (++n === k) throw new Error('injected'); return orig(...a); };
+        try { await copyPagesClean(PL, src, await PDFDocument.create({ updateMetadata: false }), [0, 1, 3]); } catch { thrown++; }
+        src.context.lookup = orig;
+        if (canon(await save(src)) !== before) { notRestored++; lines.push(`${name.padEnd(14)} restore   source not put back after lookup #${k} threw`); }
+      }
+    }
+    if (notRestored) fails++;
+    if (!thrown) { fails++; lines.push('restore: no injected throw reached copyPagesClean'); }
+    lines.push(`restore: ${notRestored ? 'source NOT put back in some runs' : 'source put back in every run'} (${thrown} runs threw part way, ${notRestored} not put back)`);
   }
   console.log(lines.join('\n'));
   console.log(`\n${fails} failing, control (pdf-lib copyPages alone) leaked in ${leaksCtl} runs`);

@@ -15,6 +15,8 @@
 // stays on its page as a plain note (its /RT goes too), and a pop-up whose note is gone is removed. A form field
 // whose widgets are all on left-out pages is cut the same way, value and all, from the field tree that a kept
 // widget reaches through /Parent.
+// Not prevented: text inside a kept annotation's own content, such as a JavaScript action (/A /JS) of a kept button
+// that names a left-out field (this.getField("…")), stays as written; only references between objects are followed.
 // L: the pdf-lib module (passed in, so pages without PDFs do not load it). dropUnreachable() then removes every
 // object that the saved file would not reach from its catalog or document info.
 export async function copyPagesClean(L, src, out, indices) {
@@ -24,112 +26,251 @@ export async function copyPagesClean(L, src, out, indices) {
   const pageIdx = new Map(pages.map((p, i) => [p.ref.toString(), i]));
   const nonce = Math.random().toString(36).slice(2, 10);
   const mark = (i) => N(`TgPage-${nonce}-${i}`); // i = page number in src, or -1 for a node of the page tree
-  const undo = [];
+  const undo = []; // changes to the source, undone after copying (also when something throws on the way)
+  const cut = N(`TgCut-${nonce}`);
   const asDict = (o) => (o instanceof PDFDict ? o : o instanceof PDFStream ? o.dict : null);
-  // 1) named destinations of links on the copied pages -> explicit [page /Fit …] arrays
-  const catalog = src.catalog;
-  const lookupName = (name) => {
-    let v = null;
-    const old = catalog.lookup(N('Dests'));
-    if (name instanceof PDFName) { if (old instanceof PDFDict) v = old.lookup(name); }
-    else {
-      const key = name.decodeText();
-      const tree = catalog.lookup(N('Names')) instanceof PDFDict ? catalog.lookup(N('Names')).lookup(N('Dests')) : null;
-      const seen = new Set();
-      const find = (node) => {
-        if (!(node instanceof PDFDict) || seen.has(node) || seen.size > 10000) return null; seen.add(node);
-        const ns = node.lookup(N('Names'));
-        if (ns instanceof PDFArray) for (let i = 0; i + 1 < ns.size(); i += 2) { const k = ns.lookup(i); if ((k instanceof PDFString || k instanceof PDFHexString) && k.decodeText() === key) return ns.lookup(i + 1); }
-        const kids = node.lookup(N('Kids'));
-        if (kids instanceof PDFArray) for (let i = 0; i < kids.size(); i++) { const r = find(kids.lookup(i)); if (r) return r; }
-        return null;
-      };
-      v = find(tree);
-      if (!v && old instanceof PDFDict) v = old.lookup(N(key));
-    }
-    if (v instanceof PDFDict) v = v.lookup(N('D'));
-    return v instanceof PDFArray ? v : null;
-  };
-  const resolve = (holder, key) => {
-    const v = holder.lookup(key);
-    if (!(v instanceof PDFName || v instanceof PDFString || v instanceof PDFHexString)) return;
-    const d = lookupName(v);
-    if (!d) return;
-    const orig = holder.get(key);
-    holder.set(key, src.context.obj(d.asArray()));
-    undo.push(() => holder.set(key, orig));
-  };
-  const resolveAction = (act, depth = 0) => {
-    if (!(act instanceof PDFDict) || depth > 20) return;
-    if (act.lookup(N('S')) === N('GoTo')) resolve(act, N('D'));
-    const next = act.lookup(N('Next'));
-    if (next instanceof PDFDict) resolveAction(next, depth + 1);
-    else if (next instanceof PDFArray) for (let i = 0; i < next.size(); i++) resolveAction(next.lookup(i), depth + 1);
-  };
-  for (const i of indices) {
-    const annots = pages[i].node.Annots();
-    if (annots) for (let j = 0; j < annots.size(); j++) {
-      const a = annots.lookup(j);
-      if (!(a instanceof PDFDict)) continue;
-      resolve(a, N('Dest'));
-      resolveAction(a.lookup(N('A')));
-    }
-  }
-  // 2) markers in place of references to pages (and page-tree nodes), everywhere reachable from the copied pages;
-  // a reference to an annotation that only left-out pages list gets the cut marker instead, so it is not copied
-  const annotPages = new Map(); // annotation ref -> page numbers in src whose /Annots list it
-  pages.forEach((p, i) => { const an = p.node.Annots(); if (an) for (let j = 0; j < an.size(); j++) { const r = an.get(j); if (r instanceof PDFRef) { const k = r.toString(); if (!annotPages.has(k)) annotPages.set(k, new Set()); annotPages.get(k).add(i); } } });
-  // a form field belongs to the pages that list its widgets (any depth below it): a widget on a kept page reaches its
-  // field through /Parent, and from there the field's other branches through /Kids. A branch whose widgets are all
-  // on left-out pages is cut like such an annotation, with its value (/V) and everything below it (review
-  // 2026-11-29: root -> f2 /V stayed in the file with an empty /Kids). A field none of whose widgets is listed on
-  // any page (a hidden field, or a /Kids that was empty in the file) gives no sign of a page and is kept.
-  const fieldPages = new Map(); // field ref -> page numbers in src that list one of its widgets
-  pages.forEach((pg, i) => {
-    const an = pg.node.Annots(); if (!an) return;
-    for (let j = 0; j < an.size(); j++) {
-      let p = an.lookup(j);
-      if (!(p instanceof PDFDict) || p.get(N('Subtype')) !== N('Widget')) continue;
-      for (let depth = 0, at = new Set(); depth < 100; depth++) { // up the field tree, a loop in it stops the walk
-        const up = p.get(N('Parent'));
-        if (!(up instanceof PDFRef) || at.has(up.toString())) break;
-        at.add(up.toString());
-        const f = up.toString(); if (!fieldPages.has(f)) fieldPages.set(f, new Set()); fieldPages.get(f).add(i);
-        p = src.context.lookup(up);
-        if (!(p instanceof PDFDict)) break;
+  let copied;
+  try {
+    // 1) named destinations of links on the copied pages -> explicit [page /Fit …] arrays
+    const catalog = src.catalog;
+    const lookupName = (name) => {
+      let v = null;
+      const old = catalog.lookup(N('Dests'));
+      if (name instanceof PDFName) { if (old instanceof PDFDict) v = old.lookup(name); }
+      else {
+        const key = name.decodeText();
+        const tree = catalog.lookup(N('Names')) instanceof PDFDict ? catalog.lookup(N('Names')).lookup(N('Dests')) : null;
+        const seen = new Set();
+        const find = (node) => {
+          if (!(node instanceof PDFDict) || seen.has(node) || seen.size > 10000) return null; seen.add(node);
+          const ns = node.lookup(N('Names'));
+          if (ns instanceof PDFArray) for (let i = 0; i + 1 < ns.size(); i += 2) { const k = ns.lookup(i); if ((k instanceof PDFString || k instanceof PDFHexString) && k.decodeText() === key) return ns.lookup(i + 1); }
+          const kids = node.lookup(N('Kids'));
+          if (kids instanceof PDFArray) for (let i = 0; i < kids.size(); i++) { const r = find(kids.lookup(i)); if (r) return r; }
+          return null;
+        };
+        v = find(tree);
+        if (!v && old instanceof PDFDict) v = old.lookup(N(key));
+      }
+      if (v instanceof PDFDict) v = v.lookup(N('D'));
+      return v instanceof PDFArray ? v : null;
+    };
+    const resolve = (holder, key) => {
+      const v = holder.lookup(key);
+      if (!(v instanceof PDFName || v instanceof PDFString || v instanceof PDFHexString)) return;
+      const d = lookupName(v);
+      if (!d) return;
+      const orig = holder.get(key);
+      holder.set(key, src.context.obj(d.asArray()));
+      undo.push(() => holder.set(key, orig));
+    };
+    const resolveAction = (act, depth = 0) => {
+      if (!(act instanceof PDFDict) || depth > 20) return;
+      if (act.lookup(N('S')) === N('GoTo')) resolve(act, N('D'));
+      const next = act.lookup(N('Next'));
+      if (next instanceof PDFDict) resolveAction(next, depth + 1);
+      else if (next instanceof PDFArray) for (let i = 0; i < next.size(); i++) resolveAction(next.lookup(i), depth + 1);
+    };
+    for (const i of indices) {
+      const annots = pages[i].node.Annots();
+      if (annots) for (let j = 0; j < annots.size(); j++) {
+        const a = annots.lookup(j);
+        if (!(a instanceof PDFDict)) continue;
+        resolve(a, N('Dest'));
+        resolveAction(a.lookup(N('A')));
       }
     }
-  });
-  const kept = new Set(indices);
-  const none = (m, k) => m.has(k) && ![...m.get(k)].some((i) => kept.has(i));
-  // an annotation goes by the pages that list it; anything else that is a field, by the pages of its widgets
-  const leftOut = (k) => (annotPages.has(k) ? none(annotPages, k) : none(fieldPages, k));
-  const cut = N(`TgCut-${nonce}`);
-  const seen = new Set();
-  const handle = (v, set) => {
-    if (v instanceof PDFRef) {
-      const k = v.toString();
-      if (pageIdx.has(k)) { set(mark(pageIdx.get(k))); undo.push(() => set(v)); return; }
-      if (leftOut(k)) { set(cut); undo.push(() => set(v)); return; }
-      const t = src.context.lookup(v);
-      if (t instanceof PDFDict && t.get(N('Type')) === N('Pages')) { set(mark(-1)); undo.push(() => set(v)); return; }
-      visit(t);
-    } else visit(v);
-  };
-  const visit = (o) => {
-    if (!o || seen.has(o)) return;
-    seen.add(o);
-    const d = asDict(o);
-    if (d) {
-      const leaf = d.get(N('Type')) === N('Page');
-      for (const [k, v] of d.entries()) { if (leaf && k === N('Parent')) continue; handle(v, (nv) => d.set(k, nv)); }
-    } else if (o instanceof PDFArray) {
-      for (let i = 0; i < o.size(); i++) handle(o.get(i), (nv) => o.set(i, nv));
+    // 2) markers in place of references to pages (and page-tree nodes), everywhere reachable from the copied pages;
+    // a reference to an annotation that only left-out pages list gets the cut marker instead, so it is not copied
+    const annotPages = new Map(); // annotation ref -> page numbers in src whose /Annots list it
+    pages.forEach((p, i) => { const an = p.node.Annots(); if (an) for (let j = 0; j < an.size(); j++) { const r = an.get(j); if (r instanceof PDFRef) { const k = r.toString(); if (!annotPages.has(k)) annotPages.set(k, new Set()); annotPages.get(k).add(i); } } });
+    // a form field belongs to the pages that list its widgets (any depth below it): a widget on a kept page reaches its
+    // field through /Parent, and from there the field's other branches through /Kids. A branch whose widgets are all
+    // on left-out pages is cut like such an annotation, with its value (/V) and everything below it (review
+    // 2026-11-29: root -> f2 /V stayed in the file with an empty /Kids). A field none of whose widgets is listed on
+    // any page (a hidden field, or a /Kids that was empty in the file) gives no sign of a page and is kept.
+    // A /Parent loop (f1 -> f2 -> f1, a broken file) makes every field in it an ancestor of every other one's widgets,
+    // so each would belong to all their pages and none could go (review 2026-11-29, w.mjs loop): when the walk up
+    // from a widget meets a loop, only the widget's own field gets its page.
+    const fieldPages = new Map(); // field ref -> page numbers in src that list one of its widgets
+    const fieldRef = new Map(); // field ref string -> the ref
+    pages.forEach((pg, i) => {
+      const an = pg.node.Annots(); if (!an) return;
+      for (let j = 0; j < an.size(); j++) {
+        let p = an.lookup(j);
+        if (!(p instanceof PDFDict) || p.get(N('Subtype')) !== N('Widget')) continue;
+        const chain = [];
+        let loop = false;
+        for (let depth = 0, at = new Set(); depth < 100; depth++) { // up the field tree
+          const up = p.get(N('Parent'));
+          if (!(up instanceof PDFRef)) break;
+          if (at.has(up.toString())) { loop = true; break; }
+          at.add(up.toString()); chain.push(up);
+          p = src.context.lookup(up);
+          if (!(p instanceof PDFDict)) break;
+        }
+        for (const up of loop ? chain.slice(0, 1) : chain) {
+          const f = up.toString(); fieldRef.set(f, up);
+          if (!fieldPages.has(f)) fieldPages.set(f, new Set()); fieldPages.get(f).add(i);
+        }
+      }
+    });
+    const kept = new Set(indices);
+    const none = (m, k) => m.has(k) && ![...m.get(k)].some((i) => kept.has(i));
+    // an annotation goes by the pages that list it; anything else that is a field, by the pages of its widgets
+    const leftOut = (k) => (annotPages.has(k) ? none(annotPages, k) : none(fieldPages, k));
+    // Radio buttons and check boxes (a /Btn field that is not a push button) whose buttons are on kept and left-out
+    // pages: the field's value /V (and default /DV) is the appearance-state name of the button that is on, and /Opt
+    // has one export value per button, in /Kids order. A button is on when the value is one of its state names and is
+    // its /AS, or no button of the field has the value as /AS. With the left-out buttons cut, the value stays only when
+    // a kept button was on; otherwise it becomes /Off (review 2026-11-29: /V /LEAK_RADIOST and its /Opt entry stayed).
+    // /Off rather than removing the key: /V is inherited, so without it a reader would take a parent field's value,
+    // and /Off is the value the PDF format gives "no button on". /Opt keeps the kept buttons' entries in the same
+    // order. When /Opt is there, state names "0", "1", … are positions in it, so they are renumbered in the kept
+    // buttons' /AP, /AS and the field's /V and /DV. Which button is on is decided from the names as they were before
+    // renumbering (review 2026-11-29 round 3: /V /1 of a left-out middle button became the renumbered page-4 button's
+    // value). If renumbering cannot be done cleanly (/Opt and /Kids differ in length, or a kept button's state names
+    // the position of a left-out button), /Opt is removed: the kept buttons keep their state names and a reader uses
+    // those as export values. A choice field's /Opt (/Ch) is the field's list of choices, not one per widget, and is
+    // not touched. A value inherited from a parent field: the field gets its own /V (/DV) when its value changes, and
+    // the parent's goes to /Off when no kept button under it, inheriting it, shows that state.
+    // Not covered: a state name that a left-out button shares with a kept one (one /AP dictionary for both, or the
+    // same name such as /Yes) stays, as the kept button needs it; a parent value inherited by fields that are not
+    // buttons is not changed.
+    const stateNames = (w) => {
+      const s = new Set();
+      const ap = w.lookup(N('AP'));
+      if (ap instanceof PDFDict) for (const k of ['N', 'D']) { const sub = asDict(ap.lookup(N(k))); if (sub) for (const [n] of sub.entries()) s.add(n.decodeText()); }
+      const as = w.lookup(N('AS')); if (as instanceof PDFName) s.add(as.decodeText());
+      s.delete('Off');
+      return s;
+    };
+    const holderOf = (d, key) => { // the field dictionary whose own /V (/DV) d uses
+      for (let x = d, n = 0, at = new Set(); x instanceof PDFDict && n < 100 && !at.has(x); n++) { at.add(x); if (x.get(key) !== undefined) return x; x = x.lookup(N('Parent')); }
+      return null;
+    };
+    const inherited = (d, key) => holderOf(d, N(key))?.lookup(N(key));
+    const nameText = (v) => (v instanceof PDFName || v instanceof PDFString || v instanceof PDFHexString ? v.decodeText() : null);
+    const asText = (w) => { const as = w.lookup(N('AS')); return as instanceof PDFName ? as.decodeText() : null; };
+    const isGone = (r) => {
+      if (!(r instanceof PDFRef)) return false;
+      const k = r.toString();
+      if (leftOut(k)) return true;
+      const p = asDict(src.context.lookup(r))?.get(N('P')); // listed on no page, /P names a left-out page: unhooked below
+      return !annotPages.has(k) && p instanceof PDFRef && pageIdx.has(p.toString()) && !kept.has(pageIdx.get(p.toString()));
+    };
+    const setU = (d, k, v) => { const o = d.get(k); if (v === undefined) d.delete(k); else d.set(k, v); undo.push(() => (o === undefined ? d.delete(k) : d.set(k, o))); };
+    const plans = [];
+    const parents = new Map(); // parent field whose value a changed field inherited -> keys
+    // 1: decide everything from the file as it is (no change yet)
+    for (const [fk, fr] of fieldRef) {
+      const f = src.context.lookup(fr);
+      const kidsArr = f instanceof PDFDict ? f.lookup(N('Kids')) : null;
+      if (!(kidsArr instanceof PDFArray) || inherited(f, 'FT') !== N('Btn')) continue;
+      const ff = inherited(f, 'Ff');
+      if (ff && typeof ff.asNumber === 'function' && ff.asNumber() & (1 << 16)) continue; // push button: no value
+      const kids = kidsArr.asArray(), ws = kids.map((r) => asDict(src.context.lookup(r)));
+      if (ws.some((w) => !w || w.get(N('T')))) continue; // not the field that holds the buttons
+      const keep = kids.map((r) => !isGone(r));
+      if (keep.every(Boolean) || !keep.some(Boolean) || none(fieldPages, fk)) continue;
+      const keptAt = keep.flatMap((x, i) => (x ? [i] : []));
+      const states = ws.map(stateNames);
+      let rename = null, optTo; // old state name -> new; new /Opt (null: remove)
+      const opt = f.lookup(N('Opt'));
+      if (opt instanceof PDFArray) {
+        const idx = /^(0|[1-9]\d*)$/;
+        const used = keptAt.flatMap((i) => [...states[i]]).filter((s) => idx.test(s) && +s < kids.length);
+        if (opt.size() !== kids.length || used.some((s) => !keep[+s])) optTo = null;
+        else {
+          optTo = src.context.obj(keptAt.map((i) => opt.get(i)));
+          rename = new Map(keptAt.map((i, j) => [String(i), String(j)]).filter(([a, b]) => a !== b));
+          if (!rename.size) rename = null;
+        }
+      }
+      const values = [];
+      for (const key of [N('V'), N('DV')]) {
+        const h = holderOf(f, key), t = h && nameText(h.lookup(key));
+        if (t === null || t === undefined || t === 'Off') continue;
+        // /V: a kept button that was on; /DV (no /AS goes with it): a kept button that has the state
+        const anyAs = key === N('V') && ws.some((w) => asText(w) === t);
+        const on = keptAt.some((i) => states[i].has(t) && (!anyAs || asText(ws[i]) === t));
+        const t2 = on ? rename?.get(t) ?? t : 'Off';
+        if (t2 === t) continue;
+        const v = h.lookup(key);
+        values.push([key, t2 === 'Off' || v instanceof PDFName ? N(t2) : PDFString.of(t2)]);
+        if (h !== f) { if (!parents.has(h)) parents.set(h, new Set()); parents.get(h).add(key); }
+      }
+      plans.push({ f, ws, keptAt, rename, optTo, values });
     }
-  };
-  for (const i of indices) visit(pages[i].node);
-  let copied;
-  try { copied = await out.copyPages(src, indices); } finally { for (const u of undo.reverse()) u(); }
+    // a parent's value: still shown by a kept button under it that inherits it (fields changed here get their own)?
+    const parentTo = [];
+    for (const [h, keys] of parents) for (const key of keys) {
+      const t = nameText(h.lookup(key));
+      let shown = false, other = false;
+      const walk = (x, depth) => { // x: a field under h (or h) with no value of its own for key
+        for (const r of x.lookup(N('Kids')).asArray()) {
+          const w = asDict(src.context.lookup(r));
+          if (!w || isGone(r) || at.has(w) || depth > 50) continue;
+          at.add(w);
+          if (w.get(key) !== undefined || plans.some((p) => p.f === w && p.values.some(([k]) => k === key))) continue; // its own value
+          if (inherited(w, 'FT') !== N('Btn')) { other = true; continue; }
+          if (w.lookup(N('Kids')) instanceof PDFArray) walk(w, depth + 1);
+          else if (stateNames(w).has(t)) shown = true;
+        }
+      };
+      const at = new Set([h]);
+      if (h.lookup(N('Kids')) instanceof PDFArray) walk(h, 0);
+      if (!shown && !other) parentTo.push([h, key]);
+    }
+    // 2: change the copy's source (undone after copying)
+    for (const { f, ws, keptAt, rename, optTo, values } of plans) {
+      if (optTo !== undefined) setU(f, N('Opt'), optTo ?? undefined);
+      if (rename) {
+        const done = new Set();
+        for (const i of keptAt) {
+          const w = ws[i], ap = w.lookup(N('AP'));
+          if (ap instanceof PDFDict) for (const k of ['N', 'D']) {
+            const sub = asDict(ap.lookup(N(k)));
+            if (!sub || done.has(sub)) continue;
+            done.add(sub);
+            const snap = sub.entries();
+            if (!snap.some(([n]) => rename.has(n.decodeText()))) continue;
+            undo.push(() => { for (const [n] of sub.entries()) sub.delete(n); for (const [n, v] of snap) sub.set(n, v); });
+            for (const [n] of snap) if (rename.has(n.decodeText())) sub.delete(n);
+            for (const [n, v] of snap) if (rename.has(n.decodeText())) sub.set(N(rename.get(n.decodeText())), v);
+          }
+          const as = w.lookup(N('AS'));
+          if (as instanceof PDFName && rename.has(as.decodeText())) setU(w, N('AS'), N(rename.get(as.decodeText())));
+        }
+      }
+      for (const [key, v] of values) setU(f, key, v);
+    }
+    for (const [h, key] of parentTo) setU(h, key, N('Off'));
+    const seen = new Set();
+    const handle = (v, set) => {
+      if (v instanceof PDFRef) {
+        const k = v.toString();
+        if (pageIdx.has(k)) { set(mark(pageIdx.get(k))); undo.push(() => set(v)); return; }
+        if (leftOut(k)) { set(cut); undo.push(() => set(v)); return; }
+        const t = src.context.lookup(v);
+        if (t instanceof PDFDict && t.get(N('Type')) === N('Pages')) { set(mark(-1)); undo.push(() => set(v)); return; }
+        visit(t);
+      } else visit(v);
+    };
+    const visit = (o) => {
+      if (!o || seen.has(o)) return;
+      seen.add(o);
+      const d = asDict(o);
+      if (d) {
+        const leaf = d.get(N('Type')) === N('Page');
+        for (const [k, v] of d.entries()) { if (leaf && k === N('Parent')) continue; handle(v, (nv) => d.set(k, nv)); }
+      } else if (o instanceof PDFArray) {
+        for (let i = 0; i < o.size(); i++) handle(o.get(i), (nv) => o.set(i, nv));
+      }
+    };
+    for (const i of indices) visit(pages[i].node);
+    copied = await out.copyPages(src, indices);
+  } finally { for (const u of undo.reverse()) u(); }
   // 3) point the markers at the copies, or clean up where the page was not copied
   const re = new RegExp(`^/TgPage-${nonce}-(-?\\d+)$`);
   const newRef = new Map(indices.map((i, k) => [i, copied[k].ref]));

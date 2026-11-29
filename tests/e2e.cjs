@@ -1593,8 +1593,12 @@ PDFDocument.prototype.copyPages = function (...a) {
     }
     { // annotations of a left-out page (reply-no-p: the 2026-11-29 case; reply-wrong-p, popup-parent, irt-chain,
       // irt-through, field-no-p; kept: what must stay): no text of a left-out page's annotation or page in the saved
-      // file (decompressed), every text of a kept one still there. tests/pdf-pages-leftout.mjs runs the same in Node.
+      // file (decompressed), every text of a kept one still there; a radio button or check box in the saved file is on
+      // exactly when it was on in the source (buttons-gap: the value of a left-out button must not move to a kept one
+      // whose state name was renumbered). tests/pdf-pages-leftout.mjs runs the same in Node.
       const LO = await import(path.join(__dirname, 'pdf-pages-leftout.mjs'));
+      const PLo = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
+      const both = async (srcBuf, outBuf, name, kept) => [...LO.check(srcBuf, outBuf, name, kept), ...await LO.buttonsMoved(PLo, srcBuf, outBuf)];
       const names = Object.keys(LO.CASES), ctx = await browser.newContext();
       const srcOf = (name) => fs.readFileSync(path.join(FIX, `leftout-${name}.pdf`));
       const none = (bad, what) => assert.deepEqual(bad, [], what);
@@ -1603,17 +1607,17 @@ PDFDocument.prototype.copyPages = function (...a) {
         await pg.click('.pages > li:nth-child(3) [data-act=toggle]');
         await pg.click('#run'); await pg.waitForSelector('#status.ok');
         const b64 = await pg.$eval('#output a.dl', async (x) => { const u = new Uint8Array(await (await fetch(x.href)).arrayBuffer()); let s = ''; for (const v of u) s += String.fromCharCode(v); return btoa(s); });
-        none(LO.check(srcOf(name), Buffer.from(b64, 'base64'), name, [1, 2, 4]), `organize leftout-${name} (page 3 left out)`);
+        none(await both(srcOf(name), Buffer.from(b64, 'base64'), name, [1, 2, 4]), `organize leftout-${name} (page 3 left out)`);
         await copyPagesSeen(pg, 'organize-pdf', `organize leftout-${name}`);
         await pg.close();
       }
       await ctx.close();
       for (const name of names) {
-        await tool('en', 'split-pdf', [`leftout-${name}.pdf`], (pg) => pg.fill('#ranges', '1'), async (b) => none(LO.check(srcOf(name), b[0].buf, name, [1]), `split leftout-${name} page 1`));
-        await tool('en', 'split-pdf', [`leftout-${name}.pdf`], null, async (b) => { const pdfs = b.filter((y) => y.name.endsWith('.pdf')); assert.equal(pdfs.length, 4, `split each leftout-${name}`); for (const x of pdfs) none(LO.check(srcOf(name), x.buf, name, [+x.name.match(/-p(\d+)\.pdf$/)[1]]), `split each leftout-${name} ${x.name}`); });
-        await tool('en', 'merge-pdf', [`leftout-${name}.pdf`, 'two.pdf'], null, async (b) => none(LO.check(srcOf(name), b[0].buf, name, [1, 2, 3, 4]), `merge leftout-${name}: everything stays`));
+        await tool('en', 'split-pdf', [`leftout-${name}.pdf`], (pg) => pg.fill('#ranges', '1'), async (b) => none(await both(srcOf(name), b[0].buf, name, [1]), `split leftout-${name} page 1`));
+        await tool('en', 'split-pdf', [`leftout-${name}.pdf`], null, async (b) => { const pdfs = b.filter((y) => y.name.endsWith('.pdf')); assert.equal(pdfs.length, 4, `split each leftout-${name}`); for (const x of pdfs) none(await both(srcOf(name), x.buf, name, [+x.name.match(/-p(\d+)\.pdf$/)[1]]), `split each leftout-${name} ${x.name}`); });
+        await tool('en', 'merge-pdf', [`leftout-${name}.pdf`, 'two.pdf'], null, async (b) => none(await both(srcOf(name), b[0].buf, name, [1, 2, 3, 4]), `merge leftout-${name}: everything stays`));
       }
-      out.push(`left-out pages' annotations (${names.join(', ')}): Organize, Split (page 1, each page) and Merge keep the text of kept pages' annotations only`);
+      out.push(`left-out pages' annotations (${names.join(', ')}): Organize, Split (page 1, each page) and Merge keep the text of kept pages' annotations only, radio buttons and check boxes on as in the source`);
     }
     { // Page size (2026-11-29): hidden until a file is chosen, then A4 for every page, or only listed pages; the saved
       // file read here (pdf-lib) has the sizes, the status line says what it read back and how many bookmarks and
@@ -1752,11 +1756,30 @@ PDFDocument.prototype.copyPages = function (...a) {
     assert.deepEqual(found, [], 'direct copyPages call outside src/pdf-pages.js (use copyPagesClean): ' + found.join(', '));
     results.push('source: no copyPages call outside src/pdf-pages.js');
     // `uses` in tools.mjs (what dates a tool page besides its own script) names exactly the declared shared scripts
-    // each tool script imports: a tool that starts or stops importing src/pdf-pages.js must say so there
+    // each tool script imports: a tool that starts or stops importing src/pdf-pages.js must say so there. Imports
+    // counted: static `import … from '…'` / `import '…'` / `export … from '…'`, and import('…') or importAgain('…')
+    // with a written-out path; a dynamic import whose path is not a plain string fails the check (it cannot be read)
     const declared = [...new Set(TOOLS.flatMap((x) => x.uses || []))];
     assert.deepEqual(declared, ['src/pdf-pages.js', 'src/page-size.js'], 'shared scripts declared in tools.mjs uses');
+    const importsOf = (code) => {
+      const q = `(?:'([^'\\n]+)'|"([^"\\n]+)"|\`([^\`$\\n]+)\`)`;
+      const paths = [
+        ...code.matchAll(new RegExp(`^\\s*(?:import|export)\\b[^'"\`;]*?\\bfrom\\s*${q}`, 'gm')),
+        ...code.matchAll(new RegExp(`^\\s*import\\s*${q}`, 'gm')),
+        ...code.matchAll(new RegExp(`\\b(?:import|importAgain)\\s*\\(\\s*${q}`, 'g')),
+      ].map((m) => m[1] || m[2] || m[3]);
+      const calls = [...code.matchAll(/\b(?:import|importAgain)\s*\(/g)].length, literal = [...code.matchAll(new RegExp(`\\b(?:import|importAgain)\\s*\\(\\s*${q}`, 'g'))].length;
+      return { paths, unread: calls - literal };
+    };
+    { // the check itself: a dynamic import is seen, a computed one is refused
+      const t = importsOf("import { a } from '../common.js';\nimport '../x.js';\nconst m = await import('../pdf-pages.js');\nimportAgain(\"../y.js\", import.meta, 0);\nexport { b } from `../z.js`;");
+      assert.deepEqual(t.paths.sort(), ['../common.js', '../pdf-pages.js', '../x.js', '../y.js', '../z.js'], 'importsOf sees static and dynamic imports: ' + t.paths);
+      assert.equal(t.unread, 0); assert.equal(importsOf('import(base + "pdf-pages.js")').unread, 1, 'importsOf refuses a computed import');
+    }
     for (const x of TOOLS) {
-      const imports = [...fs.readFileSync(path.join(SRC, 'tools', `${x.id}.js`), 'utf8').matchAll(/^\s*import\b[^'"]*['"]([^'"]+)['"]/gm)].map((m) => path.relative(ROOT, path.resolve(SRC, 'tools', m[1])));
+      const found = importsOf(fs.readFileSync(path.join(SRC, 'tools', `${x.id}.js`), 'utf8'));
+      assert.equal(found.unread, 0, `${x.id}: an import() whose path is not written out (cannot check tools.mjs uses)`);
+      const imports = found.paths.map((m) => path.relative(ROOT, path.resolve(SRC, 'tools', m)));
       assert.deepEqual(declared.filter((u) => imports.includes(u)), x.uses || [], `${x.id}: tools.mjs uses = the declared shared scripts it imports`);
     }
     results.push(`source: tools.mjs uses matches the imports (${TOOLS.filter((x) => x.uses).map((x) => x.id).join(', ')} use ${declared.join(', ')})`);
