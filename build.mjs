@@ -326,10 +326,11 @@ function researchFiles(slug) {
     .sort((a, b) => (a.name === 'SOURCES.md' ? -1 : b.name === 'SOURCES.md' ? 1 : a.name.localeCompare(b.name)));
 }
 const researchUsed = new Set();
-function researchLinks(slug) {
+const researchPage = {}; // research folder -> the first page that links its files (for /research/<slug>/ redirects)
+function researchLinks(slug, page) {
   const files = researchFiles(slug);
   if (!files.length) { console.error('{{RESEARCH}} but no research files for ' + slug); process.exit(1); }
-  researchUsed.add(slug);
+  researchUsed.add(slug); researchPage[slug] ||= page;
   return files.map((f) => `[${f.name}](/research/${slug}/${f.name}) (${kb(f.size)})`).join(', ');
 }
 
@@ -339,7 +340,7 @@ function loadGuides(lang) {
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir).filter((x) => x.endsWith('.md')).sort().map((f) => {
     const slug = f.replace(/\.md$/, '');
-    const [first, second, ...rest] = readContent(lang, 'guides/' + slug).replace(/\{\{RESEARCH\}\}/g, () => researchLinks(slug)).split('\n');
+    const [first, second, ...rest] = readContent(lang, 'guides/' + slug).replace(/\{\{RESEARCH\}\}/g, () => researchLinks(slug, `/${lang}/guides/${slug}/`)).split('\n');
     const title = first.replace(/^#\s*/, '').trim();
     const description = ((second || '').match(/^description:\s*(.*)$/) || [, ''])[1].trim();
     if (!title || !description) { console.error('guide needs "# Title" and "description:" lines: ' + f); process.exit(1); }
@@ -353,7 +354,21 @@ const JS_KEYS = ['a4', 'letter', 'orientation', 'portrait', 'landscape', 'orient
   'saidRotated', 'saidMoved', 'saidRemoved', 'saidKept', 'pagesLoading', 'pagesReady', 'pagesReadyOne', 'previewFonts', 'pagesBig', 'errAllRemoved', 'errPreviewEngine'];
 // a tool can name its main button differently (Organize PDF Pages: Save PDF); the hint and the label after a run that name it go along
 const jsStrings = (t, tool, lang) => ({ ...Object.fromEntries(JS_KEYS.map((k) => [k, t[k]])), ...(tool.startDisabled?.[lang] ? { startDisabled: tool.startDisabled[lang] } : {}), ...(tool.runAgain?.[lang] ? { runAgain: tool.runAgain[lang] } : {}) });
-const guideCards = (lang, list) => list.map((g) => `<li class="card"><a href="/${lang}/guides/${g.slug}/"><strong>${esc(g.title)}</strong><span>${esc(g.description)}</span></a></li>`).join('');
+// The guide list says under each guide what its test measured, with a link to the raw data (trust round, 2026-11-29).
+// The lines live in content/<lang>/_guide-list.md ("slug: text", one per guide) and not in the guides, so a change
+// to them dates the list page, not the guides. Every guide needs a line and every line a guide.
+function guideListLines(lang, guides) {
+  const c = readContent(lang, '_guide-list'); if (c == null) return {};
+  const lines = Object.fromEntries(c.split('\n').filter((l) => l.trim()).map((l) => { const m = l.match(/^([a-z0-9-]+):\s+(.+)$/); if (!m) { console.error('_guide-list.md: line is not "slug: text": ' + l); process.exit(1); } return [m[1], m[2].trim()]; }));
+  const missing = guides.filter((g) => !lines[g.slug]).map((g) => g.slug), extra = Object.keys(lines).filter((s) => !guides.some((g) => g.slug === s));
+  if (missing.length || extra.length) { console.error(`_guide-list.md (${lang}): no line for ${missing.join(', ') || '-'}; no guide for ${extra.join(', ') || '-'}`); process.exit(1); }
+  return lines;
+}
+const guideCards = (lang, list, measuredLines = {}) => list.map((g) => `<li class="card"><a href="/${lang}/guides/${g.slug}/"><strong>${esc(g.title)}</strong><span>${esc(g.description)}</span></a>${measuredLines[g.slug] ? `<p>${esc(UI[lang].guideMeasured)} ${esc(measuredLines[g.slug])}${researchUsed.has(g.slug) ? ` <a href="/research/${g.slug}/SOURCES.md">${esc(UI[lang].rawData)}</a>` : ''}</p>` : ''}</li>`).join('');
+// One short line on tool and guide pages: who made the page and how, with the date it last changed (trust round,
+// 2026-11-29: the about page said it, these pages did not). The same plain line everywhere, no long block; the
+// details stay on the about and method pages. It goes before the date so the date is not fused with the lead.
+const madeLine = (lang, modified) => { const t = UI[lang]; return `<p class="meta">${t.madeBy ? `${esc(t.madeBy)} <a href="/${lang}/about/">${esc(t.madeByAbout)}</a>${t.howWeMeasure ? `, <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure.toLowerCase())}</a>` : ''}. ` : ''}${esc(t.updated)}: <time datetime="${modified}">${esc(longDate(modified, lang))}</time></p>`; };
 
 for (const lang of LANGS) {
   const t = UI[lang];
@@ -363,13 +378,19 @@ for (const lang of LANGS) {
   // tool pages
   for (const tool of TOOLS) {
     // a tool article links its own measurement files with {{RESEARCH:slug}} (guides use {{RESEARCH}})
-    const article = readContent(lang, tool.id)?.replace(/\{\{RESEARCH:([a-z0-9-]+)\}\}/g, (m, slug) => researchLinks(slug));
+    const article = readContent(lang, tool.id)?.replace(/\{\{RESEARCH:([a-z0-9-]+)\}\}/g, (m, slug) => researchLinks(slug, `/${lang}/${tool.id}/`));
     const others = TOOLS.filter((x) => x.id !== tool.id);
     const related = [...others.filter((x) => x.group === tool.group), ...others.filter((x) => x.group !== tool.group)].slice(0, Math.max(3, others.filter((x) => x.group === tool.group).length)).map((x) => `<li><a href="/${lang}/${x.id}/">${esc(x.name[lang])}</a> — ${esc(x.short[lang])}</li>`).join('');
     const tg = (tool.guides || []).map((s) => { if (guides.length && !guideBySlug[s]) { console.error(`tools.mjs: ${tool.id} links missing guide ${s}`); process.exit(1); } return guideBySlug[s]; }).filter(Boolean);
     const relatedGuides = tg.length ? `<aside class="related" aria-labelledby="related-guides"><h2 id="related-guides">${esc(t.relatedGuides)}</h2><ul>${tg.map((g) => `<li><a href="/${lang}/guides/${g.slug}/">${esc(g.title)}</a> — ${esc(g.description)}</li>`).join('')}</ul></aside>` : '';
+    // a tool page's date (sitemap lastmod, the visible date and dateModified): its article, its script, its own entry
+    // in tools.mjs (name, lead, title, related guides) and its measured sentence; not the rest of tools.mjs, so a new
+    // tool or a button label elsewhere does not move it
+    const modified = sourceDates([`content/${lang}/${tool.id}.md`, `src/tools/${tool.id}.js`, { file: 'tools.mjs', ranges: [lineRange.tool(tool.id),
+      lineRange.ui(lang, new RegExp(`^\\s+${tool.measured || 'toolMeasured'}: `)), ...(tool.id === 'pdf-to-images' ? [lineRange.ui(lang, /^\s+toolMeasuredFonts: /)] : [])] }]).modified;
     const body = `
 <h1>${esc(tool.name[lang])}</h1>
+${madeLine(lang, modified)}
 <p class="lead">${esc(tool.short[lang])}</p>
 <section class="tool" aria-label="${esc(tool.name[lang])}">
   <p class="privacy-note">🔒 ${esc(t.privacy)}</p>
@@ -389,11 +410,9 @@ ${relatedGuides}
 <aside class="related" aria-labelledby="related-tools"><h2 id="related-tools">${esc(t.related)}</h2><ul>${related}</ul></aside>
 <script id="ui-strings" type="application/json">${JSON.stringify(jsStrings(t, tool, lang)).replace(/</g, '\\u003c')}</script>`;
     write(`${lang}/${tool.id}/index.html`, page({ lang, slug: tool.id, title: tool.title?.[lang] || `${tool.name[lang]} — ${SITE_NAME}`, description: tool.description?.[lang] || tool.short[lang], body, script: `/assets/tools/${tool.id}.js`,
-      jsonld: [breadcrumbs([homeCrumb, [tool.name[lang], url(lang, tool.id)]])] }));
-    // a tool page's lastmod: its article, its script, its own entry in tools.mjs (name, lead, title, related guides)
-    // and its measured sentence; not the rest of tools.mjs, so a new tool or a button label elsewhere does not move it
-    addUrl(lang, tool.id, sourceDates([`content/${lang}/${tool.id}.md`, `src/tools/${tool.id}.js`, { file: 'tools.mjs', ranges: [lineRange.tool(tool.id),
-      lineRange.ui(lang, new RegExp(`^\\s+${tool.measured || 'toolMeasured'}: `)), ...(tool.id === 'pdf-to-images' ? [lineRange.ui(lang, /^\s+toolMeasuredFonts: /)] : [])] }]).modified);
+      jsonld: [{ '@type': 'WebPage', name: tool.name[lang], url: url(lang, tool.id), dateModified: modified, inLanguage: lang, isPartOf: { '@type': 'WebSite', name: SITE_NAME, url: url(lang) } },
+        breadcrumbs([homeCrumb, [tool.name[lang], url(lang, tool.id)]])] }));
+    addUrl(lang, tool.id, modified);
   }
   // home (English: the domain root)
   const cards = TOOLS.map((x) => `<li class="card"><a href="/${lang}/${x.id}/"><strong>${esc(x.name[lang])}</strong><span>${esc(x.short[lang])}</span></a></li>`).join('');
@@ -420,17 +439,19 @@ ${relatedGuides}
     const gUrl = url(lang, `guides/${g.slug}`);
     const full = `${g.title} — ${SITE_NAME}`;
     write(`${lang}/guides/${g.slug}/index.html`, page({ lang, slug: `guides/${g.slug}`, type: 'article', title: full.length <= 60 ? full : g.title, description: g.description,
-      body: `<nav class="crumbs" aria-label="Breadcrumb"><a href="${homePath(lang)}">${esc(t.home)}</a> › <a href="/${lang}/guides/">${esc(t.guides)}</a></nav><h1>${esc(g.title)}</h1><p class="lead">${esc(g.description)}</p><p class="meta">${esc(t.updated)}: <time datetime="${g.modified}">${esc(longDate(g.modified, lang))}</time></p><article class="article">${md(g.text)}</article>`,
+      body: `<nav class="crumbs" aria-label="Breadcrumb"><a href="${homePath(lang)}">${esc(t.home)}</a> › <a href="/${lang}/guides/">${esc(t.guides)}</a></nav><h1>${esc(g.title)}</h1><p class="lead">${esc(g.description)}</p>${madeLine(lang, g.modified)}<article class="article">${md(g.text)}</article>`,
       jsonld: [
         { '@type': 'Article', headline: g.title, description: g.description, datePublished: g.published, dateModified: g.modified, inLanguage: lang, image: OG_IMAGE, author: ORG, publisher: ORG, mainEntityOfPage: gUrl },
         breadcrumbs([homeCrumb, [t.guides, url(lang, 'guides')], [g.title, gUrl]]),
       ] }));
     addUrl(lang, `guides/${g.slug}`, g.modified);
   }
-  write(`${lang}/guides/index.html`, page({ lang, slug: 'guides', title: `${t.guides} — ${SITE_NAME}`, description: t.guidesIntro, body: `<h1>${esc(t.guides)}</h1><p class="lead">${esc(t.guidesIntro)}</p><ul class="cards">${guideCards(lang, guides)}</ul>`,
+  const guideLines = guideListLines(lang, guides);
+  write(`${lang}/guides/index.html`, page({ lang, slug: 'guides', title: `${t.guides} — ${SITE_NAME}`, description: t.guidesIntro, body: `<h1>${esc(t.guides)}</h1><p class="lead">${esc(t.guidesIntro)}</p><ul class="cards guide-cards">${guideCards(lang, guides, guideLines)}</ul>`,
     jsonld: [breadcrumbs([homeCrumb, [t.guides, url(lang, 'guides')]])] }));
-  // the guide list shows each guide's title and description (the first two lines of its file) and its lead
-  addUrl(lang, 'guides', sourceDates([{ set: `content/${lang}/guides` }, { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+.*guidesIntro: /)] },
+  // the guide list shows each guide's title and description (the first two lines of its file), its lead and the
+  // "what we measured" lines (_guide-list.md) with their link label (rawData)
+  addUrl(lang, 'guides', sourceDates([{ set: `content/${lang}/guides` }, ...(fs.existsSync(path.join(ROOT, `content/${lang}/_guide-list.md`)) ? [`content/${lang}/_guide-list.md`] : []), { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+.*guidesIntro: /), lineRange.ui(lang, /^\s+.*rawData: /)] },
     ...guides.map((g) => ({ file: `content/${lang}/guides/${g.slug}.md`, ranges: [lineRange.head(2)] }))]).modified);
   // Site map for people (sitemap decision 2026-11-28). Browsers drop XSLT, so sitemap.xml cannot be styled into a
   // page: Chrome's deprecation page (developer.chrome.com/docs/web-platform/deprecating-xslt, 2025-10-29) says
@@ -470,7 +491,11 @@ if (dateProblems.length) {
     body: `<h1>${esc(t.notFoundTitle)}</h1><p class="lead">${esc(t.notFoundLead)}</p><p>${esc(t.notFoundTools)}</p><ul>${tools}<li><a href="/en/guides/">${esc(t.guides)}</a> — ${esc(t.guidesIntro)}</li><li><a href="/">${esc(t.home)}</a></li></ul>` }));
 }
 // the English home moved from /en/ to /
-write('_redirects', '/en/ / 301\n/en / 301\n');
+// /research/ has files but no index page (no new pages during the AdSense review, 2026-11-29): the folder address
+// goes to the method page, which explains the raw data and links it, and each research folder to the page that
+// links its files. Exact addresses only, never a splat, so no published file is redirected.
+write('_redirects', ['/en/ / 301', '/en / 301', '/research/ /en/how-we-measure/ 301', '/research /en/how-we-measure/ 301',
+  ...Object.entries(researchPage).sort().flatMap(([slug, p]) => [`/research/${slug}/ ${p} 301`, `/research/${slug} ${p} 301`])].join('\n') + '\n');
 // Cache rules, one per published path: Pages joins the values of two rules that match the same path with a
 // comma, so hashed and plain names never share a pattern. Pages allows 100 rules; build stops well before that.
 function cacheRules() {

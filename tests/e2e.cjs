@@ -162,8 +162,18 @@ async function fixtures(browser) {
 }
 
 (async () => {
-  const server = await serve(DIST);
+  const server = await serve(DIST, 0, { keepAlive: false }); // no idle sockets: the sync builds below block this process's server (tests/serve.cjs)
   const base = `http://127.0.0.1:${server.address().port}`;
+  { // a failed fetch says only "fetch failed": add the address and the low-level cause (code, message) to the message
+    const raw = globalThis.fetch;
+    globalThis.fetch = async (u, o) => {
+      try { return await raw(u, o); } catch (e) {
+        const c = e.cause || {};
+        e.message += ` (${(o && o.method) || 'GET'} ${u}; cause ${c.code || c.name || '?'}: ${c.message || ''}; ${new Date().toISOString()})`;
+        throw e;
+      }
+    };
+  }
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/home/user/.cache/ms-playwright/chromium-1134/chrome-linux/chrome', args: ['--no-sandbox'] });
   await fixtures(browser);
   const { PDFDocument } = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
@@ -268,7 +278,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       if (p === '/') assert.deepEqual(types, ['WebSite']);
       if (/^\/en\/guides\/[^/]+\/$/.test(p)) assert.deepEqual(types, ['Article', 'BreadcrumbList'], p);
       if (TOOL_IDS.some((id) => p === `/en/${id}/`)) {
-        assert.deepEqual(types, ['BreadcrumbList'], p);
+        assert.deepEqual(types, ['WebPage', 'BreadcrumbList'], p);
         assert.ok(title.length >= 40 && title.length <= 60, `${p} title length ${title.length}`);
         assert.ok(desc.length >= 110 && desc.length <= 155, `${p} description length ${desc.length}`);
         assert.ok((html.match(/href="\/en\/guides\/[^"]+\/"/g) || []).length >= 2, p + ' related guides');
@@ -326,12 +336,12 @@ PDFDocument.prototype.copyPages = function (...a) {
       const gfiles = guideSlugs.map((g) => `content/en/guides/${g}.md`);
       const sourcesOf = (p) => {
         if (p === '/') return bound(['content/en/_home.md'], ['content/en/guides', 'src/tools'], [R.ui(/^\s+siteName: .*tagline: /), R.inner(/^ {4}homeMeasured: \{$/, /^ {4}\},$/), MEAS, ...TOOLS.flatMap((x) => [R.key(x.id, 'name'), R.key(x.id, 'short')])], gfiles.map((f) => [f, 1, 1]));
-        if (p === '/en/guides/') return bound([], ['content/en/guides'], [R.ui(/guidesIntro: /)], gfiles.map((f) => [f, 1, 2]));
+        if (p === '/en/guides/') return bound(['content/en/_guide-list.md'], ['content/en/guides'], [R.ui(/guidesIntro: /), R.ui(/rawData: /)], gfiles.map((f) => [f, 1, 2]));
         const tool = TOOLS.find((x) => p === `/en/${x.id}/`);
         if (tool) return bound([`content/en/${tool.id}.md`, `src/tools/${tool.id}.js`], [], [R.tool(tool.id), R.ui(new RegExp(`^\\s+${tool.measured || 'toolMeasured'}: `)), tool.id === 'pdf-to-images' ? R.ui(/^\s+toolMeasuredFonts: /) : null]);
         return bound(ownFiles(p), [], []);
       };
-      const lastmods = {}; let exact = 0, bounded = 0;
+      const lastmods = {}; let exact = 0, bounded = 0, toolDated = 0;
       for (const u of urls) {
         const loc = u.match(/<loc>([^<]+)<\/loc>/)[1], p = new URL(loc).pathname;
         assert.equal(new URL(loc).origin, new URL(urls[0].match(/<loc>([^<]+)/)[1]).origin, loc + ' same origin');
@@ -354,6 +364,12 @@ PDFDocument.prototype.copyPages = function (...a) {
           const ldm = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]).dateModified;
           const g = gitT('log', '-1', '--format=%cI', '--', own[0])[0];
           assert.ok(lm === g && lm === ldm && html.includes(`<time datetime="${lm}">`), `${p}: lastmod ${lm}, git ${g}, dateModified ${ldm}, visible date`); exact++;
+        }
+        if (TOOL_IDS.some((id) => p === `/en/${id}/`)) { // trust round 2026-11-29: tool pages show the same date as their lastmod
+          const ld0 = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
+          assert.ok(ld0['@type'] === 'WebPage' && ld0.dateModified === lm && ld0.url === loc, `${p}: WebPage dateModified ${ld0.dateModified} = lastmod ${lm}`);
+          const vis = html.match(/<p class="meta">[^]*?Last updated: <time datetime="([^"]+)">([^<]+)<\/time><\/p>/);
+          assert.ok(vis && vis[1] === lm && vis[2] === new Date(lm.slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }), `${p}: visible Last updated = lastmod ${lm}`); toolDated++;
         }
       }
       // the site map page lists every other sitemap page once, in the same order, each with its lastmod as its date
@@ -400,7 +416,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const { spawnSync } = require('child_process'); const os = require('os');
       const r = spawnSync('node', [path.join(ROOT, 'build.mjs'), '--release'], { env: { ...process.env, SITE_URL: 'https://tabgarden.com', CONTACT_EMAIL: 'contact@example.com', OUT_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-nogit-')), GIT_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-nogitdir-')), SITEMAP_ALLOW_UNCOMMITTED: '' }, encoding: 'utf8' });
       assert.ok(r.status !== 0 && /sitemap lastmod cannot be trusted/.test(r.stderr), 'release without git history must fail: ' + r.status + ' ' + r.stderr.slice(0, 200));
-      results.push(`sitemap: ${urls.length} URLs, indented, in menu order, all 200 / canonical / indexable / unique, no orphan pages, no hreflang (one language); lastmod W3C datetime on all, ${bounded} with committed sources between their own files' last commit and the newest commit of all their sources, ${exact} guides = git = dateModified = visible date; site map page lists all with the same dates; robots.txt line; release without git history refused`);
+      results.push(`sitemap: ${urls.length} URLs, indented, in menu order, all 200 / canonical / indexable / unique, no orphan pages, no hreflang (one language); lastmod W3C datetime on all, ${bounded} with committed sources between their own files' last commit and the newest commit of all their sources, ${exact} guides = git = dateModified = visible date, ${toolDated} tool pages lastmod = WebPage dateModified = visible date; site map page lists all with the same dates; robots.txt line; release without git history refused`);
     }
     const contact = (await get('/en/contact/')).text;
     if (!/contact address pending/.test(contact)) assert.ok(/href="mailto:/.test(contact), 'contact mailto link');
@@ -897,6 +913,35 @@ PDFDocument.prototype.copyPages = function (...a) {
     assert.ok(/\(not in the tool\)/.test((await get('/en/guides/pdf-page-size-and-dpi/')).text), 'dpi guide: 300 dpi column marked as not in the tool');
     assert.ok(!/cannot tell the difference/.test((await get('/en/compress-image/')).text), 'compress: no unsupported "cannot tell" claim');
     assert.equal((await get('/research/README.txt')).status, 200);
+    { // trust round (2026-11-29): one short line on every tool and guide page says how the page was made, links the
+      // about and method pages, and carries the date; the same line everywhere, not a long block
+      const MADE = /<p class="meta">Built and measured by AI agents run by an independent developer: <a href="\/en\/about\/">about<\/a>, <a href="\/en\/how-we-measure\/">how we measure<\/a>\. Last updated: <time datetime="[^"]+">[^<]+<\/time><\/p>/;
+      for (const p of [...TOOL_IDS.map((id) => `/en/${id}/`), ...guides.map((g) => `/en/guides/${g}/`)]) {
+        const h = (await get(p)).text; const main = h.match(/<main[^>]*>([\s\S]*)<\/main>/)[1];
+        assert.equal((main.match(new RegExp(MADE.source, 'g')) || []).length, 1, p + ': one made-by line with the date');
+        assert.ok(main.indexOf('<p class="meta">') < main.indexOf('<p class="lead">') || /^\/en\/guides\//.test(p), p + ': made-by line under the heading');
+        assert.equal((main.match(/AI agents/g) || []).length, 1, p + ': the made-by text appears once');
+      }
+      // guide list: each guide says what its test measured and links its raw data, which answers 200
+      const list = (await get('/en/guides/')).text;
+      const cards = [...list.matchAll(/<li class="card"><a href="\/en\/guides\/([^/]+)\/">[\s\S]*?<\/a><p>What we measured: ([^<]{40,260}) <a href="(\/research\/[^"]+\/SOURCES\.md)">Sources and raw data<\/a><\/p><\/li>/g)];
+      assert.deepEqual(cards.map((c) => c[1]).sort(), [...guides].sort(), 'guide list: a measured line for every guide');
+      for (const c of cards) { assert.equal(c[3], `/research/${c[1]}/SOURCES.md`, c[1] + ': raw data link'); const r = await get(c[3]); assert.ok(r.status === 200 && /^text\/plain/.test(r.type), c[3]); }
+      assert.equal(new Set(cards.map((c) => c[2])).size, cards.length, 'guide list: measured lines differ');
+      // /research/ has no index page: the folder addresses redirect (301) instead of answering 404
+      const hop = async (u) => { const r = await fetch(base + u, { redirect: 'manual' }); return [r.status, r.headers.get('location')]; };
+      for (const u of ['/research/', '/research']) assert.deepEqual(await hop(u), [301, '/en/how-we-measure/'], u);
+      for (const g of guides) { assert.deepEqual(await hop(`/research/${g}/`), [301, `/en/guides/${g}/`], g); assert.deepEqual(await hop(`/research/${g}`), [301, `/en/guides/${g}/`], g); }
+      assert.deepEqual(await hop('/research/organize-pdf-pages/'), [301, '/en/organize-pdf/'], 'tool research folder');
+      assert.equal((await hop('/research/README.txt'))[0], 200, 'files under /research/ are not redirected');
+      assert.ok(!/\*/.test(fs.readFileSync(path.join(DIST, '_redirects'), 'utf8')), '_redirects: exact addresses only');
+      // US Letter beside A4 in the scanning guide (calculated widths) and both units on the tool pages
+      const scan = (await get('/en/guides/scan-documents-to-pdf-with-phone-photos/')).text;
+      assert.ok(/1275 pixels at 150 dpi and 1700 pixels at 200 dpi; we calculated/.test(scan) && /43\.7 × 61\.9 cm<\/strong> \(17\.2 × 24\.4 in\)/.test(scan), 'scan guide: Letter widths marked as calculated, inches beside cm');
+      assert.ok(/16\.7 × 22\.2 inches \(42\.3 × 56\.4 cm\)/.test((await get('/en/images-to-pdf/')).text), 'images-to-pdf: cm beside inches');
+      assert.ok(/8\.5 × 11 in, 215\.9 × 279\.4 mm/.test((await get('/en/merge-pdf/')).text), 'merge-pdf: mm beside inches');
+      results.push(`trust: made-by line + date on ${TOOL_IDS.length + guides.length} pages, ${cards.length} guide-list measured lines with raw data 200, /research/ folders 301 (exact rules), Letter/inch/cm checks`);
+    }
     assert.ok(/Do not enlarge smaller images<\/strong> is ticked from the start/.test((await get('/en/guides/resize-images-without-losing-quality/')).text), 'resize guide: no-enlarge default');
     assert.ok(/four of the most detailed photos came out larger as WebP than as JPG \(the sizes for every setting are in <a href="\/en\/guides\/image-quality-vs-file-size\/">/.test((await get('/en/guides/jpg-png-webp/')).text), 'jpg-png-webp FAQ links the quality guide');
     for (const id of TOOL_IDS) assert.ok(!/saves (it|the PDF|the result) (right|straight) away|is saved by your browser/.test((await get(`/en/${id}/`)).text), id + ': auto-save described without promising it');

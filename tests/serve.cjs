@@ -4,11 +4,15 @@
 //  - `_headers`: only blocks for path patterns ("/*" style, one splat); host blocks (https://…) are skipped,
 //  - unknown paths: `404.html` with status 404 if it exists, otherwise the root index.html with 200
 //    (Pages' SPA fallback, which is what production did before 404.html existed).
-// Usage: node tests/serve.cjs [port] [distDir]     or require('./serve.cjs').serve(dist, port)
+// Usage: node tests/serve.cjs [port] [distDir]     or require('./serve.cjs').serve(dist, port, { keepAlive: false })
+// keepAlive: false answers every request with "Connection: close". A test that runs synchronous work (spawnSync builds,
+// git) in the same process as this server needs it: while the event loop is blocked longer than the keep-alive idle limit
+// (Node 5 s), the server's idle timer and the client's next request become due together; the server closes the pooled
+// socket the client has just written to and the client gets ECONNRESET ("fetch failed"). Without idle sockets there is no race.
 const http = require('http'), fs = require('fs'), path = require('path');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.xml': 'application/xml', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8', '.bcmap': 'application/octet-stream', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
 
-function serve(dist, port = 0) {
+function serve(dist, port = 0, { keepAlive = true } = {}) {
   const redirects = new Map();
   const rf = path.join(dist, '_redirects');
   if (fs.existsSync(rf)) for (const line of fs.readFileSync(rf, 'utf8').split('\n')) { const [from, to, st] = line.trim().split(/\s+/); if (from && to && !from.startsWith('#')) redirects.set(from, [to, Number(st) || 302]); }
@@ -28,6 +32,7 @@ function serve(dist, port = 0) {
   const send = (r, status, file) => { r.writeHead(status, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', ...extra(reqPath) }); /* a Content-Type in _headers wins, as on Pages */ r.end(fs.readFileSync(file)); };
   return new Promise((res) => {
     const s = http.createServer((q, r) => {
+      if (!keepAlive) r.shouldKeepAlive = false; /* sends Connection: close and closes the socket after the response */
       const pathname = decodeURIComponent(q.url.split('?')[0]);
       reqPath = pathname;
       if (redirects.has(pathname)) { const [to, st] = redirects.get(pathname); r.writeHead(st, { location: to }); r.end(); return; }
