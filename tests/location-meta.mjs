@@ -49,6 +49,7 @@ for (const name of fs.readdirSync(DEV).filter((x) => /^[jphwmv]\d\d/.test(x)).so
   const hadLoc = locTags(t0).length > 0;
   eq(before.length > 0, hadLoc, `${name}: the tool finds location exactly when exiftool does`);
   eq(r.removed.length, before.length, `${name}: removed what it found`);
+  if (/^(m03|v02)-/.test(name)) eq(r.removed.map((x) => x.field), ['©xyz'], `${name}: the line names the atom ©xyz (it said ?xyz before 2026-11-30)`);
   eq(r.unchanged, !hadLoc, `${name}: unchanged only without location`);
   eq(locTags(t1), [], `${name}: exiftool location tags left`);
   eq(rawHits(out), 0, `${name}: place names or coordinates left in the bytes`);
@@ -69,6 +70,18 @@ for (const [name, code] of [['x01-truncated.jpg', 'cut'], ['x02-text-named.jpg',
   const buf = fs.readFileSync(path.join(DEV, name));
   let err = null; try { await M.stripLocation(new Blob([buf]), name); } catch (e) { err = e; }
   ok(err instanceof M.LocError, `${name}: refused`); eq(err.code, code, `${name}: reason`);
+}
+{ // network cell names, as the tool page says (2026-11-30): elements and attributes named cellid, cellidentity, cgi, lac,
+  // mcc or mnc in any namespace and letter case are removed; a property or attribute named coverage is kept and reported
+  const x = Buffer.from(`<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF><rdf:Description xmp:Rating="5" foo:MNC="77" bar:lac="4321"><cell:cellid>99887</cell:cellid><net:CellIdentity>12345</net:CellIdentity><CGI>1-2-3-4</CGI><a:Mcc>450</a:Mcc><dc:coverage>Zxqville</dc:coverage><dc:title>Cellar</dc:title></rdf:Description><rdf:Description q:coverage="Zxqshire"/></rdf:RDF></x:xmpmeta>`, 'utf8');
+  const b = new Uint8Array(x), r = M.xmpStrip(b), s = Buffer.from(b).toString('latin1');
+  eq(r.map((h) => h.field).sort(), ['CGI', 'CellIdentity', 'MNC', 'Mcc', 'cellid', 'lac'], 'XMP cell names removed');
+  ok(!/99887|12345|1-2-3-4|>450<|"77"|"4321"/.test(s) && /Zxqville/.test(s) && /Zxqshire/.test(s) && /Cellar/.test(s) && /xmp:Rating="5"/.test(s), 'XMP cell values gone, coverage and the rest kept: ' + s);
+  const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe1]), Buffer.alloc(2), Buffer.from('http://ns.adobe.com/xap/1.0/\0'), x]);
+  jpg.writeUInt16BE(jpg.length - 4, 4);
+  const full = Buffer.concat([jpg, fs.readFileSync(path.join(HERE, 'location-cases', 'j08-nolocation.jpg')).subarray(2)]);
+  const rr = await M.stripLocation(new Blob([full]), 'cells.jpg');
+  eq([...rr.placeFields].sort(), ['dc:coverage', 'q:coverage'], 'coverage reported by name, element and attribute');
 }
 { // XMP: attribute form, nested structure, and a name that only looks similar (kept)
   const x = Buffer.from(`<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF><rdf:Description exif:GPSLatitude="45,1.5S" photoshop:City='Faketown' xmp:Rating="5" exif:GPSLongitudeRef="W"><dc:title>Citywalk</dc:title><Iptc4xmpExt:LocationCreated><rdf:Bag><rdf:li><Iptc4xmpExt:City>Fakeland</Iptc4xmpExt:City></rdf:li></rdf:Bag></Iptc4xmpExt:LocationCreated></rdf:Description></rdf:RDF></x:xmpmeta>`, 'latin1');

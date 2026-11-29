@@ -22,7 +22,9 @@ const box = el('div', { id: 'crop-box', class: 'crop-box', tabindex: '0', role: 
   ...['nw', 'ne', 'sw', 'se'].map((h) => el('span', { class: 'crop-h ' + h, 'data-h': h })));
 const stage = el('div', { class: 'crop-stage' }, canvas, snap, box);
 const info = el('p', { id: 'crop-info', class: 'hint crop-info', 'aria-live': 'polite' });
-const wrap = el('div', { class: 'crop', hidden: '' }, turnRow, stage, info, el('div', { class: 'crop-nums' }, lx, ly, lw, lh), el('label', { for: 'crop-ratio' }, T.ratio + ' ', ratio), lfit);
+// the aspect ratio sits with the turn buttons above the preview, so both are on screen with it (live check 2026-11-30:
+// below the number fields it was off the first screen at 1280 x 800 and 360 x 740)
+const wrap = el('div', { class: 'crop', hidden: '' }, turnRow, el('label', { for: 'crop-ratio' }, T.ratio + ' ', ratio), stage, info, el('div', { class: 'crop-nums' }, lx, ly, lw, lh), lfit);
 opts.append(wrap);
 
 let refused = ''; // why the chosen file cannot be used, when that is known before Start
@@ -41,7 +43,8 @@ function startWorker() {
 }
 const total = () => (S && S.kind === 'jpeg' ? compose(orientOp(S.orient), user) : user);
 const dims = () => turned(total(), S.w, S.h);
-const plan = () => (S.kind === 'jpeg' ? planJpeg({ w: S.w, h: S.h, gw: S.gw, gh: S.gh }, total(), rect, fit.value) : null);
+const planFor = (r) => planJpeg({ w: S.w, h: S.h, gw: S.gw, gh: S.gh }, total(), r, fit.value);
+const plan = () => (S.kind === 'jpeg' ? planFor(rect) : null);
 
 // choosing reads the header and draws the preview (async); Start waits for the latest choice to be read
 let choosing = Promise.resolve();
@@ -85,6 +88,15 @@ async function choose(f) {
   lfit.hidden = kind !== 'jpeg';
   stage.hidden = !S.bmp; wrap.hidden = false; draw(); setRect(null);
   if (!S.bmp) info.textContent = fmt(T.errCropPreview, { file: f.name }) + ' ' + info.textContent;
+  else bringIntoView();
+}
+// Once a picture is chosen, the turn buttons, the aspect ratio and the preview are scrolled on screen together, above
+// the Start band (live check 2026-11-30: on a 360 x 740 phone the preview began below the first screen, at 1280 x 800
+// its lower 150 px were cut off). Only the page scrolls; focus stays where the user left it.
+function bringIntoView() {
+  const top = wrap.getBoundingClientRect().top, bottom = stage.getBoundingClientRect().bottom;
+  const bar = document.querySelector('.run-bar'), end = Math.min(innerHeight, bar ? bar.getBoundingClientRect().top : innerHeight);
+  if (top < 0 || bottom > end) scrollBy(0, top - 8);
 }
 function draw() {
   if (!S.bmp) return;
@@ -104,6 +116,34 @@ function turn(op) {
   user = compose(user, op); draw();
   setRect(rect ? { x, y, w, h } : null);
 }
+const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+// the chosen aspect ratio as two whole numbers, reduced (Same as the picture: its width and height), or null for Free
+function ratioPair() {
+  if (!S || ratio.value === 'free') return null;
+  const [a, b] = ratio.value === 'orig' ? dims() : ratio.value.split(':').map(Number); const g = gcd(a, b); return [a / g, b / g];
+}
+// JPG with an aspect ratio (live check 2026-11-30: 1:1 on a 1000 x 750 photo saved 763 x 750, because the crop's corner
+// moves to the block grid): the selection itself is put where the saved picture has exactly that ratio, a whole
+// multiple of it with its corner on the grid (and, for Keep only…, its end too), the nearest such size to the one asked
+// for, centred where the selection was. null when the grid allows none; the line under the preview then says so.
+function exactRect(r) {
+  const pr = ratioPair(); if (!pr || S.kind !== 'jpeg') return r;
+  const [a, b] = pr, [W, H] = dims(), { gw, gh, offX, offY } = planFor(null);
+  const mMax = Math.floor(Math.min(W / a, H / b)); if (mMax < 1) return null;
+  const m0 = Math.max(1, Math.min(mMax, Math.round(r.w / a)));
+  // grid positions for a side of `size` around the selection's middle `c`, nearest first
+  const near = (c, size, full, g, off) => { const t = Math.min(Math.max(c - size / 2, 0), full - size), k = Math.floor((t - off) / g);
+    return [off + k * g, off + (k + 1) * g].filter((v, i, l) => v >= 0 && v + size <= full && l.indexOf(v) === i).sort((u, v) => Math.abs(u - t) - Math.abs(v - t)); };
+  for (let d = 0; d <= mMax; d++) for (const m of d ? [m0 - d, m0 + d] : [m0]) {
+    if (m < 1 || m > mMax) continue;
+    const w = a * m, h = b * m;
+    for (const x of near(r.x + r.w / 2, w, W, gw, offX)) for (const y of near(r.y + r.h / 2, h, H, gh, offY)) {
+      const p = planFor({ x, y, w, h });
+      if (!p.error && p.w === w && p.h === h && p.x === x && p.y === y) return { x, y, w, h };
+    }
+  }
+  return null;
+}
 const ratioOf = () => { if (ratio.value === 'free') return 0; if (ratio.value === 'orig') { const [W, H] = dims(); return W / H; } const [a, b] = ratio.value.split(':').map(Number); return a / b; };
 function clampRect(r, anchor = 'move') {
   const [W, H] = dims(); let { x, y, w, h } = r;
@@ -115,9 +155,14 @@ function clampRect(r, anchor = 'move') {
   x = Math.max(0, Math.min(W - w, Math.round(x))); y = Math.max(0, Math.min(H - h, Math.round(y)));
   return { x, y, w, h };
 }
+let rounded = false; // the selection keeps a rounded shape (setRect): the line under the preview says so, not the grid
 function setRect(r, anchor) {
   const [W, H] = dims();
   rect = r ? clampRect(r, anchor) : null;
+  // a JPG whose own shape has no smaller whole-number multiple (1601 x 1199 with Same as the picture) would snap every
+  // smaller selection back to the whole picture, so Shift + arrows did nothing: such a selection keeps the rounded shape
+  rounded = false;
+  if (rect && S.kind === 'jpeg' && ratio.value !== 'free') { const e = exactRect(rect); if (e && e.w === W && e.h === H && (rect.w < W || rect.h < H)) rounded = true; else if (e) rect = e; }
   if (rect && !rect.x && !rect.y && rect.w === W && rect.h === H) rect = null;
   const v = rect || { x: 0, y: 0, w: W, h: H };
   ix.value = v.x; iy.value = v.y; iw.value = v.w; ih.value = v.h; ix.max = W - 1; iy.max = H - 1; iw.max = W; ih.max = H;
@@ -126,7 +171,7 @@ function setRect(r, anchor) {
 function place() {
   const [W, H] = dims(); const v = rect || { x: 0, y: 0, w: W, h: H };
   const k = canvas.clientWidth / W || 0; const put = (e, r) => Object.assign(e.style, { left: r.x * k + 'px', top: r.y * k + 'px', width: r.w * k + 'px', height: r.h * k + 'px' });
-  put(box, v);
+  put(box, v); box.classList.toggle('whole', !rect);
   const p = plan(); snap.hidden = !(p && !p.error && rect && (p.x !== v.x || p.y !== v.y || p.w !== v.w || p.h !== v.h));
   if (!snap.hidden) put(snap, p);
 }
@@ -141,7 +186,13 @@ function describe() {
     if (p.dropped[0] || p.dropped[1]) parts.push(fmt(T.cropDropped, { r: p.dropped[0], b: p.dropped[1], w: p.w, h: p.h }));
     if (parts.length === 1) parts.push(fmt(T.cropExact, { w: p.w, h: p.h })); // no sentence above gave the saved size
     if ([...p.hidden, ...p.hiddenColour].some(Boolean)) parts.push(fmt(p.hiddenColour[0] > p.hidden[0] || p.hiddenColour[1] > p.hidden[1] ? T.cropHiddenColour : T.cropHidden, { r: p.hidden[0], b: p.hidden[1], cr: p.hiddenColour[0], cb: p.hiddenColour[1] }));
-  } else parts.push(fmt(T.cropExact, { w: v.w, h: v.h }));
+    const pr = ratioPair();
+    if (pr && p.w * pr[1] !== p.h * pr[0]) parts.push(fmt(rounded ? T.cropRatioNear : T.cropRatioOff, { ratio: pr.join(':'), w: p.w, h: p.h }));
+  } else {
+    parts.push(fmt(T.cropExact, { w: v.w, h: v.h }));
+    // PNG and WebP: the other side is rounded to whole pixels (16:9 at 1188 px wide is 1188 x 668), so say so
+    const pr = ratioPair(); if (pr && v.w * pr[1] !== v.h * pr[0]) parts.push(fmt(T.cropRatioNear, { ratio: pr.join(':'), w: v.w, h: v.h }));
+  }
   info.textContent = parts.join(' ');
 }
 for (const [i, k] of [[ix, 'x'], [iy, 'y'], [iw, 'w'], [ih, 'h']]) i.addEventListener('change', () => { if (!S) return; const [W, H] = dims(); const v = { ...(rect || { x: 0, y: 0, w: W, h: H }) }; v[k] = Number(i.value) || 0; setRect(v, k); });
@@ -158,13 +209,14 @@ box.addEventListener('keydown', (e) => {
   const sx = e.ctrlKey || e.altKey ? 1 : p ? p.gw : Math.max(1, Math.round(W / 100)), sy = e.ctrlKey || e.altKey ? 1 : p ? p.gh : Math.max(1, Math.round(H / 100));
   if (e.shiftKey) { v.w += d[0] * sx; v.h += d[1] * sy; setRect(v, d[1] ? 'h' : 'w'); } else { v.x += d[0] * sx; v.y += d[1] * sy; setRect(v, 'move'); }
 });
-// dragging: inside the selection moves it, a corner resizes it, anywhere else on the picture draws a new one
+// dragging: inside the selection moves it, a corner resizes it, anywhere else on the picture draws a new one; while the
+// whole picture is selected (at the start) there is no "else", so a drag inside it draws a new selection too
 stage.addEventListener('pointerdown', (e) => {
   if (!S || e.button) return;
   const [W, H] = dims(); const k = W / canvas.clientWidth; const at = canvas.getBoundingClientRect();
   const pt = (ev) => [(ev.clientX - at.left) * k, (ev.clientY - at.top) * k];
   const [x0, y0] = pt(e); const start = { ...(rect || { x: 0, y: 0, w: W, h: H }) }; const h = e.target.dataset.h;
-  const mode = h || (e.target === box ? 'move' : 'new');
+  const mode = h || (e.target === box && rect ? 'move' : 'new');
   stage.setPointerCapture(e.pointerId); e.preventDefault(); box.focus({ preventScroll: true });
   const moveTo = (ev) => {
     const [x1, y1] = pt(ev); const dx = x1 - x0, dy = y1 - y0;
@@ -203,7 +255,10 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       if (r.orient !== 1) note(T.noteUpright);
       if (r.plan.extra[0] || r.plan.extra[1]) note(fmt(T.noteGrew, { l: r.plan.extra[0], t: r.plan.extra[1] }));
       if (r.plan.cut.some(Boolean)) note(fmt(T.noteShrunk, { l: r.plan.cut[0], t: r.plan.cut[1], r: r.plan.cut[2], b: r.plan.cut[3] }));
-      if ([...r.plan.hidden, ...r.plan.hiddenColour].some(Boolean)) note(fmt(T.noteHidden, { r: Math.max(r.plan.hidden[0], r.plan.hiddenColour[0]), b: Math.max(r.plan.hidden[1], r.plan.hiddenColour[1]) }));
+      // the same two pairs of numbers as the line under the preview before saving (it said 6 and the colour 14, this note
+      // said only 14: live check 2026-11-30)
+      const hd = r.plan.hidden, hc = r.plan.hiddenColour;
+      if ([...hd, ...hc].some(Boolean)) note(fmt(hc[0] > hd[0] || hc[1] > hd[1] ? T.noteHiddenColour : T.noteHidden, { r: hd[0], b: hd[1], cr: hc[0], cb: hc[1] }));
       if (r.plan.dropped[0] || r.plan.dropped[1]) note(fmt(T.noteDropped, { r: r.plan.dropped[0], b: r.plan.dropped[1] }));
     }
     if (S.kind === 'webp') note(ext === 'webp' ? T.noteWebp : T.noteWebpPng);

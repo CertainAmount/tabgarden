@@ -3,19 +3,37 @@
 * { box-sizing: border-box; }
 body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; color: var(--fg); background: var(--bg); }
 a { color: var(--accent); }
-.top { display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: center; padding: 4px 16px; border-bottom: 1px solid var(--line); }
+.top { position: relative; display: flex; flex-wrap: wrap; gap: 0 16px; align-items: center; padding: 4px 16px; border-bottom: 1px solid var(--line); }
 .brand { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; text-decoration: none; color: var(--fg); }
-.tools-nav { display: flex; flex-wrap: wrap; gap: 0 4px; font-size: 14px; }
-/* touch targets: 48 px tall (WCAG 2.5.5 / Android guidance); on narrow screens the menu is one row that scrolls
-   sideways inside itself instead of wrapping into three 48 px rows */
-.tools-nav a { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; padding: 0 8px; }
-/* the sideways menu fades out at its right edge, so a cut-off last item reads as "more this way"; the end padding
-   lets the last link scroll clear of the fade, and focus scrolling keeps the focused link out of it too */
-@media (max-width: 640px) {
-  .tools-nav { flex-wrap: nowrap; overflow-x: auto; width: 100%; margin: 0 -8px; scrollbar-width: thin; padding-right: 40px; scroll-padding-inline-end: 40px;
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); }
-  .tools-nav a { flex: none; }
+/* header menu: a tab per tool group (PDF tools, Image tools) and Guides, 48 px tall (WCAG 2.5.5 / Android guidance).
+   A group opens as a panel over the page below the header (full header width on a phone, under its tab from 768 px);
+   the tab of the group the page belongs to carries an accent underline like a selected tab, the page's own link
+   in the panel a bar and bold text. Built by build.mjs siteNav from TOOLS[].group. */
+.tools-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; min-width: 0; font-size: 14px; } /* wraps at 320 px with wider letter and word spacing (WCAG 1.4.12) */
+.tools-nav summary, .nav-guides { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 3px 10px 0; border-bottom: 3px solid transparent; border-radius: 8px 8px 0 0; color: var(--fg); text-decoration: none; font-weight: 600; white-space: nowrap; cursor: pointer; list-style: none; -webkit-tap-highlight-color: transparent; }
+.tools-nav summary::-webkit-details-marker { display: none; }
+.tools-nav summary::after { content: ''; width: 6px; height: 6px; margin-top: -4px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.tools-nav details[open] > summary { background: var(--soft); }
+.tools-nav details[open] > summary::after { margin-top: 2px; transform: rotate(-135deg); }
+.tools-nav summary:hover, .nav-guides:hover { background: var(--soft); }
+.tools-nav .here > summary, .nav-guides.here { border-bottom-color: var(--accent); color: var(--accent); }
+.tools-nav ul { position: absolute; z-index: 20; left: 8px; right: 8px; top: calc(100% - 1px); margin: 0; padding: 8px; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 2px 8px;
+  max-height: calc(100vh - 120px); overflow-y: auto; /* two columns from 320 px: 20 tools in two groups still fit a phone screen */
+  background: var(--bg); border: 1px solid var(--line); border-radius: 0 0 12px 12px; box-shadow: 0 10px 24px rgba(0, 0, 0, .16); }
+/* with JavaScript off a group stays open; once focus is in the page below, its panel no longer covers it (WCAG 2.4.11).
+   With it on, src/nav.js closes the group instead and marks the menu .js */
+body:has(main :focus, footer :focus) .tools-nav:not(.js) ul { display: none; }
+.tools-nav ul a { display: flex; align-items: center; min-height: 48px; padding: 4px 12px; border-radius: 8px; color: var(--fg); text-decoration: none; line-height: 1.3; }
+.tools-nav ul a:hover { background: var(--soft); text-decoration: underline; }
+.tools-nav ul a[aria-current] { background: var(--soft); color: var(--accent); font-weight: 700; box-shadow: inset 4px 0 0 var(--accent); }
+@media (min-width: 768px) {
+  .tools-nav { position: relative; } /* the panel starts under the first tab whichever group is open, so it never runs past the right edge */
+  .tools-nav ul { left: 0; right: auto; top: calc(100% + 4px); width: min(480px, calc(100vw - 32px)); padding-bottom: 12px; border-radius: 12px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 }
+@media (prefers-color-scheme: dark) { .tools-nav ul { border-color: #5b6782; box-shadow: 0 10px 24px rgba(0, 0, 0, .55); } } /* a lighter edge, 3.2:1 on --bg (--line is 1.5:1) */
+@media print { .tools-nav { display: none; } }
+/* the page's own link in the footer (About, Privacy, …): shown as text, not as a link to itself */
+footer a[aria-current] { color: var(--fg); font-weight: 600; text-decoration: none; }
 .langs { margin-left: auto; font-size: 14px; }
 main { max-width: 860px; margin: 0 auto; padding: 16px; }
 h1 { font-size: 28px; margin: 16px 0 4px; }
@@ -190,6 +208,7 @@ html:has(.organizer:not([hidden])) .run-bar { border-top-color: var(--line); }
 .crop-canvas { display: block; max-width: 100%; max-height: 50vh; width: auto; height: auto; background: var(--soft); }
 .crop-box { position: absolute; box-sizing: border-box; border: 2px solid #fff; outline: 2px solid #000; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .45); cursor: move; }
 .crop-box:focus-visible { outline: 3px solid var(--accent); }
+.crop-box.whole { cursor: crosshair; } /* the whole picture is selected: a drag draws a new selection */
 .crop-snap { position: absolute; box-sizing: border-box; border: 2px dashed #ffd400; pointer-events: none; }
 .crop-snap[hidden] { display: none; }
 .crop-h { position: absolute; width: 26px; height: 26px; background: #fff; border: 2px solid #000; box-sizing: border-box; }

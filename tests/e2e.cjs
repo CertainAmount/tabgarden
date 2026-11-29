@@ -632,7 +632,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.ok(!/<meta name="robots" content="noindex">/.test(html), p + ' noindex');
         assert.equal(sel(html, /<link rel="canonical" href="([^"]+)"/), loc, p + ' canonical = loc');
         assert.ok(!/<link rel="alternate" hreflang=/.test(html) && !/class="langs"/.test(html), p + ': no hreflang links or language menu with one language');
-        assert.ok(html.includes('<a href="/en/sitemap/">Site map</a>'), p + ': footer links the site map');
+        assert.ok(html.includes(p === '/en/sitemap/' ? '<a href="/en/sitemap/" aria-current="page">Site map</a>' : '<a href="/en/sitemap/">Site map</a>'), p + ': footer links the site map'); // on the site map itself, marked as the current page
         const lm = (u.match(/<lastmod>([^<]+)<\/lastmod>/) || [])[1]; lastmods[p] = lm;
         assert.ok(W3C.test(lm) && Date.parse(lm) <= Date.now() + 60e3, p + ' lastmod ' + lm);
         const own = ownFiles(p);
@@ -1097,7 +1097,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal(hr.h.get('cache-control'), 'public, max-age=31536000, immutable', a.url);
         assert.equal(pr.h.get('cache-control'), 'no-cache', plain);
       }
-      assert.equal(n, 25, 'src files in manifest'); // 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
+      assert.equal(n, 26, 'src files in manifest'); // 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
       for (const [plain, d] of Object.entries(man.dirs)) {
         const r = await get(d.url + (plain.includes('cmaps') ? 'UniJIS-UCS2-H.bcmap' : 'FoxitSerif.pfb'));
         assert.equal(r.status, 200, d.url); assert.equal(r.h.get('cache-control'), 'public, max-age=31536000, immutable', d.url);
@@ -1381,37 +1381,115 @@ PDFDocument.prototype.copyPages = function (...a) {
       await ctx.close();
       results.push('resize: Size by shows only its own fields (px: Width, Height, Keep ratio; percent: Percent), values kept');
     }
-    { // touch targets outside the tool box (design review round 4): brand, footer and breadcrumb links >= 44 px tall at
-      // 360 px; the sideways menu fades at its right edge; the drop sentence is left out on a narrow touch screen
-      // and kept whole (one line of its own) on a desktop
+    { // touch targets outside the tool box (design review round 4): brand, footer, breadcrumb links and the header menu
+      // buttons >= 44 px tall at 360 px; the drop sentence is left out on a narrow touch screen and kept whole (one line
+      // of its own) on a desktop
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }); const pg = await ctx.newPage();
       const low = [];
       for (const u of ['/en/', '/en/guides/jpg-png-webp/', '/en/merge-pdf/', '/en/about/']) {
         await pg.goto(base + u, { waitUntil: 'load' });
         const m = await pg.evaluate(() => ({
-          low: [...document.querySelectorAll('.brand, footer a, .crumbs a, .tools-nav a, summary')].filter((e) => e.getClientRects().length).map((e) => [e.textContent.trim().slice(0, 20), e.getBoundingClientRect().height]).filter(([, h]) => h < 44).map(([t, h]) => `${t} ${Math.round(h)}`),
-          mask: getComputedStyle(document.querySelector('.tools-nav')).maskImage || getComputedStyle(document.querySelector('.tools-nav')).webkitMaskImage,
-          navMore: (() => { const n = document.querySelector('.tools-nav'); return n.scrollWidth > n.clientWidth; })(),
+          low: [...document.querySelectorAll('.brand, footer a, .crumbs a, .tools-nav summary, .tools-nav > a, summary')].filter((e) => e.getClientRects().length).map((e) => [e.textContent.trim().slice(0, 20), e.getBoundingClientRect().height]).filter(([, h]) => h < 44).map(([t, h]) => `${t} ${Math.round(h)}`),
           drop: document.querySelector('#drop span') ? document.querySelector('#drop span').checkVisibility() : null,
           hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth,
         }));
         low.push(...m.low.map((x) => u + ' ' + x));
-        assert.ok(/gradient/.test(m.mask) && m.navMore, `${u}: menu scrolls sideways with a fade (${m.mask})`);
         if (m.drop !== null) assert.equal(m.drop, false, u + ': drop sentence hidden on a touch phone');
         assert.equal(m.hscroll, 0, u + ': sideways scroll');
       }
       assert.deepEqual(low, [], 'links under 44 px at 360 px');
-      // keyboard focus on the last menu link scrolls it clear of the fade
-      await pg.focus('.tools-nav a:last-child');
-      const r = await pg.evaluate(() => { const n = document.querySelector('.tools-nav').getBoundingClientRect(), a = document.querySelector('.tools-nav a:last-child').getBoundingClientRect(); return n.right - a.right; });
-      assert.ok(r >= 30, 'last menu link clear of the fade when focused: ' + r);
       await ctx.close();
       const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 800 } }); const p2 = await ctx2.newPage();
       await p2.goto(`${base}/en/merge-pdf/`, { waitUntil: 'load' });
-      const d = await p2.evaluate(() => { const s = document.querySelector('#drop span'); return { vis: s.checkVisibility(), lines: s.getClientRects().length, mask: getComputedStyle(document.querySelector('.tools-nav')).maskImage }; });
-      assert.deepEqual(d, { vis: true, lines: 1, mask: 'none' }, 'desktop: drop sentence shown on one line, no menu fade');
+      const d = await p2.evaluate(() => { const s = document.querySelector('#drop span'); return { vis: s.checkVisibility(), lines: s.getClientRects().length }; });
+      assert.deepEqual(d, { vis: true, lines: 1 }, 'desktop: drop sentence shown on one line');
       await ctx2.close();
-      results.push('touch targets: brand, footer, breadcrumb, menu links and summaries >= 44 px at 360 px; menu fade with focus clear of it; drop sentence hidden on touch phones, whole on desktop');
+      results.push('touch targets: brand, footer, breadcrumb links, menu buttons and summaries >= 44 px at 360 px; drop sentence hidden on touch phones, whole on desktop');
+    }
+    { // header menu (redesign 2026-11-30): one <details> per tool group + Guides. At 360 px every tool link is on screen and
+      // is what a tap there hits after ONE tap on its group button, with and without JavaScript (the old sideways row
+      // showed 3 of 10); the header is no taller than the old one (105 px at 360); no sideways scroll with a group open;
+      // every page in the sitemap has exactly one aria-current, on the link to itself (a guide: Guides, "true"); the
+      // group of the current tool is marked; Esc closes the open group and puts focus back on its button; focus
+      // leaving the group or a tap elsewhere closes it.
+      const html = (u) => fetch(base + u).then((r) => r.text());
+      const locs = [...(await html('/sitemap.xml')).matchAll(/<loc>https?:\/\/[^/]+(\/[^<]*)<\/loc>/g)].map((m) => m[1]);
+      assert.ok(locs.length >= TOOL_IDS.length + 5, 'sitemap pages: ' + locs.length);
+      for (const u of locs) {
+        const h = await html(u), cur = [...h.matchAll(/<a [^>]*aria-current="(page|true)"[^>]*>/g)];
+        assert.equal(cur.length, 1, `${u}: aria-current ${cur.length}`);
+        const href = (cur[0][0].match(/href="([^"]+)"/) || [])[1];
+        if (u.startsWith('/en/guides/') && u !== '/en/guides/') assert.deepEqual([href, cur[0][1]], ['/en/guides/', 'true'], u + ': guide marks Guides');
+        else assert.deepEqual([href, cur[0][1]], [u, 'page'], u + ': aria-current on its own link');
+        const tool = TOOL_IDS.find((id) => u === `/en/${id}/`);
+        if (tool) assert.ok(new RegExp(`<details class="nav-group here"[^>]*><summary>[^<]+</summary><ul>(?:(?!</ul>).)*href="/en/${tool}/" aria-current="page"`).test(h), u + ': its group is marked');
+        else assert.ok(!/nav-group here/.test(h), u + ': no group marked');
+      }
+      for (const js of [true, false]) {
+        const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, javaScriptEnabled: js }); const pg = await ctx.newPage();
+        const off = [];
+        for (const id of [...TOOL_IDS, 'guides']) {
+          await pg.goto(`${base}/en/${id === 'guides' ? 'merge-pdf' : id}/`, { waitUntil: 'load' });
+          const sel = `.tools-nav a[href="/en/${id}/"]`;
+          const s = await pg.$(`.tools-nav details:has(a[href="/en/${id}/"]) > summary`);
+          if (s) await s.tap(); else assert.equal(id, 'guides', id + ': link outside a group');
+          const m = await pg.evaluate((sel) => { const a = document.querySelector(sel), b = a.getBoundingClientRect(), e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+            return { ok: b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight && (e === a || a.contains(e)), h: b.height, hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth,
+              header: document.querySelector('header.top').getBoundingClientRect().height, open: document.querySelectorAll('.tools-nav details[open]').length }; }, sel);
+          if (!m.ok || m.h < 48 || m.hscroll || m.header > 105 || m.open > 1) off.push(`${id} ${JSON.stringify(m)}`);
+        }
+        assert.deepEqual(off, [], `360 px, JavaScript ${js ? 'on' : 'off'}: a tool link not on screen after one tap on its group`);
+        await ctx.close();
+      }
+      // review 2026-11-30: 320 px with the WCAG 1.4.12 text spacing, no sideways scroll with a group closed or open and
+      // every menu button on screen (bypassCSP only to add the spacing style: the page's own CSP refuses inline styles);
+      // with JavaScript off, focus moved into the page hides the open panel (it would cover the focused element); in
+      // print the menu is not shown; the dark panel edge is 3:1 on the page
+      for (const js of [true, false]) { // addStyleTag runs a script in the page, so the spacing pass is with JavaScript on (nav.js only adds a class)
+        const ctx = await browser.newContext({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true, javaScriptEnabled: js, bypassCSP: true }); const pg = await ctx.newPage();
+        const bad = [];
+        for (const id of js ? ['remove-location', 'organize-pdf', 'guides'] : []) {
+          await pg.goto(`${base}/en/${id}/`, { waitUntil: 'load' });
+          await pg.addStyleTag({ content: '* { letter-spacing: .12em !important; word-spacing: .16em !important; line-height: 1.5 !important; } p { margin-bottom: 2em !important; }' });
+          for (const g of [null, 0, 1]) {
+            if (g !== null) await (await pg.$$('.tools-nav summary'))[g].tap();
+            const m = await pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth,
+              off: [...document.querySelectorAll('.tools-nav summary, .nav-guides, .tools-nav details[open] a')].map((e) => e.getBoundingClientRect()).filter((b) => b.left < 0 || b.right > 320).length }));
+            if (m.hscroll || m.off) bad.push(`${id} group ${g} ${JSON.stringify(m)}`);
+          }
+        }
+        assert.deepEqual(bad, [], '320 px with wider text spacing');
+        if (!js) {
+          await pg.goto(`${base}/en/remove-location/`, { waitUntil: 'load' }); await (await pg.$$('.tools-nav summary'))[1].tap();
+          const shown = () => pg.$eval('.tools-nav details[open] ul', (u) => getComputedStyle(u).display !== 'none');
+          assert.equal(await shown(), true, 'JavaScript off: the tapped group shows its panel');
+          await pg.focus('main a'); assert.equal(await shown(), false, 'JavaScript off: focus in the page hides the open panel');
+          await pg.focus('.tools-nav summary'); assert.equal(await shown(), true, 'JavaScript off: focus back in the menu shows it again');
+        }
+        await ctx.close();
+      }
+      { const ctx = await browser.newContext({ viewport: { width: 768, height: 900 }, colorScheme: 'dark' }); const pg = await ctx.newPage();
+        await pg.goto(`${base}/en/remove-location/`, { waitUntil: 'load' }); await pg.click('.tools-nav details.here > summary');
+        assert.equal(await pg.$eval('.tools-nav details[open] ul', (u) => getComputedStyle(u).borderTopColor), 'rgb(91, 103, 130)', 'dark panel edge');
+        await pg.emulateMedia({ media: 'print' });
+        assert.equal(await pg.$eval('.tools-nav', (n) => n.getBoundingClientRect().height), 0, 'print: header menu hidden');
+        await ctx.close(); }
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } }); const pg = await ctx.newPage();
+      await pg.goto(`${base}/en/crop-image/`, { waitUntil: 'load' });
+      const openList = () => pg.$$eval('.tools-nav details', (ds) => ds.map((d) => d.open));
+      await pg.focus('.tools-nav summary'); await pg.keyboard.press('Enter');
+      assert.deepEqual(await openList(), [true, false], 'Enter opens the PDF group');
+      await pg.keyboard.press('Tab');
+      assert.equal(await pg.evaluate(() => document.activeElement.getAttribute('href')), '/en/images-to-pdf/', 'Tab goes into the open list');
+      await pg.keyboard.press('Escape');
+      assert.deepEqual([await openList(), await pg.evaluate(() => document.activeElement.textContent)], [[false, false], 'PDF tools'], 'Esc closes and returns focus to the button');
+      await pg.keyboard.press('Enter'); for (let i = 0; i < 8; i++) await pg.keyboard.press('Tab');
+      assert.deepEqual([await openList(), await pg.evaluate(() => document.activeElement.textContent)], [[false, false], 'Image tools'], 'Tab past the list closes it');
+      await pg.keyboard.press('Enter'); await pg.mouse.click(640, 700);
+      assert.deepEqual(await openList(), [false, false], 'a click elsewhere closes the open group');
+      assert.ok(await pg.$eval('.tools-nav details.here > summary', (e) => e.textContent === 'Image tools' && getComputedStyle(e).borderBottomColor !== 'rgba(0, 0, 0, 0)'), 'the current group button is underlined');
+      await ctx.close();
+      results.push(`header menu: ${locs.length} sitemap pages with one aria-current each; at 360 px all ${TOOL_IDS.length} tool links + Guides on screen after one tap, with and without JavaScript, header <= 105 px; Enter/Tab/Esc, Tab out and click outside close the group; 320 px with WCAG 1.4.12 spacing no sideways scroll; JavaScript off: focus in the page hides the panel; print hides the menu; dark panel edge 3.2:1`);
     }
     // a note and the automatic save in the same status line
     await tool('en', 'compress-image', ['trunc.jpg'], null, async (b, st) => { assert.ok(/Done\. Please note: trunc\.jpg ends early.*Your browser usually starts saving trunc-small\.jpg now/.test(st), st); });
@@ -1973,8 +2051,12 @@ PDFDocument.prototype.copyPages = function (...a) {
         // F4: the pixels left in the file's last blocks beyond the right and bottom edges are given in numbers
         const hd = want.plan.hidden, hc = want.plan.hiddenColour;
         assert.equal(/Hidden in the file/.test(t), [...hd, ...hc].some(Boolean), `${name} ${JSON.stringify(c)}: hidden note ${t}`);
-        if ([...hd, ...hc].some(Boolean)) { assert.ok(t.includes(`still hold ${hd[0]} px beyond the right edge and ${hd[1]} px below the bottom edge`), `${name}: hidden numbers ${t}`); nHid++; }
+        const colour = hc[0] > hd[0] || hc[1] > hd[1], colourText = `colour (at half size) of up to ${hc[0]} px beyond the right edge and ${hc[1]} px below the bottom edge`;
+        if ([...hd, ...hc].some(Boolean)) { assert.ok(t.includes(`still hold ${hd[0]} px beyond the right edge and ${hd[1]} px below the bottom edge`) && t.includes(colourText) === colour, `${name}: hidden numbers ${t}`); nHid++; }
         const r = await save();
+        // after saving, the same numbers in the same roles (live check 2026-11-30: the note gave only the larger one)
+        if ([...hd, ...hc].some(Boolean)) { const body = await pg.$eval('.tool', (e) => e.innerText);
+          assert.ok(body.includes(`still holds picture data up to ${hd[0]} px beyond the right edge and ${hd[1]} px below the bottom edge in its last blocks`) && body.includes(colourText) === colour, `${name}: hidden note after saving ${body}`); }
         assert.ok(r.buf.equals(Buffer.from(want.bytes)), `${name} ${JSON.stringify(c)}: page result differs from the engine in Node`);
         assert.deepEqual(jpgDim(r.buf), [want.w, want.h], `${name}: file size vs shown`);
         if (!c.aligned) assert.ok(/kept \d+ px more on the left and \d+ px more at the top/.test(r.st), r.st);
@@ -2009,6 +2091,38 @@ PDFDocument.prototype.copyPages = function (...a) {
       const k = want.plan.cut; assert.ok(t.includes(`${k[0]} px on the left, ${k[1]} px at the top, ${k[2]} px on the right and ${k[3]} px at the bottom of your selection are left out`) && shownSize(t)[0] === want.w && !/Hidden in the file/.test(t), t);
       const r = await save(); assert.ok(r.buf.equals(Buffer.from(want.bytes)), 'shrink: page = engine'); await pg.selectOption('#crop-fit', 'grow');
       out.push(`keep-inside: ${want.w} × ${want.h} from ${want.plan.x}, ${want.plan.y}, numbers shown`); }
+    // aspect ratios on JPG (live check 2026-11-30: 1:1 on 1000 x 750 saved 763 x 750, on 800 x 600 with orientation 6
+    // 600 x 604): the selection is put on the block grid so the saved picture has exactly the chosen ratio; where the
+    // grid allows none, the line says "Not exactly" with the real size. Saved files: the shown size, the engine's bytes.
+    { const fx = path.join(tmp, 'r1000x750.jpg'), fx6 = path.join(tmp, 'r800x600-o6.jpg');
+      python(['-c', 'import sys\nfrom PIL import Image\nim = Image.effect_noise((1000, 750), 40).convert("RGB")\nim.save(sys.argv[1], quality=90, subsampling=2)\nex = Image.Exif(); ex[0x0112] = 6\nim.resize((800, 600)).save(sys.argv[2], quality=90, subsampling=2, exif=ex)', fx, fx6]);
+      let exact = 0, off = 0, saved = 0; const offs = [];
+      for (const [file, W, H] of [[fx, 1000, 750], [fx6, 600, 800], [path.join(DEV, 'c07-q90-420-odd-size.jpg'), 1601, 1199], [path.join(DEV, 'c03-q90-444-orient8.jpg'), 1200, 1600]]) {
+        const b = new Uint8Array(fs.readFileSync(file));
+        for (const fitv of ['grow', 'shrink']) for (const turn of [null, 'rotRight']) {
+          await choose(file, W, H); await pg.selectOption('#crop-fit', fitv); if (turn) await pg.click('#rot-right');
+          for (const q of ['1:1', '4:3', '3:4', '3:2', '16:9', '9:16', 'orig']) {
+            await pg.selectOption('#crop-ratio', 'free'); await pg.selectOption('#crop-ratio', q);
+            const t = await info(), s = shownSize(t), v = await pg.evaluate(() => ['x', 'y', 'w', 'h'].map((k) => +document.getElementById('crop-' + k).value));
+            const [a, c] = q === 'orig' ? (turn ? [H, W] : [W, H]) : q.split(':').map(Number);
+            const label = `${path.basename(file)} ${fitv} ${turn || 'no turn'} ${q}: ${t}`;
+            if (s[0] * c === s[1] * a) { exact++; assert.ok(!/Not exactly/.test(t), label); }
+            else { off++; offs.push(`${path.basename(file)} ${turn || ''} ${q} ${s.join('x')}`); assert.ok(new RegExp(`Not exactly \\d+:\\d+: on this picture the JPG block grid leaves no selection of that shape, so the saved picture will be ${s[0]} × ${s[1]} px\\.`).test(t), label); }
+            if (q === '1:1' || q === '16:9' || (q === 'orig' && s[0] * c !== s[1] * a)) {
+              const r = await save(); const rect = { x: v[0], y: v[1], w: v[2], h: v[3] };
+              const want = await E.cropJpeg(mod, b, { op: turn ? E.OPS.rotRight : undefined, rect: v[2] === (turn ? H : W) && v[3] === (turn ? W : H) ? null : rect, fit: fitv });
+              assert.deepEqual([jpgDim(r.buf), r.buf.equals(Buffer.from(want.bytes))], [s, true], label + ' (saved)'); saved++;
+            }
+          }
+          await pg.selectOption('#crop-ratio', 'free');
+        }
+      }
+      await pg.selectOption('#crop-fit', 'grow');
+      // the two cases of the live check
+      // (orientation 6: the 8 px partly filled block strip that turning upright drops leaves 592 px of width, so 592 x 592)
+      for (const [file, W, H, want] of [[fx, 1000, 750, [750, 750]], [fx6, 600, 800, [592, 592]]]) { await choose(file, W, H); await pg.selectOption('#crop-ratio', '1:1'); assert.deepEqual(shownSize(await info()), want, path.basename(file) + ' 1:1: ' + await info()); await pg.selectOption('#crop-ratio', 'free'); }
+      assert.ok(exact > 0 && off > 0, `ratio cases exact ${exact}, not exact ${off}`);
+      out.push(`aspect ratios on JPG: ${exact} cases saved at exactly the ratio (1000 x 750 1:1 -> 750 x 750, 800 x 600 orientation 6 -> 592 x 592), ${off} without an exact grid size say "Not exactly" with the real size (${offs.join('; ')}); ${saved} saved: shown size, engine bytes`); }
     // EXIF thumbnail (L8)
     { await choose(path.join(DEV, 't01-thumb.jpg'), 1600, 1200); for (const [k, v] of [['w', 400], ['h', 300], ['x', 96], ['y', 64]]) await setNum(k, v);
       const r = await save(); assert.equal(execFileSync('exiftool', ['-b', '-ThumbnailImage', r.p]).length, 0, 't01: thumbnail left in the file'); assert.ok(/Left out of the new file: the EXIF thumbnail \(a small copy of the whole picture\)/.test(r.st), r.st);
@@ -2040,6 +2154,24 @@ PDFDocument.prototype.copyPages = function (...a) {
         const a = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
         assert.deepEqual(a, [], `axe ${scheme} crop-image with a picture: ${a.join(' | ')}`); }
       out.push('keyboard: arrows move by the 16 px block, Shift+arrows resize, Ctrl+arrow by 1 px, numbers and grid note follow, Enter on Start saves; axe 0 with a picture (light, dark)'); }
+    // Shift+arrows with a fixed aspect ratio (review 2026-11-30): on 1601 x 1199 with Same as the picture the only exact
+    // whole-number size was the whole picture, so every smaller selection snapped back and the keys did nothing. Now the
+    // selection shrinks with the shape rounded, and the line says "Close to … but not exact" (also on PNG, where 16:9 at
+    // 1188 px wide is 1188 x 668); the saved JPG has the size the line gives.
+    { const nums = () => pg.evaluate(() => ['x', 'y', 'w', 'h'].map((k) => +document.getElementById('crop-' + k).value));
+      await choose(path.join(DEV, 'c07-q90-420-odd-size.jpg'), 1601, 1199); await pg.selectOption('#crop-ratio', 'orig');
+      await pg.focus('#crop-box'); await pg.keyboard.press('Shift+ArrowLeft');
+      let v = await nums(), t = await info();
+      assert.ok(v[2] < 1601 && v[3] < 1199 && Math.abs(v[2] / v[3] - 1601 / 1199) < 0.002, 'odd JPG, Same as the picture, Shift+Left: ' + v);
+      assert.ok(/Close to 1601:1199 but not exact: \d+ × \d+ px, rounded to whole pixels\./.test(t) && !/Not exactly/.test(t), t);
+      const r = await save(); assert.deepEqual(jpgDim(r.buf), shownSize(t), 'odd JPG rounded shape saved: ' + t);
+      await pg.selectOption('#crop-ratio', 'free');
+      await choose(path.join(DEV, 'p01.png'), 1200, 900); await pg.selectOption('#crop-ratio', '16:9');
+      await pg.focus('#crop-box'); await pg.keyboard.press('Shift+ArrowLeft'); v = await nums(); t = await info();
+      assert.deepEqual([v[2], v[3]], [1188, 668], 'PNG 16:9 Shift+Left: ' + v); assert.ok(t.includes('Close to 16:9 but not exact: 1188 × 668 px, rounded to whole pixels.'), t);
+      await pg.keyboard.press('Shift+ArrowRight'); t = await info(); assert.ok(!/Close to/.test(t), 'PNG back at 1200 x 675: ' + t);
+      await pg.selectOption('#crop-ratio', 'free');
+      out.push(`Shift+arrows with a fixed ratio: 1601 x 1199 Same as the picture shrinks (was stuck), "Close to … but not exact" on JPG and PNG (16:9 -> 1188 x 668)`); }
     await ctx.close();
     // the preview is not squeezed (review 2026-11-30: the stage was a third of the canvas, the lower handles cut off),
     // and dragging the lower-right handle changes the selection, at 1280 x 900 and 360 x 740
@@ -2054,6 +2186,25 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.ok(v[0] === 0 && v[1] === 0 && v[2] < 1600 * 0.8 && v[2] > 1600 * 0.6 && v[3] < 1200 * 0.7 && v[3] > 1200 * 0.5, `crop-image ${w} px: drag of the lower-right handle gave ${v}`);
       out.push(`${w} x ${h}: stage ${g.stage} px = canvas ${g.canvas} px, lower-right handle dragged to ${v[2]} x ${v[3]}`);
       await c4.close();
+    }
+    // after choosing a picture the turn buttons, the aspect ratio and the whole preview are on screen above the Start band
+    // without scrolling by the user (live check 2026-11-30: the preview began at 743 px on a 360 x 740 phone); a drag
+    // inside the whole-picture selection (the start) draws a new selection
+    for (const [w, h] of [[1280, 800], [360, 740], [320, 640]]) {
+      const c6 = await browser.newContext({ viewport: { width: w, height: h }, ...(w < 400 ? { isMobile: true, hasTouch: true } : {}) }); const p6 = await c6.newPage();
+      await p6.goto(`${base}/en/crop-image/`, { waitUntil: 'networkidle' });
+      for (const [file, W, H] of [['c01-q90-420.jpg', 1600, 1200], ['c03-q90-444-orient8.jpg', 1200, 1600]]) {
+        await p6.evaluate(() => scrollTo(0, 0)); await p6.setInputFiles('#file', path.join(DEV, file)); await p6.waitForSelector(`#crop-info:has-text("whole picture, ${W} × ${H} px")`);
+        const g = await p6.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), bar = r('.run-bar');
+          return { turn: Math.round(r('.crop-turn').top), ratio: Math.round(r('#crop-ratio').bottom), stage: Math.round(r('.crop-stage').bottom), bar: Math.round(Math.min(innerHeight, bar.top)), focus: document.activeElement.id || document.activeElement.tagName }; });
+        assert.ok(g.turn >= 0 && g.ratio <= g.bar && g.stage <= g.bar + 0.5, `crop-image ${w} x ${h} ${file}: not on screen after choosing ${JSON.stringify(g)}`);
+        out.push(`${w} x ${h} ${file}: turn buttons at ${g.turn}, aspect ratio to ${g.ratio}, preview to ${g.stage} px, Start band from ${g.bar}`);
+      }
+      const cv = await p6.$eval('.crop-canvas', (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; });
+      await p6.mouse.move(cv[0] + cv[2] * 0.25, cv[1] + cv[3] * 0.25); await p6.mouse.down(); await p6.mouse.move(cv[0] + cv[2] * 0.75, cv[1] + cv[3] * 0.5, { steps: 5 }); await p6.mouse.up();
+      const v = await p6.evaluate(() => ['x', 'y', 'w', 'h'].map((k) => +document.getElementById('crop-' + k).value));
+      assert.ok(Math.abs(v[0] - 300) < 30 && Math.abs(v[1] - 400) < 30 && Math.abs(v[2] - 600) < 30 && Math.abs(v[3] - 400) < 30, `crop-image ${w} px: a drag inside the whole picture gave ${v}`);
+      await c6.close();
     }
     // a header that declares 16000 x 16000 is refused as soon as it is chosen, before any decoding
     { const big = Buffer.from(fs.readFileSync(path.join(DEV, 'x01-truncated.jpg'))); let o = 2; while (!(big[o + 1] >= 0xC0 && big[o + 1] <= 0xC2)) o += 2 + big.readUInt16BE(o + 2); big.writeUInt16BE(16000, o + 5); big.writeUInt16BE(16000, o + 7);

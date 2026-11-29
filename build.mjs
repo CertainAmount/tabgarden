@@ -44,7 +44,7 @@ const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 const HASH_LEN = 10;
 const pkgVer = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', name, 'package.json'), 'utf8')).version;
 const ASSET_FILES = [ // [file in this folder, published plain path, how the manifest names the source]
-  ['src/common.js', '/assets/common.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/pdf-stamp.js', '/assets/pdf-stamp.js'], ['src/compress-core.js', '/assets/compress-core.js'], ['src/location-meta.js', '/assets/location-meta.js'], ['src/style.css', '/assets/style.css'],
+  ['src/common.js', '/assets/common.js'], ['src/nav.js', '/assets/nav.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/pdf-stamp.js', '/assets/pdf-stamp.js'], ['src/compress-core.js', '/assets/compress-core.js'], ['src/location-meta.js', '/assets/location-meta.js'], ['src/style.css', '/assets/style.css'],
   ...fs.readdirSync(path.join(ROOT, 'src/tools')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/tools/${f}`, `/assets/tools/${f}`]),
   // Crop & Rotate Image: the engine (also imported by the page), its worker, and the WebAssembly build of IJG
   // libjpeg's lossless transform, built by src/jpegtran/build.sh and committed (src/jpegtran/README.md)
@@ -259,6 +259,24 @@ function sourceDates(sources) {
 const maxDate = (...ds) => ds.reduce(later, null);
 const longDate = (d, lang) => new Date(d.slice(0, 10) + 'T00:00:00Z').toLocaleDateString(lang === 'ko' ? 'ko-KR' : 'en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
 
+// Header menu (redesign 2026-11-30): one disclosure per tool group plus Guides, instead of one sideways-scrolling row
+// of every tool (at 360 px only the first 3 of 10 were on screen). The groups and their order come from TOOLS[].group
+// (first appearance) and UI.navGroups, so a new tool lands in its group's list without touching this. <details> opens
+// without JavaScript; name="site-nav" keeps one group open at a time; src/nav.js adds Esc and closing on a tap
+// outside. The current page's link carries aria-current="page" and its group button is marked (.here); a guide
+// marks Guides with aria-current="true" (the section it is in), the guide list with "page".
+const NAV_GROUPS = [...new Set(TOOLS.map((x) => x.group))];
+function siteNav(lang, slug) {
+  const t = UI[lang];
+  const groups = NAV_GROUPS.map((g) => {
+    if (!t.navGroups?.[g]) { console.error(`tools.mjs: UI.${lang}.navGroups has no name for the tool group "${g}"`); process.exit(1); }
+    const tools = TOOLS.filter((x) => x.group === g), here = tools.some((x) => x.id === slug);
+    return `<details class="nav-group${here ? ' here' : ''}" name="site-nav"><summary>${esc(t.navGroups[g])}</summary><ul>${tools.map((x) => `<li><a href="/${lang}/${x.id}/"${x.id === slug ? ' aria-current="page"' : ''}>${esc(x.name[lang])}</a></li>`).join('')}</ul></details>`;
+  }).join('');
+  const inGuides = slug === 'guides' || String(slug).startsWith('guides/');
+  return `${groups}<a class="nav-guides${inGuides ? ' here' : ''}" href="/${lang}/guides/"${slug === 'guides' ? ' aria-current="page"' : inGuides ? ' aria-current="true"' : ''}>${esc(t.guides)}</a>`;
+}
+
 // AD_FREE: pages that never carry the ad script, even in ad mode: the site map is a list of links for finding pages,
 // and an ad there would sit among them (review 2026-11-28). Such a page keeps its CSP in ad mode.
 const AD_FREE = new Set(['sitemap']);
@@ -277,7 +295,8 @@ function page({ lang, slug = '', title, description, body, script, type = 'websi
   // Also in ad mode: no manual ad slots are built. During the AdSense review only Auto ads (the script in
   // <head>) run; manual placements come after approval, away from the tool controls.
   const csp = ads ? '' : `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self'; script-src 'self' ${IMPORT_MAP_CSP} https://static.cloudflareinsights.com; worker-src 'self' blob:; connect-src 'self' blob: data: https://cloudflareinsights.com; object-src 'none'; base-uri 'none'">`;
-  const nav = TOOLS.map((x) => `<a href="/${lang}/${x.id}/">${esc(x.name[lang])}</a>`).join('') + `<a href="/${lang}/guides/">${esc(t.guides)}</a>`;
+  const nav = siteNav(lang, noindex ? null : slug);
+  const cur = (s) => (!noindex && s === slug ? ' aria-current="page"' : ''); /* the one link to this very page carries aria-current */
   // language switcher only when there is something to switch to (an empty labelled span was an axe violation)
   const versions = LANGS.filter((l) => hasVersion(l, slug)); // a guide not yet translated links no other language
   const langLinks = noindex || versions.length < 2 ? '' : `<nav class="langs" aria-label="${esc(t.language)}">${versions.map((l) => l === lang ? `<strong>${l.toUpperCase()}</strong>` : `<a href="${relPath(l, slug)}" hreflang="${l}">${l.toUpperCase()}</a>`).join(' · ')}</nav>`;
@@ -317,10 +336,10 @@ ${adHead}${verifyHead}
 </head>
 <body>
 <a class="skip" href="#main">${esc(t.skip)}</a>
-<header class="top"><a class="brand" href="${homePath(lang)}">${esc(SITE_NAME)}</a><nav class="tools-nav" aria-label="${esc(t.allTools)}">${nav}</nav>${langLinks}</header>
+<header class="top"><a class="brand" href="${homePath(lang)}"${cur('')}>${esc(SITE_NAME)}</a><nav class="tools-nav" aria-label="${esc(t.allTools)}">${nav}</nav>${langLinks}</header>
 <main id="main" tabindex="-1">${body}</main>
-<footer><a href="/${lang}/about/">${t.about}</a> · <a href="/${lang}/privacy/">${t.privacyPolicy}</a> · <a href="/${lang}/contact/">${t.contact}</a> · <a href="/${lang}/terms/">${t.terms}</a>${t.howWeMeasure ? ` · <a href="/${lang}/how-we-measure/">${t.howWeMeasure}</a>` : ''} · <a href="/${lang}/sitemap/">${t.siteMap}</a> · <a href="${SOURCE_URL}">${t.sourceCode}</a><p>${esc(t.tagline)}</p></footer>
-${script ? `<script type="module" src="${hashedUrl(script)}"></script>` : ''}
+<footer><a href="/${lang}/about/"${cur('about')}>${t.about}</a> · <a href="/${lang}/privacy/"${cur('privacy')}>${t.privacyPolicy}</a> · <a href="/${lang}/contact/"${cur('contact')}>${t.contact}</a> · <a href="/${lang}/terms/"${cur('terms')}>${t.terms}</a>${t.howWeMeasure ? ` · <a href="/${lang}/how-we-measure/"${cur('how-we-measure')}>${t.howWeMeasure}</a>` : ''} · <a href="/${lang}/sitemap/"${cur('sitemap')}>${t.siteMap}</a> · <a href="${SOURCE_URL}">${t.sourceCode}</a><p>${esc(t.tagline)}</p></footer>
+<script type="module" src="${hashedUrl('/assets/nav.js')}"></script>${script ? `\n<script type="module" src="${hashedUrl(script)}"></script>` : ''}
 </body>
 </html>
 `);

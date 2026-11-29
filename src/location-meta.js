@@ -65,7 +65,7 @@ const ascii = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0) & 255);
 const cat = (...parts) => { const n = parts.reduce((a, p) => a + p.length, 0); const o = new Uint8Array(n); let i = 0; for (const p of parts) { o.set(p, i); i += p.length; } return o; };
 const be32 = (v) => { const b = new Uint8Array(4); w32(b, 0, v, false); return b; };
 const sameBytes = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
-const printable = (s) => String(s).replace(/[^\x20-\x7e]/g, '?'); // box names in sentences: no control characters
+const printable = (s) => String(s).replace(/[^\x20-\x7e\xa9]/g, '?'); // box names in sentences: no control characters; © stays (©xyz, ©plc)
 let CRC_T = null;
 function crc32(parts) {
   if (!CRC_T) { CRC_T = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; CRC_T[n] = c >>> 0; } }
