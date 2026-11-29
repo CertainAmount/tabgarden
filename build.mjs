@@ -46,6 +46,9 @@ const pkgVer = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'node_module
 const ASSET_FILES = [ // [file in this folder, published plain path, how the manifest names the source]
   ['src/common.js', '/assets/common.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/pdf-stamp.js', '/assets/pdf-stamp.js'], ['src/compress-core.js', '/assets/compress-core.js'], ['src/style.css', '/assets/style.css'],
   ...fs.readdirSync(path.join(ROOT, 'src/tools')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/tools/${f}`, `/assets/tools/${f}`]),
+  // Crop & Rotate Image: the engine (also imported by the page), its worker, and the WebAssembly build of IJG
+  // libjpeg's lossless transform, built by src/jpegtran/build.sh and committed (src/jpegtran/README.md)
+  ['src/crop-engine.js', '/assets/crop-engine.js'], ['src/crop-worker.js', '/assets/crop-worker.js'], ['src/jpegtran/jpegtran.wasm', '/assets/jpegtran/jpegtran.wasm'],
   // Compress Image's two PNG formats, fetched only when one is chosen: module, worker, and the WebAssembly files
   // built from src/png/ (Rust) by src/png/build.sh and committed, so this build needs no Rust (src/png/README.md)
   ['src/png-compress.js', '/assets/png-compress.js'], ['src/png-worker.js', '/assets/png-worker.js'],
@@ -227,10 +230,12 @@ function sourceDates(sources) {
         const log = gitTimes(git(['log', '--follow', '--format=%cI', '--', rel]));
         if (!log.length) { dateProblems.push(`${rel}: no git history`); dirty = true; continue; }
         if (!published || Date.parse(log[log.length - 1]) < Date.parse(published)) published = log[log.length - 1];
-        seen(log[0]);
-        // --follow leaves out merge commits; a merge whose result differs from both sides (both changed the file) is a
-        // change too, and plain log lists it (the e2e lastmod check uses plain log)
-        seen(gitTimes(git(['log', '-1', '--format=%cI', '--', rel]))[0]);
+        // the latest change comes from plain log: --follow leaves out merge commits (a merge whose result differs from
+        // both sides is a change too) and keeps a side branch's commit whose change a merge then dropped (the file is
+        // as on the other side; plain log follows that side, as the e2e lastmod check does). --follow only for the
+        // first commit (renames) and when plain log finds nothing.
+        const latest = gitTimes(git(['log', '-1', '--format=%cI', '--', rel]))[0];
+        seen(latest || log[0]);
         if (git(['status', '--porcelain', '--', rel]).trim()) { dateProblems.push(`${rel}: uncommitted changes`); dirty = true; }
         // a page that shows {{M:…}} figures changes when those figures change
         if (/\{\{M:\w+\}\}/.test(fs.readFileSync(path.join(ROOT, rel), 'utf8'))) sources.push({ file: 'tools.mjs', ranges: [MEASURED_LINES] });
@@ -368,6 +373,8 @@ function loadGuides(lang) {
   });
 }
 // only the strings the browser code reads (src/common.js, src/tools/*.js) go into each tool page
+// tools whose Start button sits in a band kept at the bottom of the screen (a tall grid or preview above it)
+const RUN_BAR = new Set(['organize-pdf', 'crop-image']);
 const JS_KEYS = ['a4', 'letter', 'orientation', 'portrait', 'landscape', 'orientAuto', 'margin', 'marginNone', 'marginNarrow', 'marginWide', 'noEnlarge', 'warnNotEnlarged', 'warnAnimated', 'needFiles', 'needFile', 'needTwo', 'errWidth', 'errPercent', 'errRange', 'errRangeOut', 'errFirstPage', 'errFirstPageLow', 'errEngine', 'startDisabled', 'warnFontData', 'after', 'before', 'choose', 'chooseOne', 'done', 'download', 'downloadAll', 'eachPage', 'error', 'fit', 'format', 'height', 'keepRatio', 'moveDown', 'moveUp', 'pageSize', 'pages', 'percent', 'quality', 'remove', 'scale', 'selected', 'unit', 'width', 'working',
   'doneNotes', 'moreNotes', 'details', 'skippedPdf', 'skippedImage', 'warnTruncated', 'warnKeptOriginal', 'warnKeptFormat', 'errEmpty', 'errEncrypted', 'errPassword', 'errBadPdf', 'errBadImage', 'errMemory', 'errUnknownFile', 'errUnknown', 'errCanvas', 'hintCanvasImage', 'errCanvasTarget', 'errPageTooBig', 'tryDpi', 'noDpiFits', 'errTooMuch', 'errStopped', 'zipTooBig', 'zipNotLoaded', 'pagesHint', 'autoSaved', 'errNoPages', 'autoSavedZip', 'zipFailed', 'errNoPagesInPdf', 'errMemoryAll', 'runAgain', 'doneAgain', 'doneNotesAgain',
   'targetSize', 'targetUnit', 'targetUsed', 'targetHelp', 'errTarget', 'namesMore', 'targetAlready', 'targetJpg', 'targetMissed', 'targetMissedKept',
@@ -428,7 +435,7 @@ ${madeLine(lang, modified)}
   <div id="drop" class="drop"><label class="btn picker primary">${esc(tool.multiple ? t.choose : t.chooseOne)}<input id="file" class="vh" type="file" accept="${tool.accept}" ${tool.multiple ? 'multiple' : ''}></label> <span>${esc(tool.multiple ? t.drop : t.dropOne)}</span></div>
   <ul id="filelist" class="filelist"></ul>
   <div id="options" class="options" data-tool="${tool.id}"></div>
-  ${tool.id === 'organize-pdf' ? '<div class="run-bar">' : ''}<button id="run" class="btn primary" type="button" aria-disabled="true" aria-describedby="run-hint">${esc(tool.run?.[lang] || t.run)}</button>${tool.id === 'organize-pdf' ? '</div>' : ''}
+  ${RUN_BAR.has(tool.id) ? '<div class="run-bar">' : ''}<button id="run" class="btn primary" type="button" aria-disabled="true" aria-describedby="run-hint">${esc(tool.run?.[lang] || t.run)}</button>${RUN_BAR.has(tool.id) ? '</div>' : ''}
   <p id="run-hint" class="hint">${esc(tool.startDisabled?.[lang] || t.startDisabled)}</p>
   <p id="status" class="status" role="status" tabindex="-1"></p>
   <div id="progress" class="progress" aria-hidden="true" hidden><progress max="1" value="0"></progress> <span></span></div>
@@ -641,6 +648,8 @@ copy('src/icons/og.png', 'assets/og.png');
 copy('node_modules/pdf-lib/LICENSE.md', 'vendor/LICENSE-pdf-lib.md');
 copy('node_modules/pdfjs-dist/LICENSE', 'vendor/LICENSE-pdfjs.txt');
 copy('node_modules/fflate/LICENSE', 'vendor/LICENSE-fflate.txt');
+copy('src/jpegtran/LICENSE-IJG.txt', 'vendor/LICENSE-libjpeg.txt'); // IJG libjpeg inside /assets/jpegtran/jpegtran.wasm
+copy('src/jpegtran/LICENSE-wasi-libc.txt', 'vendor/LICENSE-wasi-libc.txt'); // the parts of wasi-libc linked into the same module
 copy('src/png/THIRD-PARTY.txt', 'vendor/LICENSE-png-crates.txt'); // Rust crates inside the PNG modules (src/png/licenses.mjs)
 // research files (see researchFiles) plus the shared harness the scripts load as ../_harness.cjs
 for (const slug of researchUsed) for (const f of researchFiles(slug)) copy(`research/${slug}/${f.name}`, `research/${slug}/${f.name}`);

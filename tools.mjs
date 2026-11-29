@@ -108,6 +108,19 @@ export const TOOLS = [
     description: { en: 'Change the width and height of JPG, PNG, WebP, GIF, BMP and AVIF images in pixels or by percent, keeping the aspect ratio if you want. Runs on your device.' },
     guides: ['resize-images-without-losing-quality', 'shrink-photos-for-upload-limits', 'phone-photos-sideways-exif-orientation'],
   },
+  {
+    id: 'crop-image', group: 'image', accept: 'image/jpeg,image/png,image/webp', multiple: false,
+    name: { en: 'Crop & Rotate Image', ko: '이미지 자르기·돌리기' },
+    short: { en: 'Crop, turn or flip a JPG without compressing it again.', ko: '사진을 자르고 돌리고 뒤집습니다. JPG는 다시 압축하지 않습니다.' },
+    title: { en: 'Crop and Rotate JPG Without Re-compressing, in Your Browser' },
+    description: { en: 'Crop, rotate by 90° or flip a JPG without compressing it again. PNG keeps every pixel; WebP is encoded again. Nothing is uploaded.' },
+    guides: ['phone-photos-sideways-exif-orientation', 'image-quality-vs-file-size', 'resize-images-without-losing-quality'],
+    uses: ['src/crop-engine.js'], // what the saved file holds (transform, crop grid, metadata kept and left out)
+    jsKeys: ['cropX', 'cropY', 'ratio', 'ratioFree', 'ratioOriginal', 'fitLabel', 'fitGrow', 'fitShrink', 'turnGroup', 'rotLeft', 'rotRight', 'flipH', 'flipV', 'cropAll', 'cropBox',
+      'cropSel', 'cropWhole', 'cropExact', 'cropGrew', 'cropShrunk', 'cropHidden', 'cropHiddenColour', 'noteHidden', 'cropDropped', 'cropNarrow', 'noteUpright', 'noteGrew', 'noteShrunk', 'noteDropped', 'noteWebp', 'noteWebpPng', 'noteLeftOut',
+      'errCropType', 'errCropJpeg', 'errCropBigJpeg', 'errWebpNoChange', 'noteWebpGrew', 'errCropPng', 'errCropAnimated', 'errCropBig', 'errCropPreview', 'errCropOutside', 'errCropNarrow'], // strings only this page's script reads
+    measured: 'toolMeasuredCrop', // measured on a local copy before it was published (the other tools: live site)
+  },
 ];
 
 export const UI = {
@@ -219,8 +232,35 @@ export const UI = {
     // measured claims (improve/advantages.md; data in improve/data/round2-advantages = live site, round2-build = local
     // copy of this version). Offline, 0-request and page-weight figures: live site after the round 6 deploy
     // (improve/data/round6-live); re-measure everything when ads are added.
+    cropX: 'Left (X)', cropY: 'Top (Y)', ratio: 'Aspect ratio', ratioFree: 'Free', ratioOriginal: 'Same as the picture', fitLabel: 'JPG block grid',
+    fitGrow: 'Keep a little more (corner moves up and left)', fitShrink: 'Keep only what is inside the selection', turnGroup: 'Turn and flip',
+    rotLeft: 'Rotate left', rotRight: 'Rotate right', flipH: 'Flip horizontal', flipV: 'Flip vertical', cropAll: 'Whole picture',
+    cropBox: 'Crop selection. Arrow keys move it; Shift with an arrow key changes its size.',
+    cropSel: 'Selected: {w} × {h} px from {x}, {y}.', cropWhole: 'No crop: the whole picture, {w} × {h} px.', cropExact: 'The saved picture will be {w} × {h} px.',
+    cropGrew: 'A JPG crop has to start on its {gw} × {gh} px block grid, so the saved picture will be {w} × {h} px from {x}, {y}: {l} px more on the left and {t} px more at the top than you selected. Anything in those pixels that you meant to cut away stays in the picture.',
+    cropShrunk: 'To keep nothing outside the selection, a JPG crop has to start and end on its {gw} × {gh} px block grid, so the saved picture will be {w} × {h} px from {x}, {y}: {l} px on the left, {t} px at the top, {r} px on the right and {b} px at the bottom of your selection are left out.',
+    cropHidden: 'Hidden in the file: the last blocks still hold {r} px beyond the right edge and {b} px below the bottom edge. Viewers do not show them, but a program can read them back. To cut something away for good, choose Keep only what is inside the selection.',
+    cropHiddenColour: 'Hidden in the file: the last blocks still hold {r} px beyond the right edge and {b} px below the bottom edge, and the colour (at half size) of up to {cr} px and {cb} px. Viewers do not show them, but a program can read them back. To cut something away for good, choose Keep only what is inside the selection.',
+    cropDropped: 'At the edge, {r} px of the width and {b} px of the height are dropped: those JPG blocks are only partly filled and cannot be turned or flipped without compressing again. Saved size: {w} × {h} px.',
+    cropNarrow: 'The selection is too small to keep only its inside: make it reach past the next {gw} × {gh} px grid line, or choose Keep a little more.',
+    noteUpright: 'The photo had an orientation tag: it was turned upright as shown, and the tag now says normal.',
+    noteGrew: 'The crop kept {l} px more on the left and {t} px more at the top (JPG block grid).', noteShrunk: 'The crop left out {l} px on the left, {t} px at the top, {r} px on the right and {b} px at the bottom of the selection (JPG block grid).',
+    noteHidden: 'The file still holds picture data up to {r} px beyond the right edge and {b} px below the bottom edge in its last blocks; viewers do not show it. To cut something away for good, use Keep only what is inside the selection.',
+    noteDropped: 'Partly filled edge blocks were dropped: {r} px of the width and {b} px of the height.',
+    noteWebp: 'WebP pictures are encoded again (as lossless WebP).', noteWebpPng: 'This browser cannot write WebP, so the picture was saved as PNG.', noteLeftOut: 'Left out of the new file: {list}.',
+    errCropType: '{file} is not a JPG, PNG or WebP picture. This tool crops and turns those three formats.',
+    errCropJpeg: '{file} could not be read as a JPG: it may be damaged, end early, or be a kind of JPG this tool cannot change without compressing again (12-bit, lossless or arithmetic-coded). Nothing was saved.',
+    errCropPng: '{file} could not be read as a PNG: it may be damaged or end early. Nothing was saved.',
+    errCropAnimated: '{file} is an animated PNG. This tool keeps every pixel of still pictures only.', errCropBig: '{file} has more than 100 million pixels, more than this tool handles for PNG.',
+    errCropBigJpeg: '{file} says it is {w} × {h} pixels, more than the 100 million this tool handles. Nothing was decoded or saved.',
+    errWebpNoChange: '{file} is neither cropped nor turned, so saving it would only encode it again (and usually make it larger). Nothing was saved. Select an area or turn the picture first.',
+    noteWebpGrew: 'The new WebP is {after}, larger than the original {before}: it was encoded again, losslessly.',
+    errCropPreview: '{file} could not be shown as a picture in this browser, so no crop can be selected. It may be damaged.',
+    errCropOutside: 'The selection reaches outside {file}. Change the numbers so it fits in the picture.',
+    errCropNarrow: 'The selection is too small to keep only its inside in {file}: make it reach past the next {gw} × {gh} px grid line, or choose Keep a little more.',
     toolMeasured: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and starting a task made 0 network requests.',
     toolMeasuredOrganize: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and drawing the page previews and saving made 0 network requests. A PDF whose fonts are not stored inside it makes the previews download font data from this site; offline, that text is missing from the previews only, and the tool says so.',
+    toolMeasuredCrop: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and cropping and saving made 0 network requests.',
     toolMeasuredCompress: 'Runs in this tab. In our automated test with sample files on November 28, 2026 (a copy of this site on a test computer, before ads), it kept working after the network was cut, and compressing made 0 network requests. It is newer than the live-site figures on the home page.',
     toolMeasuredWatermark: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and adding the watermark and saving made 0 network requests.',
     measuredData: 'Scripts and raw data', // link from the measured lines (home, tool pages) to research/site-measurements/SOURCES.md

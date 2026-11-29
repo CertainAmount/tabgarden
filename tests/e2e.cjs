@@ -6,7 +6,7 @@ const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const FIX = path.join(ROOT, 'fixtures');
 const ADS = !!require('fs').existsSync(path.join(ROOT, 'dist', 'ads.txt'));
-const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'compress-image', 'resize-image'];
+const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'compress-image', 'resize-image', 'crop-image'];
 const { serve } = require('./serve.cjs'); // Pages-like: _redirects, 404.html, directory index
 // A second ZIP reader that is not fflate (the site writes ZIPs with fflate; reading them back only with fflate
 // would not catch a fault both sides share): Python's zipfile checks every CRC and returns names and SHA-256s.
@@ -965,7 +965,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }); const pg = await ctx.newPage();
       for (const id of TOOL_IDS) {
         await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
-        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'compress-pdf': ['cp-photo.pdf'] }[id] || ['a.jpg', 'b.png'];
+        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'compress-pdf': ['cp-photo.pdf'] , 'crop-image': ['a.jpg'] }[id] || ['a.jpg', 'b.png'];
         await pg.setInputFiles('#file', f.map((x) => path.join(FIX, x)));
         if (id === 'split-pdf') await pg.check('#each');
         await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
@@ -1006,7 +1006,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       results.push(`organize-pdf Save before the grid is ready (PDF.js held ${held}): Save waits for the grid, link in view after (top ${m.top}, bottom ${m.bottom} of ${m.innerHeight})`);
     }
     { // offline: open the page online, cut the network, then run every tool (each of TOOL_IDS must finish, 0 requests tried)
-      const files = { 'organize-pdf': ['sizes.pdf'], 'watermark-pdf': ['sizes.pdf'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'] };
+      const files = { 'organize-pdf': ['sizes.pdf'], 'watermark-pdf': ['sizes.pdf'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'] };
       const ok = []; let offlineThumbs = 0;
       for (const id of TOOL_IDS) {
         const ctx = await browser.newContext({ serviceWorkers: 'block' }); const pg = await ctx.newPage();
@@ -1060,7 +1060,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal(hr.h.get('cache-control'), 'public, max-age=31536000, immutable', a.url);
         assert.equal(pr.h.get('cache-control'), 'no-cache', plain);
       }
-      assert.equal(n, 19, 'src files in manifest'); // 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script
+      assert.equal(n, 23, 'src files in manifest'); // 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
       for (const [plain, d] of Object.entries(man.dirs)) {
         const r = await get(d.url + (plain.includes('cmaps') ? 'UniJIS-UCS2-H.bcmap' : 'FoxitSerif.pfb'));
         assert.equal(r.status, 200, d.url); assert.equal(r.h.get('cache-control'), 'public, max-age=31536000, immutable', d.url);
@@ -1439,7 +1439,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     { // phone: after choosing files, Start is on screen without scrolling
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }); const pg = await ctx.newPage(); const pk = pickers(pg);
       const out = [];
-      for (const [id, f] of [['images-to-pdf', ['a.jpg', 'b.png', 'c.webp']], ['compress-image', ['a.jpg', 'b.png', 'c.webp']], ['resize-image', ['a.jpg']], ['watermark-pdf', ['three.pdf']]]) {
+      for (const [id, f] of [['images-to-pdf', ['a.jpg', 'b.png', 'c.webp']], ['compress-image', ['a.jpg', 'b.png', 'c.webp']], ['resize-image', ['a.jpg']], ['watermark-pdf', ['three.pdf']], ['crop-image', ['a.jpg']]]) {
         await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
         const [fc] = await Promise.all([pk.next(), pg.tap('label.picker')]);
         await fc.setFiles(f.map((x) => path.join(FIX, x)));
@@ -1721,6 +1721,180 @@ PDFDocument.prototype.copyPages = function (...a) {
   }
 
   // ---------- Organize PDF Pages (2026-11-28): previews, rotate / remove / reorder by mouse and by keyboard ----------
+
+  // ---------- Crop & Rotate Image (2026-11-30) ----------
+  // The engine in Node (tests/crop.mjs: development set of round 16 against libjpeg-turbo's jpegtran and the round's
+  // judge), then the page on the same files: every crop typed into the number fields and every turn pressed on the
+  // buttons gives the same bytes as the engine in Node (so the Node checks hold for the page), the line under the
+  // preview shows the saved size, the grid and the dropped edge before saving, the EXIF thumbnail is gone, PNG keeps
+  // its pixels, WebP is said to be encoded again, a 64-megapixel JPG finishes, damaged files stop with a sentence,
+  // the selection works from the keyboard, axe 0 with a picture chosen, and the phone layout holds.
+  async function cropChecks() {
+    const { execFileSync, spawnSync } = require('child_process'); const os = require('os');
+    const R16 = path.join(ROOT, '../improve/data/round16-lossless-crop'), DEV = path.join(R16, 'dev');
+    const PY = process.platform === 'darwin' && /Apple/.test((os.cpus()[0] || {}).model || '') ? ['/usr/bin/arch', ['-arm64', 'python3']] : ['python3', []];
+    const python = (args, opts = {}) => execFileSync(PY[0], [...PY[1], ...args], { encoding: 'utf8', ...opts });
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-crop-e2e-'));
+    const out = [];
+    const node = spawnSync(process.execPath, [path.join(__dirname, 'crop.mjs')], { encoding: 'utf8', maxBuffer: 1 << 24 });
+    assert.equal(node.status, 0, 'tests/crop.mjs:\n' + node.stdout.slice(-3000) + node.stderr.slice(-3000));
+    out.push('engine in Node: ' + node.stdout.trim().split('\n').pop());
+    const E = await import(path.join(ROOT, 'src/crop-engine.js'));
+    const mod = await WebAssembly.compile(fs.readFileSync(path.join(ROOT, 'src/jpegtran/jpegtran.wasm')));
+    const man = JSON.parse(fs.readFileSync(path.join(DEV, 'MANIFEST.json'), 'utf8'));
+    const ctx = await browser.newContext({ acceptDownloads: true }); const pg = await ctx.newPage();
+    pg.on('pageerror', (e) => errors.push(`crop-image: ${e}`)); pg.on('console', (m) => { if (m.type() === 'error') errors.push(`crop-image: ${m.text()}`); });
+    pg.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', ''].includes(u.hostname) && !/^(blob|data):/.test(r.url())) external.push(r.url()); });
+    await pg.goto(`${base}/en/crop-image/`, { waitUntil: 'networkidle' });
+    const info = () => pg.$eval('#crop-info', (e) => e.textContent);
+    const choose = async (file, W, H) => { await pg.setInputFiles('#file', file); await pg.waitForSelector(`#crop-info:has-text("No crop: the whole picture, ${W} × ${H} px.")`, { timeout: 30000 }); };
+    const setNum = async (k, v) => { await pg.fill('#crop-' + k, String(v)); await pg.$eval('#crop-' + k, (e) => e.dispatchEvent(new Event('change', { bubbles: true }))); };
+    // the result is read from its link (Chromium stops starting downloads by itself after about ten from one page)
+    const linkBytes = async (page) => { const [name, b64] = await page.$eval('#output a.dl', async (a) => { const buf = new Uint8Array(await (await fetch(a.href)).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000)); return [a.getAttribute('download'), btoa(s)]; }); const p = path.join(tmp, name); fs.writeFileSync(p, Buffer.from(b64, 'base64')); return p; };
+    const save = async (timeout = 60000) => {
+      await pg.click('#run');
+      await pg.waitForSelector('#status.ok, #status.err', { timeout }); const st = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent);
+      assert.ok(/\bok\b/.test(st), 'crop-image: ' + st); const p = await linkBytes(pg); return { p, st, buf: fs.readFileSync(p) };
+    };
+    const shownSize = (t) => { const m = /(?:will be|Saved size:) (\d+) × (\d+) px/.exec(t); return m && [+m[1], +m[2]]; };
+    const jpgDim = (buf) => { let o = 2; while (o < buf.length) { const m = buf.readUInt16BE(o), l = buf.readUInt16BE(o + 2); if (m >= 0xffc0 && m <= 0xffc3) return [buf.readUInt16BE(o + 7), buf.readUInt16BE(o + 5)]; o += 2 + l; } };
+    // crops by the number fields (L1-L4): same bytes as the engine in Node; the saved size is the one shown before
+    let nCrop = 0, nGrid = 0, nHid = 0;
+    for (const [name, m] of Object.entries(man.files)) {
+      if (!name.endsWith('.jpg') || !m.crops) continue;
+      const src = path.join(DEV, name); const b = new Uint8Array(fs.readFileSync(src));
+      await choose(src, m.display_w, m.display_h);
+      for (const c of m.crops) {
+        for (const k of ['w', 'h', 'x', 'y']) await setNum(k, c[k]);
+        const t = await info(); assert.ok(t.startsWith(`Selected: ${c.w} × ${c.h} px from ${c.x}, ${c.y}.`), `${name} ${JSON.stringify(c)}: ${t}`);
+        const want = await E.cropJpeg(mod, b, { rect: c });
+        assert.deepEqual(shownSize(t), [want.w, want.h], `${name} ${JSON.stringify(c)}: shown ${t}`);
+        if (!c.aligned) { const g = /start on its (\d+) × (\d+) px block grid, so the saved picture will be (\d+) × (\d+) px from (\d+), (\d+): (\d+) px more on the left and (\d+) px more at the top/.exec(t); assert.ok(g && +g[5] === c.x - (c.x % +g[1]) && +g[6] === c.y - (c.y % +g[2]) && +g[7] === c.x % +g[1] && +g[8] === c.y % +g[2], `${name} unaligned: ${t}`); nGrid++; }
+        // F4: the pixels left in the file's last blocks beyond the right and bottom edges are given in numbers
+        const hd = want.plan.hidden, hc = want.plan.hiddenColour;
+        assert.equal(/Hidden in the file/.test(t), [...hd, ...hc].some(Boolean), `${name} ${JSON.stringify(c)}: hidden note ${t}`);
+        if ([...hd, ...hc].some(Boolean)) { assert.ok(t.includes(`still hold ${hd[0]} px beyond the right edge and ${hd[1]} px below the bottom edge`), `${name}: hidden numbers ${t}`); nHid++; }
+        const r = await save();
+        assert.ok(r.buf.equals(Buffer.from(want.bytes)), `${name} ${JSON.stringify(c)}: page result differs from the engine in Node`);
+        assert.deepEqual(jpgDim(r.buf), [want.w, want.h], `${name}: file size vs shown`);
+        if (!c.aligned) assert.ok(/kept \d+ px more on the left and \d+ px more at the top/.test(r.st), r.st);
+        nCrop++;
+      }
+    }
+    out.push(`${nCrop} crops typed into the fields: page bytes = engine bytes, saved size = shown size, ${nGrid} grid moves shown with their numbers, ${nHid} hidden-pixel notes with the engine's numbers`);
+    // a spot check against the reference outside the engine: two page results with libjpeg-turbo's jpegtran
+    for (const [name, c, args] of [['c02-q75-420-orient6.jpg', man.files['c02-q75-420-orient6.jpg'].crops[4], ['-rotate', '90']], ['c01-q90-420.jpg', man.files['c01-q90-420.jpg'].crops[4], []]]) {
+      await choose(path.join(DEV, name), man.files[name].display_w, man.files[name].display_h); for (const k of ['w', 'h', 'x', 'y']) await setNum(k, c[k]);
+      const r = await save(); const ref = path.join(tmp, 'ref.jpg'); execFileSync('jpegtran', ['-copy', 'all', ...args, '-crop', `${c.w}x${c.h}+${c.x}+${c.y}`, '-outfile', ref, path.join(DEV, name)]); execFileSync('exiftool', ['-q', '-overwrite_original', '-IFD0:Orientation#=1', ref]);
+      const j = JSON.parse(python([path.join(R16, 'scripts/judge_crop.py'), 'cmpref', ref, r.p])); assert.ok(j.diff_vs_ref_nosmooth && j.diff_vs_ref_nosmooth[0] === 0, `${name} page vs jpegtran: ${JSON.stringify(j)}`);
+    }
+    // turns and flips by the buttons (L1, L5): same bytes as the engine; the dropped edge is announced with its numbers
+    const BTN = { rotRight: ['#rot-right'], rot180: ['#rot-right', '#rot-right'], rotLeft: ['#rot-left'], flipH: ['#flip-h'], flipV: ['#flip-v'] };
+    let nTurn = 0; const drops = [];
+    for (const name of ['c01-q90-420.jpg', 'c04-q95-422.jpg', 'c05-q85-gray.jpg', 'c06-q85-420-progressive.jpg', 'c07-q90-420-odd-size.jpg']) {
+      const src = path.join(DEV, name); const b = new Uint8Array(fs.readFileSync(src)); const m = man.files[name];
+      for (const [op, btns] of Object.entries(BTN)) {
+        await choose(src, m.display_w, m.display_h); for (const x of btns) await pg.click(x);
+        const want = await E.cropJpeg(mod, b, { op: E.OPS[op] }); const t = await info();
+        assert.deepEqual(shownSize(t), [want.w, want.h], `${name} ${op}: ${t}`);
+        if (want.plan.dropped[0] || want.plan.dropped[1]) { assert.ok(t.includes(`${want.plan.dropped[0]} px of the width and ${want.plan.dropped[1]} px of the height are dropped`), `${name} ${op}: ${t}`); drops.push(`${op} ${want.plan.dropped.join('/')}`); }
+        const r = await save(); assert.ok(r.buf.equals(Buffer.from(want.bytes)), `${name} ${op}: page result differs from the engine`);
+        nTurn++;
+      }
+    }
+    out.push(`${nTurn} turns/flips by the buttons: page bytes = engine bytes; c07 dropped edge shown before saving (${drops.join(', ')})`);
+    // "Keep only what is inside the selection"
+    { const name = 'c01-q90-420.jpg', c = man.files[name].crops[4]; await choose(path.join(DEV, name), 1600, 1200); await pg.selectOption('#crop-fit', 'shrink'); for (const k of ['w', 'h', 'x', 'y']) await setNum(k, c[k]);
+      const want = await E.cropJpeg(mod, new Uint8Array(fs.readFileSync(path.join(DEV, name))), { rect: c, fit: 'shrink' }); const t = await info();
+      const k = want.plan.cut; assert.ok(t.includes(`${k[0]} px on the left, ${k[1]} px at the top, ${k[2]} px on the right and ${k[3]} px at the bottom of your selection are left out`) && shownSize(t)[0] === want.w && !/Hidden in the file/.test(t), t);
+      const r = await save(); assert.ok(r.buf.equals(Buffer.from(want.bytes)), 'shrink: page = engine'); await pg.selectOption('#crop-fit', 'grow');
+      out.push(`keep-inside: ${want.w} × ${want.h} from ${want.plan.x}, ${want.plan.y}, numbers shown`); }
+    // EXIF thumbnail (L8)
+    { await choose(path.join(DEV, 't01-thumb.jpg'), 1600, 1200); for (const [k, v] of [['w', 400], ['h', 300], ['x', 96], ['y', 64]]) await setNum(k, v);
+      const r = await save(); assert.equal(execFileSync('exiftool', ['-b', '-ThumbnailImage', r.p]).length, 0, 't01: thumbnail left in the file'); assert.ok(/Left out of the new file: the EXIF thumbnail \(a small copy of the whole picture\)/.test(r.st), r.st);
+      out.push('t01: no EXIF thumbnail in the result, named in the status line'); }
+    // PNG every pixel, WebP encoded again (L9)
+    { await choose(path.join(DEV, 'p01.png'), 1200, 900); for (const [k, v] of [['w', 501], ['h', 333], ['x', 7], ['y', 11]]) await setNum(k, v); await pg.click('#flip-h');
+      const r = await save(); const v = python(['-c', 'import sys, numpy as np\nfrom PIL import Image\no = np.array(Image.open(sys.argv[1]))[:, ::-1]; r = np.array(Image.open(sys.argv[2])); x, y = 1200 - 7 - 501, 11\nprint(int((o[y:y+333, x:x+501].astype(int) - r).__abs__().max()) if o[y:y+333, x:x+501].shape == r.shape else "shape " + str(r.shape))', path.join(DEV, 'p01.png'), r.p]).trim();
+      assert.equal(v, '0', 'p01 crop + flip: pixel difference ' + v);
+      await choose(path.join(DEV, 'w01.webp'), 1200, 900); await pg.click('#rot-left'); const w = await save();
+      assert.ok(/WebP pictures are encoded again/.test(w.st), w.st); const wd = python(['-c', 'import sys\nfrom PIL import Image\nprint(Image.open(sys.argv[1]).format, Image.open(sys.argv[1]).size)', w.p]).trim();
+      assert.equal(wd, 'WEBP (900, 1200)', 'w01 turned: ' + wd);
+      out.push('p01 crop + flip: pixel difference 0; w01 turned left: WebP 900 × 1200, "encoded again" note'); }
+    // damaged and wrong files (L11): a sentence with the file name, no download
+    for (const [f, re] of [['x01-truncated.jpg', /^The task did not finish\. x01-truncated\.jpg could not be read as a JPG: it may be damaged, end early/], ['x02-text-named.jpg', /^The task did not finish\. x02-text-named\.jpg is not a JPG, PNG or WebP picture\./]]) {
+      await pg.setInputFiles('#file', path.join(DEV, f)); await pg.waitForTimeout(500); await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+      const msg = await pg.$eval('#status', (e) => e.textContent); assert.ok(re.test(msg), f + ': ' + msg); assert.equal(await pg.$$eval('#output a.dl', (a) => a.length), 0, f + ': a download was offered');
+    }
+    out.push('x01 (cut off), x02 (text named .jpg): sentence with the file name, nothing to download');
+    // keyboard (L13): Tab to the selection, arrows move it by a block, Shift+arrows change its size, the numbers follow
+    { await choose(path.join(DEV, 'c01-q90-420.jpg'), 1600, 1200); for (const [k, v] of [['w', 400], ['h', 300], ['x', 160], ['y', 160]]) await setNum(k, v);
+      await pg.focus('#crop-box'); await pg.keyboard.press('ArrowRight'); await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('Shift+ArrowLeft'); await pg.keyboard.press('Control+ArrowRight');
+      const v = await pg.evaluate(() => ['x', 'y', 'w', 'h'].map((k) => +document.getElementById('crop-' + k).value));
+      assert.deepEqual(v, [177, 176, 384, 300], 'keyboard: ' + v); assert.ok((await info()).startsWith('Selected: 384 × 300 px from 177, 176.'), await info());
+      assert.ok(/1 px more on the left/.test(await info()), 'keyboard: grid note ' + await info());
+      await pg.focus('#run'); await pg.keyboard.press('Enter'); await pg.waitForSelector('#status.ok', { timeout: 30000 }); const p = await linkBytes(pg);
+      assert.deepEqual(jpgDim(fs.readFileSync(p)), [385, 300], 'keyboard run');
+      const axeSrc = fs.readFileSync(AXE, 'utf8'); await pg.evaluate(axeSrc);
+      for (const scheme of ['light', 'dark']) { await pg.emulateMedia({ colorScheme: scheme });
+        const a = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
+        assert.deepEqual(a, [], `axe ${scheme} crop-image with a picture: ${a.join(' | ')}`); }
+      out.push('keyboard: arrows move by the 16 px block, Shift+arrows resize, Ctrl+arrow by 1 px, numbers and grid note follow, Enter on Start saves; axe 0 with a picture (light, dark)'); }
+    await ctx.close();
+    // the preview is not squeezed (review 2026-11-30: the stage was a third of the canvas, the lower handles cut off),
+    // and dragging the lower-right handle changes the selection, at 1280 x 900 and 360 x 740
+    for (const [w, h] of [[1280, 900], [360, 740]]) {
+      const c4 = await browser.newContext({ viewport: { width: w, height: h }, ...(w < 400 ? { isMobile: true, hasTouch: true } : {}) }); const p4 = await c4.newPage();
+      await p4.goto(`${base}/en/crop-image/`, { waitUntil: 'networkidle' }); await p4.setInputFiles('#file', path.join(DEV, 'c01-q90-420.jpg')); await p4.waitForSelector('#crop-info:has-text("whole picture")');
+      const g = await p4.evaluate(() => { const st = document.querySelector('.crop-stage').getBoundingClientRect(), cv = document.querySelector('.crop-canvas').getBoundingClientRect(), se = document.querySelector('.crop-h.se').getBoundingClientRect(); return { stage: Math.round(st.height), canvas: Math.round(cv.height), seInside: se.bottom <= st.bottom + 0.5 && se.right <= st.right + 0.5, cw: cv.width }; });
+      assert.ok(g.canvas > 100 && Math.abs(g.stage - g.canvas) <= 1 && g.seInside, `crop-image ${w} px: stage ${g.stage} vs canvas ${g.canvas}, handle inside ${g.seInside}`);
+      const se = await p4.$eval('.crop-h.se', (e) => { e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+      await p4.mouse.move(se[0], se[1]); await p4.mouse.down(); await p4.mouse.move(se[0] - g.cw * 0.3, se[1] - g.canvas * 0.4, { steps: 5 }); await p4.mouse.up();
+      const v = await p4.evaluate(() => ['x', 'y', 'w', 'h'].map((k) => +document.getElementById('crop-' + k).value));
+      assert.ok(v[0] === 0 && v[1] === 0 && v[2] < 1600 * 0.8 && v[2] > 1600 * 0.6 && v[3] < 1200 * 0.7 && v[3] > 1200 * 0.5, `crop-image ${w} px: drag of the lower-right handle gave ${v}`);
+      out.push(`${w} x ${h}: stage ${g.stage} px = canvas ${g.canvas} px, lower-right handle dragged to ${v[2]} x ${v[3]}`);
+      await c4.close();
+    }
+    // a header that declares 16000 x 16000 is refused as soon as it is chosen, before any decoding
+    { const big = Buffer.from(fs.readFileSync(path.join(DEV, 'x01-truncated.jpg'))); let o = 2; while (!(big[o + 1] >= 0xC0 && big[o + 1] <= 0xC2)) o += 2 + big.readUInt16BE(o + 2); big.writeUInt16BE(16000, o + 5); big.writeUInt16BE(16000, o + 7);
+      const bp = path.join(tmp, 'huge-header.jpg'); fs.writeFileSync(bp, big);
+      const c5 = await browser.newContext(); const p5 = await c5.newPage(); await p5.goto(`${base}/en/crop-image/`, { waitUntil: 'networkidle' });
+      await p5.setInputFiles('#file', bp); await p5.waitForSelector('#status.err'); await p5.click('#run'); await p5.waitForSelector('#status.err');
+      const msg = await p5.$eval('#status', (e) => e.textContent); assert.ok(/huge-header\.jpg says it is 16000 × 16000 pixels, more than the 100 million this tool handles\./.test(msg) && !(await p5.$$('#output a.dl')).length, 'huge header: ' + msg);
+      await c5.close(); out.push('16000 x 16000 header: refused with its size, nothing decoded or saved'); }
+    // phone: no sideways scroll, Start on screen and on top with a tall picture chosen (320 and 360 px)
+    for (const [w, h] of [[360, 740], [320, 640]]) {
+      const c2 = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true }); const p2 = await c2.newPage();
+      await p2.goto(`${base}/en/crop-image/`, { waitUntil: 'networkidle' }); await p2.setInputFiles('#file', path.join(DEV, 'c03-q90-444-orient8.jpg')); await p2.waitForSelector('#crop-info:has-text("whole picture")');
+      const m = await p2.evaluate(() => { const r = document.getElementById('run').getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return { hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, run: r.top >= 0 && r.bottom <= innerHeight && e && e.id === 'run',
+          small: [...document.querySelectorAll('.options label, .options select, .options input, .crop-turn button')].filter((x) => x.getClientRects().length && x.getBoundingClientRect().height < 43.5).map((x) => x.id || x.textContent.slice(0, 20)) }; });
+      assert.deepEqual(m, { hscroll: 0, run: true, small: [] }, `crop-image ${w} px: ${JSON.stringify(m)}`);
+      await c2.close();
+    }
+    out.push('320 and 360 px with a tall picture: no sideways scroll, Start on screen and not covered, controls >= 44 px');
+    // 64 megapixels (L10): the tab does not die, the status shows work, the result is the engine's
+    { const big = path.join(tmp, 'mp64.jpg'); const gen = path.join(tmp, 'gen'); fs.mkdirSync(gen);
+      python([path.join(R16, 'scripts/mkextra.py'), '1', gen, big], { stdio: ['ignore', 'pipe', 'pipe'] });
+      const hash = sha256(fs.readFileSync(big)); const lock = fs.readFileSync(path.join(R16, 'big-SHA256.txt'), 'utf8').includes(hash);
+      const c3 = await browser.newContext({ acceptDownloads: true }); const p3 = await c3.newPage(); let crashed = false;
+      p3.on('crash', () => { crashed = true; }); p3.on('pageerror', (e) => errors.push(`crop-image 64 MP: ${e}`));
+      await p3.goto(`${base}/en/crop-image/`, { waitUntil: 'networkidle' });
+      const t0 = Date.now(); await p3.setInputFiles('#file', big); await p3.waitForSelector('#crop-info:has-text("whole picture, 8000 × 8000 px")', { timeout: 120000 });
+      for (const [k, v] of [['w', 5000], ['h', 3000], ['x', 1000], ['y', 2000]]) { await p3.fill('#crop-' + k, String(v)); await p3.$eval('#crop-' + k, (e) => e.dispatchEvent(new Event('change', { bubbles: true }))); }
+      await p3.click('#rot-right');
+      await p3.click('#run');
+      const working = await p3.$eval('#status', (e) => e.textContent); await p3.waitForSelector('#status.ok, #status.err', { timeout: 300000 });
+      const st = await p3.$eval('#status', (e) => e.className + ' ' + e.textContent); assert.ok(/\bok\b/.test(st) && !crashed, '64 MP: ' + st);
+      const p = await linkBytes(p3); const ms = Date.now() - t0;
+      const want = await E.cropJpeg(mod, new Uint8Array(fs.readFileSync(big)), { op: E.OPS.rotRight, rect: { x: 3000, y: 1000, w: 3000, h: 5000 } });
+      assert.ok(fs.readFileSync(p).equals(Buffer.from(want.bytes)), '64 MP: page result = engine');
+      await c3.close();
+      out.push(`64 MP (8000 × 8000${lock ? ', same SHA-256 as the round-16 lock' : ', generated here (SHA-256 differs from the lock: other tool versions)'}): status "${working}" while working, done in ${(ms / 1000).toFixed(1)} s from choosing to saving, no crash, result = engine`); }
+    fs.rmSync(tmp, { recursive: true, force: true });
+    results.push('crop-image: ' + out.join('; '));
+  }
+
   // Watermark PDF: the saved file has the words as text on the chosen pages (pdftotext), nothing else changed (pages,
   // /Rotate as stored, document information, no image added), refusals in words, the live note under the text field
   async function wmChecks() {
@@ -2246,7 +2420,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     const PNG_NOT_DATED = ['src/png/rust/deflate.rs'];
     const rustFiles = fs.readdirSync(path.join(SRC, 'png/rust')).filter((f) => f.endsWith('.rs')).map((f) => `src/png/rust/${f}`).sort();
     assert.deepEqual(rustFiles, [...PNG_EXTRA.filter((u) => u.endsWith('.rs')), ...PNG_NOT_DATED].sort(), 'src/png/rust files = the dated ones in tools.mjs uses + PNG_NOT_DATED');
-    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/png-compress.js', ...PNG_EXTRA], 'shared scripts declared in tools.mjs uses');
+    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/crop-engine.js'], 'shared scripts declared in tools.mjs uses');
     const importsOf = (code) => {
       const q = `(?:'([^'\\n]+)'|"([^"\\n]+)"|\`([^\`$\\n]+)\`)`;
       const paths = [
@@ -2288,7 +2462,7 @@ PDFDocument.prototype.copyPages = function (...a) {
   // 2026-11-28 found the choice dropped and Start never available on all 7 tools of that day (scripts held 4 s). Here every
   // script is held until the file has been set, then the tool must list the file, offer Start and finish a run.
   async function earlyPickChecks() {
-    const EARLY = { 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'] };
+    const EARLY = { 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'] };
     assert.deepEqual(Object.keys(EARLY).sort(), [...TOOL_IDS].sort(), 'early pick: every tool');
     const out = [];
     for (const [id, files] of Object.entries(EARLY)) {
@@ -2450,6 +2624,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     await compressChecks();
     await wmChecks();
     await require('./png-e2e.cjs').pngChecks({ browser, base, results, external, errors }); // Compress Image PNG formats
+    await cropChecks();
     await siteChecks();
     await a11yChecks();
     assert.deepEqual(external, [], 'external requests: ' + external.join(', '));

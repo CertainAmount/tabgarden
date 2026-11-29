@@ -161,3 +161,30 @@ html:has(.organizer:not([hidden])) .run-bar { border-top-color: var(--line); }
 .pages > li.removed .pg-box { opacity: .3; }
 .pages > li.removed .pg-num, .pages > li.removed .pg-state { color: var(--err); }
 @media (prefers-reduced-motion: reduce) { .pg-box canvas { transition: none; } }
+/* Crop & Rotate Image: turn buttons, the preview with the selection over it, number fields */
+.crop { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.crop[hidden] { display: none; }
+.crop-turn { display: flex; flex-wrap: wrap; gap: 6px; }
+.crop-turn .btn.small { min-height: 44px; padding: 6px 10px; font-size: 14px; }
+.crop-stage { position: relative; overflow: hidden; align-self: flex-start; max-width: 100%; touch-action: none; user-select: none; -webkit-user-select: none; line-height: 0; }
+.crop-canvas { display: block; max-width: 100%; max-height: 50vh; width: auto; height: auto; background: var(--soft); }
+.crop-box { position: absolute; box-sizing: border-box; border: 2px solid #fff; outline: 2px solid #000; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .45); cursor: move; }
+.crop-box:focus-visible { outline: 3px solid var(--accent); }
+.crop-snap { position: absolute; box-sizing: border-box; border: 2px dashed #ffd400; pointer-events: none; }
+.crop-snap[hidden] { display: none; }
+.crop-h { position: absolute; width: 26px; height: 26px; background: #fff; border: 2px solid #000; box-sizing: border-box; }
+.crop-h.nw { left: -2px; top: -2px; cursor: nwse-resize; } .crop-h.ne { right: -2px; top: -2px; cursor: nesw-resize; }
+.crop-h.sw { left: -2px; bottom: -2px; cursor: nesw-resize; } .crop-h.se { right: -2px; bottom: -2px; cursor: nwse-resize; }
+/* the Start band stays at the bottom of the screen under a tall preview; focus scrolls clear of it */
+html:has(.crop:not([hidden])) .run-bar { border-top-color: var(--line); }
+@media (min-height: 480px) { html:has(.crop:not([hidden])) { scroll-padding-bottom: 80px; } }
+.crop-nums { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.crop-nums input[type=number] { width: 6em; }
+.crop-info { overflow-wrap: anywhere; }
+/* the shared `.options .hint { flex-basis: 100% }` made the hint take the column's height in this vertical flex box
+   and squeezed the preview to a third (review 2026-11-30): here the hint keeps its own height, the stage never shrinks */
+.crop .hint { flex-basis: auto; }
+.crop-stage { flex-shrink: 0; }
+.crop select { min-width: 0; max-width: 100%; }
+.crop label { min-width: 0; max-width: 100%; flex-wrap: wrap; }
+.crop-stage[hidden] { display: none; }
