@@ -46,6 +46,10 @@ const pkgVer = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'node_module
 const ASSET_FILES = [ // [file in this folder, published plain path, how the manifest names the source]
   ['src/common.js', '/assets/common.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/pdf-stamp.js', '/assets/pdf-stamp.js'], ['src/style.css', '/assets/style.css'],
   ...fs.readdirSync(path.join(ROOT, 'src/tools')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/tools/${f}`, `/assets/tools/${f}`]),
+  // Compress Image's two PNG formats, fetched only when one is chosen: module, worker, and the WebAssembly files
+  // built from src/png/ (Rust) by src/png/build.sh and committed, so this build needs no Rust (src/png/README.md)
+  ['src/png-compress.js', '/assets/png-compress.js'], ['src/png-worker.js', '/assets/png-worker.js'],
+  ['src/png/png-same.wasm', '/assets/png/png-same.wasm'], ['src/png/png-fewer.wasm', '/assets/png/png-fewer.wasm'],
   ['node_modules/pdf-lib/dist/pdf-lib.esm.min.js', '/vendor/pdf-lib.esm.min.js', `npm pdf-lib@${pkgVer('pdf-lib')} dist/pdf-lib.esm.min.js`],
   ['node_modules/pdfjs-dist/build/pdf.min.mjs', '/vendor/pdfjs/pdf.min.mjs', `npm pdfjs-dist@${pkgVer('pdfjs-dist')} build/pdf.min.mjs`],
   ['node_modules/pdfjs-dist/build/pdf.worker.min.mjs', '/vendor/pdfjs/pdf.worker.min.mjs', `npm pdfjs-dist@${pkgVer('pdfjs-dist')} build/pdf.worker.min.mjs`],
@@ -63,7 +67,7 @@ const ASSET_DIR = Object.fromEntries(ASSET_DIRS.map(([src, p, from]) => { const 
 const hashedUrl = (p) => { if (!ASSETS[p]) { console.error('no hashed asset for ' + p); process.exit(1); } return ASSETS[p].url; };
 // the import map holds what code imports or resolves by path (not the tool scripts, which pages load by hashed name)
 const IMPORT_MAP = JSON.stringify({ imports: Object.fromEntries([
-  ...Object.entries(ASSETS).filter(([p]) => /\.m?js$/.test(p) && !p.startsWith('/assets/tools/')).map(([p, a]) => [p, a.url]),
+  ...Object.entries(ASSETS).filter(([p]) => /\.(m?js|wasm)$/.test(p) && !p.startsWith('/assets/tools/')).map(([p, a]) => [p, a.url]),
   ...Object.entries(ASSET_DIR).map(([p, a]) => [p, a.url])]) });
 const IMPORT_MAP_CSP = `'sha256-${crypto.createHash('sha256').update(IMPORT_MAP).digest('base64')}'`; // the inline map is allowed by its hash only
 // static imports of a module, followed through src/ (vendored files import nothing): each becomes a modulepreload,
@@ -372,8 +376,9 @@ const JS_KEYS = ['a4', 'letter', 'orientation', 'portrait', 'landscape', 'orient
   'psKeep', 'psLegal', 'psA3', 'psA5', 'psFirst', 'psLargest', 'psMore', 'psScaling', 'psFit', 'psShrink', 'psOrientAuto', 'psUnit', 'psApply', 'psAll', 'psListed', 'psPages', 'psCount', 'psCountOne',
   'psErrPagesEmpty', 'psErrPagesBad', 'psErrPagesOut', 'psErrMargin', 'psDone', 'psOthers', 'psOthersOne', 'psWrong', 'psLost', 'psAnd', 'psBookmarks', 'psBookmarkOne', 'psFields', 'psFieldOne', 'psShared', 'psSharedOne', 'psOffBox', 'psOffBoxOne', 'psSigned', 'psSignedOne'];
 // a tool can name its main button differently (Organize PDF Pages: Save PDF); the hint and the label after a run that name it go along
-// a tool's own strings (`jsKeys` in its tools.mjs entry) go into its page only, so other tool pages do not grow
-const jsStrings = (t, tool, lang) => ({ ...Object.fromEntries([...JS_KEYS, ...(tool.jsKeys || [])].map((k) => { if (!(k in UI.en)) { console.error(`tools.mjs: ${tool.id} names a string ${k} that UI.en does not have`); process.exit(1); } return [k, t[k]]; })), ...(tool.startDisabled?.[lang] ? { startDisabled: tool.startDisabled[lang] } : {}), ...(tool.runAgain?.[lang] ? { runAgain: tool.runAgain[lang] } : {}) });
+// a tool's own strings (`jsKeys` in its tools.mjs entry) go into its page only, so other tool pages do not grow;
+// `strings` holds sentences of one tool that are not in UI at all (Compress Image's PNG labels)
+const jsStrings = (t, tool, lang) => ({ ...Object.fromEntries([...JS_KEYS, ...(tool.jsKeys || [])].map((k) => { if (!(k in UI.en)) { console.error(`tools.mjs: ${tool.id} names a string ${k} that UI.en does not have`); process.exit(1); } return [k, t[k]]; })), ...(tool.startDisabled?.[lang] ? { startDisabled: tool.startDisabled[lang] } : {}), ...(tool.runAgain?.[lang] ? { runAgain: tool.runAgain[lang] } : {}), ...(tool.strings ? tool.strings[lang] || tool.strings.en : {}) });
 // The guide list says under each guide what its test measured, with a link to the raw data (trust round, 2026-11-29).
 // The lines live in content/<lang>/_guide-list.md ("slug: text", one per guide) and not in the guides, so a change
 // to them dates the list page, not the guides. Every guide needs a line and every line a guide.
@@ -635,6 +640,7 @@ copy('src/icons/og.png', 'assets/og.png');
 copy('node_modules/pdf-lib/LICENSE.md', 'vendor/LICENSE-pdf-lib.md');
 copy('node_modules/pdfjs-dist/LICENSE', 'vendor/LICENSE-pdfjs.txt');
 copy('node_modules/fflate/LICENSE', 'vendor/LICENSE-fflate.txt');
+copy('src/png/THIRD-PARTY.txt', 'vendor/LICENSE-png-crates.txt'); // Rust crates inside the PNG modules (src/png/licenses.mjs)
 // research files (see researchFiles) plus the shared harness the scripts load as ../_harness.cjs
 for (const slug of researchUsed) for (const f of researchFiles(slug)) copy(`research/${slug}/${f.name}`, `research/${slug}/${f.name}`);
 if (researchUsed.size) {

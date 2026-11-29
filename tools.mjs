@@ -83,6 +83,12 @@ export const TOOLS = [
     title: { en: 'Compress JPG, PNG and WebP Images Without Uploading' },
     description: { en: 'Shrink JPG, PNG, WebP, GIF, BMP and AVIF images by saving them as JPG or WebP at a quality from 30 to 95 or under a target size in KB or MB. No upload.' },
     guides: ['image-quality-vs-file-size', 'shrink-photos-for-upload-limits', 'jpg-png-webp'],
+    uses: ['src/png-compress.js', 'src/png-worker.js', 'src/png/rust/lib.rs', 'src/png/rust/png.rs', 'src/png/rust/enc.rs', 'src/png/rust/quant.rs'], // what the two PNG formats keep, drop and refuse
+    // the two PNG formats' labels and load error; their other sentences live in src/png-compress.js (loaded on choice)
+    strings: { en: {
+      pngSameLabel: 'PNG, same pixels', pngFewerLabel: 'PNG, fewer colours',
+      errPngEngine: 'The PNG compressor could not be loaded, so nothing was changed. Check your connection, then try again.',
+    } },
   },
   {
     id: 'resize-image', group: 'image', accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true,

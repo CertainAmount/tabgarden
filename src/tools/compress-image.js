@@ -1,23 +1,35 @@
-import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, baseName, loadImage, canvasToBlob, humanSize, makeCanvas, freeCanvas, resizeCanvas, isCutOff, isAnimated, withFile, progress, mimeOf, FORMAT_LABEL, UserError } from '../common.js';
+import { T, el, fmt, importAgain, filePicker, run, addDownload, zipAndDownload, preloadZip, baseName, loadImage, canvasToBlob, humanSize, makeCanvas, freeCanvas, resizeCanvas, isCutOff, isAnimated, withFile, progress, mimeOf, FORMAT_LABEL, UserError } from '../common.js';
 preloadZip(); // the ZIP writer, fetched when idle after load and used only for "Download all"
 
 const opts = document.getElementById('options');
 const q = el('input', { id: 'quality', type: 'range', min: '30', max: '95', value: '75' });
 const qv = el('span', {}, '75');
 q.addEventListener('input', () => { qv.textContent = q.value; });
-const fmtSel = el('select', { id: 'format' }, el('option', { value: 'same' }, 'Auto'), el('option', { value: 'image/jpeg' }, 'JPG'), el('option', { value: 'image/webp' }, 'WebP'));
+const fmtSel = el('select', { id: 'format' }, el('option', { value: 'same' }, 'Auto'), el('option', { value: 'image/jpeg' }, 'JPG'), el('option', { value: 'image/webp' }, 'WebP'),
+  el('option', { value: 'png-same' }, T.pngSameLabel), el('option', { value: 'png-fewer' }, T.pngFewerLabel));
+const fmtNote = el('p', { id: 'format-note', class: 'hint', 'aria-live': 'polite' });
 // Target size (optional): one number and its unit. Empty = the Quality setting is used as before, byte for byte.
 const tgt = el('input', { id: 'target', type: 'number', min: '0', step: 'any', inputmode: 'decimal', 'aria-describedby': 'target-help' });
 const unitSel = el('select', { id: 'target-unit', 'aria-label': T.targetUnit }, el('option', { value: 'KB' }, 'KB'), el('option', { value: 'MB' }, 'MB'));
-opts.append(el('label', {}, T.quality + ' ', q, ' ', qv), el('label', {}, T.format + ' ', fmtSel), el('label', {}, T.targetSize + ' ', tgt, ' ', unitSel),
+opts.append(el('label', {}, T.quality + ' ', q, ' ', qv), el('label', {}, T.format + ' ', fmtSel), fmtNote, el('label', {}, T.targetSize + ' ', tgt, ' ', unitSel),
   el('p', { id: 'target-help', class: 'hint' }, T.targetHelp));
-// with a target the quality is chosen by the search below, so the slider is shown as not in use, and a screen
-// reader hears why (the target help says to leave the field empty to use Quality)
+// PNG formats use neither Quality nor a target (the format note says why, not target-help); with a target the search sets quality
+const isPng = () => fmtSel.value.startsWith('png');
 const syncQuality = () => {
-  q.disabled = tgt.value.trim() !== '';
-  if (q.disabled) q.setAttribute('aria-describedby', 'target-help'); else q.removeAttribute('aria-describedby');
+  const p = isPng();
+  tgt.disabled = unitSel.disabled = p;
+  tgt.setAttribute('aria-describedby', p ? 'format-note' : 'target-help');
+  if (p) unitSel.setAttribute('aria-describedby', 'format-note'); else unitSel.removeAttribute('aria-describedby');
+  q.disabled = p || tgt.value.trim() !== '';
+  if (q.disabled) q.setAttribute('aria-describedby', p ? 'format-note' : 'target-help'); else q.removeAttribute('aria-describedby');
 };
 tgt.addEventListener('input', syncQuality);
+// PNG formats: src/png-compress.js, loaded only when chosen
+let pngMod = null, pngTries = 0;
+const png = () => (pngMod ||= importAgain('../png-compress.js', import.meta, pngTries++).catch((e) => { pngMod = null; throw new UserError(T.errPngEngine, String(e)); }));
+const onFormat = () => { syncQuality(); fmtNote.textContent = ''; if (isPng()) png().then((m) => m.choose(fmtSel, fmtNote)).catch((e) => { fmtNote.textContent = e.message; }); };
+fmtSel.addEventListener('change', onFormat);
+onFormat();
 
 const picker = filePicker({ accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true, reorder: false, onChange: () => {} });
 const EXT = { 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/png': 'png', 'image/gif': 'gif', 'image/bmp': 'bmp', 'image/avif': 'avif' };
@@ -151,17 +163,18 @@ const kb = (n) => (n / 1024).toFixed(1) + ' KB';
 document.getElementById('run').addEventListener('click', () => run(async (note) => {
   const files = picker.files;
   if (!files.length) throw new UserError(T.needFiles);
-  const limit = targetBytes(files);
+  const limit = isPng() ? 0 : targetBytes(files);
   const target = limit ? `${tgt.value.trim()} ${unitSel.value}` : '';
   const out = [];
   for (const [k, f] of files.entries()) {
     progress(k + 1, files.length);
     await withFile(f, 'image', async () => {
+      if (fmtSel.value.startsWith('png')) return (await png()).one(f, fmtSel.value, note, out);
       if (await isCutOff(f)) note(fmt(T.warnTruncated, { file: f.name }));
       if (await isAnimated(f)) note(fmt(T.warnAnimated, { file: f.name }));
       const src = mimeOf(f);
       const img = await loadImage(f);
-      // Browsers have no quality setting for PNG; "Auto" turns PNG, GIF, BMP and AVIF into WebP and keeps JPG/WebP
+      // The canvas encoder has no quality setting for PNG; "Auto" turns PNG, GIF, BMP and AVIF into WebP and keeps JPG/WebP
       let type = fmtSel.value === 'same' ? (src === 'image/jpeg' || src === 'image/webp' ? src : 'image/webp') : fmtSel.value;
       if (limit) { await toTarget(f, img, src, type, limit, target, note, out); return; }
       const [c, ctx] = makeCanvas(img.naturalWidth, img.naturalHeight);

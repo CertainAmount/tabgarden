@@ -4,7 +4,8 @@
 #
 # What is checked (every check must pass, otherwise the exit code is 1):
 #  1. /assets/manifest.json on the site lists, for each published script and style sheet, its plain path, its
-#     content-hashed path and its SHA-256. Every file of src/ (common.js, style.css, tools/*.js) must be listed,
+#     content-hashed path and its SHA-256. Every file of src/ (common.js, style.css, tools/*.js, and the compiled
+#     .wasm modules in folders of src/) must be listed,
 #     and the bytes the site serves under BOTH names must have the SHA-256 of the file here. No other src/ entry.
 #  2. The vendored libraries (pdf-lib, PDF.js with its worker, character maps and standard fonts, fflate): the
 #     manifest names the npm package and version of each. That version must be the one in package-lock.json; its
@@ -40,7 +41,9 @@ try { man = JSON.parse(await get('/assets/manifest.json')); } catch (e) { consol
 const files = man.files || {}, dirs = man.dirs || {};
 
 // 1. src/ files, served under the hashed and the plain name
-const mine = [...fs.readdirSync('src').filter((f) => /\.(js|css)$/.test(f)).sort().map((f) => 'src/' + f), ...fs.readdirSync('src/tools').filter((f) => f.endsWith('.js')).sort().map((f) => 'src/tools/' + f)];
+const mine = [...fs.readdirSync('src').filter((f) => /\.(js|css)$/.test(f)).sort().map((f) => 'src/' + f), ...fs.readdirSync('src/tools').filter((f) => f.endsWith('.js')).sort().map((f) => 'src/tools/' + f),
+  // compiled modules kept next to their source in a folder of src/ (src/png/*.wasm): served bytes must equal the file here too
+  ...fs.readdirSync('src', { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== 'tools').flatMap((d) => fs.readdirSync('src/' + d.name).filter((f) => f.endsWith('.wasm')).sort().map((f) => 'src/' + d.name + '/' + f))];
 for (const f of mine) {
   const e = Object.entries(files).find(([, a]) => a.source === f);
   if (!e) { bad(`${f} is not in the site's manifest`); continue; }

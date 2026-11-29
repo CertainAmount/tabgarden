@@ -947,7 +947,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal(hr.h.get('cache-control'), 'public, max-age=31536000, immutable', a.url);
         assert.equal(pr.h.get('cache-control'), 'no-cache', plain);
       }
-      assert.equal(n, 13, 'src files in manifest'); // 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30)
+      assert.equal(n, 17, 'src files in manifest'); // 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files
       for (const [plain, d] of Object.entries(man.dirs)) {
         const r = await get(d.url + (plain.includes('cmaps') ? 'UniJIS-UCS2-H.bcmap' : 'FoxitSerif.pfb'));
         assert.equal(r.status, 200, d.url); assert.equal(r.h.get('cache-control'), 'public, max-age=31536000, immutable', d.url);
@@ -1857,7 +1857,16 @@ PDFDocument.prototype.copyPages = function (...a) {
     // counted: static `import … from '…'` / `import '…'` / `export … from '…'`, and import('…') or importAgain('…')
     // with a written-out path; a dynamic import whose path is not a plain string fails the check (it cannot be read)
     const declared = [...new Set(TOOLS.flatMap((x) => x.uses || []))];
-    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/page-size.js', 'src/pdf-stamp.js'], 'shared scripts declared in tools.mjs uses');
+    // Compress Image's PNG formats: importAgain('../png-compress.js') is counted below; that module starts the worker,
+    // which runs the WebAssembly built from src/png/rust, so those files are reached through it
+    const PNG_EXTRA = ['src/png-worker.js', 'src/png/rust/lib.rs', 'src/png/rust/png.rs', 'src/png/rust/enc.rs', 'src/png/rust/quant.rs'];
+    // every Rust file is either dated (PNG_EXTRA) or named here with why not: deflate.rs only changes how compactly
+    // the same data is stored, not what the formats keep, drop or refuse (what the page says); the page's measured
+    // sizes come from research/png-compression
+    const PNG_NOT_DATED = ['src/png/rust/deflate.rs'];
+    const rustFiles = fs.readdirSync(path.join(SRC, 'png/rust')).filter((f) => f.endsWith('.rs')).map((f) => `src/png/rust/${f}`).sort();
+    assert.deepEqual(rustFiles, [...PNG_EXTRA.filter((u) => u.endsWith('.rs')), ...PNG_NOT_DATED].sort(), 'src/png/rust files = the dated ones in tools.mjs uses + PNG_NOT_DATED');
+    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/page-size.js', 'src/pdf-stamp.js', 'src/png-compress.js', ...PNG_EXTRA], 'shared scripts declared in tools.mjs uses');
     const importsOf = (code) => {
       const q = `(?:'([^'\\n]+)'|"([^"\\n]+)"|\`([^\`$\\n]+)\`)`;
       const paths = [
@@ -1877,7 +1886,8 @@ PDFDocument.prototype.copyPages = function (...a) {
       const found = importsOf(fs.readFileSync(path.join(SRC, 'tools', `${x.id}.js`), 'utf8'));
       assert.equal(found.unread, 0, `${x.id}: an import() whose path is not written out (cannot check tools.mjs uses)`);
       const imports = found.paths.map((m) => path.relative(ROOT, path.resolve(SRC, 'tools', m)));
-      assert.deepEqual(declared.filter((u) => imports.includes(u)), x.uses || [], `${x.id}: tools.mjs uses = the declared shared scripts it imports`);
+      const reached = imports.includes('src/png-compress.js') ? [...imports, ...PNG_EXTRA] : imports;
+      assert.deepEqual(declared.filter((u) => reached.includes(u)), x.uses || [], `${x.id}: tools.mjs uses = the declared shared scripts it imports`);
     }
     results.push(`source: tools.mjs uses matches the imports (${TOOLS.filter((x) => x.uses).map((x) => x.id).join(', ')} use ${declared.join(', ')})`);
     // the same left-out-annotation cases in Node, with more page choices and structure checks than the tool runs
@@ -2058,6 +2068,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     }
     await orgChecks();
     await wmChecks();
+    await require('./png-e2e.cjs').pngChecks({ browser, base, results, external, errors }); // Compress Image PNG formats
     await siteChecks();
     await a11yChecks();
     assert.deepEqual(external, [], 'external requests: ' + external.join(', '));
