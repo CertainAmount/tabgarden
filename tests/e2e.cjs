@@ -1537,7 +1537,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       }
       { const ctx = await browser.newContext({ viewport: { width: 768, height: 900 }, colorScheme: 'dark' }); const pg = await ctx.newPage();
         await pg.goto(`${base}/en/remove-location/`, { waitUntil: 'load' }); await pg.click('.tools-nav details.here > summary');
-        assert.equal(await pg.$eval('.tools-nav details[open] ul', (u) => getComputedStyle(u).borderTopColor), 'rgb(91, 103, 130)', 'dark panel edge');
+        assert.equal(await pg.$eval('.tools-nav details[open] ul', (u) => getComputedStyle(u).borderTopColor), 'rgb(111, 122, 144)', 'dark panel edge: --control, 4.2:1 on --bg (contrast.txt)');
         await pg.emulateMedia({ media: 'print' });
         assert.equal(await pg.$eval('.tools-nav', (n) => n.getBoundingClientRect().height), 0, 'print: header menu hidden');
         assert.equal(await pg.$eval('.tool-index', (n) => n.getBoundingClientRect().height), 0, 'print: tool list hidden');

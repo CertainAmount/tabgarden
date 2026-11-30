@@ -1,7 +1,13 @@
-:root { color-scheme: light dark; --on-accent: #ffffff; --fg: #1d2330; --muted: #5b6475; --bg: #ffffff; --soft: #f4f6fa; --line: #dde2ea; --accent: #2563eb; --ok: #15803d; --err: #b91c1c; }
-@media (prefers-color-scheme: dark) { :root { --fg: #e7eaf0; --muted: #a4adbd; --bg: #12151b; --soft: #1b2029; --line: #2c3442; --accent: #6ea0ff; --ok: #4ade80; --err: #f87171; --on-accent: #0b1220; } }
+:root { color-scheme: light dark; --on-accent: #ffffff; --fg: #1d2330; --muted: #4a5263; --bg: #ffffff; --soft: #f4f6fa; --line: #dde2ea; --accent: #2563eb; --ok: #15803d; --err: #b91c1c;
+  --control: #7c869a; --raised: #ffffff; --accent-hover: #1d4ed8; --accent-active: #1e40af; --focus: #2563eb; --ok-bg: #eefaf2; --err-bg: #fdf1f1; --note: #92400e; --note-bg: #fdf6e9; --note-edge: #b45309;
+  --shadow-1: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .1); --r-sm: 6px; --r-md: 10px; --r-lg: 14px; }
+@media (prefers-color-scheme: dark) { :root { --fg: #e7eaf0; --muted: #aab3c2; --bg: #12151b; --soft: #1b2029; --line: #2c3442; --accent: #6ea0ff; --ok: #4ade80; --err: #f87171; --on-accent: #0b1220;
+  --control: #6f7a90; --raised: #262c38; --accent-hover: #8db4ff; --accent-active: #a9c6ff; --focus: #8db4ff; --ok-bg: #12271b; --err-bg: #2c1618; --note: #fbbf24; --note-bg: #2a2112; --note-edge: #fbbf24; --shadow-1: none; } }
+/* tokens: improve/2026-11-30-ui-audit.md §4 (contrast.txt). --muted 7:1 in the tool box, --control 3:1 control edges (1.4.11),
+   --raised lighter in dark (E17), --focus 3:1 (2.4.13). Spacing 4 8 12 16 24 32 48; radii, shadow, 1 px press: taste (§5) */
 * { box-sizing: border-box; }
-body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; color: var(--fg); background: var(--bg); }
+body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; color: var(--fg); background: var(--bg); accent-color: var(--accent); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; } /* every control, the same ring (WCAG 2.4.13: 2 px perimeter, 3:1) */
 a { color: var(--accent); }
 .top { position: relative; display: flex; flex-wrap: wrap; gap: 0 16px; align-items: center; padding: 4px 16px; border-bottom: 1px solid var(--line); }
 .brand { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; text-decoration: none; color: var(--fg); }
@@ -10,7 +16,7 @@ a { color: var(--accent); }
    the tab of the group the page belongs to carries an accent underline like a selected tab, the page's own link
    in the panel a bar and bold text. Built by build.mjs siteNav from TOOLS[].group. */
 .tools-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; min-width: 0; font-size: 14px; } /* wraps at 320 px with wider letter and word spacing (WCAG 1.4.12) */
-.tools-nav summary, .nav-guides { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 3px 10px 0; border-bottom: 3px solid transparent; border-radius: 8px 8px 0 0; color: var(--fg); text-decoration: none; font-weight: 600; white-space: nowrap; cursor: pointer; list-style: none; -webkit-tap-highlight-color: transparent; }
+.tools-nav summary, .nav-guides { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 3px 10px 0; border-bottom: 3px solid transparent; border-radius: var(--r-md) var(--r-md) 0 0; color: var(--fg); text-decoration: none; font-weight: 600; white-space: nowrap; cursor: pointer; list-style: none; -webkit-tap-highlight-color: transparent; }
 .tools-nav summary::-webkit-details-marker { display: none; }
 @media (max-width: 479px) { .nav-word { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } } /* PDF, Image, File and Guides in one row at 360 px */
 .tools-nav summary::after { content: ''; width: 6px; height: 6px; margin-top: -4px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
@@ -20,45 +26,59 @@ a { color: var(--accent); }
 .tools-nav .here > summary, .nav-guides.here { border-bottom-color: var(--accent); color: var(--accent); }
 .tools-nav ul { position: absolute; z-index: 20; left: 8px; right: 8px; top: calc(100% - 1px); margin: 0; padding: 8px; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 2px 8px;
   max-height: calc(100vh - 120px); overflow-y: auto; /* two columns from 320 px: 20 tools in two groups still fit a phone screen */
-  background: var(--bg); border: 1px solid var(--line); border-radius: 0 0 12px 12px; box-shadow: 0 10px 24px rgba(0, 0, 0, .16); }
+  background: var(--bg); border: 1px solid var(--line); border-radius: 0 0 var(--r-lg) var(--r-lg); box-shadow: 0 10px 24px rgba(0, 0, 0, .16); }
 /* with JavaScript off a group stays open; once focus is in the page below, its panel no longer covers it (WCAG 2.4.11).
    With it on, src/nav.js closes the group instead and marks the menu .js */
 body:has(main :focus, footer :focus) .tools-nav:not(.js) ul { display: none; }
-.tools-nav ul a { display: flex; align-items: center; min-height: 48px; padding: 4px 12px; border-radius: 8px; color: var(--fg); text-decoration: none; line-height: 1.3; }
+.tools-nav ul a { display: flex; align-items: center; min-height: 48px; padding: 4px 12px; border-radius: var(--r-sm); color: var(--fg); text-decoration: none; line-height: 1.3; }
 .tools-nav ul a:hover { background: var(--soft); text-decoration: underline; }
 .tools-nav ul a[aria-current] { background: var(--soft); color: var(--accent); font-weight: 700; box-shadow: inset 4px 0 0 var(--accent); }
 @media (min-width: 768px) {
   .tools-nav { position: relative; } /* the panel starts under the first tab whichever group is open, so it never runs past the right edge */
-  .tools-nav ul { left: 0; right: auto; top: calc(100% + 4px); width: min(480px, calc(100vw - 32px)); padding-bottom: 12px; border-radius: 12px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+  .tools-nav ul { left: 0; right: auto; top: calc(100% + 4px); width: min(480px, calc(100vw - 32px)); padding-bottom: 12px; border-radius: var(--r-lg); grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 }
-@media (prefers-color-scheme: dark) { .tools-nav ul { border-color: #5b6782; box-shadow: 0 10px 24px rgba(0, 0, 0, .55); } } /* a lighter edge, 3.2:1 on --bg (--line is 1.5:1) */
+@media (prefers-color-scheme: dark) { .tools-nav ul { border-color: var(--control); box-shadow: 0 10px 24px rgba(0, 0, 0, .55); } } /* a lighter edge, 4.2:1 on --bg (--line is 1.5:1) */
 @media print { .tools-nav { display: none; } }
 /* the page's own link in the footer (About, Privacy, …): shown as text, not as a link to itself */
 footer a[aria-current] { color: var(--fg); font-weight: 600; text-decoration: none; }
 .langs { margin-left: auto; font-size: 14px; }
 main { max-width: 860px; margin: 0 auto; padding: 16px; }
-h1 { font-size: 28px; margin: 16px 0 4px; }
+/* one size per heading level on every page (E9: size marks importance; Related tools was 24 px over the 21 px body h2). Sizes and 1.25 are taste */
+h1 { font-size: 28px; line-height: 1.25; margin: 16px 0 4px; }
+h2 { font-size: 22px; line-height: 1.25; margin: 32px 0 12px; }
+h3 { font-size: 18px; line-height: 1.25; margin: 24px 0 8px; }
+/* reading width about 70-75 characters a line (WCAG 1.4.8 at most 80, Baymard 50-75; data/2026-11-30-ui-audit/linelen.txt); tables and the tool box keep 860 px */
+.article p, .article li, .article h2, .article h3, .lead, .measured { max-width: 34em; }
+.article ul, .article ol { padding-left: 24px; }
 .lead { color: var(--muted); margin-top: 0; }
-.tool { border: 1px solid var(--line); border-radius: 12px; padding: 16px; background: var(--soft); }
+.tool { border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px; background: var(--soft); }
 .privacy-note { margin: 0 0 12px; font-size: 14px; color: var(--muted); }
-.drop { border: 2px dashed var(--line); border-radius: 10px; padding: 20px; text-align: center; }
+.drop { border: 2px dashed var(--control); border-radius: var(--r-lg); padding: 16px; text-align: center; } /* the dashed edge is the only cue: 3.4:1 on the box (1.4.11) */
 .drop.over { border-color: var(--accent); }
 /* "or drop or paste them here" wraps as one piece instead of leaving "them here" alone on a line; on a narrow
    touch screen (no dragging files, rarely pasting) it is left out */
 .drop span { display: inline-block; }
 @media (pointer: coarse) and (max-width: 640px) { .drop span { display: none; } }
-.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 10px 18px; text-decoration: none; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; font: inherit; }
-.btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+@media (min-width: 768px) { h1 { font-size: 30px; margin-top: 24px; } .drop { padding: 24px; } } /* phones keep the 28 px title and the shorter drop area: Start stays on the first screen */
+/* primary: filled; secondary: raised face with a 3:1 edge (E8 weak signifiers, 1.4.11); hover darkens, press within 120 ms (E11) */
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 8px 24px; text-decoration: none; border-radius: var(--r-md); border: 1px solid var(--control); background: var(--raised); color: var(--fg); cursor: pointer; font: inherit; font-weight: 600; box-shadow: var(--shadow-1); }
+.btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); box-shadow: none; }
+@media (hover: hover) { .btn:hover { border-color: var(--fg); } .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); } }
+.btn:active { transform: translateY(1px); box-shadow: none; }
+/* colours change at once (a fading face under a hovered button failed contrast right after a colour-scheme switch); the press moves in 120 ms */
+@media (prefers-reduced-motion: no-preference) { .btn { transition: box-shadow .12s, transform .12s; } }
+.btn.primary:active { background: var(--accent-active); border-color: var(--accent-active); }
 #run { margin-top: 12px; }
-.btn:disabled, .btn[aria-disabled=true] { opacity: .55; cursor: not-allowed; }
-.hint { margin: 6px 0 0; font-size: 14px; color: var(--muted); }
-.progress { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); }
+.btn.btn:disabled, .btn.btn[aria-disabled=true] { background: var(--soft); border-color: var(--line); color: var(--muted); box-shadow: none; transform: none; cursor: not-allowed; } /* greyed, no opacity */
+.hint { margin: 8px 0 0; font-size: 14px; color: var(--muted); }
+.progress { display: flex; align-items: center; gap: 12px; font-size: 14px; color: var(--muted); }
 .progress[hidden] { display: none; }
-.progress progress { flex: 1; max-width: 320px; height: 10px; accent-color: var(--accent); }
+.progress progress { flex: 1; max-width: 320px; height: 10px; }
 .filelist { list-style: none; padding: 0; margin: 12px 0 0; }
 .filelist li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .filelist .fname { flex: 1; overflow-wrap: anywhere; }
 .filelist .btn.small { min-width: 48px; padding: 6px 12px; font-size: 14px; }
+.btn.small { padding: 10px 18px; font-weight: 400; } /* as before: Split PDF's One file per range sits in the options, whose height --o holds */
 /* file list with pictures (Merge PDF): sizes fixed from the start so rows do not move; a finger drags by the picture only */
 .filelist.thumbs li { display: grid; grid-template-columns: 60px minmax(0, 1fr) auto; grid-template-areas: "t n b"; gap: 4px 10px; padding: 6px 0; user-select: none; -webkit-user-select: none; cursor: grab; }
 .filelist.thumbs .fthumb { grid-area: t; display: flex; align-items: center; justify-content: center; width: 60px; height: 60px; touch-action: none; }
@@ -77,7 +97,7 @@ h1 { font-size: 28px; margin: 16px 0 4px; }
 .options { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 12px; font-size: 14px; }
 .options label { display: inline-flex; align-items: center; gap: 6px; min-height: 48px; }
 .options label[hidden] { display: none; }
-.options select, .options input[type=number], .options input[type=text], .options input[type=datetime-local] { min-height: 48px; padding: 0 8px; font: inherit; }
+.options select, .options input[type=number], .options input[type=text], .options input[type=datetime-local] { min-height: 48px; padding: 0 8px; font: inherit; border: 1px solid var(--control); border-radius: var(--r-sm); background: var(--raised); color: var(--fg); } /* same edge and face as the buttons; size as before (--o) */
 .options label.wide { flex: 1 1 100%; flex-wrap: wrap; max-width: 100%; } .options label.wide select { width: 100%; max-width: min(100%, 26em); } /* Compress PDF: long option names wrap this label, not the page */
 .options input[type=checkbox] { width: 22px; height: 22px; margin: 0; }
 .options input[type=range] { height: 44px; margin: 0; }
@@ -85,67 +105,64 @@ h1 { font-size: 28px; margin: 16px 0 4px; }
 .options input[type=number], .options input[type=text] { width: 7em; }
 .status { min-height: 1.6em; font-size: 14px; white-space: pre-line; overflow-wrap: anywhere; }
 .status.ok { color: var(--ok); } .status.err { color: var(--err); } .status.ok.notes { color: var(--fg); }
-.notes { font-size: 14px; margin: 8px 0; padding-left: 20px; } .tech { font-size: 13px; color: var(--muted); margin: 8px 0; } .tech code { word-break: break-all; }
+.notes { font-size: 14px; margin: 8px 0; padding-left: 24px; } .tech { font-size: 14px; color: var(--muted); margin: 8px 0; } .tech code { word-break: break-all; }
 summary { padding-block: 12px; cursor: pointer; }
 .output .dl-row { padding: 4px 0; } .output .sl-result { margin: 4px 0 8px; overflow-wrap: anywhere; } /* Remove Location: one line per file, long names wrap */
 .output .wav-result, .output .wav-part { margin: 4px 0 8px; overflow-wrap: anywhere; } .options .wav-plan { flex-basis: 100%; margin: 0; padding-left: 1.2em; overflow-wrap: anywhere; } .options .wav-plan:empty { display: none; } .options label.wav-big { flex-wrap: wrap; max-width: 100%; min-width: 0; } .options label.wav-big select { max-width: 100%; min-width: 0; } /* Repair WAV */
 .output .pd-result { margin: 4px 0 8px; overflow-wrap: anywhere; } /* Shift Photo Dates: one line per file */
 .tool .pd-preview { max-width: 100%; margin: 12px 0 0; } .pd-preview th, .pd-preview td { overflow-wrap: anywhere; } .pd-preview td.d { white-space: nowrap; } .tool .pd-note { margin: 6px 0 0; font-size: 14px; } /* its preview table, below the button */
 .output .dl { width: 100%; justify-content: flex-start; text-align: left; overflow-wrap: anywhere; }
-.article { margin-top: 28px; }
+.article { margin-top: 32px; }
 .article a, .lead a, main p a, main li a { overflow-wrap: anywhere; }
-.article h2 { font-size: 21px; margin-top: 28px; }
-.article h3 { font-size: 17px; margin-bottom: 4px; }
-.related { margin-top: 28px; border-top: 1px solid var(--line); }
+.related { margin-top: 32px; border-top: 1px solid var(--line); }
 .cards { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
-.card a { display: block; padding: 14px; border: 1px solid var(--line); border-radius: 10px; text-decoration: none; color: var(--fg); height: 100%; }
+.card a { display: block; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-md); text-decoration: none; color: var(--fg); height: 100%; }
 .card span { display: block; color: var(--muted); font-size: 14px; margin-top: 4px; }
 /* guide list: one column, the card's link on the title and summary, then what the test measured and its raw data */
 .guide-cards { grid-template-columns: 1fr; }
-.guide-cards .card { border: 1px solid var(--line); border-radius: 10px; }
-.guide-cards .card > a { border: 0; padding-bottom: 6px; height: auto; }
-.guide-cards .card p { margin: 0; padding: 0 14px 14px; font-size: 14px; color: var(--muted); }
+.guide-cards .card { border: 1px solid var(--line); border-radius: var(--r-md); }
+.guide-cards .card > a { border: 0; padding-bottom: 8px; height: auto; }
+.guide-cards .card p { margin: 0; padding: 0 16px 16px; font-size: 14px; color: var(--muted); }
 .guide-cards .card p a { display: inline; padding: 0; border: 0; height: auto; color: var(--accent); text-decoration: underline; }
 /* every tool by group, above the footer (not on the home page); outside <main>, unlike the Related tools list */
 .tool-index { max-width: 860px; margin: 32px auto 0; padding: 0 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 24px; }
-.tool-index h2 { grid-column: 1 / -1; margin: 0; padding-top: 16px; border-top: 1px solid var(--line); font-size: 17px; }
-.tool-index h3 { margin: 4px 0 0; font-size: 15px; color: var(--muted); }
+.tool-index h2 { grid-column: 1 / -1; margin: 0; padding-top: 16px; border-top: 1px solid var(--line); }
+.tool-index h3 { margin: 8px 0 0; color: var(--muted); }
 .tool-index ul { margin: 0; padding: 0; list-style: none; }
 .tool-index a { display: flex; align-items: center; min-height: 48px; overflow-wrap: anywhere; }
 .tool-index a[aria-current] { color: var(--fg); font-weight: 700; text-decoration: none; }
 @media print { .tool-index { display: none; } }
-footer { max-width: 860px; margin: 40px auto 24px; padding: 16px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+footer { max-width: 860px; margin: 48px auto 24px; padding: 16px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
 /* footer and breadcrumb links: 44 px tall touch targets (they were 20 px), still on one line where they fit */
 footer > a, .crumbs a { display: inline-flex; align-items: center; min-height: 44px; }
-code { background: var(--soft); padding: 1px 4px; border-radius: 4px; overflow-wrap: anywhere; } /* long names such as com.apple.quicktime.location.ISO6709 wrap on a phone */
+code { background: var(--soft); padding: 1px 4px; border-radius: var(--r-sm); overflow-wrap: anywhere; } /* long names such as com.apple.quicktime.location.ISO6709 wrap on a phone */
 .crumbs { font-size: 14px; margin: 16px 0 0; }
 .vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .picker { position: relative; }
-.picker:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
-.skip { position: absolute; left: 8px; top: -60px; padding: 8px 12px; background: var(--bg); color: var(--accent); border: 2px solid var(--accent); border-radius: 6px; z-index: 10; }
+.picker:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
+.skip { position: absolute; left: 8px; top: -60px; padding: 8px 12px; background: var(--bg); color: var(--accent); border: 2px solid var(--accent); border-radius: var(--r-sm); z-index: 10; }
 .skip:focus { top: 8px; }
 main:focus { outline: none; }
 .status:focus { outline: none; }
-.status:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.status:focus-visible { outline: 3px solid var(--focus); }
 .meta { font-size: 14px; color: var(--muted); }
 /* site map page: one entry per page, name (44 px touch target), its summary, its date */
 .site-map { list-style: none; padding: 0; }
 .site-map li { margin: 0 0 12px; }
 .site-map a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
 .site-map li > span { display: block; }
-.home-guides { margin-top: 28px; }
-.measured { margin-top: 20px; font-size: 14px; color: var(--muted); }
-.measured ul { margin: 6px 0; padding-left: 20px; }
-.measured h2 { font-size: 17px; margin: 0; color: var(--fg); }
+.home-guides { margin-top: 32px; }
+.measured { margin-top: 24px; font-size: 14px; color: var(--muted); }
+.measured ul { margin: 8px 0; padding-left: 24px; }
+.measured h2 { margin: 0; color: var(--fg); }
 .tool .measured { margin: 12px 0 0; }
 .table-wrap { overflow-x: auto; }
 .article table, .pd-preview table { border-collapse: collapse; font-size: 14px; margin: 8px 0 16px; }
 .pd-preview table { margin: 0; } .pd-preview th, .pd-preview td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; } .pd-preview thead th { background: var(--soft); } .pd-preview caption { caption-side: top; text-align: left; font-weight: 600; padding: 0 0 6px; } .pd-preview td.n { text-align: right; }
-.article th, .article td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+.article th, .article td { border: 1px solid var(--line); padding: 8px 12px; text-align: left; vertical-align: top; }
 .article thead th { background: var(--soft); }
-.article caption { caption-side: top; text-align: left; font-weight: 600; padding: 0 0 6px; }
+.article caption { caption-side: top; text-align: left; font-weight: 600; padding: 0 0 8px; }
 .article td.n, .article th.n { text-align: right; font-variant-numeric: tabular-nums; }
-.table-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .options .hint { flex-basis: 100%; margin: 0; }
 /* Watermark PDF: the text field takes a whole row (min-width 0 lets it shrink on a 320 px phone); a hint that names
    characters the tool cannot write is shown in the error colour */
@@ -244,8 +261,7 @@ html:has(.organizer:not([hidden])) .run-bar { border-top-color: var(--line); }
 .pages > li.dragging { opacity: .45; }
 .pages > li.drop-before { box-shadow: -4px 0 0 0 var(--accent); }
 .pages > li.drop-after { box-shadow: 4px 0 0 0 var(--accent); }
-.pg-thumb { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; min-height: 44px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; cursor: grab; }
-.pg-thumb:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.pg-thumb { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; min-height: 44px; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); color: var(--fg); font: inherit; cursor: grab; }
 .pg-box { display: flex; align-items: center; justify-content: center; width: 112px; height: 112px; max-width: 100%; overflow: hidden; }
 .pg-box:not(.drawn)::before { content: ''; width: 60%; height: 80%; border: 1px dashed var(--line); border-radius: 2px; }
 .pg-box canvas { display: block; max-width: 112px; max-height: 112px; box-shadow: 0 0 0 1px var(--line); transition: transform .15s; }
@@ -255,7 +271,7 @@ html:has(.organizer:not([hidden])) .run-bar { border-top-color: var(--line); }
 .pg-acts .btn.small { min-width: 44px; min-height: 44px; padding: 0 8px; font-size: 18px; line-height: 1; }
 .pages > li.removed .pg-box { opacity: .3; }
 .pages > li.removed .pg-num, .pages > li.removed .pg-state { color: var(--err); }
-@media (prefers-reduced-motion: reduce) { .pg-box canvas { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pg-box canvas { transition: none; } .btn:active { transform: none; } }
 /* Crop & Rotate Image: turn buttons, the preview with the selection over it, number fields */
 .crop { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .crop[hidden] { display: none; }
@@ -264,7 +280,7 @@ html:has(.organizer:not([hidden])) .run-bar { border-top-color: var(--line); }
 .crop-stage { position: relative; overflow: hidden; align-self: flex-start; max-width: 100%; touch-action: none; user-select: none; -webkit-user-select: none; line-height: 0; }
 .crop-canvas { display: block; max-width: 100%; max-height: 50vh; width: auto; height: auto; background: var(--soft); }
 .crop-box { position: absolute; box-sizing: border-box; border: 2px solid #fff; outline: 2px solid #000; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .45); cursor: move; }
-.crop-box:focus-visible { outline: 3px solid var(--accent); }
+.crop-box:focus-visible { outline: 3px solid var(--focus); outline-offset: 0; }
 .crop-box.whole { cursor: crosshair; } /* the whole picture is selected: a drag draws a new selection */
 .crop-snap { position: absolute; box-sizing: border-box; border: 2px dashed #ffd400; pointer-events: none; }
 .crop-snap[hidden] { display: none; }
