@@ -276,6 +276,15 @@ function siteNav(lang, slug) {
   const inGuides = slug === 'guides' || String(slug).startsWith('guides/');
   return `${groups}<a class="nav-guides${inGuides ? ' here' : ''}" href="/${lang}/guides/"${slug === 'guides' ? ' aria-current="page"' : inGuides ? ' aria-current="true"' : ''}>${esc(t.guides)}</a>`;
 }
+// Every tool by group, above the footer of every page but the home page (whose cards are the same list), so a visitor
+// who arrived on one page from search sees the other groups' tools without opening the header menu (research
+// 2026-11-30, improve/2026-11-30-nav-desktop-research.md §7). Same groups and order as siteNav, plain links, no script.
+// Its landmark name (t.toolIndex) differs from the header menu's (t.allTools): two navigation landmarks, two names.
+function toolIndex(lang, slug) {
+  const t = UI[lang];
+  const groups = NAV_GROUPS.map((g) => `<section><h3>${esc(t.navGroups[g])}</h3><ul>${TOOLS.filter((x) => x.group === g).map((x) => `<li><a href="/${lang}/${x.id}/"${x.id === slug ? ' aria-current="page"' : ''}>${esc(x.name[lang])}</a></li>`).join('')}</ul></section>`).join('');
+  return `<nav class="tool-index" aria-labelledby="tool-index-h"><h2 id="tool-index-h">${esc(t.toolIndex)}</h2>${groups}</nav>`;
+}
 
 // AD_FREE: pages that never carry the ad script, even in ad mode: the site map is a list of links for finding pages,
 // and an ad there would sit among them (review 2026-11-28). Such a page keeps its CSP in ad mode.
@@ -338,7 +347,7 @@ ${adHead}${verifyHead}
 <a class="skip" href="#main">${esc(t.skip)}</a>
 <header class="top"><a class="brand" href="${homePath(lang)}"${cur('')}>${esc(SITE_NAME)}</a><nav class="tools-nav" aria-label="${esc(t.allTools)}">${nav}</nav>${langLinks}</header>
 <main id="main" tabindex="-1">${body}</main>
-<footer><a href="/${lang}/about/"${cur('about')}>${t.about}</a> · <a href="/${lang}/privacy/"${cur('privacy')}>${t.privacyPolicy}</a> · <a href="/${lang}/contact/"${cur('contact')}>${t.contact}</a> · <a href="/${lang}/terms/"${cur('terms')}>${t.terms}</a>${t.howWeMeasure ? ` · <a href="/${lang}/how-we-measure/"${cur('how-we-measure')}>${t.howWeMeasure}</a>` : ''} · <a href="/${lang}/sitemap/"${cur('sitemap')}>${t.siteMap}</a> · <a href="${SOURCE_URL}">${t.sourceCode}</a><p>${esc(t.tagline)}</p></footer>
+${slug === '' && !noindex ? '' : toolIndex(lang, noindex ? null : slug) + '\n'}<footer><a href="/${lang}/about/"${cur('about')}>${t.about}</a> · <a href="/${lang}/privacy/"${cur('privacy')}>${t.privacyPolicy}</a> · <a href="/${lang}/contact/"${cur('contact')}>${t.contact}</a> · <a href="/${lang}/terms/"${cur('terms')}>${t.terms}</a>${t.howWeMeasure ? ` · <a href="/${lang}/how-we-measure/"${cur('how-we-measure')}>${t.howWeMeasure}</a>` : ''} · <a href="/${lang}/sitemap/"${cur('sitemap')}>${t.siteMap}</a> · <a href="${SOURCE_URL}">${t.sourceCode}</a><p>${esc(t.tagline)}</p></footer>
 <script type="module" src="${hashedUrl('/assets/nav.js')}"></script>${script ? `\n<script type="module" src="${hashedUrl(script)}"></script>` : ''}
 </body>
 </html>

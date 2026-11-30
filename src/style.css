@@ -87,6 +87,14 @@ summary { padding-block: 12px; cursor: pointer; }
 .guide-cards .card > a { border: 0; padding-bottom: 6px; height: auto; }
 .guide-cards .card p { margin: 0; padding: 0 14px 14px; font-size: 14px; color: var(--muted); }
 .guide-cards .card p a { display: inline; padding: 0; border: 0; height: auto; color: var(--accent); text-decoration: underline; }
+/* every tool by group, above the footer (not on the home page); outside <main>, unlike the Related tools list */
+.tool-index { max-width: 860px; margin: 32px auto 0; padding: 0 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 24px; }
+.tool-index h2 { grid-column: 1 / -1; margin: 0; padding-top: 16px; border-top: 1px solid var(--line); font-size: 17px; }
+.tool-index h3 { margin: 4px 0 0; font-size: 15px; color: var(--muted); }
+.tool-index ul { margin: 0; padding: 0; list-style: none; }
+.tool-index a { display: flex; align-items: center; min-height: 48px; overflow-wrap: anywhere; }
+.tool-index a[aria-current] { color: var(--fg); font-weight: 700; text-decoration: none; }
+@media print { .tool-index { display: none; } }
 footer { max-width: 860px; margin: 40px auto 24px; padding: 16px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
 /* footer and breadcrumb links: 44 px tall touch targets (they were 20 px), still on one line where they fit */
 footer > a, .crumbs a { display: inline-flex; align-items: center; min-height: 44px; }

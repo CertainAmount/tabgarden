@@ -1430,8 +1430,29 @@ PDFDocument.prototype.copyPages = function (...a) {
       const html = (u) => fetch(base + u).then((r) => r.text());
       const locs = [...(await html('/sitemap.xml')).matchAll(/<loc>https?:\/\/[^/]+(\/[^<]*)<\/loc>/g)].map((m) => m[1]);
       assert.ok(locs.length >= TOOL_IDS.length + 5, 'sitemap pages: ' + locs.length);
+      // tool list above the footer (2026-11-30): every page but the home page has one, outside <main> and before
+      // <footer>, with each tool linked exactly once, in TOOL_IDS (header) order, grouped like the header; on a tool
+      // page its own link there carries aria-current="page" too (checked here, then left out of the one-per-page count)
+      const indexRe = /<nav class="tool-index" aria-labelledby="tool-index-h"><h2 id="tool-index-h">([^<]+)<\/h2>((?:(?!<\/nav>)[\s\S])*)<\/nav>/;
+      const headerGroups = (h) => [...h.match(/<nav class="tools-nav"[\s\S]*?<\/nav>/)[0].matchAll(/<summary>([^<]+)<\/summary><ul>((?:(?!<\/ul>).)*)<\/ul>/g)].map((m) => [m[1], [...m[2].matchAll(/href="([^"]+)"/g)].map((x) => x[1])]);
+      let indexed = 0;
+      for (const u of [...locs, '/404.html']) {
+        const h = await html(u), m = h.match(indexRe);
+        if (u === '/') { assert.equal(m, null, 'home: no tool list above the footer'); continue; }
+        assert.ok(m, u + ': tool list above the footer');
+        assert.ok(h.indexOf('</main>') < h.indexOf(m[0]) && h.indexOf(m[0]) < h.indexOf('<footer>') && /<\/main>\s*$/.test(h.slice(0, h.indexOf(m[0]))) && /^\s*<footer>/.test(h.slice(h.indexOf(m[0]) + m[0].length)), u + ': tool list right after </main> and before <footer>');
+        const hrefs = [...m[2].matchAll(/<a href="([^"]+)"/g)].map((x) => x[1]);
+        assert.deepEqual(hrefs, TOOL_IDS.map((id) => `/en/${id}/`), u + `: tool list links = the ${TOOL_IDS.length} tools once each, in order`);
+        const groups = [...m[2].matchAll(/<section><h3>([^<]+)<\/h3><ul>((?:(?!<\/ul>).)*)<\/ul><\/section>/g)].map((g) => [g[1], [...g[2].matchAll(/href="([^"]+)"/g)].map((x) => x[1])]);
+        assert.deepEqual(groups, headerGroups(h), u + ': tool list groups = header menu groups');
+        const own = [...m[2].matchAll(/<a href="([^"]+)" aria-current="page">/g)].map((x) => x[1]);
+        assert.deepEqual(own, TOOL_IDS.some((id) => u === `/en/${id}/`) ? [u] : [], u + ': aria-current in the tool list only on its own link');
+        const names = [...h.matchAll(/<nav [^>]*aria-label(?:ledby)?="([^"]+)"/g)].map((x) => x[1] === 'tool-index-h' ? m[1] : x[1]);
+        assert.equal(new Set(names).size, names.length, u + ': navigation landmark names unique ' + JSON.stringify(names));
+        indexed++;
+      }
       for (const u of locs) {
-        const h = await html(u), cur = [...h.matchAll(/<a [^>]*aria-current="(page|true)"[^>]*>/g)];
+        const h0 = await html(u), h = h0.replace(indexRe, ''), cur = [...h.matchAll(/<a [^>]*aria-current="(page|true)"[^>]*>/g)];
         assert.equal(cur.length, 1, `${u}: aria-current ${cur.length}`);
         const href = (cur[0][0].match(/href="([^"]+)"/) || [])[1];
         if (u.startsWith('/en/guides/') && u !== '/en/guides/') assert.deepEqual([href, cur[0][1]], ['/en/guides/', 'true'], u + ': guide marks Guides');
@@ -1488,6 +1509,15 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal(await pg.$eval('.tools-nav details[open] ul', (u) => getComputedStyle(u).borderTopColor), 'rgb(91, 103, 130)', 'dark panel edge');
         await pg.emulateMedia({ media: 'print' });
         assert.equal(await pg.$eval('.tools-nav', (n) => n.getBoundingClientRect().height), 0, 'print: header menu hidden');
+        assert.equal(await pg.$eval('.tool-index', (n) => n.getBoundingClientRect().height), 0, 'print: tool list hidden');
+        await pg.emulateMedia({ media: 'screen' });
+        assert.equal(await pg.$eval('.tool-index', (n) => new Set([...n.querySelectorAll('section')].map((s) => Math.round(s.getBoundingClientRect().top))).size), 1, '768 px: tool list groups side by side');
+        await ctx.close(); }
+      { const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }); const pg = await ctx.newPage();
+        await pg.goto(`${base}/en/merge-pdf/`, { waitUntil: 'load' });
+        const m = await pg.$eval('.tool-index', (n) => ({ low: [...n.querySelectorAll('a')].filter((a) => a.getBoundingClientRect().height < 48).length,
+          lefts: new Set([...n.querySelectorAll('section')].map((s) => Math.round(s.getBoundingClientRect().left))).size, hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth }));
+        assert.deepEqual(m, { low: 0, lefts: 1, hscroll: 0 }, '360 px: tool list in one column, links >= 48 px, no sideways scroll');
         await ctx.close(); }
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } }); const pg = await ctx.newPage();
       await pg.goto(`${base}/en/crop-image/`, { waitUntil: 'load' });
@@ -1504,6 +1534,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.deepEqual(await openList(), [false, false], 'a click elsewhere closes the open group');
       assert.ok(await pg.$eval('.tools-nav details.here > summary', (e) => e.textContent === 'Image tools' && getComputedStyle(e).borderBottomColor !== 'rgba(0, 0, 0, 0)'), 'the current group button is underlined');
       await ctx.close();
+      results.push(`tool list above the footer: ${indexed} pages (all but home, 404 included) with the ${TOOL_IDS.length} tools once each in header order and groups, own link aria-current, unique navigation landmark names; one column and links >= 48 px at 360, groups side by side at 768, hidden in print`);
       results.push(`header menu: ${locs.length} sitemap pages with one aria-current each; at 360 px all ${TOOL_IDS.length} tool links + Guides on screen after one tap, with and without JavaScript, header <= 105 px; Enter/Tab/Esc, Tab out and click outside close the group; 320 px with WCAG 1.4.12 spacing no sideways scroll; JavaScript off: focus in the page hides the panel; print hides the menu; dark panel edge 3.2:1`);
     }
     // a note and the automatic save in the same status line

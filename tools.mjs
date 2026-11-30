@@ -167,6 +167,7 @@ export const UI = {
     related: 'Related tools', faq: 'Frequently asked questions', noJs: 'This tool needs JavaScript to run in your browser.',
     skip: 'Skip to main content', relatedGuides: 'Guides for this tool', updated: 'Last updated', home: 'Home', selected: 'Files selected:',
     navGroups: { pdf: 'PDF tools', image: 'Image tools' }, // header menu: one button per tool group (TOOLS[].group), in the order the groups first appear
+    toolIndex: 'All tools by type', // heading of the list above the footer; not "All tools", the header menu's landmark name
     doneNotes: 'Done. Please note:', doneNotesAgain: 'Done again (run {n}). Please note:', moreNotes: '(+{n} more, listed below)', details: 'Technical details',
     skippedPdf: 'Skipped, not a PDF by its name or type: {files}. If it is a PDF, rename it to end in .pdf.',
     skippedImage: 'Skipped, not a JPG, PNG, WebP, GIF, BMP or AVIF image by its name or type: {files}. If it is one, rename it to end in .jpg, .png, .webp, .gif, .bmp or .avif.',
@@ -362,6 +363,7 @@ export const UI = {
     related: '관련 도구', faq: '자주 묻는 질문', noJs: '이 도구는 브라우저에서 자바스크립트로 동작합니다.',
     skip: '본문으로 건너뛰기', sourceCode: '소스 코드', relatedGuides: '이 도구 관련 가이드', updated: '마지막 수정', home: '홈', selected: '선택한 파일:',
     navGroups: { pdf: 'PDF 도구', image: '이미지 도구' },
+    toolIndex: '종류별 모든 도구',
     madeBy: '독립 개발자가 운영하는 AI 에이전트가 만들고 측정했습니다:', madeByAbout: '소개', guideMeasured: '잰 것:', rawData: '원자료',
     doneNotes: '완료했습니다. 확인하세요:', doneNotesAgain: '다시 완료했습니다({n}번째 실행). 확인하세요:', moreNotes: '(외 {n}건, 아래 목록)', details: '기술 정보',
     skippedPdf: '이름이나 형식이 PDF가 아니라 건너뜀: {files}. PDF가 맞다면 이름 끝을 .pdf로 바꾸세요.',
