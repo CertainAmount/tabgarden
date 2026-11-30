@@ -175,6 +175,9 @@ function place() {
   const p = plan(); snap.hidden = !(p && !p.error && rect && (p.x !== v.x || p.y !== v.y || p.w !== v.w || p.h !== v.h));
   if (!snap.hidden) put(snap, p);
 }
+// With Same as the picture the reduced ratio can be two large numbers (1601:1199), so the line names the shape instead
+const nearText = () => (ratio.value === 'orig' ? T.cropShapeNear : T.cropRatioNear);
+const offText = () => (ratio.value === 'orig' ? T.cropShapeOff : T.cropRatioOff);
 // The sentence under the preview: what is selected and what the saved file will hold, in numbers
 function describe() {
   const [W, H] = dims(); const v = rect || { x: 0, y: 0, w: W, h: H }; const p = plan(); const parts = [];
@@ -187,11 +190,11 @@ function describe() {
     if (parts.length === 1) parts.push(fmt(T.cropExact, { w: p.w, h: p.h })); // no sentence above gave the saved size
     if ([...p.hidden, ...p.hiddenColour].some(Boolean)) parts.push(fmt(p.hiddenColour[0] > p.hidden[0] || p.hiddenColour[1] > p.hidden[1] ? T.cropHiddenColour : T.cropHidden, { r: p.hidden[0], b: p.hidden[1], cr: p.hiddenColour[0], cb: p.hiddenColour[1] }));
     const pr = ratioPair();
-    if (pr && p.w * pr[1] !== p.h * pr[0]) parts.push(fmt(rounded ? T.cropRatioNear : T.cropRatioOff, { ratio: pr.join(':'), w: p.w, h: p.h }));
+    if (pr && p.w * pr[1] !== p.h * pr[0]) parts.push(fmt(rounded ? nearText() : offText(), { ratio: pr.join(':'), w: p.w, h: p.h }));
   } else {
     parts.push(fmt(T.cropExact, { w: v.w, h: v.h }));
     // PNG and WebP: the other side is rounded to whole pixels (16:9 at 1188 px wide is 1188 x 668), so say so
-    const pr = ratioPair(); if (pr && v.w * pr[1] !== v.h * pr[0]) parts.push(fmt(T.cropRatioNear, { ratio: pr.join(':'), w: v.w, h: v.h }));
+    const pr = ratioPair(); if (pr && v.w * pr[1] !== v.h * pr[0]) parts.push(fmt(nearText(), { ratio: pr.join(':'), w: v.w, h: v.h }));
   }
   info.textContent = parts.join(' ');
 }

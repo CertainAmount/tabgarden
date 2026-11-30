@@ -415,22 +415,25 @@ export function makeCanvas(w, h, ctxOptions) {
   return [c, ctx];
 }
 export function freeCanvas(c) { if (c) { c.width = 0; c.height = 0; } }
+// Lets go of a decoded picture when a tool is done with it, so its pixels (200 MB for a 50 MP photo) do not wait
+// for the page's own clean-up of the element.
+export function freeImage(img) { if (img) { img.onload = img.onerror = null; img.removeAttribute('src'); } }
 
 // Resize Image's way of scaling a picture to tw x th, shared with Compress Image (target size): large reductions
 // are done in halving steps, because a single big downscale in some browsers skips detail instead of averaging it
 // (measured, research/resize-images-without-losing-quality). white: fill the final canvas white first (JPG has no
-// transparency). Returns the final canvas; the caller frees it.
-export function resizeCanvas(img, tw, th, white) {
+// transparency). ctxOptions go to getContext for every canvas made here. Returns the final canvas; the caller frees it.
+export function resizeCanvas(img, tw, th, white, ctxOptions) {
   let src = img, sw = img.naturalWidth || img.width, sh = img.naturalHeight || img.height;
   while (sw / 2 >= tw && sh / 2 >= th) {
-    const [step, sctx] = makeCanvas(Math.max(tw, Math.round(sw / 2)), Math.max(th, Math.round(sh / 2)));
+    const [step, sctx] = makeCanvas(Math.max(tw, Math.round(sw / 2)), Math.max(th, Math.round(sh / 2)), ctxOptions);
     sctx.imageSmoothingQuality = 'high';
     sctx.drawImage(src, 0, 0, step.width, step.height);
     if (src !== img) freeCanvas(src);
     src = step; sw = step.width; sh = step.height;
   }
   try {
-    const [c, ctx] = makeCanvas(tw, th);
+    const [c, ctx] = makeCanvas(tw, th, ctxOptions);
     ctx.imageSmoothingQuality = 'high';
     if (white) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, tw, th); }
     ctx.drawImage(src, 0, 0, tw, th);

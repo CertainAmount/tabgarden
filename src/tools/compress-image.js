@@ -1,4 +1,5 @@
-import { T, el, fmt, importAgain, filePicker, run, addDownload, zipAndDownload, preloadZip, baseName, loadImage, canvasToBlob, humanSize, makeCanvas, freeCanvas, resizeCanvas, isCutOff, isAnimated, withFile, progress, mimeOf, FORMAT_LABEL, UserError } from '../common.js';
+import { ssim } from '../ssim.js';
+import { T, el, fmt, importAgain, filePicker, run, addDownload, zipAndDownload, preloadZip, baseName, loadImage, canvasToBlob, humanSize, makeCanvas, freeCanvas, freeImage, resizeCanvas, isCutOff, isAnimated, withFile, progress, mimeOf, FORMAT_LABEL, UserError } from '../common.js';
 preloadZip(); // the ZIP writer, fetched when idle after load and used only for "Download all"
 
 const opts = document.getElementById('options');
@@ -39,13 +40,26 @@ const EXT = { 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/png': 'png', 'im
 // with Resize Image's function (src/common.js resizeCanvas) at quality RESIZE_Q, searched by width; if the smallest
 // width (long side MIN_SIDE px) still does not fit, lower quality there down to Q_MIN. If that does not fit
 // either, the smallest file is given back and the tool says how big it is.
+// With fewer pixels, how close a result looks to the original is measured (SSIM of the two in gray at LOOK_W px
+// wide, src/ssim.js). Below GOOD, wider versions at lower quality (down to Q_MIN) that also fit are tried, WIDER
+// times wider each step, and the one that looks closest is kept (a step must gain BETTER to count). This matters
+// for pictures with fine detail such as text, where (on our development pictures) a narrow picture lost more than a
+// lower quality did.
+// When the kept result still looks far from the original (below LOSS_NOTE), the tool says so.
 // Each search guesses from the sizes seen so far (file size grows roughly with the pixel area and steeply with
 // quality), keeps the best fit and stops once a result is within CLOSE of the target. The number of encodings
 // and the time per image are capped: the full-size and width searches (with the quality raise after a width step)
 // stop at MAX_ENCODES encodings or after TIME_BUDGET ms, whichever comes first; then at most 8 width steps down;
 // then the smallest width, 1 encoding at Q_MIN plus at most 8 for the quality there. So at most 28 + 8 + 9 = 45
 // encodings per image (plus the PNG→JPG retry in toTarget when a browser cannot write WebP), and a run always ends.
+// The wider tries add at most WIDER_STEPS x 9 encodings and stop starting new widths after LOOK_BUDGET ms.
+// Pixels are drawn on canvases that are read back (willReadFrequently): the browser keeps them in main memory and
+// not also on the graphics side. On a 50 MP photo with a 200 KB target (Chromium 128, macOS, 2026-11-30) the
+// browser's memory peaked at 1.53-1.65 GB before and 0.95-1.01 GB with this. Without a target the canvas stays as
+// it was, so those results keep the same bytes.
 const Q_MIN = 30, Q_FULL_MIN = 70, RESIZE_Q = 75, MIN_SIDE = 320, CLOSE = 0.97, AIM = 0.985, MAX_ENCODES = 28, TIME_BUDGET = 6000;
+const LOOK_W = 1280, GOOD = 0.97, BETTER = 0.005, LOSS_NOTE = 0.85, WIDER = 1.2, WIDER_STEPS = 5, LOOK_BUDGET = 4000;
+const READ = { willReadFrequently: true };
 class NoEncoder extends Error {}
 
 // Largest integer x in [a, b] whose encoding is at most limit bytes, assuming size grows with x.
@@ -71,12 +85,16 @@ async function largestFitting({ a, b, limit, measure, known = [], model, stop })
   return lo;
 }
 
-// Returns { blob, q, w, h } with blob.size <= limit when that was reached, otherwise the smallest file tried.
+// Returns { blob, q, w, h } with blob.size <= limit when that was reached, otherwise the smallest file tried;
+// when fewer pixels or a quality under 70 were needed, also look: how close it looks to the original (see above).
 async function fitTarget(img, type, limit) {
   const W = img.naturalWidth, H = img.naturalHeight, white = type === 'image/jpeg';
   // Chromium writes WebP at quality 1.0 in its other (VP8L) mode, where the size no longer follows the quality
   // (Chromium 129, 2026-11-28: a test canvas gave 56 KB at 0.99 and 8 KB at 1.0), so the search stops at 99
   const qMax = type === 'image/webp' ? 99 : 100;
+  // the comparison size: LOOK_W wide (or the picture's own width when smaller), height by the picture's shape
+  const cw = Math.min(LOOK_W, W), ch = Math.max(1, Math.round(H * cw / W));
+  let ref = null, res;
   const t0 = performance.now(); let encodes = 0;
   const stop = () => encodes >= MAX_ENCODES || performance.now() - t0 > TIME_BUDGET;
   const enc = async (c, q) => {
@@ -86,7 +104,7 @@ async function fitTarget(img, type, limit) {
     return b;
   };
   // 1. full size, quality from 70 up
-  const [full, fctx] = makeCanvas(W, H);
+  const [full, fctx] = makeCanvas(W, H, READ);
   let first;
   try {
     if (white) { fctx.fillStyle = '#fff'; fctx.fillRect(0, 0, W, H); }
@@ -100,7 +118,7 @@ async function fitTarget(img, type, limit) {
   // 2. fewer pixels (same aspect ratio and rounding as Resize Image's width field)
   const hOf = (w) => Math.max(1, Math.round(H * w / W));
   const wMin = Math.min(W, Math.max(1, Math.ceil(W >= H ? MIN_SIDE : MIN_SIDE * W / H)));
-  const atWidth = async (w, q) => { const c = resizeCanvas(img, w, hOf(w), white); try { return await enc(c, q); } finally { freeCanvas(c); } };
+  const atWidth = async (w, q) => { const c = resizeCanvas(img, w, hOf(w), white, READ); try { return await enc(c, q); } finally { freeCanvas(c); } };
   let at = null; // width found at RESIZE_Q
   const seen = new Map();
   if (wMin < W) {
@@ -110,13 +128,12 @@ async function fitTarget(img, type, limit) {
     if (at) {
       // a width step can leave room: raise the quality at that width
       if (at.blob.size < limit * 0.9 && !stop()) {
-        const c = resizeCanvas(img, at.x, hOf(at.x), white);
-        try {
-          const r = await largestFitting({ a: RESIZE_Q, b: qMax, limit, measure: (x) => enc(c, x), known: [{ x: RESIZE_Q, blob: at.blob }], stop });
-          return { blob: r.blob, q: r.x, w: at.x, h: hOf(at.x) };
-        } finally { freeCanvas(c); }
+        const c = resizeCanvas(img, at.x, hOf(at.x), white, READ);
+        let r;
+        try { r = await largestFitting({ a: RESIZE_Q, b: qMax, limit, measure: (x) => enc(c, x), known: [{ x: RESIZE_Q, blob: at.blob }], stop }); } finally { freeCanvas(c); }
+        return wider({ blob: r.blob, q: r.x, w: at.x, h: hOf(at.x) });
       }
-      return { blob: at.blob, q: RESIZE_Q, w: at.x, h: hOf(at.x) };
+      return wider({ blob: at.blob, q: RESIZE_Q, w: at.x, h: hOf(at.x) });
     }
     // the budget ran out before any width fitted (a slow device): step down by 30 % at a time instead of
     // jumping to the smallest width (each step is smaller and so faster than the one before)
@@ -124,12 +141,12 @@ async function fitTarget(img, type, limit) {
     for (let n = 0; n < 8 && w > wMin + 1; n++) {
       w = Math.max(wMin, Math.floor(w * 0.7));
       const b = seen.get(w) || await atWidth(w, RESIZE_Q);
-      if (b.size <= limit) return { blob: b, q: RESIZE_Q, w, h: hOf(w) };
+      if (b.size <= limit) return looked({ blob: b, q: RESIZE_Q, w, h: hOf(w) });
       seen.set(w, b);
     }
   }
   // 3. smallest width, lower quality (the budget no longer applies: these encodings are small)
-  const c = wMin < W ? resizeCanvas(img, wMin, hOf(wMin), white) : (() => { const [k, x] = makeCanvas(W, H); if (white) { x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); } x.drawImage(img, 0, 0); return k; })();
+  const c = wMin < W ? resizeCanvas(img, wMin, hOf(wMin), white, READ) : (() => { const [k, x] = makeCanvas(W, H, READ); if (white) { x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); } x.drawImage(img, 0, 0); return k; })();
   try {
     const low = { x: Q_MIN, blob: await enc(c, Q_MIN) };
     if (low.blob.size > limit) return { blob: low.blob, q: Q_MIN, w: c.width, h: c.height };
@@ -137,8 +154,56 @@ async function fitTarget(img, type, limit) {
     const known = [low]; if (wMin < W && seen.has(wMin)) known.push({ x: RESIZE_Q, blob: seen.get(wMin) });
     let n = 0;
     const r = await largestFitting({ a: Q_MIN, b: qTop - 1, limit, measure: (x) => enc(c, x), known, stop: () => ++n > 8 });
-    return { blob: r.blob, q: r.x, w: c.width, h: c.height };
+    res = { blob: r.blob, q: r.x, w: c.width, h: c.height };
   } finally { freeCanvas(c); }
+  return looked(res);
+
+  // how close a result looks to the original (1 = the same); the original's gray copy is made once, when first needed
+  async function look(blob) {
+    if (cw <= 10 || ch <= 10) return 1; // too small to compare (src/ssim.js needs more than 10 px each way)
+    if (!ref) { const c = resizeCanvas(img, cw, ch, white, READ); try { ref = gray(c); } finally { freeCanvas(c); } }
+    const bm = await createImageBitmap(blob);
+    let c;
+    try { c = resizeCanvas(bm, cw, ch, white, READ); } finally { bm.close(); }
+    try { return ssim(ref, gray(c), cw, ch); } finally { freeCanvas(c); }
+  }
+  async function looked(r) { return { ...r, look: await look(r.blob) }; }
+  // the same number of bytes spent on more pixels at a lower quality, kept when it looks closer to the original
+  async function wider(r) {
+    let best = await looked(r);
+    const t1 = performance.now();
+    // the highest quality that fits at width w, or null when even Q_MIN does not
+    const atBest = async (w) => {
+      const c = resizeCanvas(img, w, hOf(w), white, READ);
+      try {
+        const low = { x: Q_MIN, blob: await enc(c, Q_MIN) };
+        if (low.blob.size > limit) return null;
+        let n = 0;
+        return await largestFitting({ a: Q_MIN, b: qMax, limit, measure: (x) => enc(c, x), known: [low], stop: () => ++n > 8 });
+      } finally { freeCanvas(c); }
+    };
+    const consider = async (w, fit) => { const s = await look(fit.blob); if (s > best.look + BETTER) best = { blob: fit.blob, q: fit.x, w, h: hOf(w), look: s }; return s; };
+    let last = r.w, prev = best.look;
+    for (let k = 0; k < WIDER_STEPS && best.look < GOOD && last < W && performance.now() - t1 < LOOK_BUDGET; k++) {
+      const w = Math.min(W, Math.round(last * WIDER)), fit = await atBest(w);
+      if (!fit) { // even the lowest quality does not fit at this width, so no wider one will; one try halfway back
+        const m = Math.round((last + w) / 2), f2 = m > last && m < w ? await atBest(m) : null;
+        if (f2) await consider(m, f2);
+        break;
+      }
+      const s = await consider(w, fit);
+      if (s < prev) break; // past the best width
+      last = w; prev = s;
+    }
+    return best;
+  }
+}
+
+// The gray (ITU-R 601 luma) values of a canvas, for src/ssim.js
+function gray(c) {
+  const d = c.getContext('2d', READ).getImageData(0, 0, c.width, c.height).data, g = new Float32Array(c.width * c.height);
+  for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = 0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2];
+  return g;
 }
 
 // The chosen files by name for a sentence: up to three names in full (with extension, as listed under the
@@ -174,27 +239,33 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       if (await isAnimated(f)) note(fmt(T.warnAnimated, { file: f.name }));
       const src = mimeOf(f);
       const img = await loadImage(f);
-      // The canvas encoder has no quality setting for PNG; "Auto" turns PNG, GIF, BMP and AVIF into WebP and keeps JPG/WebP
-      let type = fmtSel.value === 'same' ? (src === 'image/jpeg' || src === 'image/webp' ? src : 'image/webp') : fmtSel.value;
-      if (limit) { await toTarget(f, img, src, type, limit, target, note, out); return; }
-      const [c, ctx] = makeCanvas(img.naturalWidth, img.naturalHeight);
-      if (type === 'image/jpeg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); }
-      ctx.drawImage(img, 0, 0);
-      let blob = await canvasToBlob(c, type, Number(q.value) / 100);
-      freeCanvas(c);
-      type = blob.type || type; // some browsers cannot encode WebP and return PNG instead
-      if (blob.size >= f.size) { // never return a bigger file, and say so: the format stays the original one
-        const as = FORMAT_LABEL[type] || type, from = FORMAT_LABEL[src] || src;
-        note(fmt(as === from ? T.warnKeptOriginal : T.warnKeptFormat, { file: f.name, to: as, from }));
-        blob = f; type = src;
-      }
-      const name = `${baseName(f.name)}-small.${EXT[type] || 'img'}`;
-      out.push({ name, blob });
-      addDownload(blob, name, `${T.before} ${humanSize(f.size)} → ${T.after}`);
+      try { await compressOne(f, img, src, limit, target, note, out); } finally { freeImage(img); }
     }, T.hintCanvasImage);
   }
   if (out.length > 1) await zipAndDownload(out, 'compressed-images.zip', note);
 }));
+
+async function compressOne(f, img, src, limit, target, note, out) {
+  // The canvas encoder has no quality setting for PNG; "Auto" turns PNG, GIF, BMP and AVIF into WebP and keeps JPG/WebP
+  let type = fmtSel.value === 'same' ? (src === 'image/jpeg' || src === 'image/webp' ? src : 'image/webp') : fmtSel.value;
+  if (limit) return toTarget(f, img, src, type, limit, target, note, out);
+  const [c, ctx] = makeCanvas(img.naturalWidth, img.naturalHeight);
+  let blob;
+  try {
+    if (type === 'image/jpeg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); }
+    ctx.drawImage(img, 0, 0);
+    blob = await canvasToBlob(c, type, Number(q.value) / 100);
+  } finally { freeCanvas(c); }
+  type = blob.type || type; // some browsers cannot encode WebP and return PNG instead
+  if (blob.size >= f.size) { // never return a bigger file, and say so: the format stays the original one
+    const as = FORMAT_LABEL[type] || type, from = FORMAT_LABEL[src] || src;
+    note(fmt(as === from ? T.warnKeptOriginal : T.warnKeptFormat, { file: f.name, to: as, from }));
+    blob = f; type = src;
+  }
+  const name = `${baseName(f.name)}-small.${EXT[type] || 'img'}`;
+  out.push({ name, blob });
+  addDownload(blob, name, `${T.before} ${humanSize(f.size)} → ${T.after}`);
+}
 
 async function toTarget(f, img, src, type, limit, target, note, out) {
   const save = (blob, t, label) => { const name = `${baseName(f.name)}-small.${EXT[t] || 'img'}`; out.push({ name, blob }); addDownload(blob, name, label); };
@@ -217,6 +288,7 @@ async function toTarget(f, img, src, type, limit, target, note, out) {
     save(f, src, `${T.before} ${humanSize(f.size)} → ${T.after}`);
     return;
   }
+  if (r.blob.size <= limit && r.look < LOSS_NOTE) note(fmt(T.targetLossy, { file: f.name, target, q: r.q, w: r.w, h: r.h }));
   if (r.blob.size > limit) note(fmt(T.targetMissed, { file: f.name, size: kb(r.blob.size), target, q: r.q, w: r.w, h: r.h }));
   save(r.blob, type, `${T.before} ${humanSize(f.size)} → ${T.after} (${fmt(T.targetUsed, { q: r.q, w: r.w, h: r.h })})`);
 }

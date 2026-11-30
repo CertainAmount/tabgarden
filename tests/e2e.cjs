@@ -430,10 +430,25 @@ PDFDocument.prototype.copyPages = function (...a) {
       const n = m[6] === 'B' ? buf.length : buf.length / 1024 / (m[6] === 'MB' ? 1024 : 1); assert.ok(Math.abs(+m[5] - n) < 0.06, 'shown bytes: ' + label);
       return +m[1];
     };
-    // reached, with fewer pixels
+    // reached where quality 70 at full size does not fit: fewer pixels at 75 looked further from the original (SSIM,
+    // src/ssim.js) than the full 800 x 600 at a quality under 70 that fits the same target, so that one is kept
     await toolWith('compress-image', ['a.jpg'], set(String(aKb)), lineOf, async (b, st) => {
       assert.equal(b.length, 1); assert.equal(b[0].name, 'a-small.jpg'); assert.ok(b[0].buf.length <= aKb * 1024, `${b[0].buf.length} > ${aKb} KB`);
-      const d = jpgDim(b[0].buf); assert.ok(d[0] < 800, 'fewer pixels: ' + d); shown(b[0].buf, d); assert.ok(!/could not be brought down/.test(st), st);
+      const d = jpgDim(b[0].buf); assert.deepEqual(d, [800, 600], 'more pixels at a lower quality: ' + d); assert.ok(shown(b[0].buf, d) < 70, label);
+      assert.ok(!/could not be brought down|lost visible detail/.test(st), st);
+    });
+    // reached, with fewer pixels (a fifth of the file: the full size does not fit even at quality 30)
+    const a5 = Math.floor(aSize / 1024 / 5);
+    await toolWith('compress-image', ['a.jpg'], set(String(a5)), lineOf, async (b, st) => {
+      assert.ok(b[0].buf.length <= a5 * 1024, `${b[0].buf.length} > ${a5} KB`);
+      const d = jpgDim(b[0].buf); assert.ok(d[0] < 800 && d[0] > 320, 'fewer pixels: ' + d); shown(b[0].buf, d); assert.ok(!/could not be brought down/.test(st), st);
+    });
+    // reached only with much lost: the line after Done. says so, with the file name and what was used
+    const a10 = Math.floor(aSize / 1024 / 10);
+    await toolWith('compress-image', ['a.jpg'], set(String(a10)), lineOf, async (b, st) => {
+      assert.ok(b[0].buf.length <= a10 * 1024, `${b[0].buf.length} > ${a10} KB`); const q = shown(b[0].buf, jpgDim(b[0].buf));
+      assert.ok(st.includes(`To reach ${a10} KB, a.jpg lost visible detail (quality ${q}, 320 × 240 pixels). Small text and fine lines may be hard to read`), st);
+      assert.ok(!/could not be brought down/.test(st), st);
     });
     // reached by quality alone at the full size (a little under the original)
     const k90 = Math.floor(aSize * 0.9 / 1024);
@@ -510,7 +525,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.equal(await pg.$eval('#quality', (e) => e.getAttribute('aria-describedby')), null);
       await ctx.close();
     }
-    results.push('en/compress-image target size: reached (fewer pixels, quality only, MB unit, WebP), unreachable said with its size, original kept when within, bad entries refused');
+    results.push('en/compress-image target size: reached (full size at a lower quality when it looks closer, fewer pixels, quality only, MB unit, WebP), a lost-detail note, unreachable said with its size, original kept when within, bad entries refused');
   }
   // tool() with a hook that reads the page after the run (the result line)
   async function toolWith(id, files, setup, after, check) {
@@ -1097,7 +1112,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal(hr.h.get('cache-control'), 'public, max-age=31536000, immutable', a.url);
         assert.equal(pr.h.get('cache-control'), 'no-cache', plain);
       }
-      assert.equal(n, 26, 'src files in manifest'); // 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
+      assert.equal(n, 27, 'src files in manifest'); // 27 with src/ssim.js, how close Compress Image's target-size results look (2026-11-30); 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
       for (const [plain, d] of Object.entries(man.dirs)) {
         const r = await get(d.url + (plain.includes('cmaps') ? 'UniJIS-UCS2-H.bcmap' : 'FoxitSerif.pfb'));
         assert.equal(r.status, 200, d.url); assert.equal(r.h.get('cache-control'), 'public, max-age=31536000, immutable', d.url);
@@ -2093,7 +2108,8 @@ PDFDocument.prototype.copyPages = function (...a) {
       out.push(`keep-inside: ${want.w} × ${want.h} from ${want.plan.x}, ${want.plan.y}, numbers shown`); }
     // aspect ratios on JPG (live check 2026-11-30: 1:1 on 1000 x 750 saved 763 x 750, on 800 x 600 with orientation 6
     // 600 x 604): the selection is put on the block grid so the saved picture has exactly the chosen ratio; where the
-    // grid allows none, the line says "Not exactly" with the real size. Saved files: the shown size, the engine's bytes.
+    // grid allows none, the line says "Not exactly" with the real size ("Not exactly the picture's shape" for Same as the
+    // picture, not two large numbers). Saved files: the shown size, the engine's bytes.
     { const fx = path.join(tmp, 'r1000x750.jpg'), fx6 = path.join(tmp, 'r800x600-o6.jpg');
       python(['-c', 'import sys\nfrom PIL import Image\nim = Image.effect_noise((1000, 750), 40).convert("RGB")\nim.save(sys.argv[1], quality=90, subsampling=2)\nex = Image.Exif(); ex[0x0112] = 6\nim.resize((800, 600)).save(sys.argv[2], quality=90, subsampling=2, exif=ex)', fx, fx6]);
       let exact = 0, off = 0, saved = 0; const offs = [];
@@ -2107,7 +2123,7 @@ PDFDocument.prototype.copyPages = function (...a) {
             const [a, c] = q === 'orig' ? (turn ? [H, W] : [W, H]) : q.split(':').map(Number);
             const label = `${path.basename(file)} ${fitv} ${turn || 'no turn'} ${q}: ${t}`;
             if (s[0] * c === s[1] * a) { exact++; assert.ok(!/Not exactly/.test(t), label); }
-            else { off++; offs.push(`${path.basename(file)} ${turn || ''} ${q} ${s.join('x')}`); assert.ok(new RegExp(`Not exactly \\d+:\\d+: on this picture the JPG block grid leaves no selection of that shape, so the saved picture will be ${s[0]} × ${s[1]} px\\.`).test(t), label); }
+            else { off++; offs.push(`${path.basename(file)} ${turn || ''} ${q} ${s.join('x')}`); assert.ok(new RegExp(`Not exactly ${q === 'orig' ? "the picture's shape" : '\\d+:\\d+'}: on this picture the JPG block grid leaves no selection of that shape, so the saved picture will be ${s[0]} × ${s[1]} px\\.`).test(t), label); }
             if (q === '1:1' || q === '16:9' || (q === 'orig' && s[0] * c !== s[1] * a)) {
               const r = await save(); const rect = { x: v[0], y: v[1], w: v[2], h: v[3] };
               const want = await E.cropJpeg(mod, b, { op: turn ? E.OPS.rotRight : undefined, rect: v[2] === (turn ? H : W) && v[3] === (turn ? W : H) ? null : rect, fit: fitv });
@@ -2156,14 +2172,15 @@ PDFDocument.prototype.copyPages = function (...a) {
       out.push('keyboard: arrows move by the 16 px block, Shift+arrows resize, Ctrl+arrow by 1 px, numbers and grid note follow, Enter on Start saves; axe 0 with a picture (light, dark)'); }
     // Shift+arrows with a fixed aspect ratio (review 2026-11-30): on 1601 x 1199 with Same as the picture the only exact
     // whole-number size was the whole picture, so every smaller selection snapped back and the keys did nothing. Now the
-    // selection shrinks with the shape rounded, and the line says "Close to … but not exact" (also on PNG, where 16:9 at
-    // 1188 px wide is 1188 x 668); the saved JPG has the size the line gives.
+    // selection shrinks with the shape rounded, and the line says "Close to the picture's shape but not exact" (a ratio of
+    // two large numbers is not shown), and "Close to 16:9 but not exact" on PNG, where 16:9 at
+    // 1188 px wide is 1188 x 668; the saved JPG has the size the line gives.
     { const nums = () => pg.evaluate(() => ['x', 'y', 'w', 'h'].map((k) => +document.getElementById('crop-' + k).value));
       await choose(path.join(DEV, 'c07-q90-420-odd-size.jpg'), 1601, 1199); await pg.selectOption('#crop-ratio', 'orig');
       await pg.focus('#crop-box'); await pg.keyboard.press('Shift+ArrowLeft');
       let v = await nums(), t = await info();
       assert.ok(v[2] < 1601 && v[3] < 1199 && Math.abs(v[2] / v[3] - 1601 / 1199) < 0.002, 'odd JPG, Same as the picture, Shift+Left: ' + v);
-      assert.ok(/Close to 1601:1199 but not exact: \d+ × \d+ px, rounded to whole pixels\./.test(t) && !/Not exactly/.test(t), t);
+      assert.ok(/Close to the picture's shape but not exact: \d+ × \d+ px, rounded to whole pixels\./.test(t) && !/Not exactly|1601:1199/.test(t), t);
       const r = await save(); assert.deepEqual(jpgDim(r.buf), shownSize(t), 'odd JPG rounded shape saved: ' + t);
       await pg.selectOption('#crop-ratio', 'free');
       await choose(path.join(DEV, 'p01.png'), 1200, 900); await pg.selectOption('#crop-ratio', '16:9');
@@ -2171,7 +2188,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.deepEqual([v[2], v[3]], [1188, 668], 'PNG 16:9 Shift+Left: ' + v); assert.ok(t.includes('Close to 16:9 but not exact: 1188 × 668 px, rounded to whole pixels.'), t);
       await pg.keyboard.press('Shift+ArrowRight'); t = await info(); assert.ok(!/Close to/.test(t), 'PNG back at 1200 x 675: ' + t);
       await pg.selectOption('#crop-ratio', 'free');
-      out.push(`Shift+arrows with a fixed ratio: 1601 x 1199 Same as the picture shrinks (was stuck), "Close to … but not exact" on JPG and PNG (16:9 -> 1188 x 668)`); }
+      out.push(`Shift+arrows with a fixed ratio: 1601 x 1199 Same as the picture shrinks (was stuck), "Close to the picture's shape but not exact" on JPG (no 1601:1199), "Close to 16:9 but not exact" on PNG (16:9 -> 1188 x 668)`); }
     await ctx.close();
     // the preview is not squeezed (review 2026-11-30: the stage was a third of the canvas, the lower handles cut off),
     // and dragging the lower-right handle changes the selection, at 1280 x 900 and 360 x 740
@@ -2771,7 +2788,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     const PNG_NOT_DATED = ['src/png/rust/deflate.rs'];
     const rustFiles = fs.readdirSync(path.join(SRC, 'png/rust')).filter((f) => f.endsWith('.rs')).map((f) => `src/png/rust/${f}`).sort();
     assert.deepEqual(rustFiles, [...PNG_EXTRA.filter((u) => u.endsWith('.rs')), ...PNG_NOT_DATED].sort(), 'src/png/rust files = the dated ones in tools.mjs uses + PNG_NOT_DATED');
-    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/location-meta.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/crop-engine.js'], 'shared scripts declared in tools.mjs uses');
+    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/location-meta.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/ssim.js', 'src/crop-engine.js'], 'shared scripts declared in tools.mjs uses');
     const importsOf = (code) => {
       const q = `(?:'([^'\\n]+)'|"([^"\\n]+)"|\`([^\`$\\n]+)\`)`;
       const paths = [
@@ -2807,6 +2824,10 @@ PDFDocument.prototype.copyPages = function (...a) {
     const rs = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'page-size.mjs')], { encoding: 'utf8', env: { ...process.env, PDF_LIB: path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js') } });
     assert.equal(rs.status, 0, 'tests/page-size.mjs:\n' + rs.stdout + rs.stderr);
     results.push(rs.stdout.trim().split('\n').pop());
+    // Compress Image's look-alike measure (src/ssim.js) against scikit-image numbers
+    const rq = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'ssim.mjs')], { encoding: 'utf8' });
+    assert.equal(rq.status, 0, 'tests/ssim.mjs:\n' + rq.stdout + rq.stderr);
+    results.push(rq.stdout.trim().split('\n').pop());
     // the Remove Location engine in Node on the development test files, read back with exiftool, Pillow, djpeg, sips, ffmpeg
     const rl = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'location-meta.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26 });
     assert.equal(rl.status, 0, 'tests/location-meta.mjs:\n' + rl.stdout + rl.stderr);

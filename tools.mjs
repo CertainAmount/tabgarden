@@ -106,7 +106,7 @@ export const TOOLS = [
     title: { en: 'Compress JPG, PNG and WebP Images Without Uploading' },
     description: { en: 'Shrink JPG, PNG, WebP, GIF, BMP and AVIF images by saving them as JPG or WebP at a quality from 30 to 95 or under a target size in KB or MB. No upload.' },
     guides: ['image-quality-vs-file-size', 'shrink-photos-for-upload-limits', 'jpg-png-webp'],
-    uses: ['src/png-compress.js', 'src/png-worker.js', 'src/png/rust/lib.rs', 'src/png/rust/png.rs', 'src/png/rust/enc.rs', 'src/png/rust/quant.rs'], // what the two PNG formats keep, drop and refuse
+    uses: ['src/png-compress.js', 'src/png-worker.js', 'src/png/rust/lib.rs', 'src/png/rust/png.rs', 'src/png/rust/enc.rs', 'src/png/rust/quant.rs', 'src/ssim.js'], // what the two PNG formats keep, drop and refuse; how a target-size result is chosen
     // the two PNG formats' labels and load error; their other sentences live in src/png-compress.js (loaded on choice)
     strings: { en: {
       pngSameLabel: 'PNG, same pixels', pngFewerLabel: 'PNG, fewer colours',
@@ -130,7 +130,7 @@ export const TOOLS = [
     guides: ['phone-photos-sideways-exif-orientation', 'image-quality-vs-file-size', 'resize-images-without-losing-quality'],
     uses: ['src/crop-engine.js'], // what the saved file holds (transform, crop grid, metadata kept and left out)
     jsKeys: ['cropX', 'cropY', 'ratio', 'ratioFree', 'ratioOriginal', 'fitLabel', 'fitGrow', 'fitShrink', 'turnGroup', 'rotLeft', 'rotRight', 'flipH', 'flipV', 'cropAll', 'cropBox',
-      'cropSel', 'cropWhole', 'cropExact', 'cropGrew', 'cropShrunk', 'cropHidden', 'cropHiddenColour', 'noteHidden', 'noteHiddenColour', 'cropRatioOff', 'cropRatioNear', 'cropDropped', 'cropNarrow', 'noteUpright', 'noteGrew', 'noteShrunk', 'noteDropped', 'noteWebp', 'noteWebpPng', 'noteLeftOut',
+      'cropSel', 'cropWhole', 'cropExact', 'cropGrew', 'cropShrunk', 'cropHidden', 'cropHiddenColour', 'noteHidden', 'noteHiddenColour', 'cropRatioOff', 'cropRatioNear', 'cropShapeOff', 'cropShapeNear', 'cropDropped', 'cropNarrow', 'noteUpright', 'noteGrew', 'noteShrunk', 'noteDropped', 'noteWebp', 'noteWebpPng', 'noteLeftOut',
       'errCropType', 'errCropJpeg', 'errCropBigJpeg', 'errWebpNoChange', 'noteWebpGrew', 'errCropPng', 'errCropAnimated', 'errCropBig', 'errCropPreview', 'errCropOutside', 'errCropNarrow'], // strings only this page's script reads
     measured: 'toolMeasuredCrop', // measured on a local copy before it was published (the other tools: live site)
   },
@@ -157,6 +157,7 @@ export const UI = {
     targetJpg: 'This browser cannot write {to}, so {file} was saved as JPG to reach the target size.',
     targetMissed: '{file} could not be brought down to {target}: even at the lowest setting this tool tries (quality {q} at {w} × {h} pixels) it is {size}. That smallest result is below.',
     targetMissedKept: '{file} could not be brought down to {target}: even the smallest result this tool can make is not smaller than the original, {size}.',
+    targetLossy: 'To reach {target}, {file} lost visible detail (quality {q}, {w} × {h} pixels). Small text and fine lines may be hard to read: check it before you use it, or try a larger target.',
     errRange: 'The page range "{part}" is not valid. Use page numbers and ranges such as 1-3, 5.', errRangeOut: 'The page range "{part}" is outside this PDF, which has pages 1 to {n}.',
     errFirstPage: 'The first page of {file} could not be drawn at {dpi}. The browser may not have enough memory for a page this large. Choose {lower} and start again.', errFirstPageLow: 'The first page of {file} could not be drawn even at 72 dpi. The browser may not have enough memory for a page this large.',
     startDisabled: 'Start is available once you have chosen a file.',
@@ -284,6 +285,8 @@ export const UI = {
     noteHiddenColour: 'The file still holds picture data up to {r} px beyond the right edge and {b} px below the bottom edge in its last blocks, and the colour (at half size) of up to {cr} px beyond the right edge and {cb} px below the bottom edge; viewers do not show it. To cut something away for good, use Keep only what is inside the selection.',
     cropRatioOff: 'Not exactly {ratio}: on this picture the JPG block grid leaves no selection of that shape, so the saved picture will be {w} × {h} px.',
     cropRatioNear: 'Close to {ratio} but not exact: {w} × {h} px, rounded to whole pixels.',
+    cropShapeOff: "Not exactly the picture's shape: on this picture the JPG block grid leaves no selection of that shape, so the saved picture will be {w} × {h} px.",
+    cropShapeNear: "Close to the picture's shape but not exact: {w} × {h} px, rounded to whole pixels.",
     noteDropped: 'Partly filled edge blocks were dropped: {r} px of the width and {b} px of the height.',
     noteWebp: 'WebP pictures are encoded again (as lossless WebP).', noteWebpPng: 'This browser cannot write WebP, so the picture was saved as PNG.', noteLeftOut: 'Left out of the new file: {list}.',
     errCropType: '{file} is not a JPG, PNG or WebP picture. This tool crops and turns those three formats.',
@@ -349,6 +352,7 @@ export const UI = {
     targetJpg: '이 브라우저는 {to}로 저장하지 못해 {file} 파일을 목표 크기에 맞추려고 JPG로 저장했습니다.',
     targetMissed: '{file} 파일은 {target}까지 줄이지 못했습니다. 이 도구의 가장 낮은 설정(화질 {q}, {w} × {h} 픽셀)으로도 {size}입니다. 그 가장 작은 결과를 아래에 두었습니다.',
     targetMissedKept: '{file} 파일은 {target}까지 줄이지 못했습니다. 이 도구가 만들 수 있는 가장 작은 결과도 원본({size})보다 작지 않습니다.',
+    targetLossy: '{file} 파일을 {target}에 맞추느라 눈에 띄게 흐려졌습니다(화질 {q}, {w} × {h} 픽셀). 작은 글자와 가는 선은 읽기 어려울 수 있으니 쓰기 전에 확인하거나 목표를 더 크게 넣어 보세요.',
     errRange: '페이지 범위 "{part}"를 알아볼 수 없습니다. 1-3, 5처럼 쪽 번호와 범위로 쓰세요.', errRangeOut: '페이지 범위 "{part}"가 이 PDF의 쪽(1~{n}) 밖입니다.',
     errFirstPage: '{file} 파일의 첫 쪽을 {dpi}로 그리지 못했습니다. 이렇게 큰 쪽을 그릴 메모리가 브라우저에 부족할 수 있습니다. {lower}를 고르고 다시 시작하세요.', errFirstPageLow: '{file} 파일의 첫 쪽을 72 dpi로도 그리지 못했습니다. 이렇게 큰 쪽을 그릴 메모리가 브라우저에 부족할 수 있습니다.',
     startDisabled: '파일을 고르면 시작 버튼을 누를 수 있습니다.',
