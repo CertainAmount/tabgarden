@@ -53,6 +53,7 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ['src/hwp-read.js', '/assets/hwp-read.js'], // HWP Viewer's reader of HWP 5 and HWPX files
   ['src/vcard.js', '/assets/vcard.js'], // VCF to Excel's reader of vCard files
   ['src/car-residual.js', '/assets/car-residual.js'], // Korea Car Depreciation Chart: the residual-rate table and its chart, also drawn here at build time (calcBox)
+  ['src/pdf-password.js', '/assets/pdf-password.js'], // Unlock PDF and Protect PDF: reading a PDF's encryption, the owner-password check, one file's unlock or protect
   ['src/csv-split.js', '/assets/csv-split.js'], // Split CSV for Excel: where rows end and how parts are made (reads with src/csv-excel.js)
   ...fs.readdirSync(path.join(ROOT, 'src/tools')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/tools/${f}`, `/assets/tools/${f}`]),
   // Crop & Rotate Image: the engine (also imported by the page), its worker, and the WebAssembly build of IJG
@@ -66,6 +67,8 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ['node_modules/pdfjs-dist/build/pdf.min.mjs', '/vendor/pdfjs/pdf.min.mjs', `npm pdfjs-dist@${pkgVer('pdfjs-dist')} build/pdf.min.mjs`],
   ['node_modules/pdfjs-dist/build/pdf.worker.min.mjs', '/vendor/pdfjs/pdf.worker.min.mjs', `npm pdfjs-dist@${pkgVer('pdfjs-dist')} build/pdf.worker.min.mjs`],
   ['node_modules/fflate/esm/browser.js', '/vendor/fflate.mjs', `npm fflate@${pkgVer('fflate')} esm/browser.js`],
+  // a pdf-lib fork that can decrypt and encrypt, loaded by Unlock PDF and Protect PDF only (the other PDF pages keep pdf-lib)
+  ['node_modules/@cantoo/pdf-lib/dist/pdf-lib.esm.min.js', '/vendor/cantoo-pdf-lib.esm.min.js', `npm @cantoo/pdf-lib@${pkgVer('@cantoo/pdf-lib')} dist/pdf-lib.esm.min.js`],
 ];
 // folders PDF.js reads file by file; their hash covers every "relative name NUL sha256 LF" line, names sorted
 const ASSET_DIRS = [

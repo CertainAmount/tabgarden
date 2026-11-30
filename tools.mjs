@@ -26,7 +26,7 @@ export const MEASURED = {
 // end of the group on the home page and in the list above the footer. The build stops when a name here is already a
 // tool's name or address, so a released tool has to leave this list. Not in the sitemap or structured data.
 export const GROUPS = [
-  { id: 'pdf', near: ['image'], coming: ['Unlock PDF', 'Protect PDF', 'TIFF to PDF'] },
+  { id: 'pdf', near: ['image'], coming: ['TIFF to PDF'] },
   { id: 'image', near: ['pdf'], coming: ['TIFF to JPG'] },
   { id: 'data', near: ['archive', 'doc'], coming: ['ICS to CSV'] },
   { id: 'doc', near: ['data', 'archive'], coming: [] },
@@ -50,6 +50,7 @@ export const TOOLS = [
     title: { en: 'PDF to PNG or JPG: Convert Pages to Images in Your Browser' },
     description: { en: 'Save every page of a PDF as a PNG or JPG image at 72, 144 or 216 dpi, with a ZIP of all pages. The PDF is rendered on your device, not uploaded.' },
     guides: ['pdf-page-size-and-dpi', 'jpg-png-webp', 'image-quality-vs-file-size'],
+    jsKeys: ['unlockLink'], // the link under an encrypted-file message
   },
   {
     id: 'merge-pdf', group: 'pdf', accept: 'application/pdf', multiple: true,
@@ -60,7 +61,7 @@ export const TOOLS = [
     guides: ['what-merging-pdfs-keeps-and-loses', 'extract-pages-from-pdf', 'online-file-converters-and-privacy'],
     uses: ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js'], // what is copied with the pages and what is left out; the first-page pictures; dragging
     measured: 'toolMeasuredMerge', // live site: round6-live; the file pictures (2026-11-30): improve/data/2026-11-30-evening-live
-    jsKeys: ['mgPages', 'mgPagesOne', 'mgEncrypted', 'mgNoPreview', 'mgOffline', 'mgNoEngine', 'fileMoved', 'mgTouchHint'], // strings only this page's script reads
+    jsKeys: ['unlockLink', 'mgPages', 'mgPagesOne', 'mgEncrypted', 'mgNoPreview', 'mgOffline', 'mgNoEngine', 'fileMoved', 'mgTouchHint'], // strings only this page's script reads
   },
   {
     id: 'split-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,
@@ -70,7 +71,7 @@ export const TOOLS = [
     description: { en: 'Separate PDF pages into files, one per page or one per range (such as 1-3; 4-10), or extract chosen pages into one PDF. All in your browser, no upload.' },
     guides: ['extract-pages-from-pdf', 'what-merging-pdfs-keeps-and-loses', 'online-file-converters-and-privacy'],
     uses: ['src/pdf-pages.js'], // what is copied with the pages and what is left out
-    jsKeys: ['spOverlap', 'spPerRange', 'spErrRange'], // strings only this page's script reads
+    jsKeys: ['unlockLink', 'spOverlap', 'spPerRange', 'spErrRange'], // strings only this page's script reads
   },
   {
     id: 'organize-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,
@@ -83,6 +84,7 @@ export const TOOLS = [
     measured: 'toolMeasuredOrganize', // measured on the live site with the other six tools; its line adds the preview font note
     // this tool's main button saves the arranged PDF, so it says so (other tools: Start)
     run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
+    jsKeys: ['unlockLink'], // the link under an encrypted-file message
   },
   {
     id: 'compress-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,
@@ -93,7 +95,7 @@ export const TOOLS = [
     guides: ['pdf-page-size-and-dpi', 'image-quality-vs-file-size', 'scan-documents-to-pdf-with-phone-photos'],
     measured: 'toolMeasuredCompress', // improve/data/round8-compress-pdf, then the live site (VERDICT.md, improve/data/2026-11-30-compress-pdf-verdict)
     uses: ['src/pdf-pages.js', 'src/compress-core.js'], // objects nothing points at any more are not saved again; how pictures and pages are checked
-    jsKeys: ['notChanged', 'notChangedAgain', 'notChangedNotes', 'notChangedNotesAgain', 'cpHintKeep', 'cpHintGentler', 'cpGentler', 'cpKeptWhy', 'cpKeptWhyOnly', // strings only this page's script reads
+    jsKeys: ['unlockLink', 'notChanged', 'notChangedAgain', 'notChangedNotes', 'notChangedNotesAgain', 'cpHintKeep', 'cpHintGentler', 'cpGentler', 'cpKeptWhy', 'cpKeptWhyOnly', // strings only this page's script reads
       'cpTarget', 'cpTargetUnit', 'cpTargetHelp', 'cpErrTarget', 'cpLimitBytes', 'cpLimitAlready', 'cpLimitTrying', 'cpLimitFloor', 'cpLimitLossy', 'cpLimitMissed', 'cpLimitHow', 'cpLimitMissedWhy', 'cpLimitMissedKept', 'cpLimitSummary', 'cpLimitSummaryOver', 'cpLimitSummaryAlready', 'cpLimitStep', 'cpLimitLossyOver', 'cpHintLimit'],
   },
   {
@@ -104,7 +106,7 @@ export const TOOLS = [
     description: { en: 'Put DRAFT, CONFIDENTIAL or your own words on all or some pages of a PDF, diagonal or level, once or repeated. Written as text. Nothing is uploaded.' },
     guides: ['online-file-converters-and-privacy', 'what-merging-pdfs-keeps-and-loses', 'extract-pages-from-pdf'],
     uses: ['src/pdf-stamp.js'], // how the watermark is written into the file
-    jsKeys: ['wmText', 'wmTextHint', 'wmBadChars', 'wmSize', 'sizeSmall', 'sizeMedium', 'sizeLarge', 'wmOpacity', 'wmAngle', 'angleDiagonal', 'angleLevel', 'wmLayout', 'layoutCenter', 'layoutTile', 'wmColor', 'colorGray', 'colorRed', 'colorBlue', 'colorBlack', 'wmPagesHint', 'errWmText', 'errWmChars', 'errWmNoPages', 'warnSigned'], // strings only this page's script reads
+    jsKeys: ['unlockLink', 'wmText', 'wmTextHint', 'wmBadChars', 'wmSize', 'sizeSmall', 'sizeMedium', 'sizeLarge', 'wmOpacity', 'wmAngle', 'angleDiagonal', 'angleLevel', 'wmLayout', 'layoutCenter', 'layoutTile', 'wmColor', 'colorGray', 'colorRed', 'colorBlue', 'colorBlack', 'wmPagesHint', 'errWmText', 'errWmChars', 'errWmNoPages', 'warnSigned'], // strings only this page's script reads
     measured: 'toolMeasuredWatermark', // local copy before it was published, then the live site (improve/data/2026-11-30-watermark-live)
     run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
   },
@@ -116,10 +118,37 @@ export const TOOLS = [
     description: { en: 'Cut a web page saved as one long PDF page into A4 or US Letter pages, in the gaps between lines where there is one. Text stays text. No upload.' },
     guides: ['pdf-page-size-and-dpi', 'online-file-converters-and-privacy'],
     uses: ['src/pdf-pages.js', 'src/page-size.js', 'src/long-page.js'], // objects nothing points at any more are not saved again; the page geometry it reads; where cuts go and what each new page holds (imported through src/long-page.js)
-    jsKeys: ['lpCustom', 'lpCustomName', 'lpHeight', 'lpHeightHint', 'lpNoEnlarge', 'lpFinding', 'lpFindingPct', 'lpCutsMore', 'lpPictureNote', 'lpPlan', 'lpPlanOne', 'lpCuts', 'lpPicture', 'lpForced', 'lpForcedNote', 'lpNoLong', 'lpMorePages', 'lpRotated', 'lpOnlyRotated',
+    jsKeys: ['unlockLink', 'lpCustom', 'lpCustomName', 'lpHeight', 'lpHeightHint', 'lpNoEnlarge', 'lpFinding', 'lpFindingPct', 'lpCutsMore', 'lpPictureNote', 'lpPlan', 'lpPlanOne', 'lpCuts', 'lpPicture', 'lpForced', 'lpForcedNote', 'lpNoLong', 'lpMorePages', 'lpRotated', 'lpOnlyRotated',
       'lpPreviewLabel', 'lpDone', 'lpDoneOne', 'lpOthers', 'lpOthersOne', 'lpSigned', 'errLpHeight', 'errLpTooWide', 'errLpTooLong', 'errLpEngine'], // strings only this page's script reads
     measured: 'toolMeasuredLongPage', // measured on a local copy before it was published (the other tools: live site)
     run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
+  },
+  {
+    id: 'unlock-pdf', group: 'pdf', accept: 'application/pdf', multiple: true,
+    name: { en: 'Unlock PDF' },
+    short: { en: 'Remove a password you know from a PDF; print and copy locks need the permissions password.' },
+    title: { en: 'Unlock PDF: Remove a Password You Know, Without Uploading' },
+    description: { en: 'Save a PDF without its open password when you know it. Print, copy and edit locks are removed only with the permissions password. Free, no sign-up.' },
+    guides: ['online-file-converters-and-privacy', 'extract-pages-from-pdf'], // the second has a question on password-protected PDFs
+    uses: ['src/pdf-password.js'], // which encryption is read, how each password is checked, what the copy keeps
+    limit: { en: 'It does not guess or recover passwords: a password you have forgotten cannot be removed here.' }, // one line above the tool
+    run: { en: 'Unlock', ko: '풀기' }, runAgain: { en: 'Unlock again', ko: '다시 풀기' }, startDisabled: { en: 'Unlock is available once you have chosen a file.', ko: '파일을 고르면 풀기 버튼을 누를 수 있습니다.' },
+    jsKeys: ['ulPassword', 'ulPasswordHint', 'ulStatePlain', 'ulStateOpen', 'ulStateOpenLocked', 'ulStateOpenLocked256', 'ulStateNothing', 'ulStateOwner', 'ulStateOwner256', 'ulNotEncrypted', 'ulCertificate', 'ulHandler', 'ulUnsupported', 'ulNeedPassword', 'ulWrong', 'ulOwnerNeeded', 'ulNotOwner', 'ulAes256Restricted', 'ulTampered', 'ulFullBoth',
+      'ulFull', 'ulNoRestrictions', 'ulKept', 'ulKept256', 'ulR_print', 'ulR_printHigh', 'ulR_modify', 'ulR_copy', 'ulR_annotate', 'ulR_forms', 'ulR_accessibility', 'ulR_assemble'], // strings only this page's script reads
+    measured: 'toolMeasuredUnlock', // measured on a local copy before it was published (research/unlock-pdf)
+  },
+  {
+    id: 'protect-pdf', group: 'pdf', accept: 'application/pdf', multiple: true,
+    name: { en: 'Protect PDF' },
+    short: { en: 'Lock a PDF with an AES-256 password, and optionally limit printing and copying.' },
+    title: { en: 'Protect PDF: Add a Password with AES-256, Without Uploading' },
+    description: { en: 'Lock a PDF with a password to open it, encrypted with AES-256, plus an optional permissions password that limits printing and copying. Free, no sign-up.' },
+    guides: ['online-file-converters-and-privacy', 'extract-pages-from-pdf'], // the second has a question on password-protected PDFs
+    uses: ['src/pdf-password.js'], // how the copy is encrypted and read back before it is offered
+    limit: { en: 'Keep the password: a PDF protected here cannot be opened without it, and this site keeps no copy of it.' }, // one line above the tool
+    run: { en: 'Protect', ko: '잠그기' }, runAgain: { en: 'Protect again', ko: '다시 잠그기' }, startDisabled: { en: 'Protect is available once you have chosen a file.', ko: '파일을 고르면 잠그기 버튼을 누를 수 있습니다.' },
+    jsKeys: ['ptOpen', 'ptOpenHint', 'ptAgain', 'ptPerms', 'ptOwner', 'ptOwnerHint', 'ptAllowPrint', 'ptAllowCopy', 'ptAllowEdit', 'ptShort', 'ptErrEmpty', 'ptErrAgain', 'ptErrLong', 'ptErrOwner', 'ptErrSame', 'ptEncrypted', 'ptSigned', 'ptKeep', 'ptKeepBoth', 'unlockLink'], // strings only this page's script reads
+    measured: 'toolMeasuredProtect', // measured on a local copy before it was published (research/unlock-pdf)
   },
   {
     id: 'remove-location', group: 'image', accept: 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,video/quicktime,video/mp4,.mov,.mp4', multiple: true,
@@ -495,8 +524,8 @@ export const UI = {
     warnKeptOriginal: 'Re-saving {file} did not make it smaller, so you get the original file back unchanged.',
     warnKeptFormat: '{file} would not get smaller as {to}, so you get the original file back unchanged. It is still {from}, not {to}.',
     errEmpty: '{file} is empty (0 bytes).',
-    errEncrypted: '{file} is encrypted (it has a password, or it is locked against editing or printing). This tool cannot open encrypted PDFs. Take it out of the list, or save an unlocked copy first if you are allowed to. PDF to Images can open PDFs that are only locked against editing or printing.',
-    errPassword: '{file} needs a password to open. This tool has no password field, so it cannot convert this file.',
+    errEncrypted: '{file} is encrypted (it has a password, or it is locked against editing or printing). This tool cannot open encrypted PDFs. If you have its permissions password, Unlock PDF on this site can save a copy without any protection first. PDF to Images can open PDFs that are only locked against editing or printing.',
+    errPassword: '{file} needs a password to open. This tool has no password field, so it cannot convert this file. If you know the password, Unlock PDF on this site can save a copy that opens without it.',
     errBadPdf: '{file} could not be read as a PDF. It may be damaged or cut off, or it may not be a PDF despite its name.',
     errBadImage: '{file} could not be read as an image. It may be damaged, or its contents may not match its name.',
     errMemory: 'The browser ran out of memory while working on {file}. Try fewer or smaller files at a time.',
@@ -785,6 +814,46 @@ export const UI = {
     errCropPreview: '{file} could not be shown as a picture in this browser, so no crop can be selected. It may be damaged.',
     errCropOutside: 'The selection reaches outside {file}. Change the numbers so it fits in the picture.',
     errCropNarrow: 'The selection is too small to keep only its inside in {file}: make it reach past the next {gw} × {gh} px grid line, or choose Keep a little more.',
+    // Unlock PDF and Protect PDF (src/tools/unlock-pdf.js, protect-pdf.js)
+    unlockLink: 'Unlock PDF, for a file whose password you know',
+    ulPassword: 'Password',
+    ulPasswordHint: 'The password that opens the file, or its permissions (owner) password, which also removes locks on printing, copying and editing. Leave it empty for a file that opens without a password. This tool does not guess passwords.',
+    ulStatePlain: '{file}: no password and no restrictions; there is nothing to remove.',
+    ulStateOpen: '{file}: needs a password to open ({cipher}), and restricts nothing once open.',
+    ulStateOpenLocked: '{file}: needs a password to open ({cipher}) and is locked against {list}. The open password removes the password only; the permissions password removes the locks too.',
+    ulStateOpenLocked256: '{file}: needs a password to open ({cipher}) and is locked against {list}. With AES-256 files this tool removes the password only; the locks stay.',
+    ulStateNothing: '{file}: opens without a password and restricts nothing, but is encrypted ({cipher}); Unlock saves a copy without the encryption.',
+    ulStateOwner: '{file}: opens without a password but is locked against {list} ({cipher}). Type its permissions (owner) password to remove those locks.',
+    ulStateOwner256: '{file}: opens without a password but is locked against {list}. It uses AES-256, and this version of the tool does not remove the locks of AES-256 files.',
+    ulNotEncrypted: '{file} has no password and no restrictions, so there is nothing to remove.',
+    ulCertificate: '{file} is encrypted for specific certificates, not with a password, so this tool cannot open it.',
+    ulHandler: '{file} is protected by a security plug-in ({name}), not by a PDF password, so this tool cannot open it.',
+    ulUnsupported: '{file} uses a kind of PDF encryption this tool does not read ({why}), so it was not changed.',
+    ulNeedPassword: '{file} needs a password to open. Type it in Password, then press Unlock.',
+    ulWrong: 'That password does not open {file}. This tool does not guess or recover passwords.',
+    ulOwnerNeeded: '{file} opens without a password but is locked against {list}. Removing those locks needs the permissions (owner) password. If you do not have it, ask the person who made the file for an unlocked copy.',
+    ulNotOwner: 'That is not the permissions (owner) password of {file}, so its locks on {list} stay and no copy was made. This tool does not guess or recover passwords.',
+    ulAes256Restricted: '{file} opens without a password but is locked against {list}. It uses AES-256 encryption, and this version of the tool does not remove the locks of AES-256 files.',
+    ulFull: '{file}: the permissions password matched, so the copy has no password and no restrictions.',
+    ulFullBoth: '{file}: this password opens the file and is also its permissions password, so the copy has no password and no restrictions.',
+    ulTampered: '{file}: the permission settings in its encryption do not match the protected copy of them that the file also holds, so this tool does not open it and made no copy.',
+    ulNoRestrictions: '{file}: the copy has no password; the file had no restrictions to keep.',
+    ulKept: '{file}: the copy opens without a password but stays locked against {list}: the password you typed opens the file, but it is not the permissions password.',
+    ulKept256: '{file}: the copy opens without a password but stays locked against {list}. With AES-256 files this tool keeps the restrictions whichever password you type.',
+    ulR_print: 'printing', ulR_printHigh: 'high-quality printing', ulR_modify: 'changes', ulR_copy: 'copying text and pictures', ulR_annotate: 'comments', ulR_forms: 'filling in forms', ulR_accessibility: 'text extraction for accessibility', ulR_assemble: 'inserting, turning or deleting pages',
+    ptOpen: 'Password to open', ptOpenHint: 'Needed to open the copy, here and in other PDF readers. This page does not send or store it.', ptAgain: 'Type it again',
+    ptPerms: 'Restrictions (optional)', ptOwner: 'Permissions password',
+    ptOwnerHint: 'Needed to lift the restrictions you set below, and it must differ from the password to open. PDF readers are expected to respect these restrictions; they do not hide anything from a program that ignores them.',
+    ptAllowPrint: 'Allow printing', ptAllowCopy: 'Allow copying text and pictures', ptAllowEdit: 'Allow changes (editing, comments, forms, page order)',
+    ptShort: 'This password has only {n} characters. Short passwords are quicker to find by trying one after another; a longer one takes far more tries.',
+    ptErrEmpty: 'Type a password to open, then press Protect.', ptErrAgain: 'The two passwords to open are not the same. Type them again, then press Protect.',
+    ptErrLong: 'A password can be at most 127 bytes long in an AES-256 PDF (127 letters of English, fewer of most other scripts). Use a shorter one.',
+    ptErrOwner: 'Restrictions need a permissions password. Type one under Restrictions, or allow everything.',
+    ptErrSame: 'The permissions password must differ from the password to open: with the same one, anyone who can open the file could lift the restrictions.',
+    ptEncrypted: '{file} already has a password or restrictions, so it was not changed. If you know its password, Unlock PDF can remove the old protection first.',
+    ptSigned: '{file} has a digital signature. The protected copy is a new save, so that signature will no longer verify; keep the original if you need it.',
+    ptKeep: 'Keep the password where you will find it again: the copy cannot be opened without it, and this site has no copy of it.',
+    ptKeepBoth: 'Keep both passwords where you will find them again: the copy cannot be opened without the password to open, its restrictions cannot be lifted without the permissions password, and this site has a copy of neither.',
     // measured claims: offline, 0-request and page-weight figures were measured on the live site on 2026-11-28,
     // all seven tools, with sample files;
     // re-measure everything when ads are added.
@@ -805,6 +874,8 @@ export const UI = {
     toolMeasuredVcf: 'Runs in this tab. Tested on a local copy of this site on November 30, 2026, before publishing: with made-up contact files and the network cut after the page loaded, reading a file and saving each kind of copy made 0 network requests.',
     toolMeasuredSplitCsv: 'Runs in this tab. On November 30, 2026, before publishing, we loaded our build of this page, switched the network off and split two test files into CSV and .xlsx parts: picking, counting, splitting and saving made 0 network requests.',
     toolMeasuredCar: 'Runs in this tab. Tested before publication on our own computer, November 30, 2026: with the network cut, changing inputs, Copy values, Save CSV and Copy link all worked and made 0 network requests.',
+    toolMeasuredUnlock: 'Runs in this tab. Before this page went public (November 30, 2026), 3 of 3 unlock runs on our test copy of the site finished after the network was cut and made 0 network requests, and each copy the page saved in our tests was read again with Poppler, a separate PDF library.',
+    toolMeasuredProtect: 'Runs in this tab. In a pre-release test (November 30, 2026), with the network switched off, three Protect runs each saved an encrypted copy and made 0 network requests; in other runs Poppler opened each protected copy only with its password.',
     measuredData: 'Scripts and raw data', // link from the measured lines (home, tool pages) to research/site-measurements/SOURCES.md
     toolMeasuredFonts: 'A PDF whose fonts are not stored inside the file (common for Chinese, Japanese and Korean text) makes this tool download font data from this site; offline, that text can be missing and the tool says so.',
     homeMeasured: {

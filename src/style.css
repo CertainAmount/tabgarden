@@ -463,3 +463,32 @@ html:has(.crop:not([hidden])) .run-bar { border-top-color: var(--line); }
 .cd-table tr.now th, .cd-table tr.now td { font-weight: 700; box-shadow: inset 0 -2px 0 var(--accent); }
 .cd-src { margin: 12px 0 0; font-size: 14px; color: var(--muted); }
 @media print { .cd-actions, .cd-form .hint, .calc .output { display: none; } .cd-chart { break-inside: avoid; } }
+
+/* Unlock PDF and Protect PDF: password fields as wide as a text field can be, the per-file lines, the restrictions box */
+.options input[type=password] { min-height: 48px; padding: 0 8px; font: inherit; border: 1px solid var(--control); border-radius: var(--r-sm); background: var(--raised); color: var(--fg); flex: 1; min-width: 0; width: auto; max-width: 26em; }
+.options .pw-files { flex-basis: 100%; margin: 0; padding-left: 1.2em; overflow-wrap: anywhere; } .options .pw-files:empty { display: none; }
+.options fieldset.pt-perms { flex-basis: 100%; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; padding: 4px 12px 8px; border: 1px solid var(--control); border-radius: var(--r-sm); }
+.options fieldset.pt-perms legend { padding: 0 4px; }
+.options label.check { flex-wrap: nowrap; min-width: 0; max-width: 100%; }
+.output .err-link { margin: 4px 0; }
+/* Unlock PDF and Protect PDF: the options' height before the script draws them, measured 2026-11-30 from 280 to 1920 px wide (research/unlock-pdf) */
+[data-tool=unlock-pdf] { --o: 96.78px; }
+@media (max-width: 815px) { [data-tool=unlock-pdf] { --o: 119.17px; } }
+@media (max-width: 565px) { [data-tool=unlock-pdf] { --o: 141.56px; } }
+@media (max-width: 433px) { [data-tool=unlock-pdf] { --o: 163.95px; } }
+@media (max-width: 370px) { [data-tool=unlock-pdf] { --o: 186.34px; } }
+@media (max-width: 316px) { [data-tool=unlock-pdf] { --o: 208.73px; } }
+@media (max-width: 297px) { [data-tool=unlock-pdf] { --o: 231.13px; } }
+[data-tool=protect-pdf] { --o: 306.56px; }
+@media (max-width: 872px) { [data-tool=protect-pdf] { --o: 354.56px; } }
+@media (max-width: 776px) { [data-tool=protect-pdf] { --o: 376.95px; } }
+@media (max-width: 676px) { [data-tool=protect-pdf] { --o: 399.34px; } }
+@media (max-width: 566px) { [data-tool=protect-pdf] { --o: 421.73px; } }
+@media (max-width: 453px) { [data-tool=protect-pdf] { --o: 469.73px; } }
+@media (max-width: 429px) { [data-tool=protect-pdf] { --o: 492.13px; } }
+@media (max-width: 376px) { [data-tool=protect-pdf] { --o: 514.52px; } }
+@media (max-width: 372px) { [data-tool=protect-pdf] { --o: 536.91px; } }
+@media (max-width: 336px) { [data-tool=protect-pdf] { --o: 559.3px; } }
+@media (max-width: 307px) { [data-tool=protect-pdf] { --o: 578.47px; } }
+@media (max-width: 297px) { [data-tool=protect-pdf] { --o: 600.86px; } }
+@media (max-width: 280px) { [data-tool=protect-pdf] { --o: 623.25px; } }

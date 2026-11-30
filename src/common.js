@@ -231,8 +231,10 @@ export async function isAnimated(file) {
 // UserError messages are shown as they are. Anything else is turned into one of the prepared sentences,
 // with the file name, and the original text goes into a "Technical details" box.
 export class UserError extends Error {
-  constructor(message, detail) { super(message); this.detail = detail; }
+  constructor(message, detail, link) { super(message); this.detail = detail; this.link = link; }
 }
+// the link a message about an encrypted PDF ends with, on pages that carry its words (PDF tools: jsKeys unlockLink)
+export const unlockLink = () => (T.unlockLink ? { href: `/${document.documentElement.lang || 'en'}/unlock-pdf/`, text: T.unlockLink } : undefined);
 
 // Largest canvas Chromium draws: 32,767 px on a side and 268,435,456 px in area (other browsers may be lower;
 // a null result from toBlob is caught as well).
@@ -258,7 +260,7 @@ export function explain(e, file, kind, hint = '') {
   else if (file && (kind === 'pdfRead' || (kind === 'pdf' && !(e instanceof TypeError)))) key = 'errBadPdf';
   else if (file && kind === 'image' && !(e instanceof TypeError)) key = 'errBadImage';
   else key = file ? 'errUnknownFile' : 'errUnknown';
-  return new UserError(fmt(T[key], v), raw);
+  return new UserError(fmt(T[key], v), raw, key === 'errEncrypted' || key === 'errPassword' ? unlockLink() : undefined);
 }
 
 // Runs one file's work so any failure names the file in a sentence.
@@ -539,6 +541,7 @@ export async function run(fn, { autoSave = true } = {}) {
     const saving = zip ? ' ' + fmt(T.autoSavedZip, { file: zip.getAttribute('download'), n: output.querySelectorAll('a.dl').length - 1 }) : '';
     const msg = `${T.error} ${u.message}`;
     setStatus((notes.length ? `${msg} ${notes.join(' ')}` : msg) + saving, 'err');
+    if (u.link) output.append(el('p', { class: 'err-link' }, el('a', { href: u.link.href }, u.link.text)));
     if (u.detail) output.append(el('details', { class: 'tech' }, el('summary', {}, T.details), el('code', {}, u.detail)));
   } finally {
     running = false;
