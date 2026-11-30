@@ -434,6 +434,24 @@ const guideCards = (lang, list, measuredLines = {}) => list.map((g) => `<li clas
 // One short line on tool and guide pages: who made the page and how, with the date it last changed (trust round,
 // 2026-11-29: the about page said it, these pages did not). The same plain line everywhere, no long block; the
 // details stay on the about and method pages. It goes before the date so the date is not fused with the lead.
+// "On this page": an article with three or more h2 gets ids on them and a list of links to them, which sits beside the
+// text on a wide screen and is hidden on a narrow one (style.css .page-toc). It comes before the article, so it is
+// also first in reading and Tab order. Only the page's own headings and the list's name.
+function withToc(lang, html) {
+  const heads = [...html.matchAll(/<h2>([\s\S]*?)<\/h2>/g)];
+  if (heads.length < 3 || !UI[lang].onThisPage) return { html, toc: '' };
+  const used = new Set(); const items = [];
+  const out = html.replace(/<h2>([\s\S]*?)<\/h2>/g, (m, inner) => {
+    const text = inner.replace(/<[^>]+>/g, '');
+    let id = 's-' + (text.toLowerCase().replace(/&[a-z#0-9]+;/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'part');
+    for (let n = 2; used.has(id); n++) id = id.replace(/-\d+$/, '') + '-' + n;
+    used.add(id); items.push(`<li><a href="#${id}">${text}</a></li>`);
+    return `<h2 id="${id}">${inner}</h2>`;
+  });
+  // the list's name is an attribute that style.css shows (with empty alternative text, so it is read once, as the
+  // landmark's name): as page text it ran into the line before it ("raw data On this page") and added shared 7-grams
+  return { html: out, toc: `<nav class="page-toc" aria-label="${esc(UI[lang].onThisPage)}"><ol>${items.join('')}</ol></nav>` };
+}
 const madeLine = (lang, modified) => { const t = UI[lang]; return `<p class="meta">${t.madeBy ? `${esc(t.madeBy)} <a href="/${lang}/about/">${esc(t.madeByAbout)}</a>${t.howWeMeasure ? `, <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure.toLowerCase())}</a>` : ''}. ` : ''}${esc(t.updated)}: <time datetime="${modified}">${esc(longDate(modified, lang))}</time></p>`; };
 
 for (const lang of LANGS) {
@@ -459,6 +477,7 @@ for (const lang of LANGS) {
     for (const u of tool.uses || []) if (!fs.existsSync(path.join(ROOT, u))) { console.error(`tools.mjs: ${tool.id} uses missing ${u}`); process.exit(1); }
     const modified = sourceDates([`content/${lang}/${tool.id}.md`, `src/tools/${tool.id}.js`, ...(tool.uses || []), { file: 'tools.mjs', ranges: [lineRange.tool(tool.id),
       lineRange.ui(lang, new RegExp(`^\\s+${tool.measured || 'toolMeasured'}: `)), lineRange.ui(lang, /^\s+measuredData: /), ...(tool.id === 'pdf-to-images' ? [lineRange.ui(lang, /^\s+toolMeasuredFonts: /)] : [])] }]).modified;
+    const art = withToc(lang, article ? md(article) : '');
     const body = `
 <h1>${esc(tool.name[lang])}</h1>
 ${madeLine(lang, modified)}
@@ -476,7 +495,7 @@ ${tool.limit?.[lang] ? `<p class="tool-limit">${esc(tool.limit[lang])}</p>\n` : 
   <noscript>${esc(t.noJs)}</noscript>
 </section>
 ${t.toolMeasured ? `<p class="measured">${esc(tool.measured ? t[tool.measured] : t.toolMeasured)}${tool.id === 'pdf-to-images' && t.toolMeasuredFonts ? ' ' + esc(t.toolMeasuredFonts) : ''} <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure)}</a>${siteData}</p>` : ''}
-<article class="article">${article ? md(article) : ''}</article>
+${art.toc}<article class="article">${art.html}</article>
 ${relatedGuides}
 <aside class="related" aria-labelledby="related-tools"><h2 id="related-tools">${esc(t.related)}</h2><ul>${related}</ul></aside>
 <script id="ui-strings" type="application/json">${JSON.stringify(jsStrings(t, tool, lang)).replace(/</g, '\\u003c')}</script>`;
@@ -489,7 +508,7 @@ ${relatedGuides}
   const cards = TOOLS.map((x) => `<li class="card"><a href="/${lang}/${x.id}/"><strong>${esc(x.name[lang])}</strong><span>${esc(x.short[lang])}</span></a></li>`).join('');
   const intro = readContent(lang, '_home');
   write(lang === 'en' ? 'index.html' : `${lang}/index.html`, page({ lang, slug: '', title: t.homeTitle || `${SITE_NAME} — ${t.tagline}`, description: t.homeDescription || t.tagline,
-    body: `<h1>${esc(SITE_NAME)}</h1><p class="lead">${esc(t.tagline)}</p><ul class="cards">${cards}</ul>${t.homeMeasured ? `<section class="measured" aria-labelledby="measured-h"><h2 id="measured-h">${esc(t.homeMeasured.title)}</h2><ul>${t.homeMeasured.items.map(([b, x]) => `<li><strong>${esc(b)}</strong> ${esc(x)}</li>`).join('')}</ul><p>${esc(t.homeMeasured.note)} <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure)}</a>${siteData}</p></section>` : ''}<article class="article">${intro ? md(intro) : ''}</article>${guides.length ? `<section class="home-guides"><h2>${esc(t.guides)}</h2><p>${esc(t.guidesIntro)}</p><ul>${guides.map((g) => `<li><a href="/${lang}/guides/${g.slug}/">${esc(g.title)}</a></li>`).join('')}</ul></section>` : ''}`,
+    body: `<h1>${esc(SITE_NAME)}</h1><p class="lead">${esc(t.tagline)}</p><ul class="cards">${cards}</ul>${t.homeMeasured ? `<section class="measured" aria-labelledby="measured-h"><h2 id="measured-h">${esc(t.homeMeasured.title)}</h2><ul>${t.homeMeasured.items.map(([b, x]) => `<li><strong>${esc(b)}</strong> ${esc(x)}</li>`).join('')}</ul><p>${esc(t.homeMeasured.note)} <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure)}</a>${siteData}</p></section>` : ''}<div class="home-more"><article class="article">${intro ? md(intro) : ''}</article>${guides.length ? `<section class="home-guides"><h2>${esc(t.guides)}</h2><p>${esc(t.guidesIntro)}</p><ul>${guides.map((g) => `<li><a href="/${lang}/guides/${g.slug}/">${esc(g.title)}</a></li>`).join('')}</ul></section>` : ''}</div>`,
     jsonld: [{ '@type': 'WebSite', name: SITE_NAME, url: url(lang), inLanguage: lang }, ORG_FULL] }));
   // the home page's lastmod: its intro, its own lines in tools.mjs (lead, measured block and the figures in it, each
   // tool card's name and line) and the guide links it lists (each guide's title line, guides added or removed).
@@ -502,7 +521,7 @@ ${relatedGuides}
   for (const [slug, key] of [['about', 'about'], ['privacy', 'privacyPolicy'], ['contact', 'contact'], ['terms', 'terms'], ['how-we-measure', 'howWeMeasure']]) {
     if (!t[key]) continue;
     const c = readContent(lang, '_' + slug)?.replace(/\{\{RESEARCH:([a-z0-9-]+)\}\}/g, (m, r) => researchLinks(r, `/${lang}/${slug}/`));
-    write(`${lang}/${slug}/index.html`, page({ lang, slug, title: `${t[key]} — ${SITE_NAME}`, description: t.pageDescriptions?.[slug] || `${t[key]} — ${SITE_NAME}`, body: `<h1>${esc(t[key])}</h1><article class="article">${c ? md(c) : ''}</article>` }));
+    write(`${lang}/${slug}/index.html`, page({ lang, slug, title: `${t[key]} — ${SITE_NAME}`, description: t.pageDescriptions?.[slug] || `${t[key]} — ${SITE_NAME}`, body: ((a) => `<h1>${esc(t[key])}</h1>${a.toc}<article class="article">${a.html}</article>`)(withToc(lang, c ? md(c) : '')) }));
     addUrl(lang, slug, sourceDates([`content/${lang}/_${slug}.md`]).modified);
   }
   // guide pages and list
@@ -510,7 +529,7 @@ ${relatedGuides}
     const gUrl = url(lang, `guides/${g.slug}`);
     const full = `${g.title} — ${SITE_NAME}`;
     write(`${lang}/guides/${g.slug}/index.html`, page({ lang, slug: `guides/${g.slug}`, type: 'article', title: full.length <= 60 ? full : g.title, description: g.description,
-      body: `<nav class="crumbs" aria-label="Breadcrumb"><a href="${homePath(lang)}">${esc(t.home)}</a> › <a href="/${lang}/guides/">${esc(t.guides)}</a></nav><h1>${esc(g.title)}</h1><p class="lead">${esc(g.description)}</p>${madeLine(lang, g.modified)}<article class="article">${md(g.text)}</article>`,
+      body: `<nav class="crumbs" aria-label="Breadcrumb"><a href="${homePath(lang)}">${esc(t.home)}</a> › <a href="/${lang}/guides/">${esc(t.guides)}</a></nav><h1>${esc(g.title)}</h1><p class="lead">${esc(g.description)}</p>${madeLine(lang, g.modified)}${((a) => `${a.toc}<article class="article">${a.html}</article>`)(withToc(lang, md(g.text)))}`,
       jsonld: [
         { '@type': 'Article', headline: g.title, description: g.description, datePublished: g.published, dateModified: g.modified, inLanguage: lang, image: OG_IMAGE, author: ORG, publisher: ORG, mainEntityOfPage: gUrl },
         breadcrumbs([homeCrumb, [t.guides, url(lang, 'guides')], [g.title, gUrl]]),

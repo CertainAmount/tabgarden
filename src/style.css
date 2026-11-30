@@ -6,10 +6,13 @@
 /* tokens: improve/2026-11-30-ui-audit.md §4 (contrast.txt). --muted 7:1 in the tool box, --control 3:1 control edges (1.4.11),
    --raised lighter in dark (E17), --focus 3:1 (2.4.13). Spacing 4 8 12 16 24 32 48; radii, shadow, 1 px press: taste (§5) */
 * { box-sizing: border-box; }
+/* one container (header inside, main, tool list, footer): same left and right lines at every width, up to --wrap;
+   side margin 16 px on phones (as before) to 40 px. --measure: body lines of about 80 characters */
+:root { --wrap: 1200px; --pad: clamp(16px, 3.2vw, 40px); --measure: 38rem; }
 body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; color: var(--fg); background: var(--bg); accent-color: var(--accent); }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; } /* every control, the same ring (WCAG 2.4.13: 2 px perimeter, 3:1) */
 a { color: var(--accent); }
-.top { position: relative; display: flex; flex-wrap: wrap; gap: 0 16px; align-items: center; padding: 4px 16px; border-bottom: 1px solid var(--line); }
+.top { position: relative; display: flex; flex-wrap: wrap; gap: 0 16px; align-items: center; padding: 4px max(var(--pad), calc((100% - var(--wrap)) / 2)); border-bottom: 1px solid var(--line); }
 .brand { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; text-decoration: none; color: var(--fg); }
 /* header menu: a tab per tool group (PDF tools, Image tools) and Guides, 48 px tall (WCAG 2.5.5 / Android guidance).
    A group opens as a panel over the page below the header (full header width on a phone, under its tab from 768 px);
@@ -42,13 +45,13 @@ body:has(main :focus, footer :focus) .tools-nav:not(.js) ul { display: none; }
 /* the page's own link in the footer (About, Privacy, …): shown as text, not as a link to itself */
 footer a[aria-current] { color: var(--fg); font-weight: 600; text-decoration: none; }
 .langs { margin-left: auto; font-size: 14px; }
-main { max-width: 860px; margin: 0 auto; padding: 16px; }
+main { display: flow-root; width: min(var(--wrap), 100% - 2 * var(--pad)); margin: 0 auto; padding: 16px 0; } /* flow-root: holds the floated page contents list */
 /* one size per heading level on every page (E9: size marks importance; Related tools was 24 px over the 21 px body h2). Sizes and 1.25 are taste */
 h1 { font-size: 28px; line-height: 1.25; margin: 16px 0 4px; }
 h2 { font-size: 22px; line-height: 1.25; margin: 32px 0 12px; }
 h3 { font-size: 18px; line-height: 1.25; margin: 24px 0 8px; }
-/* reading width about 70-75 characters a line (WCAG 1.4.8 at most 80, Baymard 50-75; data/2026-11-30-ui-audit/linelen.txt); tables and the tool box keep 860 px */
-.article p, .article li, .article h2, .article h3, .lead, .measured { max-width: 34em; }
+/* body lines at most --measure; lead, byline, measured line, tables and the tool box take the whole container */
+.article p, .article li, .article h2, .article h3 { max-width: var(--measure); }
 .article ul, .article ol { padding-left: 24px; }
 .lead { color: var(--muted); margin-top: 0; }
 .tool { border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px; background: var(--soft); }
@@ -115,7 +118,7 @@ summary { padding-block: 12px; cursor: pointer; }
 .article { margin-top: 32px; }
 .article a, .lead a, main p a, main li a { overflow-wrap: anywhere; }
 .related { margin-top: 32px; border-top: 1px solid var(--line); }
-.cards { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.cards { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(max(220px, 100% / 4 - 12px), 1fr)); gap: 12px; } /* 1 to 4 columns */
 .card a { display: block; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-md); text-decoration: none; color: var(--fg); height: 100%; }
 .card span { display: block; color: var(--muted); font-size: 14px; margin-top: 4px; }
 /* guide list: one column, the card's link on the title and summary, then what the test measured and its raw data */
@@ -125,14 +128,15 @@ summary { padding-block: 12px; cursor: pointer; }
 .guide-cards .card p { margin: 0; padding: 0 16px 16px; font-size: 14px; color: var(--muted); }
 .guide-cards .card p a { display: inline; padding: 0; border: 0; height: auto; color: var(--accent); text-decoration: underline; }
 /* every tool by group, above the footer (not on the home page); outside <main>, unlike the Related tools list */
-.tool-index { max-width: 860px; margin: 32px auto 0; padding: 0 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 24px; }
+.tool-index { width: min(var(--wrap), 100% - 2 * var(--pad)); margin: 32px auto 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 24px; }
 .tool-index h2 { grid-column: 1 / -1; margin: 0; padding-top: 16px; border-top: 1px solid var(--line); }
 .tool-index h3 { margin: 8px 0 0; color: var(--muted); }
 .tool-index ul { margin: 0; padding: 0; list-style: none; }
 .tool-index a { display: flex; align-items: center; min-height: 48px; overflow-wrap: anywhere; }
 .tool-index a[aria-current] { color: var(--fg); font-weight: 700; text-decoration: none; }
+@media (min-width: 768px) { .tool-index { grid-template-columns: repeat(3, minmax(0, 1fr)); } } /* the full-width heading kept 5 tracks, 2 empty */
 @media print { .tool-index { display: none; } }
-footer { max-width: 860px; margin: 48px auto 24px; padding: 16px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+footer { width: min(var(--wrap), 100% - 2 * var(--pad)); margin: 48px auto 24px; padding: 16px 0; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
 /* footer and breadcrumb links: 44 px tall touch targets (they were 20 px), still on one line where they fit */
 footer > a, .crumbs a { display: inline-flex; align-items: center; min-height: 44px; }
 code { background: var(--soft); padding: 1px 4px; border-radius: var(--r-sm); overflow-wrap: anywhere; } /* long names such as com.apple.quicktime.location.ISO6709 wrap on a phone */
@@ -315,3 +319,55 @@ html:has(.crop:not([hidden])) .run-bar { border-top-color: var(--line); }
 .zn-table th, .zn-table td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 .options .zn-list { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .options .zn-list > * { flex-basis: auto; margin: 0; } /* the shared .options .hint flex-basis: 100% would be a height in this column */
+/* wide screens: the contents list beside the body text, tables below it at full width, home guide links beside
+   its text, link lists in columns. Narrow screens keep one column */
+.page-toc { display: none; }
+.page-toc::before { content: attr(aria-label); content: attr(aria-label) / ""; display: block; margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--muted); }
+.page-toc ol { margin: 0; padding: 0; list-style: none; border-left: 1px solid var(--line); }
+.page-toc a { display: flex; align-items: center; min-height: 36px; padding: 4px 0 4px 16px; line-height: 1.35; text-decoration: none; }
+.page-toc a:hover { text-decoration: underline; }
+@media (min-width: 768px) {
+  main > .measured ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); gap: 4px 48px; }
+  .guide-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr)); }
+}
+@media screen and (min-width: 1000px) {
+  .page-toc { display: block; float: right; width: min(26rem, 100% - var(--measure) - 64px); margin: 18px 0 24px 64px; } /* + 14 px above = the article's 32 */
+  .article .table-wrap { clear: right; } /* a table wider than the text starts below the list */
+  .related { clear: both; }
+  .related ul { columns: 2; column-gap: 48px; }
+  .related li { break-inside: avoid; }
+  .home-more { display: grid; grid-template-columns: minmax(0, var(--measure)) minmax(0, 1fr); column-gap: 64px; align-items: start; }
+}
+/* from 501 px the tool box grows with the side margin (2026-11-30): #options drawn in Chromium 128 at 501-1320 px,
+   each tool's rounding as above; up to 500 px the box and the rules above are unchanged */
+@media (min-width: 501px) and (max-width: 501px) { [data-tool=compress-image] { --o: 225px; } }
+@media (min-width: 502px) and (max-width: 715px) { [data-tool=compress-image] { --o: 173px; } }
+@media (min-width: 716px) { [data-tool=compress-image] { --o: 150px; } }
+@media (min-width: 501px) and (max-width: 505px) { [data-tool=compress-pdf] { --o: 380px; } }
+@media (min-width: 506px) and (max-width: 509px) { [data-tool=compress-pdf] { --o: 358px; } }
+@media (min-width: 510px) and (max-width: 522px) { [data-tool=compress-pdf] { --o: 335px; } }
+@media (min-width: 523px) and (max-width: 623px) { [data-tool=compress-pdf] { --o: 307px; } }
+@media (min-width: 624px) and (max-width: 657px) { [data-tool=compress-pdf] { --o: 285px; } }
+@media (min-width: 658px) and (max-width: 800px) { [data-tool=compress-pdf] { --o: 262px; } }
+@media (min-width: 801px) and (max-width: 962px) { [data-tool=compress-pdf] { --o: 240px; } }
+@media (min-width: 963px) and (max-width: 1189px) { [data-tool=compress-pdf] { --o: 217px; } }
+@media (min-width: 1190px) { [data-tool=compress-pdf] { --o: 195px; } }
+@media (min-width: 501px) and (max-width: 533px) { [data-tool=resize-image] { --o: 150px; } }
+@media (min-width: 534px) and (max-width: 961px) { [data-tool=resize-image] { --o: 98px; } }
+@media (min-width: 962px) { [data-tool=resize-image] { --o: 46px; } }
+@media (min-width: 501px) and (max-width: 512px) { [data-tool=shift-photo-dates] { --o: 379px; } }
+@media (min-width: 513px) and (max-width: 538px) { [data-tool=shift-photo-dates] { --o: 376px; } }
+@media (min-width: 539px) and (max-width: 542px) { [data-tool=shift-photo-dates] { --o: 324px; } }
+@media (min-width: 543px) and (max-width: 786px) { [data-tool=shift-photo-dates] { --o: 302px; } }
+@media (min-width: 787px) and (max-width: 977px) { [data-tool=shift-photo-dates] { --o: 280px; } }
+@media (min-width: 978px) { [data-tool=shift-photo-dates] { --o: 228px; } }
+@media (min-width: 501px) and (max-width: 670px) { [data-tool=split-long-pdf-page] { --o: 108px; } }
+@media (min-width: 671px) { [data-tool=split-long-pdf-page] { --o: 56px; } }
+@media (min-width: 501px) and (max-width: 681px) { [data-tool=split-pdf] { --o: 169px; } }
+@media (min-width: 682px) and (max-width: 785px) { [data-tool=split-pdf] { --o: 146px; } }
+@media (min-width: 786px) { [data-tool=split-pdf] { --o: 94px; } }
+@media (min-width: 501px) and (max-width: 652px) { [data-tool=watermark-pdf] { --o: 299px; } }
+@media (min-width: 653px) and (max-width: 708px) { [data-tool=watermark-pdf] { --o: 277px; } }
+@media (min-width: 709px) and (max-width: 1185px) { [data-tool=watermark-pdf] { --o: 225px; } }
+@media (min-width: 1186px) and (max-width: 1264px) { [data-tool=watermark-pdf] { --o: 173px; } }
+@media (min-width: 1265px) { [data-tool=watermark-pdf] { --o: 150px; } }

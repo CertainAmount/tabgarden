@@ -791,7 +791,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     }
     assert.ok(withMail >= 3, 'contact, privacy and about pages carry the address');
     const priv = fs.readFileSync(path.join(tmp, 'rel/en/privacy/index.html'), 'utf8');
-    for (const h of ['Privacy contact', 'Retention', 'Destruction', 'Processors', 'Transfers outside Korea']) assert.ok(priv.includes(`<h2>${h}</h2>`), 'privacy section ' + h);
+    for (const h of ['Privacy contact', 'Retention', 'Destruction', 'Processors', 'Transfers outside Korea']) assert.ok(new RegExp(`<h2( id="s-[a-z0-9-]+")?>${h}</h2>`).test(priv), 'privacy section ' + h); /* id: the On this page list's anchor */
     assert.ok(!/\[CHECK\]|<!--(?!\/?email_off)/.test(priv), 'editor notes are not published');
     execFileSync('node', [path.join(ROOT, 'build.mjs')], { env: { ...env, ADSENSE_CLIENT: 'ca-pub-0000000000000000', OUT_DIR: path.join(tmp, 'ads') }, stdio: 'pipe' });
     const adTool = fs.readFileSync(path.join(tmp, 'ads/en/merge-pdf/index.html'), 'utf8');
@@ -1319,7 +1319,7 @@ PDFDocument.prototype.copyPages = function (...a) {
           for (const u of r.text.match(/https?:\/\/[^\s/'"`)]+/gi) || []) assert.ok(/^https?:\/\/(…|tabgarden\.com)$/i.test(u), `${h}: address of another site: ${u}`);
           if (!/\.c?js$/.test(h)) for (const d of r.text.match(/\b[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|org|net|io|co|kr|de|eu|app|dev)\b/gi) || []) assert.equal(d.toLowerCase(), 'tabgarden.com', `${h}: domain other than this site: ${d}`);
         }
-        assert.ok(/<h2>Changes to the site<\/h2>/.test(hwm), 'how-we-measure: change history section');
+        assert.ok(/<h2( id="s-[a-z0-9-]+")?>Changes to the site<\/h2>/.test(hwm), 'how-we-measure: change history section');
       }
       assert.equal((await hop('/research/README.txt'))[0], 200, 'files under /research/ are not redirected');
       assert.ok(!/\*/.test(fs.readFileSync(path.join(DIST, '_redirects'), 'utf8')), '_redirects: exact addresses only');
@@ -3781,9 +3781,10 @@ PDFDocument.prototype.copyPages = function (...a) {
   // Layout shift when a tool's script draws its options after the first paint (live site 2026-11-30: Watermark PDF
   // CLS 0.094 on Lighthouse mobile). The tool script is held 600 ms so the first paint comes first; the space kept by
   // style.css (.options:empty) must keep the page below in place. Without JavaScript no space is kept.
+  // 768 and 1920 px too (wide layout 2026-11-30): without its rules for wider tool boxes Split PDF moved 0.019 at 768 px
   async function clsChecks() {
     const out = [];
-    for (const [w, h, mob] of [[360, 740, true], [1280, 800, false]]) for (const id of TOOL_IDS) {
+    for (const [w, h, mob] of [[360, 740, true], [768, 1024, false], [1280, 800, false], [1920, 1080, false]]) for (const id of TOOL_IDS) {
       const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: mob, hasTouch: mob }); const pg = await ctx.newPage();
       pg.on('pageerror', (e) => errors.push(`${id} cls: ${e}`));
       await ctx.route(/\/assets\/tools\/[a-z-]+(\.[0-9a-f]+\.h)?\.js$/, async (r) => { await new Promise((ok) => setTimeout(ok, 600)); await r.continue(); });
@@ -3828,13 +3829,70 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.equal(await pg.$eval('#options', (e) => e.getBoundingClientRect().height), 0, id + ': without JavaScript no empty options space');
     }
     await ctx.close();
-    results.push(`layout shift with the tool script held 600 ms: max ${Math.max(...out).toFixed(4)} over ${TOOL_IDS.length} tools at 360 and 1280 px; no kept space without JavaScript`);
+    results.push(`layout shift with the tool script held 600 ms: max ${Math.max(...out).toFixed(4)} over ${TOOL_IDS.length} tools at 360, 768, 1280 and 1920 px; no kept space without JavaScript`);
   }
+
+  // Wide layout (operator 2026-11-30: "it should follow phone and browser widths, not a fixed column"). One container
+  // for the header's inside, main, the tool list and the footer at every width; home cards 1 to 4 columns; body text
+  // lines at most --measure while the lead and the measured line take the whole width; the "On this page" list beside
+  // the text from 1000 px (hidden on a phone and in print), its links going to this page's own h2; DOM order unchanged.
+  async function wideLayoutChecks() {
+    const out = [];
+    const pages = ['/', '/en/compress-image/', '/en/merge-pdf/', '/en/guides/jpg-png-webp/', '/en/privacy/', '/en/guides/', '/en/how-we-measure/'];
+    for (const [w, mob, cols] of [[320, true, 1], [360, true, 1], [600, false, 2], [768, false, 3], [1024, false, 4], [1280, false, 4], [1920, false, 4], [2560, false, 4]]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: 900 }, isMobile: mob, hasTouch: mob }); const pg = await ctx.newPage();
+      for (const u of pages) {
+        await pg.goto(base + u, { waitUntil: 'load' });
+        const m = await pg.evaluate(() => {
+          const R = (e) => e.getBoundingClientRect(); const main = document.querySelector('main'), ms = getComputedStyle(main), top = document.querySelector('.top'), ts = getComputedStyle(top);
+          const mL = R(main).left + parseFloat(ms.paddingLeft), mR = R(main).right - parseFloat(ms.paddingRight);
+          const edges = [R(document.querySelector('.brand')).left, R(top).right - parseFloat(ts.paddingRight) - (mR - mL), R(document.querySelector('footer')).left + parseFloat(getComputedStyle(document.querySelector('footer')).paddingLeft)];
+          const ti = document.querySelector('.tool-index'); if (ti) edges.push(R(ti).left);
+          const cards = [...document.querySelectorAll('ul.cards:not(.guide-cards) > li')];
+          const ps = [...document.querySelectorAll('.article p, .article li')].filter((p) => p.getClientRects().length);
+          const toc = document.querySelector('.page-toc'); const h2 = document.querySelectorAll('.article h2').length;
+          const lead = document.querySelector('main > .lead'), meas = document.querySelector('main > p.measured');
+          return { hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, off: Math.max(...edges.map((x) => Math.abs(x - mL))), contW: mR - mL,
+            cols: cards.length ? cards.filter((c) => Math.abs(R(c).top - R(cards[0]).top) < 2).length : null,
+            widest: ps.length ? Math.max(...ps.map((p) => R(p).width)) : 0, measure: parseFloat(getComputedStyle(document.documentElement).fontSize) * 38,
+            fullLead: lead ? Math.abs(R(lead).width - (mR - mL)) < 1 : null, fullMeas: meas ? Math.abs(R(meas).width - (mR - mL)) < 1 : null,
+            h2, toc: toc ? { shown: toc.getClientRects().length > 0, right: R(toc).right - mR, links: [...toc.querySelectorAll('a')].map((a) => a.getAttribute('href')), ids: [...document.querySelectorAll('.article h2[id]')].map((h) => '#' + h.id), beforeArticle: !!(toc.compareDocumentPosition(document.querySelector('.article')) & Node.DOCUMENT_POSITION_FOLLOWING) } : null };
+        });
+        const at = `${u} at ${w} px`;
+        assert.equal(m.hscroll, 0, at + ': sideways scroll');
+        assert.ok(m.off < 1, `${at}: header, main, tool list and footer on one left line (off by ${m.off.toFixed(1)} px)`);
+        assert.ok(m.contW <= 1200.5 && (w < 1280 || m.contW > 1199), `${at}: container ${m.contW} px (grows to 1200 px)`);
+        if (u === '/') assert.equal(m.cols, cols, `${at}: ${cols} card columns`);
+        assert.ok(m.widest <= m.measure + 0.5, `${at}: body text ${m.widest} px wide, over --measure ${m.measure} px`);
+        if (m.fullLead !== null) assert.ok(m.fullLead, at + ': the lead takes the whole container');
+        if (m.fullMeas !== null) assert.ok(m.fullMeas, at + ': the measured line takes the whole container');
+        if (m.h2 >= 3 && u !== '/') {
+          assert.ok(m.toc, at + ': "On this page" list on a page with 3+ sections');
+          assert.deepEqual(m.toc.links, m.toc.ids, at + ': the list links each h2 of the article, in order');
+          assert.ok(m.toc.beforeArticle, at + ': the list comes before the article (reading and Tab order)');
+          assert.equal(m.toc.shown, w >= 1000, `${at}: list ${w >= 1000 ? 'beside the text' : 'hidden'}`);
+          if (w >= 1000) assert.ok(Math.abs(m.toc.right) < 1, `${at}: list ends on the container's right line`);
+        }
+      }
+      if (w === 1280) {
+        await pg.goto(base + '/en/guides/jpg-png-webp/', { waitUntil: 'load' });
+        assert.equal(await pg.$eval('.page-toc', (n) => n.getAttribute('aria-label')), (await import(path.join(ROOT, 'tools.mjs'))).UI.en.onThisPage, 'list named by aria-label');
+        await pg.emulateMedia({ media: 'print' });
+        assert.deepEqual(await pg.evaluate(() => [document.querySelector('.page-toc').getClientRects().length, document.scrollingElement.scrollWidth - document.documentElement.clientWidth]), [0, 0], 'print: no contents list, no sideways scroll');
+        await pg.emulateMedia({ media: 'screen' });
+      }
+      out.push(w);
+      await ctx.close();
+    }
+    results.push(`wide layout: ${out.join(', ')} px, ${pages.length} pages: header, main, tool list and footer on one line, container up to 1200 px, home cards 1-4 columns, body text <= 38rem, lead and measured line full width, "On this page" beside the text from 1000 px, before the article, hidden in print`);
+  }
+
 
   try {
     sourceChecks();
     await earlyPickChecks();
     await clsChecks();
+    await wideLayoutChecks();
     await tool('en', 'images-to-pdf', ['a.jpg', 'b.png', 'c.webp'], null, async (b) => { assert.equal(b.length, 1); assert.equal(await pdfPages(b[0].buf), 3); });
     await tool('en', 'images-to-pdf', ['a.jpg', 'b.png'], (pg) => pg.selectOption('#pagesize', 'a4'), async (b) => { const d = await PDFDocument.load(b[0].buf); assert.equal(d.getPageCount(), 2); assert.equal(Math.round(d.getPage(0).getWidth()), 595); });
     await tool('en', 'images-to-pdf', ['rot6.jpg'], null, async (b) => { const d = await PDFDocument.load(b[0].buf); const pg = d.getPage(0); assert.deepEqual([Math.round(pg.getWidth()), Math.round(pg.getHeight())], [600, 800], 'EXIF orientation 6 should become portrait'); });
