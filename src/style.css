@@ -110,7 +110,7 @@ summary { padding-block: 12px; cursor: pointer; }
 .output .dl-row { padding: 4px 0; } .output .sl-result { margin: 4px 0 8px; overflow-wrap: anywhere; } /* Remove Location: one line per file, long names wrap */
 .output .wav-result, .output .wav-part { margin: 4px 0 8px; overflow-wrap: anywhere; } .options .wav-plan { flex-basis: 100%; margin: 0; padding-left: 1.2em; overflow-wrap: anywhere; } .options .wav-plan:empty { display: none; } .options label.wav-big { flex-wrap: wrap; max-width: 100%; min-width: 0; } .options label.wav-big select { max-width: 100%; min-width: 0; } /* Repair WAV */
 .output .pd-result { margin: 4px 0 8px; overflow-wrap: anywhere; } /* Shift Photo Dates: one line per file */
-.tool .pd-preview { max-width: 100%; margin: 12px 0 0; } .pd-preview th, .pd-preview td { overflow-wrap: anywhere; } .pd-preview td.d { white-space: nowrap; } .tool .pd-note { margin: 6px 0 0; font-size: 14px; } /* its preview table, below the button */
+.tool .pd-preview { max-width: 100%; margin: 12px 0 0; } .pd-preview th, .pd-preview td { overflow-wrap: anywhere; } .pd-preview td.d { white-space: nowrap; } .pd-preview th:first-child { min-width: 9em; } .pd-preview th:last-child, .pd-preview td.n { min-width: 6em; } /* a narrow screen scrolls the table sideways instead of folding a file name one letter per line (360 px, 2026-11-30) */ .tool .pd-note { margin: 6px 0 0; font-size: 14px; } /* its preview table, below the button */
 .output .dl { width: 100%; justify-content: flex-start; text-align: left; overflow-wrap: anywhere; }
 .article { margin-top: 32px; }
 .article a, .lead a, main p a, main li a { overflow-wrap: anywhere; }
@@ -189,7 +189,7 @@ main:focus { outline: none; }
 [data-tool=compress-image] { --o: 150px; }
 [data-tool=resize-image] { --o: 98px; }
 [data-tool=repair-wav] { --o: 48px; }
-@media (max-width: 355px) { [data-tool=repair-wav] { --o: 67px; } }
+@media (max-width: 394px) { [data-tool=repair-wav] { --o: 76.4px; } } /* measured again 2026-11-30: 76.39 px from 300 to 394 px */
 /* Split PDF with its One file per range button (2026-11-30): heights drawn in Chromium 128 at every width */
 @media (max-width: 767px) { [data-tool=split-pdf] { --o: 146px; } }
 @media (max-width: 669px) { [data-tool=split-pdf] { --o: 169px; } }

@@ -42,7 +42,7 @@ export const TOOLS = [
     description: { en: 'Combine several PDF files into one, page by page, in the order you set by dragging or with Up and Down. Joined in your browser, never uploaded.' },
     guides: ['what-merging-pdfs-keeps-and-loses', 'extract-pages-from-pdf', 'online-file-converters-and-privacy'],
     uses: ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js'], // what is copied with the pages and what is left out; the first-page pictures; dragging
-    measured: 'toolMeasuredMerge', // the file pictures (2026-11-30) are newer than the live-site measurements (improve/data/round6-live)
+    measured: 'toolMeasuredMerge', // live site: round6-live; the file pictures (2026-11-30): improve/data/2026-11-30-evening-live
     jsKeys: ['mgPages', 'mgPagesOne', 'mgEncrypted', 'mgNoPreview', 'mgOffline', 'mgNoEngine', 'fileMoved', 'mgTouchHint'], // strings only this page's script reads
   },
   {
@@ -74,9 +74,9 @@ export const TOOLS = [
     title: { en: 'Compress PDF: Shrink Scans and Photos Without Uploading' },
     description: { en: 'Shrink a PDF by saving its scans and photos again as JPEG at up to 133, 165 or 300 dpi, or to fit a size limit such as 4 MB. Text stays selectable.' },
     guides: ['pdf-page-size-and-dpi', 'image-quality-vs-file-size', 'scan-documents-to-pdf-with-phone-photos'],
-    measured: 'toolMeasuredCompress', // newer than the live-site measurements of the other seven tools (improve/data/round8-compress-pdf)
+    measured: 'toolMeasuredCompress', // improve/data/round8-compress-pdf, then the live site (VERDICT.md, improve/data/2026-11-30-compress-pdf-verdict)
     uses: ['src/pdf-pages.js', 'src/compress-core.js'], // objects nothing points at any more are not saved again; how pictures and pages are checked
-    jsKeys: ['cpHintKeep', 'cpHintGentler', 'cpGentler', 'cpKeptWhy', 'cpKeptWhyOnly', // strings only this page's script reads
+    jsKeys: ['notChanged', 'notChangedAgain', 'notChangedNotes', 'notChangedNotesAgain', 'cpHintKeep', 'cpHintGentler', 'cpGentler', 'cpKeptWhy', 'cpKeptWhyOnly', // strings only this page's script reads
       'cpTarget', 'cpTargetUnit', 'cpTargetHelp', 'cpErrTarget', 'cpLimitBytes', 'cpLimitAlready', 'cpLimitTrying', 'cpLimitFloor', 'cpLimitLossy', 'cpLimitMissed', 'cpLimitHow', 'cpLimitMissedWhy', 'cpLimitMissedKept', 'cpLimitSummary', 'cpLimitSummaryOver', 'cpLimitSummaryAlready', 'cpLimitStep', 'cpLimitLossyOver', 'cpHintLimit'],
   },
   {
@@ -88,7 +88,7 @@ export const TOOLS = [
     guides: ['online-file-converters-and-privacy', 'what-merging-pdfs-keeps-and-loses', 'extract-pages-from-pdf'],
     uses: ['src/pdf-stamp.js'], // how the watermark is written into the file
     jsKeys: ['wmText', 'wmTextHint', 'wmBadChars', 'wmSize', 'sizeSmall', 'sizeMedium', 'sizeLarge', 'wmOpacity', 'wmAngle', 'angleDiagonal', 'angleLevel', 'wmLayout', 'layoutCenter', 'layoutTile', 'wmColor', 'colorGray', 'colorRed', 'colorBlue', 'colorBlack', 'wmPagesHint', 'errWmText', 'errWmChars', 'errWmNoPages', 'warnSigned'], // strings only this page's script reads
-    measured: 'toolMeasuredWatermark', // measured on a local copy before it was published (the other tools: live site)
+    measured: 'toolMeasuredWatermark', // local copy before it was published, then the live site (improve/data/2026-11-30-watermark-live)
     run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
   },
   {
@@ -114,7 +114,7 @@ export const TOOLS = [
     uses: ['src/location-meta.js'], // which fields count as location and how they are removed
     limit: { en: 'Removes only the fields listed under What it removes; it can miss other places a location is stored.' }, // one line above the tool (fact check 2026-11-30)
     jsKeys: ['slSkipped', 'slWorking', 'slFound', 'slFoundOne', 'slNone', 'slNoneButUnread', 'slNoneCount', 'slNoneCountOne', 'slLeft2', 'slLeft2Bin', 'slWarn', 'slWarnMakerNote', 'slWarnAttached', 'slWarnComment', 'slWarnTrack', 'slWarnGpsBox', 'slWarnUnread', 'slWarnPlace', 'slWarnPlaceField', 'slMismatch', 'slCut', 'slUnsupported', 'slLeft', 'slUnknown'], // strings only this page's script reads
-    measured: 'toolMeasuredLocation', // measured on a local copy before it was published (the other tools: live site)
+    measured: 'toolMeasuredLocation', // local copy before it was published, then the live site (improve/data/2026-11-30-remove-location-live)
   },
   {
     id: 'shift-photo-dates', group: 'image', accept: 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif', multiple: true,
@@ -132,7 +132,7 @@ export const TOOLS = [
       'pdMoved', 'pdMovedOne', 'pdMovedNoMain', 'pdMovedOneNoMain', 'pdWhyBlank', 'pdWhyNotDate', 'pdWhyNoTime', 'pdWhyNoSeconds', 'pdWhyLength', 'pdWhyGpsOdd', 'pdWhyGpsNoDate', 'pdWhyGpsNoTime',
       'pdNoteGps', 'pdNoteIptc', 'pdNoteXmp16', 'pdNoteXmpPacked', 'pdNoteXmpExtended', 'pdNone', 'pdNoneSkipped', 'pdNoneGpsOnly', 'pdNoneCount', 'pdNoneCountOne', 'pdUnknown', 'pdMismatch', 'pdCut', 'pdDamaged',
       'pdRange', 'pdZoneRange', 'pdZoneSeconds', 'pdFileDate'], // strings only this page's script reads
-    measured: 'toolMeasuredDates', // measured on a local copy before it was published (the other tools: live site)
+    measured: 'toolMeasuredDates', // local copy before it was published, then the live site (improve/data/2026-11-30-evening-live)
   },
   {
     id: 'compress-image', group: 'image', accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true,
@@ -167,7 +167,7 @@ export const TOOLS = [
     jsKeys: ['cropX', 'cropY', 'ratio', 'ratioFree', 'ratioOriginal', 'fitLabel', 'fitGrow', 'fitShrink', 'turnGroup', 'rotLeft', 'rotRight', 'flipH', 'flipV', 'cropAll', 'cropBox',
       'cropSel', 'cropWhole', 'cropExact', 'cropGrew', 'cropShrunk', 'cropHidden', 'cropHiddenColour', 'noteHidden', 'noteHiddenColour', 'cropRatioOff', 'cropRatioNear', 'cropShapeOff', 'cropShapeNear', 'cropDropped', 'cropNarrow', 'noteUpright', 'noteGrew', 'noteShrunk', 'noteDropped', 'noteWebp', 'noteWebpPng', 'noteLeftOut',
       'errCropType', 'errCropJpeg', 'errCropBigJpeg', 'errWebpNoChange', 'noteWebpGrew', 'errCropPng', 'errCropAnimated', 'errCropBig', 'errCropPreview', 'errCropOutside', 'errCropNarrow'], // strings only this page's script reads
-    measured: 'toolMeasuredCrop', // measured on a local copy before it was published (the other tools: live site)
+    measured: 'toolMeasuredCrop', // local copy before it was published, then the live site (improve/data/2026-11-30-crop-live)
   },
   {
     id: 'repair-wav', group: 'file', accept: 'audio/wav,audio/x-wav,audio/wave,audio/vnd.wave,.wav,.wave,.bwf', multiple: true,
@@ -178,7 +178,7 @@ export const TOOLS = [
     guides: ['wav-files-over-4-gb', 'online-file-converters-and-privacy'],
     uses: ['src/wav-repair.js'], // what is checked, what is rewritten and what is refused
     limit: { en: 'Rewrites sizes in the header only; it cannot bring back audio the recorder did not write, or a lost format chunk.' },
-    measured: 'toolMeasuredWav', // measured on a local copy before it was published (the other tools: live site)
+    measured: 'toolMeasuredWav', // local copy before it was published, then the live site (improve/data/2026-11-30-evening-live)
     strings: { en: {
       wavBig: 'Audio over 4 GiB', wavBigRf64: 'One RF64 file', wavBigSplit: 'WAV files under 4 GiB each',
       wavSkipped: 'Skipped, not a WAV file by its name or type: {files}. If it is one, rename it to end in .wav.',
@@ -224,8 +224,8 @@ export const TOOLS = [
     uses: ['src/zip-names.js'], // how names are read, guessed, fixed and written, what is refused
     limit: { en: 'The encoding of old names is a guess; check the new names in the list before you press Start.' }, // one line above the tool
     jsKeys: ['znSkipped', 'znReading', 'znSummary', 'znEncLabel', 'znAuto', 'znAutoBoth', 'znEncUtf8', 'znEncKo', 'znEncJa', 'znEncZh', 'znEncTw', 'znEncRu', 'znEncUs', 'znGuessNote', 'znJunk', 'znCaption', 'znColNow', 'znColAfter', 'znColWhy', 'znMore',
-      'znWhyEnc', 'znWhyNfc', 'znWhyUpath', 'znWhyJunk', 'znWhyDir', 'znWhyRenamed', 'znWhyUnsafe', 'znWhyBad', 'znNothing', 'znUnsafe', 'znUndecodable', 'znRenamed', 'znDirs', 'znDone', 'znPassword', 'znNotZip', 'znCut', 'znSplit', 'znBroken', 'znUnsupported', 'znVerify', 'znNothingLeft', 'znNoCopy', 'znGuessed', 'znWhyFalseFlag', 'znTooLong', 'znControl', 'znWhyC1', 'znC1'], // strings only this page's script reads
-    measured: 'toolMeasuredZip', // measured on a local copy before it was published (the other tools: live site)
+      'znWhyEnc', 'znWhyCut', 'znWhyNfc', 'znWhyUpath', 'znWhyJunk', 'znWhyDir', 'znWhyRenamed', 'znWhyUnsafe', 'znWhyBad', 'znNothing', 'znUnsafe', 'znUndecodable', 'znRenamed', 'znDirs', 'znDone', 'znPassword', 'znNotZip', 'znCut', 'znSplit', 'znBroken', 'znUnsupported', 'znVerify', 'znNothingLeft', 'znNoCopy', 'znNoCopyAgain', 'znGuessed', 'znWhyFalseFlag', 'znTooLong', 'znControl', 'znWhyC1', 'znC1'], // strings only this page's script reads
+    measured: 'toolMeasuredZip', // local copy before it was published, then the live site (improve/data/2026-11-30-evening-live)
   },
 ];
 
@@ -261,7 +261,7 @@ export const UI = {
     skip: 'Skip to main content', relatedGuides: 'Guides for this tool', updated: 'Last updated', home: 'Home', selected: 'Files selected:',
     navGroups: { pdf: 'PDF tools', image: 'Image tools', file: 'File tools' }, // header menu: one button per tool group (TOOLS[].group), in the order the groups first appear
     toolIndex: 'All tools by type', // heading of the list above the footer; not "All tools", the header menu's landmark name
-    doneNotes: 'Done. Please note:', doneNotesAgain: 'Done again (run {n}). Please note:', moreNotes: '(+{n} more, listed below)', details: 'Technical details',
+    doneNotes: 'Done. Please note:', doneNotesAgain: 'Done again (run {n}). Please note:', notChanged: 'Not changed.', notChangedAgain: 'Not changed (run {n}).', notChangedNotes: 'Not changed. Please note:', notChangedNotesAgain: 'Not changed (run {n}). Please note:', moreNotes: '(+{n} more, listed below)', details: 'Technical details',
     skippedPdf: 'Skipped, not a PDF by its name or type: {files}. If it is a PDF, rename it to end in .pdf.',
     skippedImage: 'Skipped, not a JPG, PNG, WebP, GIF, BMP or AVIF image by its name or type: {files}. If it is one, rename it to end in .jpg, .png, .webp, .gif, .bmp or .avif.',
     warnTruncated: '{file} ends early (the JPG, PNG or WebP file looks cut off), so the bottom of the picture may be blank or gray.',
@@ -410,9 +410,9 @@ export const UI = {
     znJunk: 'Leave out macOS extras (the __MACOSX folder, ._ files and .DS_Store)',
     znCaption: 'Names that change ({n}): as stored now, and as they will be saved', znColNow: 'Now', znColAfter: 'After', znColWhy: 'Change', znMore: 'And {n} more changes not listed here.',
     znWhyEnc: 'read as {enc}, saved as UTF-8', znWhyNfc: 'letters stored in parts are joined (NFC)', znWhyUpath: 'taken from the Unicode name field in the ZIP', znWhyJunk: 'left out (macOS extra)', znWhyDir: 'left out: the same folder is listed twice',
-    znWhyRenamed: 'number added: another entry has the same name', znWhyUnsafe: 'points outside the folder it is unpacked into', znWhyBad: 'cannot be read as {enc}',
+    znWhyRenamed: 'number added: another entry has the same name', znWhyUnsafe: 'points outside the folder it is unpacked into', znWhyBad: 'cannot be read as {enc}', znWhyCut: 'read as UTF-8; the name was cut off inside its last letter, and that broken letter is left out',
     znNothingLeft: '{file} holds only macOS extras (the __MACOSX folder, ._ files or .DS_Store), so with Leave out macOS extras ticked nothing would be left. No copy was made; untick the box to keep them.',
-    znNoCopy: 'No copy made. {what}', znGuessed: 'Guessed:', znWhyFalseFlag: 'it was marked as UTF-8 but is not',
+    znNoCopy: 'No copy made. {what}', znNoCopyAgain: 'No copy made (run {n}). {what}', znGuessed: 'Guessed:', znWhyFalseFlag: 'it was marked as UTF-8 but is not',
     znWhyC1: 'holds invisible control characters (U+0080 to U+009F): the encoding is probably wrong',
     znC1: 'Names that hold invisible control characters (U+0080 to U+009F): {n}, such as {names}. That usually means they were read in the wrong encoding. Choose an encoding in the list (not Automatic) and check the names before you press Start.',
     znTooLong: 'a name longer than 65,535 bytes in UTF-8, which a ZIP header cannot hold',
@@ -507,21 +507,21 @@ export const UI = {
     errCropNarrow: 'The selection is too small to keep only its inside in {file}: make it reach past the next {gw} × {gh} px grid line, or choose Keep a little more.',
     toolMeasured: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and starting a task made 0 network requests.',
     toolMeasuredOrganize: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and drawing the page previews and saving made 0 network requests. A PDF whose fonts are not stored inside it makes the previews download font data from this site; offline, that text is missing from the previews only, and the tool says so.',
-    toolMeasuredLocation: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and removing the location and saving made 0 network requests.',
-    toolMeasuredZip: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and fixing the names and saving made 0 network requests.',
-    toolMeasuredDates: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and shifting the dates and saving made 0 network requests.',
-    toolMeasuredWav: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and repairing and saving made 0 network requests.',
-    toolMeasuredCrop: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and cropping and saving made 0 network requests.',
-    toolMeasuredCompress: 'Runs in this tab. In our automated test with sample files on November 28, 2026 (a copy of this site on a test computer, before ads), it kept working after the network was cut, and compressing made 0 network requests. It is newer than the live-site figures on the home page.',
-    toolMeasuredMerge: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and starting a task made 0 network requests. The small picture of each file (added November 30, tested on a local copy of this site) needs a PDF engine that this page downloads from this site when you add the first file. Drawing the pictures requests nothing else, except the worker script of the engine from this site again after a file of 32 MB or more (restarting it frees its memory). Offline before that download, the list has no pictures and merging works the same.',
-    toolMeasuredWatermark: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and adding the watermark and saving made 0 network requests.',
+    toolMeasuredLocation: 'Runs in this tab. Tested first on a local copy of this site, then, on November 30, 2026, on the live site with the same 24 sample files: the results matched in every column we compare, it kept working after the network was cut, and removing the location and saving made 0 network requests.',
+    toolMeasuredZip: 'Runs in this tab. On the live site on November 30, 2026, our 34 test ZIPs (not the two large ones) gave the same results as on the local copy we measured before publishing, in every column, and it kept working offline: fixing the names and saving made 0 network requests. This was measured on the version published earlier that day; the guessing rules for half-width katakana and cut-off UTF-8 names were added after it and have not been run on the live site.',
+    toolMeasuredDates: 'Runs in this tab. We ran 8 of the test photos again after publishing (November 30, 2026), with two shifts each and 3 runs offline: all 19 results matched our earlier run on a local copy, it kept working after the network was cut, and shifting the dates and saving made 0 network requests.',
+    toolMeasuredWav: 'Runs in this tab. The same 92 test runs as on our local copy, repeated on the published site on November 30, 2026 (3 of them offline), matched it in every column except the timings; the repairs kept the sound data byte for byte, it kept working after the network was cut, and repairing and saving made 0 network requests.',
+    toolMeasuredCrop: 'Runs in this tab. Our test pictures, cropped on the public site on November 30, 2026 after a first round on a local copy, were saved with 0 network requests, and 4 of 4 runs finished with the network switched off.',
+    toolMeasuredCompress: 'Runs in this tab. In our automated test with sample files on November 28, 2026 (a copy of this site on a test computer, before ads), it kept working after the network was cut, and compressing made 0 network requests. Two days later, on the live site, no run made a request while it worked, and all 3 runs without a network finished.',
+    toolMeasuredMerge: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and starting a task made 0 network requests. The small picture of each file (added November 30) needs a PDF engine that this page downloads from this site when you add the first file. On the live site on November 30, 2026, adding 6 test PDFs made 2 requests, for the engine and its worker script, and no others; all 6 pictures were drawn, and after dragging, by mouse and by touch, the merged pages came out in the order shown. Drawing the pictures requests nothing else, except the worker script again after a file of 32 MB or more (restarting it frees its memory; tested on a local copy). Offline before that download, the list has no pictures and merging works the same, as it did on the live site.',
+    toolMeasuredWatermark: 'Runs in this tab. After testing it on a local copy before publishing, we stamped generated PDFs on the live address on November 30, 2026: saving made 0 network requests, and 3 of 3 runs offline still saved the file.',
     toolMeasuredLongPage: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and finding the cuts and saving made 0 network requests.',
     measuredData: 'Scripts and raw data', // link from the measured lines (home, tool pages) to research/site-measurements/SOURCES.md
     toolMeasuredFonts: 'A PDF whose fonts are not stored inside the file (common for Chinese, Japanese and Korean text) makes this tool download font data from this site; offline, that text can be missing and the tool says so.',
     homeMeasured: {
       title: 'What we measured',
       items: [
-        ['Works offline.', 'Open a tool, then disconnect: the 7 tools that were on the site then still finished the job in our test with sample files on the live site (tools added after that date were tested on a local copy; each of their pages says so).'],
+        ['Works offline.', 'Open a tool, then disconnect: the 7 tools that were on the site then still finished the job in our test with sample files on the live site (tools added after that date were tested on a local copy first, and most of them on the live site later; each of their pages says where).'],
         ['No network requests while your files are processed.', 'In the same test, starting a task made 0 requests on each of those 7 tools. (PDF to Images, and Organize PDF Pages for its page previews, may download font data from this site for PDFs that do not include their fonts. Since November 30, Merge PDF downloads its PDF engine from this site when the first file is added, for the small picture of each file.)'],
         ['Accessible.', 'Lighthouse accessibility score 100 and 0 axe-core issues on the pages we tested, in light and dark mode.'],
         ['Light pages.', `Five of the seven tool pages we measured on November 28 (tools added later are not part of this count) loaded with ${MEASURED.toolRequests} requests and ${MEASURED.toolKb} on the live site. PDF to Images and Organize PDF Pages also download their PDF engine in the background so that they work offline: ${MEASURED.pdfToImagesRequests} requests and ${MEASURED.pdfToImagesKb} for PDF to Images, ${MEASURED.organizeRequests} requests and ${MEASURED.organizeKb} for Organize PDF Pages. The 4 other PDF and image sites we compared loaded 43 to 259 requests and 745 to 1,841 KB.`],
@@ -575,7 +575,7 @@ export const UI = {
     navGroups: { pdf: 'PDF 도구', image: '이미지 도구', file: '파일 도구' },
     toolIndex: '종류별 모든 도구',
     madeBy: '독립 개발자가 운영하는 AI 에이전트가 만들고 측정했습니다:', madeByAbout: '소개', guideMeasured: '잰 것:', rawData: '원자료',
-    doneNotes: '완료했습니다. 확인하세요:', doneNotesAgain: '다시 완료했습니다({n}번째 실행). 확인하세요:', moreNotes: '(외 {n}건, 아래 목록)', details: '기술 정보',
+    doneNotes: '완료했습니다. 확인하세요:', doneNotesAgain: '다시 완료했습니다({n}번째 실행). 확인하세요:', notChanged: '바꾸지 않았습니다.', notChangedAgain: '바꾸지 않았습니다({n}번째 실행).', notChangedNotes: '바꾸지 않았습니다. 확인하세요:', notChangedNotesAgain: '바꾸지 않았습니다({n}번째 실행). 확인하세요:', moreNotes: '(외 {n}건, 아래 목록)', details: '기술 정보',
     skippedPdf: '이름이나 형식이 PDF가 아니라 건너뜀: {files}. PDF가 맞다면 이름 끝을 .pdf로 바꾸세요.',
     skippedImage: '이름이나 형식이 JPG, PNG, WebP, GIF, BMP, AVIF 이미지가 아니라 건너뜀: {files}. 이 중 하나가 맞다면 이름 끝을 .jpg, .png, .webp, .gif, .bmp, .avif 중 맞는 것으로 바꾸세요.',
     warnTruncated: '{file} 파일(JPG·PNG·WebP)은 끝이 잘려 있어 그림 아래쪽이 비거나 회색으로 나올 수 있습니다.',

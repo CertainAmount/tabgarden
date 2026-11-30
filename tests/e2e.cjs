@@ -756,10 +756,10 @@ PDFDocument.prototype.copyPages = function (...a) {
     assert.ok(/<section class="measured"[^>]*>[\s\S]*the 7 tools that were on the site then still finished[\s\S]*href="\/en\/how-we-measure\/"/.test(home), 'home measured block');
     for (const id of TOOL_IDS) assert.ok(/<p class="measured">[^<]*0 network requests[^<]*<a href="\/en\/how-we-measure\/">/.test((await get(`/en/${id}/`)).text), id + ' measured line');
     assert.ok(locs.includes('/en/how-we-measure/'), 'method page in sitemap');
-    assert.ok((home.match(/local copy/g) || []).length === 1 && /tools added after that date were tested on a local copy; each of their pages says so/.test(home) && /on the live site/.test(home) && /Five of the seven tool pages we measured on November 28 \(tools added later are not part of this count\)/.test(home) && /the 7 tools that were on the site then still finished/.test(home) && /on each of those 7 tools/.test(home) && !/all 7 tools/.test(home) && !/added after this test|six tools|6 tools/.test(home) && home.includes(MEASURED.toolKb) && home.includes(MEASURED.pdfToImagesKb) && home.includes(MEASURED.organizeKb) && home.includes(MEASURED.organizeRequests + ' requests'), 'home: live-site figures, PDF to Images and Organize PDF Pages with their own weight');
+    assert.ok((home.match(/local copy/g) || []).length === 1 && /tools added after that date were tested on a local copy first, and most of them on the live site later; each of their pages says where/.test(home) && /on the live site/.test(home) && /Five of the seven tool pages we measured on November 28 \(tools added later are not part of this count\)/.test(home) && /the 7 tools that were on the site then still finished/.test(home) && /on each of those 7 tools/.test(home) && !/all 7 tools/.test(home) && !/added after this test|six tools|6 tools/.test(home) && home.includes(MEASURED.toolKb) && home.includes(MEASURED.pdfToImagesKb) && home.includes(MEASURED.organizeKb) && home.includes(MEASURED.organizeRequests + ' requests'), 'home: live-site figures, PDF to Images and Organize PDF Pages with their own weight');
     assert.ok(/font data/.test((await get('/en/pdf-to-images/')).text.match(/<p class="measured">[^]*?<\/p>/)[0]), 'pdf-to-images line names the font-data exception');
     const hm = (await get('/en/how-we-measure/')).text;
-    assert.ok(/before any advertising/.test(hm) && /7 of the 7 tools then on the site finished/.test(hm) && /Tools added after November 28, 2026 were measured on a local copy of this site before they were published, as each of their pages says, and have not been measured on the live address yet\./.test(hm) && !/all seven tools on the site|7 of 7 tools|local test|before publishing|added afterwards|23 pages/.test(hm) && /5 to 22/.test(hm) && /95 to 99/.test(hm) && /all 24 pages/.test(hm) && /11 Tab presses/.test(hm) && hm.includes(MEASURED.toolKb) && hm.includes(MEASURED.pdfToImagesKb) && hm.includes(MEASURED.organizeKb) && hm.includes(MEASURED.when) && !/\{\{M:/.test(hm) && (hm.match(/<table>/g) || []).length === 2 && /<th scope="row">/.test(hm), 'method page content');
+    assert.ok(/before any advertising/.test(hm) && /7 of the 7 tools then on the site finished/.test(hm) && /Tools added after November 28, 2026 were measured on a local copy of this site before they were published\. Most of them were tested again on the live site on November 30, 2026, after they were published; each tool page says where its own figures come from\./.test(hm) && /Merge PDF loaded with 11 requests and 242\.3 KB and Organize PDF Pages with 14 requests and 758\.1 to 758\.2 KB/.test(hm) && !/all seven tools on the site|7 of 7 tools|local test|before publishing|added afterwards|23 pages/.test(hm) && /5 to 22/.test(hm) && /95 to 99/.test(hm) && /all 24 pages/.test(hm) && /11 Tab presses/.test(hm) && hm.includes(MEASURED.toolKb) && hm.includes(MEASURED.pdfToImagesKb) && hm.includes(MEASURED.organizeKb) && hm.includes(MEASURED.when) && !/\{\{M:/.test(hm) && (hm.match(/<table>/g) || []).length === 2 && /<th scope="row">/.test(hm), 'method page content');
     // source code link: footer of every page, about and method page, with the verify-live.sh note
     const SRC = 'href="https://github.com/CertainAmount/tabgarden"';
     for (const p of locs) assert.ok(/<footer>[\s\S]*href="https:\/\/github\.com\/CertainAmount\/tabgarden"[\s\S]*<\/footer>/.test((await get(p)).text), p + ' footer source link');
@@ -1047,6 +1047,8 @@ PDFDocument.prototype.copyPages = function (...a) {
         if (id === 'split-pdf') await pg.check('#each');
         await DATES_HOURS(pg, id);
         await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+        // the results are scrolled into view one frame after the status line (src/common.js run(), layout shift): poll up to 1 s
+        for (let t = Date.now(); Date.now() - t < 1000 && !(await pg.$eval('#output a.dl', (a) => { const r = a.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }).catch(() => false)); await pg.waitForTimeout(50));
         const m = await pg.evaluate(() => {
           const small = [...document.querySelectorAll('.tools-nav a, .picker, #run, .options label, .options select, .options input:not([type=checkbox]):not([type=range]), .filelist button, #output a.dl')]
             .filter((e) => e.getClientRects().length).map((e) => [e.tagName + '.' + e.className + ' ' + (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 25), e.getBoundingClientRect()]).filter(([, r]) => r.height < 47.5 || r.width < 47.5).map(([n, r]) => `${n} ${Math.round(r.width)}x${Math.round(r.height)}`);
@@ -1076,6 +1078,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       release();
       await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
       await pg.waitForSelector('.pages > li:nth-child(3)', { timeout: 30000 });
+      for (let t = Date.now(); Date.now() - t < 1000 && !(await pg.$eval('#output a.dl', (a) => { const r = a.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }).catch(() => false)); await pg.waitForTimeout(50)); // scrolled one frame after the status (src/common.js run())
       const m = await pg.evaluate(() => { const a = document.querySelector('#output a.dl').getBoundingClientRect(); return { top: +a.top.toFixed(2), bottom: +a.bottom.toFixed(2), innerHeight, scrollY, cards: document.querySelectorAll('.pages > li').length, st: document.getElementById('status').className }; });
       await ctx.close();
       assert.ok(held > 0 && before.cards === 0, `late grid: the PDF.js module was not held (${held}) or the grid came early (${JSON.stringify(before)})`);
@@ -1984,6 +1987,17 @@ PDFDocument.prototype.copyPages = function (...a) {
       await ctx.close();
       out.push(`${copies} copies: names as expected, stored data and CRC-32 the same, opened by zipfile, unzip -t, bsdtar and ditto, 0 macOS extras, every non-ASCII name NFC with bit 11; ${refused} refused or nothing to fix, in words; 0 requests`);
     }
+    { // nothing to fix, twice on the same page: the second line names the run, so it is read out again (review 2026-11-30)
+      const [ctx, pg] = await open();
+      await choose(pg, path.join(DEV, 'z15-ascii-only.zip'));
+      const [c1, s1] = await start(pg);
+      await pg.click('#run'); /* the status class is already ok: wait for the line to change instead */
+      for (let t = Date.now(); Date.now() - t < 10000 && !/^No copy made \(run|^The task did not finish/.test(await pg.$eval('#status', (e) => e.textContent)); await pg.waitForTimeout(50));
+      const [c2, s2] = await pg.$eval('#status', (e) => [e.className, e.textContent]);
+      assert.ok(/\bok\b/.test(c1) && s1.startsWith('No copy made. ') && /\bok\b/.test(c2) && s2.startsWith('No copy made (run 2). ') && s2.includes('z15-ascii-only.zip'), s1 + ' / ' + s2);
+      await ctx.close();
+      out.push('nothing to fix twice: "No copy made." then "No copy made (run 2)."');
+    }
     { // the preview: Korean guessed for z03; Japanese chosen -> names cannot be read -> Start refuses; extras kept when unticked
       const [ctx, pg] = await open();
       await choose(pg, path.join(DEV, 'z03-cp949.zip'));
@@ -2224,6 +2238,10 @@ PDFDocument.prototype.copyPages = function (...a) {
       const m1 = await pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, run: (() => { const r = document.getElementById('run').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })() }));
       assert.deepEqual(m1, { hscroll: 0, run: true }, `shift-photo-dates ${w} px after choosing: ${JSON.stringify(m1)}`);
       await pg.fill('#pd-hours', '9'); await preview(pg, 2);
+      // the file names stay readable: the preview scrolls sideways instead of folding a name to one letter per line
+      // (2026-11-30: the File column was 34 px wide at 360 px, j01-all3.jpg 237 px tall)
+      const pv = await pg.evaluate(() => { const w = document.querySelector('.pd-preview'), th = w.querySelector('tbody th'); return { file: Math.round(th.getBoundingClientRect().width), tall: Math.round(th.getBoundingClientRect().height), scrolls: w.scrollWidth > w.clientWidth }; });
+      assert.ok(pv.file >= 100 && pv.tall <= 60 && pv.scrolls, `shift-photo-dates ${w} px: preview File column ${JSON.stringify(pv)}`);
       await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
       const hs = await pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth);
       assert.equal(hs, 0, `shift-photo-dates ${w} px after the run: sideways scroll ${hs}`);
@@ -2506,6 +2524,8 @@ PDFDocument.prototype.copyPages = function (...a) {
       const r = await runCp('cp-text.pdf'); const orig = fs.readFileSync(path.join(FIX, 'cp-text.pdf'));
       assert.equal(Buffer.compare(r.buf, orig), 0, 'cp-text: the original back, byte for byte (no gain of 15% or more)');
       assert.ok((/cp-text\.pdf has no pictures that this tool can save again/.test(r.status) || /Compressing cp-text\.pdf would have saved only [\d.]+% \(less than 15%\)/.test(r.status)) && /Pictures saved again: 0 of 0\./.test(r.summary), r.status);
+      // the original given back keeps its name and is not called done (live site 2026-11-30: cp-text-compressed.pdf, "Done.")
+      assert.ok(r.name === 'cp-text.pdf' && /^Not changed\. Please note: /.test(r.status) && !/^Done/.test(r.status), r.name + ' / ' + r.status);
       out.push('text only: original returned unchanged, with the note'); await r.ctx.close();
     }
     { // already small: never bigger, the picture is kept and that is said
@@ -2513,6 +2533,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.ok(/did not make it smaller, so you get the original file back unchanged/.test(r.status) || /Left as they were: 1,/.test(r.summary), r.status + ' / ' + r.summary);
       // when the original comes back, the reason for its one picture is said too (live site 2026-11-30: only "would have saved only 0%")
       if (/original file back unchanged/.test(r.status)) assert.ok(/The picture in cp-small\.pdf would have lost too much detail at this setting and every gentler one, or would not have got smaller, so it was left as it was\./.test(r.status), 'cp-small reason: ' + r.status);
+      assert.ok(r.buf.equals(fs.readFileSync(path.join(FIX, 'cp-small.pdf'))) ? r.name === 'cp-small.pdf' && /^Not changed/.test(r.status) : r.name === 'cp-small-compressed.pdf' && /^Done/.test(r.status), 'cp-small name and status: ' + r.name + ' / ' + r.status);
       out.push('already small: not bigger, picture kept'); await r.ctx.close();
     }
     { // a page object left behind by an earlier edit is not in the result: page objects = pages shown
@@ -2558,13 +2579,15 @@ PDFDocument.prototype.copyPages = function (...a) {
           assert.ok(r.buf.equals(fs.readFileSync(path.join(FIX, f))), f + ': the original back');
           assert.ok(r.status.includes(`Even with no pictures at all, ${f} would be about `) && r.status.includes('you get the original back unchanged'), r.status);
           assert.ok(r.summary.includes(`over your limit of ${l[0]} KB`) && !/within your limit/.test(r.summary + r.status), r.summary + ' / ' + r.status);
+          assert.ok(r.name === f && /^Not changed\. Please note: /.test(r.status), 'original back under its own name, not called done: ' + r.name + ' / ' + r.status);
           await r.ctx.close();
         }
         out.push('limit under the size without pictures: said, original back');
       }
       { // already within: the original, byte for byte
         const r = await runCp('cp-photo.pdf', null, { setup: lim(String(Math.ceil(photoIn.length / 1000) + 1), 'KB') });
-        assert.ok(r.buf.equals(photoIn) && /already within your limit/.test(r.status) && /, within your limit of \d+ KB \([\d,]+ bytes\); you get it back unchanged\.$/.test(r.summary), r.status + ' / ' + r.summary); await r.ctx.close();
+        assert.ok(r.buf.equals(photoIn) && /already within your limit/.test(r.status) && /, within your limit of \d+ KB \([\d,]+ bytes\); you get it back unchanged\.$/.test(r.summary), r.status + ' / ' + r.summary);
+        assert.ok(r.name === 'cp-photo.pdf' && /^Not changed\. Please note: /.test(r.status), 'already within: own name, not called done: ' + r.name + ' / ' + r.status); await r.ctx.close();
       }
       { // typed and emptied: the run without a limit, the same bytes; Compression back on
         const a = await runCp('cp-photo.pdf'), b = await runCp('cp-photo.pdf', null, { setup: async (pg) => { await pg.fill('#cp-target', '2'); await pg.fill('#cp-target', ''); assert.equal(await pg.$eval('#level', (e) => e.disabled), false, 'Compression on again'); } });
@@ -3777,6 +3800,27 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.ok(cls <= 0.01, `${id} at ${w} px: layout shift ${cls.toFixed(4)} while the options were drawn (want <= 0.01)`);
       out.push(cls);
       await ctx.close();
+    }
+    { // a run longer than half a second that ends with a long line, on a 360 px phone (review 2026-11-30: Compress Image's
+      // note that detail was lost gave 0.092): the text below the tool moves while it is out of view, and the results are
+      // scrolled into view in a later frame (src/common.js run()). Each JPEG encoding is held 150 ms so the run is long
+      // enough for the shift to count (shifts within 500 ms of the tap are not counted).
+      const c2 = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }); const p2 = await c2.newPage();
+      p2.on('pageerror', (e) => errors.push(`compress-image cls after run: ${e}`));
+      await p2.addInitScript(() => {
+        const tb = HTMLCanvasElement.prototype.toBlob; HTMLCanvasElement.prototype.toBlob = function (...a) { setTimeout(() => tb.apply(this, a), 150); };
+        window.__ls = 0; new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__ls += e.value; }).observe({ type: 'layout-shift', buffered: true });
+      });
+      await p2.goto(`${base}/en/compress-image/`, { waitUntil: 'networkidle' });
+      const a10 = Math.floor(fs.statSync(path.join(FIX, 'a.jpg')).size / 1024 / 10);
+      await p2.setInputFiles('#file', path.join(FIX, 'a.jpg')); await p2.fill('#target', String(a10));
+      const before = await p2.evaluate(() => window.__ls), t0 = Date.now();
+      await p2.tap('#run'); await p2.waitForSelector('#status.ok, #status.err', { timeout: 60000 }); const ms = Date.now() - t0; await p2.waitForTimeout(1000);
+      const [ls, st] = await p2.evaluate(() => [window.__ls, document.getElementById('status').textContent]);
+      assert.ok(/lost visible detail/.test(st) && ms > 700, `compress-image after-run shift test did not get its long note or long run (${ms} ms): ${st}`);
+      assert.ok(ls - before <= 0.01, `compress-image at 360 px: layout shift ${(ls - before).toFixed(4)} after a ${ms} ms run with the lost-detail note (want <= 0.01)`);
+      results.push(`layout shift after a ${ms} ms Compress Image run with the lost-detail note at 360 px: ${(ls - before).toFixed(4)}`);
+      await c2.close();
     }
     const ctx = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 360, height: 740 } }); const pg = await ctx.newPage();
     for (const id of TOOL_IDS) {

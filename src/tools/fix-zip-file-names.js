@@ -1,10 +1,10 @@
-import { T, el, fmt, filePicker, run, addDownload, baseName, setStatus, UserError } from '../common.js';
+import { T, el, fmt, filePicker, run, addDownload, baseName, UserError } from '../common.js';
 import { readZip, fileSource, plan, build, verify, ZipError, ENCODINGS, shownName } from '../zip-names.js';
 
 // One ZIP. Choosing it reads only its directory (the end of the file and each entry's header, not the compressed
 // data) and shows which names change; Start writes the copy from new headers and slices of the original file.
 const ENC_KEY = { 'utf-8': 'znEncUtf8', 'euc-kr': 'znEncKo', shift_jis: 'znEncJa', gbk: 'znEncZh', big5: 'znEncTw', ibm866: 'znEncRu', cp437: 'znEncUs' };
-const WHY_KEY = { c1: 'znWhyC1', encoding: 'znWhyEnc', nfc: 'znWhyNfc', 'unicode-path': 'znWhyUpath', junk: 'znWhyJunk', 'same-folder': 'znWhyDir', renamed: 'znWhyRenamed', unsafe: 'znWhyUnsafe', undecodable: 'znWhyBad' };
+const WHY_KEY = { c1: 'znWhyC1', encoding: 'znWhyEnc', cut: 'znWhyCut', nfc: 'znWhyNfc', 'unicode-path': 'znWhyUpath', junk: 'znWhyJunk', 'same-folder': 'znWhyDir', renamed: 'znWhyRenamed', unsafe: 'znWhyUnsafe', undecodable: 'znWhyBad' };
 const SHOWN = 200;
 const opts = document.getElementById('options');
 let current = null; // { file, zip | error, encoding, dropJunk }
@@ -95,8 +95,7 @@ async function toBlob(parts, file) {
 const picker = filePicker({ accept: 'application/zip,.zip', multiple: false, reorder: false, skipped: T.znSkipped, onChange: (files) => choose(files) });
 
 // "nothing to fix" is not a finished task: its status line says that no copy was made instead of "Done"
-let nothingSaid = null;
-document.getElementById('run').addEventListener('click', async () => { nothingSaid = null; await run(async (note) => {
+document.getElementById('run').addEventListener('click', () => run(async (note) => {
   const f = picker.files[0];
   if (!f) throw new UserError(T.needFile);
   if (!current || current.file !== f) await choose([f]);
@@ -109,7 +108,8 @@ document.getElementById('run').addEventListener('click', async () => { nothingSa
   if (p.undecodable.length) throw new UserError(fmt(T.znUndecodable, { file: f.name, n: p.undecodable.length, enc: encName(s.encoding === 'auto' ? p.legacy : s.encoding) }));
   // names with C1 controls were most likely read in the wrong encoding: with Automatic, no copy until one is chosen
   if (p.c1.length && s.encoding === 'auto') throw new UserError(fmt(T.znC1, { n: p.c1.length, names: p.c1.slice(0, 3).map((r) => `"${shownName(r.after)}"`).join(', ') }));
-  if (p.nothing) { nothingSaid = fmt(T.znNothing, { file: f.name }); return; }
+  // from the second run on the page the line says which run it is, so a screen reader reads the same result again
+  if (p.nothing) return { say: (n) => fmt(n > 1 ? T.znNoCopyAgain : T.znNoCopy, { n, what: fmt(T.znNothing, { file: f.name }) }), kind: 'ok none' };
   if (!p.kept) throw new UserError(fmt(T.znNothingLeft, { file: f.name }));
   if (p.tooLong.length) throw new UserError(fmt(T.znUnsupported, { file: f.name, why: T.znTooLong }));
   let built;
@@ -126,4 +126,4 @@ document.getElementById('run').addEventListener('click', async () => { nothingSa
   const locked = p.rows.filter((r) => !r.drop && r.e.flags & 1).length;
   if (locked) note(fmt(T.znPassword, { n: locked }));
   if (p.control.length) note(fmt(T.znControl, { n: p.control.length }));
-}); if (nothingSaid) setStatus(fmt(T.znNoCopy, { what: nothingSaid }), 'ok none'); });
+}));

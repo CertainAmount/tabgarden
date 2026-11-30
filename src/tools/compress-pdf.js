@@ -502,10 +502,14 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
     if (out.qualityKept) note(fmt(out.total === 1 ? T.cpKeptWhyOnly : T.cpKeptWhy, { file: file.name, n: out.qualityKept, total: out.total }));
     blob = file; out.done = 0; out.qualityKept = 0; out.raised = 0; out.gentler = 0; // nothing in the returned file was saved again
   } else if (out.signed) note(fmt(T.cpSigned, { file: file.name })); // only a re-saved file loses its signature
-  addDownload(blob, name, `${T.before} ${humanSize(file.size)} → ${T.after}`);
+  // the original given back keeps its own name (a "-compressed" name would say it was compressed) and the status
+  // line starts with "Not changed"
+  const same = blob === file;
+  addDownload(blob, same ? file.name : name, `${T.before} ${humanSize(file.size)} → ${T.after}`);
   const pct = Math.round((1 - blob.size / file.size) * 1000) / 10;
   document.getElementById('output').append(el('p', { class: 'hint', id: 'cp-summary' }, fmt(T.cpSummary, { file: file.name, before: humanSize(file.size), after: humanSize(blob.size), pct, done: out.done, total: out.total })
     + (out.raised ? ' ' + fmt(T.cpRaised, { n: out.raised }) : '') + (out.gentler ? ' ' + fmt(T.cpGentler, { n: out.gentler }) : '') + (out.qualityKept ? ' ' + fmt(T.cpQualityKept, { n: out.qualityKept }) : '')));
+  return { notChanged: same };
 }));
 
 // ---------- size limit ----------
@@ -541,9 +545,9 @@ async function toLimit(file, C, note) {
   const doc = await readPdf(PDFDocument, file, { updateMetadata: false });
   if (file.size <= limit) { // already within: unchanged, as Compress Image does with a target
     note(fmt(T.cpLimitAlready, { file: file.name, size: humanSize(file.size), bytes: nf(file.size), limit: limitFull }));
-    addDownload(file, name, `${T.before} ${humanSize(file.size)} → ${T.after}`);
+    addDownload(file, file.name, `${T.before} ${humanSize(file.size)} → ${T.after}`);
     document.getElementById('output').append(el('p', { class: 'hint', id: 'cp-summary' }, fmt(T.cpLimitSummaryAlready, { file: file.name, size: humanSize(file.size), bytes: nf(file.size), limit: limitFull })));
-    return;
+    return { notChanged: true };
   }
   const ctx = doc.context;
   const out = await withFile(file, 'pdf', async () => {
@@ -664,9 +668,9 @@ async function toLimit(file, C, note) {
   if (out.floorOver) {
     if (out.kindSkipped) note(fmt(T.cpKindSkipped, { file: file.name, n: out.kindSkipped, total: out.total }));
     note(fmt(T.cpLimitFloor, { file: file.name, floor: humanSize(out.base), fbytes: nf(out.base), limit: limitFull }));
-    addDownload(file, name, `${T.before} ${humanSize(file.size)} → ${T.after}`);
+    addDownload(file, file.name, `${T.before} ${humanSize(file.size)} → ${T.after}`);
     document.getElementById('output').append(el('p', { class: 'hint', id: 'cp-summary' }, fmt(T.cpLimitSummaryOver, { file: file.name, before: humanSize(file.size), after: humanSize(file.size), bytes: nf(file.size), pct: 0, done: 0, total: out.total, limit: limitFull })));
-    return;
+    return { notChanged: true };
   }
   let blob = new Blob([out.bytes], { type: 'application/pdf' });
   if (out.kindSkipped) note(fmt(T.cpKindSkipped, { file: file.name, n: out.kindSkipped, total: out.total }));
@@ -685,9 +689,10 @@ async function toLimit(file, C, note) {
       if (out.signed && out.done) note(fmt(T.cpSigned, { file: file.name }));
     }
   }
-  const fits = blob.size <= limit;
-  addDownload(blob, name, `${T.before} ${humanSize(file.size)} → ${T.after}`);
+  const fits = blob.size <= limit, same = blob === file;
+  addDownload(blob, same ? file.name : name, `${T.before} ${humanSize(file.size)} → ${T.after}`);
   const pct = Math.round((1 - blob.size / file.size) * 1000) / 10;
   document.getElementById('output').append(el('p', { class: 'hint', id: 'cp-summary' }, fmt(fits ? T.cpLimitSummary : T.cpLimitSummaryOver, { file: file.name, before: humanSize(file.size), after: humanSize(blob.size), bytes: nf(blob.size), pct, done: out.done, total: out.total, limit: limitFull })
     + (st && out.done ? ' ' + fmt(T.cpLimitStep, { dpi: st.dpi, q: st.q, tries: out.tries }) : '')));
+  return { notChanged: same };
 }

@@ -501,10 +501,13 @@ export async function run(fn) {
   const notes = [];
   const note = (m) => notes.push(m);
   try {
-    await fn(note);
+    const res = await fn(note);
     // from the second finished run on the page, "Done" says which run it is, so a run that gives the same result
-    // still visibly ends with a new sentence (runs that ended in an error are not counted)
-    const nth = ++runs, done = nth > 1 ? fmt(T.doneAgain, { n: nth }) : T.done, doneNotes = nth > 1 ? fmt(T.doneNotesAgain, { n: nth }) : T.doneNotes;
+    // still visibly ends with a new sentence (runs that ended in an error are not counted). A tool that gives the
+    // original file back as it was returns { notChanged: true }: its line starts with "Not changed" instead.
+    const same = !!(res && res.notChanged && T.notChanged);
+    const nth = ++runs, done = same ? (nth > 1 ? fmt(T.notChangedAgain, { n: nth }) : T.notChanged) : nth > 1 ? fmt(T.doneAgain, { n: nth }) : T.done;
+    const doneNotes = same ? (nth > 1 ? fmt(T.notChangedNotesAgain, { n: nth }) : T.notChangedNotes) : nth > 1 ? fmt(T.doneNotesAgain, { n: nth }) : T.doneNotes;
     // One result: the browser starts saving it at once (one click less); its link stays for saving it again.
     // Several results: only their ZIP is saved at once (one file, so browsers do not ask about a page saving
     // many files); every single file keeps its own link. No ZIP (too big, or its writer could not be loaded):
@@ -514,7 +517,10 @@ export async function run(fn) {
     hasResults = links.length > 0; // after an error Start stays the main button (try again)
     if (auto) auto.click();
     const saving = !auto ? '' : ' ' + (links.length === 1 ? fmt(T.autoSaved, { file: auto.getAttribute('download') }) : fmt(T.autoSavedZip, { file: auto.getAttribute('download'), n: links.length - 1 }));
-    if (!notes.length) setStatus(done + saving, 'ok');
+    // a tool can end without a result and say so in its own words ({ say, kind }): set here, in the same frame as
+    // everything else, not after run() (which now ends a frame later, see finally)
+    if (res && res.say) setStatus(typeof res.say === 'function' ? res.say(nth) : res.say, res.kind || 'ok'); // say(n): its own words with the run number
+    else if (!notes.length) setStatus(done + saving, 'ok');
     else {
       const shown = notes.slice(0, 3).join(' ');
       setStatus(`${doneNotes} ${shown}${notes.length > 3 ? ' ' + fmt(T.moreNotes, { n: notes.length - 3 }) : ''}${saving}`, 'ok notes');
@@ -536,6 +542,11 @@ export async function run(fn) {
     if (box) box.hidden = true;
     setReady(ready);
     status.focus({ preventScroll: true });
+    // The longer line and the results are drawn first, then scrolled into view in a later frame: done in the same
+    // frame, the text below the tool, which was out of view, counted as moved within the view (layout shift 0.10 on
+    // a 360 px phone when Compress Image added a note after a run of a few seconds, 2026-11-30). A hidden tab draws
+    // no frames, so a timer goes on without one.
+    await new Promise((go) => { requestAnimationFrame(() => setTimeout(go)); setTimeout(go, 100); });
     (output.firstElementChild ? output : status).scrollIntoView({ block: 'nearest' });
   }
 }

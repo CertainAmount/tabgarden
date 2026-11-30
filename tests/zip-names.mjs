@@ -155,6 +155,36 @@ open(p,'wb').write(bytes(d))`, p, JSON.stringify(list)]); return fs.readFileSync
   eq(m1.p.rows.map((r) => r.after).sort(), ['コピー.txt', '写真.txt', '東京.jpg', '見積書.xlsx', '資料.pdf'].sort(), 'Shift_JIS 3 + UTF-8 Japanese 2: all right');
   const m2 = await fix(mk([u8('보고서.txt'), u8('문서').slice(0, -2) + '2e747874', u8('사진').slice(0, -2) + '2e6a7067']));
   ok(m2.p.rows.some((r) => r.after === '보고서.txt'), 'UTF-8 Hangul next to cut-off names stays Hangul: ' + m2.p.rows.map((r) => r.after).join(' | '));
+  // live site 2026-11-30 (cases F16, C7, C8 of that check): half-width katakana names were guessed as Russian, and
+  // UTF-8 names cut off inside their last letter as Russian next to whole UTF-8 names
+  const kana = await fix(mk([sj('ﾃｽﾄ.txt'), sj('ﾌｧｲﾙ.txt')]));
+  eq([kana.p.legacy, kana.p.rows.map((r) => r.after)], ['shift_jis', ['ﾃｽﾄ.txt', 'ﾌｧｲﾙ.txt']], 'half-width katakana: Shift_JIS');
+  eq((await fix(mk([sj('ﾃｽﾄ.txt')]))).p.legacy, 'shift_jis', 'one half-width katakana name: Shift_JIS');
+  const cutHex = (w, k) => u8(w).slice(0, -2 * k); // the UTF-8 bytes of w without its last k bytes
+  const c7 = await fix(mk([u8('Müller.txt'), u8('Größe.txt'), u8('café.txt'), cutHex('한글문서', 2), cutHex('보고서파일', 1)]));
+  eq([c7.p.legacy, c7.p.rows.map((r) => r.after)], [null, ['Müller.txt', 'Größe.txt', 'café.txt', '한글문', '보고서파']], 'cut-off UTF-8 next to whole UTF-8 (Latin): read as UTF-8 without the broken end');
+  eq(c7.p.rows.filter((r) => r.why.includes('cut')).map((r) => r.cut), [1, 2], 'cut-off: the bytes left out are counted');
+  ok(c7.out && (await verify(c7.zip, c7.p, bytesSource(new Uint8Array(c7.out)))).length === 0, 'cut-off: the copy reads back');
+  const c8 = await fix(mk([u8('한글.txt'), cutHex('보고서파일', 1), cutHex('사진파일', 2)]));
+  eq(c8.p.rows.map((r) => r.after), ['한글.txt', '보고서파', '사진파'], 'cut-off UTF-8 next to one whole Hangul name');
+  const lone = await fix(mk([cutHex('보고서파일', 1), cutHex('사진파일', 2)]));
+  ok(lone.p.rows.every((r) => !r.cut), 'cut-off names with no whole UTF-8 name stay with the guess');
+  const sjCp = await fix(mk([sj('資料.pdf'), sj('見積書.xlsx'), cutHex('한글문서', 2)]));
+  ok(sjCp.p.rows.every((r) => !r.cut), 'old names and no whole UTF-8 name: no cut-off reading (guess ' + sjCp.p.legacy + ')');
+  // review 2026-11-30: the katakana rule and the cut-off rule must not turn names that were right before into wrong ones
+  const cp = (w) => Buffer.from(execFileSync('python3', ['-I', '-c', 'import sys;sys.stdout.write(sys.argv[1].encode("cp949").hex())', w], { encoding: 'utf8' }), 'hex').toString('hex');
+  for (const w of ['★.txt', '※.txt', '○●◎.txt', '◇◆.txt', '℃.txt', '㈜.txt', '§.txt', '♡♥♠.txt', '☎.txt', '【】.txt', '문서.txt']) {
+    const r = await fix(mk([cp(w)])); eq([r.p.legacy, r.p.rows[0].after], ['euc-kr', w], 'CP949 name of A1-DF byte pairs stays Korean: ' + w);
+  }
+  const ext = await fix(mk([cp('문서'), cp('똠뷁'), cp('뷁똠'), cp('보고서.txt')])); // (mk needs 3 bytes or more per name)
+  eq([ext.p.legacy, ext.p.rows.map((r) => r.after)], ['euc-kr', ['문서', '똠뷁', '뷁똠', '보고서.txt']], 'CP949 extension syllables next to A1-DF Hangul: Korean');
+  const noext = await fix(mk([u8('テスト'), sj('ﾃｽﾄ'), u8('Müller'), u8('документ')]));
+  eq(noext.p.rows.map((r) => r.after), ['テスト', 'ﾃｽﾄ', 'Müller', 'документ'], 'ﾃｽﾄ without an extension next to UTF-8 names is not a cut-off UTF-8 name');
+  ok(noext.p.rows.every((r) => !r.cut), 'no cut-off reading for ﾃｽﾄ');
+  // a known miss said on the page: full-width dots and slash in Shift_JIS next to a Latin letter read as Western
+  const fw = await fix(mk(['81448144815e' + Buffer.from('evil.txt').toString('hex')]));
+  eq(fw.p.legacy, 'cp437', 'full-width ．．／ next to a Latin letter: Western (known miss)');
+  eq((await fix(mk(['81448144815e' + Buffer.from('evil.txt').toString('hex')]), { encoding: 'shift_jis' })).p.rows[0].after, '．．／evil.txt', 'full-width ．．／: right when Shift_JIS is chosen');
 }
 { // C1 controls in a name read as UTF-8 are flagged (likely a wrong reading)
   const zip = { entries: [{ flags: 0, unicodePath: null, raw: Uint8Array.from([0xc2, 0x85, 0x2e, 0x74, 0x78, 0x74]), csize: 1 }] };

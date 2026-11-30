@@ -191,7 +191,7 @@ function charScore(enc, ch, bytes) {
   if (enc === 'cp437') return LATIN.test(ch) ? 1 : -1;
   if (enc === 'ibm866') return (u >= 0x410 && u <= 0x44f) || u === 0x401 || u === 0x451 ? 1 : -1;
   if (u >= 0xff01 && u <= 0xff5e && /[A-Za-z]/.test(String.fromCharCode(u - 0xfee0))) return -1; // full-width Latin
-  if (u >= 0xff61 && u <= 0xff9f) return -1; // half-width katakana
+  if (u >= 0xff61 && u <= 0xff9f) return enc === 'shift_jis' && bytes.kanaOnly ? 0.25 : -1; // half-width katakana
   const [c, t] = bytes;
   if (enc === 'euc-kr') { if (u >= 0xac00 && u <= 0xd7a3) return c >= 0xb0 && c <= 0xc8 && t >= 0xa1 ? 1 : 0.5; return u >= 0x4e00 && u <= 0x9fff ? 0.5 : 0; }
   if (enc === 'shift_jis') {
@@ -210,11 +210,16 @@ function nameScore(b, enc) {
   if (s === null || BAD_CHAR.test(s)) return null;
   // walk the bytes alongside the characters to know each character's code (two bytes except ASCII, single-byte pages)
   const chars = [...s];
+  // a Shift_JIS name whose every byte outside ASCII is one of A1-DF is all half-width katakana (ﾃｽﾄ.txt): those
+  // count a little for Shift_JIS instead of against it (live site 2026-11-30: such names were guessed as Russian),
+  // but only when the bytes cannot be read as pairs in EUC-KR or GBK: CP949 symbols such as ★ (A1 DA) and Hangul
+  // such as 문서 are made of the same bytes and were right before (review 2026-11-30)
+  const kanaOnly = enc === 'shift_jis' && b.every((x) => x < 0x80 || (x >= 0xa1 && x <= 0xdf)) && decodeAs(b, 'euc-kr') === null && decodeAs(b, 'gbk') === null;
   let i = 0, sum = 0, n = 0;
   for (let k = 0; k < chars.length; k++) {
     const ch = chars[k];
     const width = ch.codePointAt(0) < 0x80 ? 1 : SINGLE.has(enc) ? 1 : (enc === 'shift_jis' && b[i] >= 0xa1 && b[i] <= 0xdf) ? 1 : 2;
-    const bytes = [b[i], b[i + 1]]; i += width;
+    const bytes = [b[i], b[i + 1]]; bytes.kanaOnly = kanaOnly; i += width;
     if (ch.codePointAt(0) < 0x80) continue;
     let v = charScore(enc, ch, bytes);
     const near = (chars[k - 1] && ASCII_LETTER.test(chars[k - 1])) || (chars[k + 1] && ASCII_LETTER.test(chars[k + 1]));
@@ -223,8 +228,34 @@ function nameScore(b, enc) {
   }
   return n ? sum / n : 0;
 }
+// A UTF-8 name cut off in the middle of its last character (a length limit cut the bytes, not the letters): the
+// length of its valid part, or -1. Only the end may be broken: 1 to 3 bytes that start a longer UTF-8 sequence, and
+// the valid part must hold at least 2 characters of 3 or more UTF-8 bytes (CJK, kana, Hangul): legacy bytes rarely
+// form two of those by chance, while a short legacy name can look like a 2-byte character and a cut one (ﾃｽﾄ is
+// C3 BD C4: ý and a cut start, review 2026-11-30).
+export function cutUtf8(b) {
+  if (validUtf8(b)) return -1;
+  for (let k = 1; k <= 3 && k < b.length; k++) {
+    const at = b.length - k, lead = b[at], need = lead >= 0xf0 && lead <= 0xf4 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc2 ? 2 : 0;
+    if (lead >= 0xf5 || need <= k) continue;
+    let rest = true; for (let j = at + 1; j < b.length; j++) if (b[j] < 0x80 || b[j] > 0xbf) rest = false;
+    const head = b.subarray(0, at);
+    if (rest && validUtf8(head) && [...decodeAs(head, 'utf-8')].filter((c) => c.codePointAt(0) >= 0x800).length >= 2) return at;
+  }
+  return -1;
+}
+// The cut-off names of a ZIP that also holds whole UTF-8 names outside ASCII, at least as many as its other names
+// in an old code page: they are read as UTF-8 without their broken end (live site 2026-11-30: they were the only
+// old names of their ZIP and were guessed as Russian). Without a whole UTF-8 name they stay with the guess.
+function cutNames(entries) {
+  const free = entries.filter((e) => !e.unicodePath && !ascii(e.raw));
+  const whole = free.filter((e) => validUtf8(e.raw)).length;
+  const cut = free.filter((e) => cutUtf8(e.raw) > 0);
+  const other = free.length - whole - cut.length;
+  return new Set(whole && whole >= other ? cut : []);
+}
 // the legacy encoding for the names that are neither ASCII nor UTF-8, with or without bit 11 (null when there are none)
-const oldNames = (entries) => entries.filter((e) => !e.unicodePath && !ascii(e.raw) && !validUtf8(e.raw));
+const oldNames = (entries) => { const cut = cutNames(entries); return entries.filter((e) => !e.unicodePath && !ascii(e.raw) && !validUtf8(e.raw) && !cut.has(e)); };
 export function guessLegacy(entries) {
   const names = oldNames(entries).map((e) => e.raw);
   if (!names.length) return null;
@@ -267,7 +298,8 @@ export function plan(zip, { encoding = 'auto', dropJunk = true } = {}) {
   // UTF-8 by chance (크 in CP949 is C5 A9, which is UTF-8 for ũ): then every unmarked name is read the legacy way,
   // when that encoding reads it. When most unmarked non-ASCII names are valid UTF-8 (a Mac ZIP), each one stays UTF-8.
   const unmarked = zip.entries.filter((e) => !(e.flags & 0x800) && !e.unicodePath && !ascii(e.raw));
-  const utf8Like = unmarked.filter((e) => validUtf8(e.raw)).length, oldLike = oldNames(zip.entries).length; // (names with 3-byte UTF-8 characters stay UTF-8: strongUtf8)
+  const cut = cutNames(zip.entries);
+  const utf8Like = unmarked.filter((e) => validUtf8(e.raw) || cut.has(e)).length, oldLike = oldNames(zip.entries).length; // (names with 3-byte UTF-8 characters stay UTF-8: strongUtf8)
   const legacyFirst = !!legacy && oldLike > utf8Like;
   const rows = [], seen = new Map();
   const out = { rows, legacy, legacyFirst, encoding, undecodable: [], unsafe: [], junk: 0, renamed: 0, mergedDirs: 0, changed: 0, kept: 0, tooLong: [], control: [], c1: [] };
@@ -277,6 +309,7 @@ export function plan(zip, { encoding = 'auto', dropJunk = true } = {}) {
     if (flagged && validUtf8(e.raw)) { name = decodeAs(e.raw, 'utf-8'); read = 'flag'; }
     else if (e.unicodePath) { name = e.unicodePath; read = 'unicode-path'; }
     else if (ascii(e.raw)) { name = decodeAs(e.raw, 'utf-8'); read = 'ascii'; }
+    else if (encoding === 'auto' && cut.has(e)) { name = decodeAs(e.raw.subarray(0, cutUtf8(e.raw)), 'utf-8'); read = 'utf-8'; row0.guessed = true; row0.cut = e.raw.length - cutUtf8(e.raw); if (flagged) row0.falseFlag = true; }
     else {
       const enc = encoding !== 'auto' ? encoding : !validUtf8(e.raw) ? legacy || 'cp437' : legacyFirst && !strongUtf8(e.raw) && decodeAs(e.raw, legacy) !== null ? legacy : 'utf-8';
       name = decodeAs(e.raw, enc); read = enc;
@@ -288,7 +321,7 @@ export function plan(zip, { encoding = 'auto', dropJunk = true } = {}) {
     if (name === null) { out.undecodable.push(row); row.why.push('undecodable'); continue; }
     const nfc = name.normalize('NFC');
     if (nfc !== name) row.why.push('nfc');
-    if (read !== 'flag' && read !== 'ascii') row.why.push(read === 'unicode-path' ? 'unicode-path' : 'encoding');
+    if (read !== 'flag' && read !== 'ascii') row.why.push(read === 'unicode-path' ? 'unicode-path' : row.cut ? 'cut' : 'encoding');
     if (unsafeName(nfc)) { out.unsafe.push(row); row.why.push('unsafe'); }
     if (dropJunk && JUNK(nfc)) { row.drop = true; row.after = nfc; row.why.push('junk'); out.junk++; continue; }
     let final = nfc;
