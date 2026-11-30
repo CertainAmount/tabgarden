@@ -240,6 +240,14 @@ main:focus { outline: none; }
 @media (max-width: 363px) { [data-tool=shift-photo-dates] { --o: 552px; } }
 @media (max-width: 355px) { [data-tool=shift-photo-dates] { --o: 575px; } }
 @media (max-width: 311px) { [data-tool=shift-photo-dates] { --o: 597px; } }
+[data-tool=heic-to-jpg] { --o: 97px; } /* HEIC to JPG: measured 300-1300 px in 1 px steps */
+@media (max-width: 759px) { [data-tool=heic-to-jpg] { --o: 149px; } }
+@media (max-width: 631px) { [data-tool=heic-to-jpg] { --o: 172px; } }
+@media (max-width: 439px) { [data-tool=heic-to-jpg] { --o: 194px; } }
+@media (max-width: 407px) { [data-tool=heic-to-jpg] { --o: 246px; } }
+@media (max-width: 358px) { [data-tool=heic-to-jpg] { --o: 265px; } }
+@media (max-width: 352px) { [data-tool=heic-to-jpg] { --o: 288px; } }
+@media (max-width: 305px) { [data-tool=heic-to-jpg] { --o: 310px; } }
 /* Organize PDF Pages: a sticky row of page tools over a grid of page cards (preview button + two 44 px buttons) */
 .organizer { flex-basis: 100%; min-width: 0; }
 .organizer[hidden] { display: none; }
@@ -371,3 +379,22 @@ html:has(.crop:not([hidden])) .run-bar { border-top-color: var(--line); }
 @media (min-width: 709px) and (max-width: 1185px) { [data-tool=watermark-pdf] { --o: 225px; } }
 @media (min-width: 1186px) and (max-width: 1264px) { [data-tool=watermark-pdf] { --o: 173px; } }
 @media (min-width: 1265px) { [data-tool=watermark-pdf] { --o: 150px; } }
+/* Fix CSV for Excel: the choices, then the notes and the first rows; a wide table scrolls inside its own box */
+.options label.cx-wrap { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.options label.cx-check { flex-wrap: nowrap; min-width: 0; max-width: 100%; } /* the box stays beside its words, which wrap */
+.options label.cx-check > span { min-width: 0; }
+#cx-numbers { flex-shrink: 0; }
+.options label.cx-wrap select { min-width: 0; max-width: 100%; }
+.options .cx-list { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.options .cx-list > * { flex-basis: auto; margin: 0; }
+.options .cx-err { color: var(--err); }
+.cx-table { max-width: 100%; overflow: auto; max-height: 420px; border: 1px solid var(--line); }
+.cx-table table { border-collapse: collapse; font-size: 13px; width: max-content; } /* wider than the box: it scrolls, cells are not squeezed */
+.cx-table caption { caption-side: top; text-align: left; font-weight: 600; padding: 4px 6px; }
+.cx-table th, .cx-table td { padding: 4px 6px; border: 1px solid var(--line); text-align: left; vertical-align: top; white-space: pre-wrap; max-width: 16em; overflow-wrap: break-word; }
+.cx-table thead th, .cx-table tbody th { font-weight: 600; color: var(--muted); }
+/* HEIC to JPG from 501 px (wide layout): #options drawn in Chromium 128 at 501-1320 px, rounded up as its rules above */
+@media (min-width: 501px) and (max-width: 640px) { [data-tool=heic-to-jpg] { --o: 172px; } }
+@media (min-width: 641px) and (max-width: 777px) { [data-tool=heic-to-jpg] { --o: 149px; } }
+@media (min-width: 778px) and (max-width: 1203px) { [data-tool=heic-to-jpg] { --o: 97px; } }
+@media (min-width: 1204px) { [data-tool=heic-to-jpg] { --o: 75px; } }

@@ -6,7 +6,7 @@ const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const FIX = path.join(ROOT, 'fixtures');
 const ADS = !!require('fs').existsSync(path.join(ROOT, 'dist', 'ads.txt'));
-const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'split-long-pdf-page', 'remove-location', 'shift-photo-dates', 'compress-image', 'resize-image', 'crop-image', 'repair-wav', 'fix-zip-file-names'];
+const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'split-long-pdf-page', 'remove-location', 'shift-photo-dates', 'heic-to-jpg', 'compress-image', 'resize-image', 'crop-image', 'repair-wav', 'fix-zip-file-names', 'fix-csv-for-excel'];
 const { serve } = require('./serve.cjs'); // Pages-like: _redirects, 404.html, directory index
 // A second ZIP reader that is not fflate (the site writes ZIPs with fflate; reading them back only with fflate
 // would not catch a fault both sides share): Python's zipfile checks every CRC and returns names and SHA-256s.
@@ -34,6 +34,9 @@ const LOC_DEV = '../../improve/data/round15-strip-location/dev/';
 // Shift Photo Dates: its generated test photos (research/shift-photo-dates/make_photos.py); a run also needs a shift (DATES_HOURS)
 const DATES_DEV = '../../improve/data/2026-11-30-photo-dates/dev/';
 const DATES_HOURS = async (pg, id) => { if (id === 'shift-photo-dates') await pg.fill('#pd-hours', '9'); };
+// HEIC to JPG: its generated test files (research/heic-to-jpg/make_dev.sh); the Chromium of these tests has no HEVC decoder, so the
+// runs over every tool give it AVIF and WebP, which it converts (HEIC itself: heicChecks, and tests/heic-chrome.cjs in Google Chrome)
+const HEIC_DEV = '../../improve/data/2026-11-30-heic/dev/';
 // Repair WAV test files: made at the start by research/repair-wav/make_cases.py (seed 1, the development set of
 // improve/2026-11-30-repair-wav-prereg.md) into a temporary folder, named relative to FIX like LOC_DEV
 const WAV_DIR = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tg-wav-e2e-'));
@@ -41,6 +44,9 @@ require('child_process').execFileSync('python3', [path.join(ROOT, 'research/repa
 const WAV_DEV = path.relative(FIX, WAV_DIR) + '/';
 // Fix ZIP File Names: the development test ZIPs of its test plan (research/fix-zip-file-names/make-zips.py), relative to FIX
 const ZN_DEV = '../../improve/data/2026-11-30-zip-names/dev/';
+// Fix CSV for Excel: its test files (research/fix-csv-for-excel/make_samples.py) made at the start into a temporary folder, named relative to FIX
+const CSV_DIR = require('./csv-e2e.cjs').samples();
+const CSV_DEV = path.relative(FIX, CSV_DIR) + '/';
 // File pickers: Playwright turns on picker interception only when the first 'filechooser' listener is added, and it
 // sends that switch without waiting for it (playwright-core 1.46 channelOwner._updateSubscription). With
 // waitForEvent right before the key press, the key can reach Chromium first (read from the code, not observed): the event never
@@ -1042,7 +1048,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }); const pg = await ctx.newPage();
       for (const id of TOOL_IDS) {
         await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
-        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'compress-pdf': ['cp-photo.pdf'] , 'crop-image': ['a.jpg'], 'remove-location': [LOC_DEV + 'j01-basic.jpg', LOC_DEV + 'm01-hevc-keys-faststart.mov'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg', DATES_DEV + 'j09-xmp.jpg'], 'fix-zip-file-names': [ZN_DEV + 'z01-mac-ditto-nfd.zip'], 'repair-wav': [WAV_DEV + 's16s-zero.wav', WAV_DEV + 'u8m-cut.wav'] }[id] || ['a.jpg', 'b.png'];
+        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'compress-pdf': ['cp-photo.pdf'] , 'crop-image': ['a.jpg'], 'remove-location': [LOC_DEV + 'j01-basic.jpg', LOC_DEV + 'm01-hevc-keys-faststart.mov'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg', DATES_DEV + 'j09-xmp.jpg'], 'heic-to-jpg': [HEIC_DEV + 'a-1000x750.avif', HEIC_DEV + 'w-1000x750.webp'], 'fix-zip-file-names': [ZN_DEV + 'z01-mac-ditto-nfd.zip'], 'repair-wav': [WAV_DEV + 's16s-zero.wav', WAV_DEV + 'u8m-cut.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd05-cp949.csv'] }[id] || ['a.jpg', 'b.png'];
         await pg.setInputFiles('#file', f.map((x) => path.join(FIX, x)));
         if (id === 'split-pdf') await pg.check('#each');
         await DATES_HOURS(pg, id);
@@ -1087,7 +1093,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       results.push(`organize-pdf Save before the grid is ready (PDF.js held ${held}): Save waits for the grid, link in view after (top ${m.top}, bottom ${m.bottom} of ${m.innerHeight})`);
     }
     { // offline: open the page online, cut the network, then run every tool (each of TOOL_IDS must finish, 0 requests tried)
-      const files = { 'remove-location': [LOC_DEV + 'h01-basic.heic'], 'shift-photo-dates': [DATES_DEV + 'h01-from-j07.heic'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'organize-pdf': ['sizes.pdf'], 'watermark-pdf': ['sizes.pdf'], 'split-long-pdf-page': ['long.pdf'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's24s-tail.wav'] };
+      const files = { 'remove-location': [LOC_DEV + 'h01-basic.heic'], 'shift-photo-dates': [DATES_DEV + 'h01-from-j07.heic'], 'heic-to-jpg': [HEIC_DEV + 'a-1000x750.avif'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'organize-pdf': ['sizes.pdf'], 'watermark-pdf': ['sizes.pdf'], 'split-long-pdf-page': ['long.pdf'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's24s-tail.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd05-cp949.csv'] };
       const ok = []; let offlineThumbs = 0;
       for (const id of TOOL_IDS) {
         const ctx = await browser.newContext({ serviceWorkers: 'block' }); const pg = await ctx.newPage();
@@ -1146,7 +1152,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal(hr.h.get('cache-control'), 'public, max-age=31536000, immutable', a.url);
         assert.equal(pr.h.get('cache-control'), 'no-cache', plain);
       }
-      assert.equal(n, 37, 'src files in manifest'); // 37 with src/photo-dates.js and the Shift Photo Dates script (2026-11-30); 35 with src/long-page.js and src/tools/split-long-pdf-page.js, Split Long PDF Page (2026-11-30); 33 with src/pdf-preview.js and src/reorder.js, Merge PDF's file pictures and dragging shared with Organize PDF Pages (2026-11-30); 31 with src/zip-names.js and the Fix ZIP File Names script (2026-11-30); 29 with src/wav-repair.js and the Repair WAV script (2026-11-30); 27 with src/ssim.js, how close Compress Image's target-size results look (2026-11-30); 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
+      assert.equal(n, 41, 'src files in manifest'); // 41 with src/heic-decode.js and the HEIC to JPG script (2026-11-30); 39 with src/csv-excel.js and the Fix CSV for Excel script (2026-11-30); 37 with src/photo-dates.js and the Shift Photo Dates script (2026-11-30); 35 with src/long-page.js and src/tools/split-long-pdf-page.js, Split Long PDF Page (2026-11-30); 33 with src/pdf-preview.js and src/reorder.js, Merge PDF's file pictures and dragging shared with Organize PDF Pages (2026-11-30); 31 with src/zip-names.js and the Fix ZIP File Names script (2026-11-30); 29 with src/wav-repair.js and the Repair WAV script (2026-11-30); 27 with src/ssim.js, how close Compress Image's target-size results look (2026-11-30); 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
       for (const [plain, d] of Object.entries(man.dirs)) {
         const r = await get(d.url + (plain.includes('cmaps') ? 'UniJIS-UCS2-H.bcmap' : 'FoxitSerif.pfb'));
         assert.equal(r.status, 200, d.url); assert.equal(r.h.get('cache-control'), 'public, max-age=31536000, immutable', d.url);
@@ -2264,6 +2270,200 @@ PDFDocument.prototype.copyPages = function (...a) {
     }
     fs.rmSync(tmp, { recursive: true, force: true });
     results.push('shift-photo-dates: ' + out.join('; '));
+  }
+  // ---------- HEIC to JPG (2026-11-30) ----------
+  // The Chromium 128 of these tests has no HEVC decoder (VideoDecoder.isConfigSupported is false for hvc1), so here HEIC
+  // must be refused in words with no file, while AVIF, WebP and PNG convert; the decoding of HEIC itself is tested in
+  // Google Chrome by tests/heic-chrome.cjs. Test files: bets/webtools/improve/data/2026-11-30-heic/dev, made by
+  // research/heic-to-jpg/make_dev.sh (generated, no phone). Also: the engine's geometry against Pillow's transposes,
+  // container reading, Exif kept/located, refusals, phone width, axe, page text, links from the four image tools.
+  async function heicChecks() {
+    const DEV = path.join(ROOT, '../improve/data/2026-11-30-heic/dev');
+    const out = [];
+    const open = async (opts = {}) => { const ctx = await browser.newContext({ acceptDownloads: true, ...opts }); const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => errors.push(`heic-to-jpg: ${e}`)); pg.on('console', (m) => { if (m.type() === 'error') errors.push(`heic-to-jpg: ${m.text()}`); });
+      pg.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', ''].includes(u.hostname) && !/^(blob|data):/.test(r.url())) external.push(r.url()); });
+      await pg.goto(`${base}/en/heic-to-jpg/`, { waitUntil: 'networkidle' });
+      // the ZIP writer is fetched once the page is idle (at most 4 s after load); a run's requests are counted after it
+      for (let t = Date.now(); Date.now() - t < 8000 && !(await pg.evaluate(() => performance.getEntriesByType('resource').some((e) => /fflate/.test(e.name)))); await pg.waitForTimeout(100));
+      return [ctx, pg]; };
+    const blobOf = (pg, href) => pg.evaluate(async (h) => { const buf = new Uint8Array(await (await fetch(h)).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s); }, href).then((b) => Buffer.from(b, 'base64'));
+    const rowsOf = (pg) => pg.$$eval('#output .dl-row', (l) => l.map((r) => ({ name: (r.querySelector('a.dl') || {}).getAttribute?.('download'), href: (r.querySelector('a.dl') || {}).href, line: (r.querySelector('.sl-result') || {}).textContent || '' })));
+    // the corner colours of a result as the browser decodes it: [top left, top right, bottom left, bottom right]
+    const corners = (pg, href) => pg.evaluate(async (h) => { const bm = await createImageBitmap(await (await fetch(h)).blob()); const c = new OffscreenCanvas(bm.width, bm.height), g = c.getContext('2d'); g.drawImage(bm, 0, 0);
+      const at = (x, y) => { const d = g.getImageData(x, y, 1, 1).data; return [d[0], d[1], d[2]].map((v) => (v > 160 ? 1 : v < 90 ? 0 : '?')).join(''); };
+      return [at(10, 10), at(bm.width - 11, 10), at(10, bm.height - 11), at(bm.width - 11, bm.height - 11)]; }, href);
+    const RED = '100', GREEN = '010', BLUE = '001', WHITE = '111';
+    // Exif in a JPG (APP1) or PNG (eXIf): orientation, GPS pointer (0x8825) in IFD0, Make; size from SOF / IHDR; ICC bytes
+    const metaOf = (buf) => {
+      let tiff = null, w = 0, h = 0, icc = 0;
+      if (buf[0] === 0xff) { for (let o = 2; o + 4 < buf.length;) { const m = buf[o + 1], l = buf.readUInt16BE(o + 2); if (m === 0xe1 && buf.toString('latin1', o + 4, o + 10) === 'Exif\0\0') tiff = buf.subarray(o + 10, o + 2 + l); if (m === 0xe2 && buf.toString('latin1', o + 4, o + 16) === 'ICC_PROFILE\0') icc += l - 16; if (m >= 0xc0 && m <= 0xc2) { h = buf.readUInt16BE(o + 5); w = buf.readUInt16BE(o + 7); break; } o += 2 + l; } }
+      else { w = buf.readUInt32BE(16); h = buf.readUInt32BE(20); for (let o = 8; o + 12 <= buf.length;) { const n = buf.readUInt32BE(o), t = buf.toString('latin1', o + 4, o + 8); if (t === 'eXIf') tiff = buf.subarray(o + 8, o + 8 + n); if (t === 'iCCP') icc = n; o += 12 + n; } }
+      const r = { w, h, exif: !!tiff, orientation: 0, gps: false, make: '', icc };
+      if (tiff) { const le = tiff[0] === 0x49, r16 = (o) => (le ? tiff.readUInt16LE(o) : tiff.readUInt16BE(o)), r32 = (o) => (le ? tiff.readUInt32LE(o) : tiff.readUInt32BE(o)), ifd = r32(4);
+        for (let i = 0; i < r16(ifd); i++) { const e = ifd + 2 + 12 * i, tag = r16(e); if (tag === 0x0112) r.orientation = r16(e + 8); if (tag === 0x8825) r.gps = true; if (tag === 0x010f) r.make = tiff.toString('latin1', r32(e + 8), r32(e + 8) + r32(e + 4) - 1); } }
+      return r;
+    };
+    const heics = fs.readdirSync(DEV).filter((f) => /^[ht]-.*\.heic$/.test(f)).sort();
+    const others = ['a-1000x750.avif', 'a-corners.avif', 't-a-mir0.avif', 'w-1000x750.webp', 'w-corners-o6-gps.webp', 'p-corners-o6-gps.png', 'p-p3.png'];
+    const bad = { 'x-empty.heic': /x-empty\.heic is empty \(0 bytes\)/, 'x-garbage.heic': /x-garbage\.heic could not be read as a HEIC, AVIF, WebP or PNG picture/,
+      'x-jpeg-named.heic': /x-jpeg-named\.heic is a JPG inside \(only its name says otherwise\), so there is nothing to convert/, 'x-no-meta.heic': /x-no-meta\.heic holds no still picture this tool can read/ };
+    const noDecoder = (f) => new RegExp(`${f.replace(/[.]/g, '\\.')} is a HEIC picture, and this browser cannot decode HEIC, neither by itself nor with a video decoder of this device\\. This page does not upload files, so it was not converted\\. Safari 17 or later opens HEIC by itself\\. According to MDN`);
+    { // the engine in the page: geometry against Pillow's transposes, Exif orientations, container reading, codec string
+      const [ctx, pg] = await open();
+      const dev = Object.fromEntries([...heics, ...others, ...Object.keys(bad)].map((f) => [f, fs.readFileSync(path.join(DEV, f)).toString('base64')]));
+      const r = await pg.evaluate(async (dev) => {
+        const m = await import('/assets/heic-decode.js'); // through the page's import map: the hashed file
+        const u8 = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0)), bad = [];
+        // Pillow's transpose of pixel (x, y) in a W x H picture, written out by hand (Image.Transpose)
+        const PIL = { 2: (x, y, W, H) => [W - 1 - x, y], 3: (x, y, W, H) => [W - 1 - x, H - 1 - y], 4: (x, y, W, H) => [x, H - 1 - y], 5: (x, y) => [y, x],
+          6: (x, y, W, H) => [H - 1 - y, x], 7: (x, y, W, H) => [H - 1 - y, W - 1 - x], 8: (x, y, W, H) => [y, W - 1 - x] };
+        const at = (M, x, y) => [Math.floor(M[0] * (x + 0.5) + M[2] * (y + 0.5) + M[4]), Math.floor(M[1] * (x + 0.5) + M[3] * (y + 0.5) + M[5])];
+        for (const [o, f] of Object.entries(PIL)) { const W = 5, H = 3, g = m.geometry({ w: W, h: H, ops: m.EXIF_OPS[o] });
+          for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const a = at(g.M, x, y), b = f(x, y, W, H); if (a[0] !== b[0] || a[1] !== b[1]) bad.push(`orientation ${o} (${x},${y}) -> ${a} not ${b}`); } }
+        // irot k (anti-clockwise) = Pillow ROTATE_90 k times; imir 0 = FLIP_TOP_BOTTOM, 1 = FLIP_LEFT_RIGHT
+        const same = (a, b, what) => { for (let y = 0; y < 3; y++) for (let x = 0; x < 5; x++) { const p = at(a.M, x, y), q = at(b.M, x, y); if (p[0] !== q[0] || p[1] !== q[1]) { bad.push(what); return; } } };
+        same(m.geometry({ w: 5, h: 3, ops: [{ op: 'rot', k: 1 }] }), m.geometry({ w: 5, h: 3, ops: m.EXIF_OPS[8] }), 'irot 1');
+        same(m.geometry({ w: 5, h: 3, ops: [{ op: 'rot', k: 3 }] }), m.geometry({ w: 5, h: 3, ops: m.EXIF_OPS[6] }), 'irot 3');
+        same(m.geometry({ w: 5, h: 3, ops: [{ op: 'mir', axis: 0 }] }), m.geometry({ w: 5, h: 3, ops: m.EXIF_OPS[4] }), 'imir 0');
+        same(m.geometry({ w: 5, h: 3, ops: [{ op: 'mir', axis: 1 }] }), m.geometry({ w: 5, h: 3, ops: m.EXIF_OPS[2] }), 'imir 1');
+        const kinds = Object.fromEntries(Object.entries(dev).map(([f, b]) => [f, m.kindOf(u8(b).subarray(0, 4096))]));
+        const plan = (f) => { const h = m.readHeif(u8(dev[f])), p = m.planOf(h), g = m.geometry(p); return { cols: p.cols, rows: p.rows, tile: `${p.tileW}x${p.tileH}`, size: `${g.W}x${g.H}`, codec: m.hevcCodec(p.hvcC), tiles: p.tiles.length, alpha: !!p.alpha, icc: !!p.colour.icc }; };
+        const plans = Object.fromEntries(['h-1024x768.heic', 'h-2001x1333.heic', 'h-4032x3024.heic', 'h-8064x6048.heic', 'h-1000x750.heic', 'h-alpha.heic', 'h-p3.heic', 't-rot1.heic', 't-mir0_rot1.heic', 't-clap_400x300p10p-20.heic', 't-clap_400x300p10p-20_rot1.heic'].map((f) => [f, plan(f)]));
+        const errs = {}; for (const f of ['x-no-meta.heic', 'x-garbage.heic']) { try { m.planOf(m.readHeif(u8(dev[f]))); errs[f] = 'none'; } catch (e) { errs[f] = e.code; } }
+        const ex = m.exifOf('webp', u8(dev['w-corners-o6-gps.webp']), null), fixed = m.fixExif(ex, 480, 640);
+        return { bad, kinds, plans, errs, o: [m.orientationOf(ex), m.orientationOf(fixed), m.orientationOf(null)] };
+      }, dev);
+      await ctx.close();
+      assert.deepEqual(r.bad, [], 'heic engine geometry: ' + r.bad.slice(0, 5).join('; '));
+      for (const f of heics) assert.equal(r.kinds[f], 'heic', f + ' kind');
+      assert.deepEqual([r.kinds['a-1000x750.avif'], r.kinds['w-1000x750.webp'], r.kinds['p-corners-o6-gps.png'], r.kinds['x-jpeg-named.heic'], r.kinds['x-garbage.heic']], ['avif', 'webp', 'png', 'jpeg', ''], 'kinds');
+      const P = r.plans;
+      assert.deepEqual([P['h-1024x768.heic'].cols, P['h-1024x768.heic'].rows, P['h-1024x768.heic'].tile, P['h-1024x768.heic'].codec], [2, 2, '512x512', 'hvc1.3.E.L90.B0'], 'grid 1024 x 768 (codec as the 2026-11-30 probe)');
+      assert.deepEqual([P['h-2001x1333.heic'].cols, P['h-2001x1333.heic'].rows, P['h-2001x1333.heic'].size], [4, 3, '2001x1333'], 'grid with tiles past the edges');
+      assert.deepEqual([P['h-4032x3024.heic'].cols, P['h-4032x3024.heic'].rows, P['h-4032x3024.heic'].tile, P['h-4032x3024.heic'].size], [8, 6, '512x512', '4032x3024'], 'grid 4032 x 3024 (as the page says: 48 tiles of 512)');
+      assert.deepEqual([P['h-8064x6048.heic'].cols, P['h-8064x6048.heic'].rows, P['h-8064x6048.heic'].tile, P['h-8064x6048.heic'].tiles], [9, 6, '896x1024', 54], 'grid 8064 x 6048');
+      assert.deepEqual([P['h-1000x750.heic'].tiles, P['h-1000x750.heic'].size], [1, '1000x750'], 'one coded picture');
+      assert.deepEqual([P['h-alpha.heic'].alpha, P['h-p3.heic'].icc, P['h-1024x768.heic'].icc], [true, true, false], 'alpha item and ICC profile found');
+      assert.deepEqual([P['t-rot1.heic'].size, P['t-mir0_rot1.heic'].size, P['t-clap_400x300p10p-20.heic'].size, P['t-clap_400x300p10p-20_rot1.heic'].size], ['480x640', '480x640', '400x300', '300x400'], 'transformed sizes');
+      assert.deepEqual(r.errs, { 'x-no-meta.heic': 'nostill', 'x-garbage.heic': 'cut' }, 'container refusals (garbage: its first "box" says it is longer than the file)');
+      assert.deepEqual(r.o, [6, 1, 1], 'Exif orientation read and set to 1');
+      out.push(`engine: 7 Exif orientations and irot/imir = Pillow transposes pixel by pixel, ${Object.keys(P).length} containers read (grids 2x2, 4x3, 9x6 of 896x1024, codec hvc1.3.E.L90.B0, clap), refusals coded`);
+    }
+    { // everything at once in Chromium 128: HEIC refused in words (no HEVC decoder), the others converted, Exif and orientation
+      const [ctx, pg] = await open();
+      await pg.setInputFiles('#file', [...heics, ...others, ...Object.keys(bad)].map((x) => path.join(DEV, x)));
+      const all = heics.length + others.length + Object.keys(bad).length;
+      assert.equal(await pg.$$eval('#filelist li', (l) => l.length), all, 'heic-to-jpg: every file listed');
+      const reqs = []; pg.on('request', (r) => reqs.push(r.url()));
+      await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 120000 });
+      const st = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent);
+      assert.ok(/\bok\b/.test(st), 'heic-to-jpg batch: ' + st);
+      const shown = [st, ...await pg.$$eval('#output .notes li', (l) => l.map((e) => e.textContent))].join(' ');
+      for (const f of heics) assert.ok(noDecoder(f).test(shown), `heic-to-jpg batch: no refusal for ${f}`);
+      for (const [f, re] of Object.entries(bad)) assert.ok(re.test(shown), `heic-to-jpg batch: no sentence for ${f}`);
+      const rows = await rowsOf(pg), zip = rows.find((r) => r.name === 'heic-to-jpg.zip'), files = rows.filter((r) => r.name && r.name !== 'heic-to-jpg.zip');
+      assert.ok(zip, 'ZIP of all results');
+      assert.deepEqual(files.map((r) => r.name).sort(), others.map((f) => f.replace(/\.\w+$/, '.jpg')).sort(), 'one JPG per AVIF, WebP and PNG, none for HEIC');
+      const z = otherUnzip(await blobOf(pg, zip.href)); assert.equal(z.bad, null, 'ZIP CRC');
+      for (const r of files) assert.equal(z.sha[r.name], sha256(await blobOf(pg, r.href)), r.name + ' in the ZIP = its own link');
+      for (const f of ['w-corners-o6-gps.webp', 'p-corners-o6-gps.png']) { // Exif orientation 6: upright pixels, tag 1, GPS out by default, Make kept
+        const r = files.find((x) => x.name === f.replace(/\.\w+$/, '.jpg')), mt = metaOf(await blobOf(pg, r.href));
+        assert.deepEqual([mt.w, mt.h, mt.orientation, mt.gps, mt.make], [480, 640, 1, false, 'TestMaker'], f + ' result ' + JSON.stringify(mt));
+        assert.deepEqual(await corners(pg, r.href), [BLUE, RED, WHITE, GREEN], f + ' corners (upright)');
+        assert.ok(/: 480 × 640 px, decoded by this browser\. Exif copied without the location \(4 fields removed\)\.$/.test(r.line), f + ' line: ' + r.line);
+      }
+      // a PNG with a Display P3 profile is drawn by the browser in sRGB: its result must not carry that profile again
+      const p3 = metaOf(await blobOf(pg, files.find((x) => x.name === 'p-p3.jpg').href)); assert.deepEqual([p3.w, p3.h, p3.icc], [512, 512, 0], 'P3 PNG: no profile on sRGB pixels');
+      const mir = files.find((x) => x.name === 't-a-mir0.jpg');
+      assert.deepEqual(await corners(pg, mir.href), [BLUE, WHITE, RED, GREEN], 'AVIF with imir 0: top and bottom exchanged by the browser');
+      assert.deepEqual(await corners(pg, files.find((x) => x.name === 'a-corners.jpg').href), [RED, GREEN, BLUE, WHITE], 'AVIF corners');
+      assert.deepEqual(reqs.filter((u) => /^https?:/.test(u)), [], 'heic-to-jpg: requests while working');
+      const axeSrc = fs.readFileSync(AXE, 'utf8');
+      for (const scheme of ['light', 'dark']) {
+        await pg.emulateMedia({ colorScheme: scheme }); await pg.evaluate(axeSrc);
+        const v = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
+        assert.deepEqual(v, [], `axe ${scheme} heic-to-jpg with results and refusals: ${v.join(' | ')}`);
+      }
+      await ctx.close();
+      out.push(`batch of ${all} in Chromium 128: ${heics.length} HEIC refused in words, ${Object.keys(bad).length} broken files in words, ${files.length} JPG + ZIP (python zipfile), orientation 6 upright with tag 1, GPS out, 0 requests; axe 0 light/dark`);
+    }
+    { // published phone and camera files (bets/webtools/fixtures/public-samples/heic): in Chromium 128 every HEIC is refused
+      // in words, and the AVIF that is only named .heic is converted by the browser (read by its first bytes, not its name)
+      const PUB = path.join(ROOT, '../fixtures/public-samples/heic');
+      const pub = fs.readdirSync(PUB).filter((f) => /\.(heic|hif)$/.test(f)).sort();
+      const [ctx, pg] = await open();
+      await pg.setInputFiles('#file', pub.map((f) => path.join(PUB, f)));
+      await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 120000 });
+      const shown = [await pg.$eval('#status', (e) => e.className + ' ' + e.textContent), ...await pg.$$eval('#output .notes li', (l) => l.map((e) => e.textContent))].join(' ');
+      const rows = await rowsOf(pg), avif = rows.find((r) => r.name === 'sample-500kb.jpg');
+      assert.ok(avif && /: 656 × 369 px, decoded by this browser\./.test(avif.line), 'AVIF named .heic converted: ' + (avif && avif.line));
+      for (const f of pub.filter((x) => x !== 'sample-500kb.heic')) assert.ok(noDecoder(f).test(shown), `camera file ${f} not refused in words: ${shown.slice(0, 300)}`);
+      assert.equal(rows.filter((r) => r.name && /\.jpg$/.test(r.name)).length, 1, 'only the AVIF gives a file');
+      await ctx.close();
+      out.push(`published camera files: ${pub.length - 1} HEIC refused in words in Chromium 128, the AVIF named .heic converted`);
+    }
+    { // PNG, keep everything: eXIf with GPS, upright
+      const [ctx, pg] = await open();
+      await pg.setInputFiles('#file', [path.join(DEV, 'p-corners-o6-gps.png')]);
+      await pg.selectOption('#hj-format', 'image/png'); assert.ok(await pg.$eval('#quality', (e) => e.closest('label').hidden), 'Quality hidden for PNG');
+      await pg.selectOption('#hj-meta', 'all');
+      await pg.click('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+      const [r] = await rowsOf(pg), mt = metaOf(await blobOf(pg, r.href));
+      assert.equal(r.name, 'p-corners-o6-gps.png');
+      assert.deepEqual([mt.w, mt.h, mt.orientation, mt.gps, mt.make], [480, 640, 1, true, 'TestMaker'], 'PNG keep all: ' + JSON.stringify(mt));
+      assert.ok(r.line.endsWith('Exif copied as it was, location included.'), r.line);
+      await ctx.close();
+      out.push('PNG with Keep all: eXIf kept with its GPS, orientation 1, upright');
+    }
+    for (const [f, re] of [['h-1024x768.heic', noDecoder('h-1024x768.heic')], ...Object.entries(bad)]) { // alone: the run ends in that sentence and offers no file
+      const [ctx, pg] = await open();
+      await pg.setInputFiles('#file', [path.join(DEV, f)]); await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+      const [cls, msg] = await pg.$eval('#status', (e) => [e.className, e.textContent]);
+      assert.ok(/err/.test(cls) && re.test(msg), `heic-to-jpg ${f}: ${msg}`);
+      assert.equal(await pg.$$eval('#output a.dl', (l) => l.length), 0, f + ': no download');
+      await ctx.close();
+    }
+    out.push('HEIC and 4 broken files alone: error sentence with the file name, no download');
+    { // a JPG is skipped with a sentence; a file name is text, never markup
+      const [ctx, pg] = await open();
+      await pg.setInputFiles('#file', [path.join(FIX, 'a.jpg')]);
+      assert.ok((await pg.$eval('#status', (e) => e.textContent)).includes('Skipped, not a HEIC, HEIF, AVIF, WebP or PNG file by its name or type: a.jpg. A JPG needs no converting'), 'JPG skipped in words');
+      await pg.setInputFiles('#file', [{ name: '<img src=x onerror=alert(1)>.webp', mimeType: 'image/webp', buffer: fs.readFileSync(path.join(DEV, 'w-1000x750.webp')) }]);
+      await pg.click('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+      assert.equal(await pg.$$eval('#output img, #filelist img', (l) => l.length), 0, 'file name became markup');
+      assert.ok((await pg.$eval('#output .sl-result', (e) => e.textContent)).startsWith('<img src=x onerror=alert(1)>.webp: 1000 × 750 px'), 'file name as text');
+      await ctx.close();
+      out.push('JPG skipped in words; file name shown as text');
+    }
+    for (const [w, h] of [[360, 740], [320, 640]]) { // phone width: Start on screen after choosing, no sideways scroll with a long name and a refusal
+      const [ctx, pg] = await open({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true });
+      const long = 'a-very-long-file-name-without-spaces-from-a-messaging-app-' + 'x'.repeat(120) + '.heic';
+      await pg.setInputFiles('#file', [{ name: 'w-1000x750.webp', mimeType: 'image/webp', buffer: fs.readFileSync(path.join(DEV, 'w-1000x750.webp')) }, { name: long, mimeType: 'image/heic', buffer: fs.readFileSync(path.join(DEV, 'h-64x48.heic')) }]);
+      await pg.waitForTimeout(300);
+      const m1 = await pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, run: (() => { const r = document.getElementById('run').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })() }));
+      assert.deepEqual(m1, { hscroll: 0, run: true }, `heic-to-jpg ${w} px after choosing: ${JSON.stringify(m1)}`);
+      await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+      const hs = await pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth);
+      assert.equal(hs, 0, `heic-to-jpg ${w} px after the run: sideways scroll ${hs}`);
+      await ctx.close();
+      out.push(`${w} px: Start on screen after choosing, no sideways scroll with a long name and a refusal`);
+    }
+    { // page text; the four image tools that do not take HEIC link here
+      const html = await (await fetch(`${base}/en/heic-to-jpg/`)).text();
+      const text = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ');
+      assert.ok(html.includes('<p class="tool-limit">Needs a browser that can decode HEIC: Safari, or a browser that can use the HEVC video decoder of your device. Others get a message instead.</p>'), 'one-line limit above the tool');
+      for (const must of ['WebCodecs', 'Chromium 128', 'Most Compatible', 'Live Photo', 'depth map', 'not tested', 'generated', 'sips', 'GPS', 'ICC'])
+        assert.ok(text.includes(must), `heic-to-jpg page: missing "${must}"`);
+      const banned = /\b(only tool|the only|unique|unlimited|no (file )?size limit|never|always|best|guarantee[ds]?|100 ?%|safe|lossless|no quality loss|without (any )?quality loss|all browsers|every browser|any browser|patent[- ]free|royalty[- ]free|Live Photos? (are|is) (converted|supported)|other tools (can't|cannot|do not))\b/i;
+      const { TOOLS: TT, UI: UU } = await import(path.join(ROOT, 'tools.mjs')); const me = TT.find((x) => x.id === 'heic-to-jpg');
+      const own = [html.match(/<article class="article">([\s\S]*?)<\/article>/)[1].replace(/<[^>]+>/g, ' '), me.short.en, me.limit.en, me.title.en, me.description.en, ...me.jsKeys.map((k) => UU.en[k])].join(' ');
+      assert.ok(own.length > 3000, 'heic-to-jpg: page text found');
+      assert.ok(!banned.test(own), 'heic-to-jpg page: claim not backed by the tests: ' + (own.match(banned) || [])[0]);
+      for (const id of ['compress-image', 'resize-image', 'crop-image', 'images-to-pdf']) assert.ok((await (await fetch(`${base}/en/${id}/`)).text()).match(/<article class="article">[\s\S]*href="\/en\/heic-to-jpg\/"[\s\S]*<\/article>/), id + ': its HEIC sentence links HEIC to JPG');
+      out.push('page: limit line, decoder and test facts present, no banned claims; Compress, Resize, Crop and Images to PDF link here');
+    }
+    results.push('heic-to-jpg: ' + out.join('; '));
   }
   // ---------- Compress PDF (2026-11-28, v2): the e2e set and its expected ranges ----------
   // improve/2026-11-28-compress-pdf-prereg-v2.md: resolution as declared (pdfimages ppi), page views at 96 dpi
@@ -3675,7 +3875,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     const PNG_NOT_DATED = ['src/png/rust/deflate.rs'];
     const rustFiles = fs.readdirSync(path.join(SRC, 'png/rust')).filter((f) => f.endsWith('.rs')).map((f) => `src/png/rust/${f}`).sort();
     assert.deepEqual(rustFiles, [...PNG_EXTRA.filter((u) => u.endsWith('.rs')), ...PNG_NOT_DATED].sort(), 'src/png/rust files = the dated ones in tools.mjs uses + PNG_NOT_DATED');
-    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/long-page.js', 'src/location-meta.js', 'src/photo-dates.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/ssim.js', 'src/crop-engine.js', 'src/wav-repair.js', 'src/zip-names.js'], 'shared scripts declared in tools.mjs uses');
+    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/long-page.js', 'src/location-meta.js', 'src/photo-dates.js', 'src/heic-decode.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/ssim.js', 'src/crop-engine.js', 'src/wav-repair.js', 'src/zip-names.js', 'src/csv-excel.js'], 'shared scripts declared in tools.mjs uses');
     const importsOf = (code) => {
       const q = `(?:'([^'\\n]+)'|"([^"\\n]+)"|\`([^\`$\\n]+)\`)`;
       const paths = [
@@ -3737,6 +3937,10 @@ PDFDocument.prototype.copyPages = function (...a) {
     const rz = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'zip-names.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 300000 });
     assert.equal(rz.status, 0, 'tests/zip-names.mjs:\n' + rz.stdout + rz.stderr);
     results.push(rz.stdout.trim().split('\n').pop());
+    // the Fix CSV for Excel engine in Node on its test files, each copy judged by research/fix-csv-for-excel/check.py (Python csv, zipfile, ElementTree)
+    const rc = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'csv-excel.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 300000 });
+    assert.equal(rc.status, 0, 'tests/csv-excel.mjs:\n' + rc.stdout + rc.stderr);
+    results.push(rc.stdout.trim().split('\n').pop());
     // the Shift Photo Dates engine in Node on its development test files, seven settings, judged by research/shift-photo-dates/check.py
     const rd = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'photo-dates.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26 });
     assert.equal(rd.status, 0, 'tests/photo-dates.mjs:\n' + rd.stdout + rd.stderr);
@@ -3747,7 +3951,7 @@ PDFDocument.prototype.copyPages = function (...a) {
   // 2026-11-28 found the choice dropped and Start never available on all 7 tools of that day (scripts held 4 s). Here every
   // script is held until the file has been set, then the tool must list the file, offer Start and finish a run.
   async function earlyPickChecks() {
-    const EARLY = { 'remove-location': ['a.jpg'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's16s-zero.wav'] };
+    const EARLY = { 'remove-location': ['a.jpg'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg'], 'heic-to-jpg': [HEIC_DEV + 'w-1000x750.webp'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's16s-zero.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd07-shift-jis.csv'] };
     assert.deepEqual(Object.keys(EARLY).sort(), [...TOOL_IDS].sort(), 'early pick: every tool');
     const out = [];
     for (const [id, files] of Object.entries(EARLY)) {
@@ -3795,8 +3999,8 @@ PDFDocument.prototype.copyPages = function (...a) {
       for (let t = Date.now(); Date.now() - t < 10000 && !(await arrived()); await pg.waitForTimeout(100));
       assert.ok(await arrived(), id + ': tool script never arrived');
       await pg.waitForTimeout(500);
-      // Merge PDF and Remove Location draw no options (no space is kept for them), so there is nothing to wait for
-      assert.ok(/^(merge-pdf|remove-location|fix-zip-file-names)$/.test(id) || await pg.$eval('#options', (e) => e.children.length > 0), id + ': options not drawn yet (the test would prove nothing)');
+      // Merge PDF and Remove Location draw no options, and the ZIP and CSV tools draw theirs only once a file is chosen (no space is kept for them), so there is nothing to wait for
+      assert.ok(/^(merge-pdf|remove-location|fix-zip-file-names|fix-csv-for-excel)$/.test(id) || await pg.$eval('#options', (e) => e.children.length > 0), id + ': options not drawn yet (the test would prove nothing)');
       const cls = await pg.evaluate(() => window.__ls);
       assert.ok(cls <= 0.01, `${id} at ${w} px: layout shift ${cls.toFixed(4)} while the options were drawn (want <= 0.01)`);
       out.push(cls);
@@ -4041,7 +4245,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       results.push('wrong files only: "Files selected: 0" and the reason on their own lines, same frame on PDF and image tools (' + got.join(', ') + ')');
     }
     { // what the pages say a tool takes matches what it accepts: every format of an image tool's accept list is named
-      const FORMAT_LABEL = { 'image/jpeg': 'JPG', 'image/png': 'PNG', 'image/webp': 'WebP', 'image/gif': 'GIF', 'image/bmp': 'BMP', 'image/avif': 'AVIF', 'image/heic': 'HEIC', 'image/heif': 'HEIC', '.heic': 'HEIC', '.heif': 'HEIC', 'video/quicktime': 'MOV', '.mov': 'MOV', 'video/mp4': 'MP4', '.mp4': 'MP4' }; // the last ones: Remove Location
+      const FORMAT_LABEL = { 'image/jpeg': 'JPG', 'image/png': 'PNG', 'image/webp': 'WebP', 'image/gif': 'GIF', 'image/bmp': 'BMP', 'image/avif': 'AVIF', 'image/heic': 'HEIC', 'image/heif': 'HEIC', '.heic': 'HEIC', '.heif': 'HEIC', '.hif': 'HEIC', 'video/quicktime': 'MOV', '.mov': 'MOV', 'video/mp4': 'MP4', '.mp4': 'MP4' }; // the last ones: Remove Location
       for (const t of TOOLS.filter((x) => x.accept.startsWith('image/'))) {
         for (const s of [t.description.en]) for (const m of t.accept.split(',')) assert.ok(new RegExp(`\\b${FORMAT_LABEL[m]}\\b`).test(s), `${t.id}: "${s}" does not name ${FORMAT_LABEL[m]}`);
       }
@@ -4085,7 +4289,9 @@ PDFDocument.prototype.copyPages = function (...a) {
     await locChecks();
     await wavChecks();
     await zipNameChecks();
+    await require('./csv-e2e.cjs').csvChecks({ browser, base, results, external, errors, axeJs: AXE }); // Fix CSV for Excel (tests/csv-e2e.cjs)
     await datesChecks();
+    await heicChecks();
     await siteChecks();
     await a11yChecks();
     assert.deepEqual(external, [], 'external requests: ' + external.join(', '));
