@@ -3938,42 +3938,62 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.deepEqual(declared.filter((u) => reached.includes(u)), x.uses || [], `${x.id}: tools.mjs uses = the declared shared scripts it imports`);
     }
     results.push(`source: tools.mjs uses matches the imports (${TOOLS.filter((x) => x.uses).map((x) => x.id).join(', ')} use ${declared.join(', ')})`);
+  }
+  function pdfPagesNodeChecks() { // (split out of sourceChecks so each runs with its tool's sections)
     // the same left-out-annotation cases in Node, with more page choices and structure checks than the tool runs
     const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'pdf-pages-leftout.mjs')], { encoding: 'utf8', env: { ...process.env, PDF_LIB: path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js') } });
     assert.equal(r.status, 0, 'tests/pdf-pages-leftout.mjs:\n' + r.stdout + r.stderr);
     results.push('pdf-pages (node): ' + r.stdout.trim().split('\n').pop());
+  }
+  function watermarkNodeChecks() { // (split out of sourceChecks so each runs with its tool's sections)
     // the watermark engine in Node, read back with Poppler (tests/watermark.mjs)
     const w = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'watermark.mjs')], { encoding: 'utf8', env: { ...process.env, PDF_LIB: path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js') } });
     assert.equal(w.status, 0, 'tests/watermark.mjs:\n' + w.stdout + w.stderr);
     results.push('pdf-stamp (node): ' + w.stdout.trim().split('\n').pop());
+  }
+  function pageSizeNodeChecks() { // (split out of sourceChecks so each runs with its tool's sections)
     // the Page size option of Organize PDF Pages in Node: sizes, turns, crop and UserUnit, annotations, page lists
     const rs = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'page-size.mjs')], { encoding: 'utf8', env: { ...process.env, PDF_LIB: path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js') } });
     assert.equal(rs.status, 0, 'tests/page-size.mjs:\n' + rs.stdout + rs.stderr);
     results.push(rs.stdout.trim().split('\n').pop());
+  }
+  function longPageNodeChecks() { // (split out of sourceChecks so each runs with its tool's sections)
     // the Split Long PDF Page engine in Node, gaps from pdftoppm, read back with Poppler (tests/long-page.mjs)
     const rlp = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'long-page.mjs')], { encoding: 'utf8', env: { ...process.env, PDF_LIB: path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js') } });
     assert.equal(rlp.status, 0, 'tests/long-page.mjs:\n' + rlp.stdout + rlp.stderr);
     results.push(rlp.stdout.trim().split('\n').pop());
+  }
+  function ssimNodeChecks() { // (split out of sourceChecks so each runs with its tool's sections)
     // Compress Image's look-alike measure (src/ssim.js) against scikit-image numbers
     const rq = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'ssim.mjs')], { encoding: 'utf8' });
     assert.equal(rq.status, 0, 'tests/ssim.mjs:\n' + rq.stdout + rq.stderr);
     results.push(rq.stdout.trim().split('\n').pop());
+  }
+  function locationNodeChecks() { // (split out of sourceChecks so each runs with its tool's sections)
     // the Remove Location engine in Node on the development test files, read back with exiftool, Pillow, djpeg, sips, ffmpeg
     const rl = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'location-meta.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26 });
     assert.equal(rl.status, 0, 'tests/location-meta.mjs:\n' + rl.stdout + rl.stderr);
     results.push(rl.stdout.trim().split('\n').pop());
+  }
+  function wavNodeChecks() { // (split out of sourceChecks so each runs with its tool's sections)
     // the Repair WAV engine in Node on its development files, read back with ffprobe, ffmpeg and (macOS) afinfo
     const rw = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'wav-repair.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26 });
     assert.equal(rw.status, 0, 'tests/wav-repair.mjs:\n' + rw.stdout + rw.stderr);
     results.push(rw.stdout.trim().split('\n').pop());
+  }
+  function zipNamesNodeChecks() { // (split out of sourceChecks so each runs with its tool's sections)
     // the Fix ZIP File Names engine in Node on its development test ZIPs, each copy read with Python zipfile, unzip -t, bsdtar, ditto
     const rz = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'zip-names.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 300000 });
     assert.equal(rz.status, 0, 'tests/zip-names.mjs:\n' + rz.stdout + rz.stderr);
     results.push(rz.stdout.trim().split('\n').pop());
+  }
+  function csvNodeChecks() { // (split out of sourceChecks so each runs with its tool's sections)
     // the Fix CSV for Excel engine in Node on its test files, each copy judged by research/fix-csv-for-excel/check.py (Python csv, zipfile, ElementTree)
     const rc = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'csv-excel.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 300000 });
     assert.equal(rc.status, 0, 'tests/csv-excel.mjs:\n' + rc.stdout + rc.stderr);
     results.push(rc.stdout.trim().split('\n').pop());
+  }
+  function datesNodeChecks() { // (split out of sourceChecks so each runs with its tool's sections)
     // the Shift Photo Dates engine in Node on its development test files, seven settings, judged by research/shift-photo-dates/check.py
     const rd = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'photo-dates.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26 });
     assert.equal(rd.status, 0, 'tests/photo-dates.mjs:\n' + rd.stdout + rd.stderr);
@@ -4431,12 +4451,10 @@ PDFDocument.prototype.copyPages = function (...a) {
   }
 
 
+  const ran = [], skipped = []; let scopeSaid = 'full';
   try {
-    sourceChecks();
-    await earlyPickChecks();
-    await clsChecks();
-    await wideLayoutChecks();
-    await calcChecks();
+    // runs written in place before the section table existed; each is wrapped (not moved) so the table can name it
+    async function basicRuns() {
     await tool('en', 'images-to-pdf', ['a.jpg', 'b.png', 'c.webp'], null, async (b) => { assert.equal(b.length, 1); assert.equal(await pdfPages(b[0].buf), 3); });
     await tool('en', 'images-to-pdf', ['a.jpg', 'b.png'], (pg) => pg.selectOption('#pagesize', 'a4'), async (b) => { const d = await PDFDocument.load(b[0].buf); assert.equal(d.getPageCount(), 2); assert.equal(Math.round(d.getPage(0).getWidth()), 595); });
     await tool('en', 'images-to-pdf', ['rot6.jpg'], null, async (b) => { const d = await PDFDocument.load(b[0].buf); const pg = d.getPage(0); assert.deepEqual([Math.round(pg.getWidth()), Math.round(pg.getHeight())], [600, 800], 'EXIF orientation 6 should become portrait'); });
@@ -4446,7 +4464,8 @@ PDFDocument.prototype.copyPages = function (...a) {
     await tool('en', 'split-pdf', ['three.pdf'], (pg) => pg.check('#each'), async (b) => { const pdfs = b.filter((x) => x.name.endsWith('.pdf')); assert.equal(pdfs.length, 3); assert.ok(b.some((x) => x.name.endsWith('.zip'))); for (const p of pdfs) assert.equal(await pdfPages(p.buf), 1); });
     await tool('en', 'pdf-to-images', ['two.pdf'], null, async (b) => { const pngs = b.filter((x) => x.name.endsWith('.png')); assert.equal(pngs.length, 2); assert.deepEqual(pngSize(pngs[0].buf), [800, 1000]); assert.ok(b.some((x) => x.name.endsWith('.zip'))); });
     await tool('en', 'compress-image', ['a.jpg', 'b.png'], (pg) => pg.fill('#quality', '50'), async (b) => { const imgs = b.filter((x) => !x.name.endsWith('.zip')); assert.equal(imgs.length, 2); assert.ok(imgs[0].buf.length <= fs.statSync(path.join(FIX, 'a.jpg')).size); assert.ok(imgs[1].name.endsWith('.webp')); });
-    await targetChecks();
+    }
+    async function moreRuns() {
     await tool('en', 'resize-image', ['a.jpg'], (pg) => pg.fill('#width', '150'), async (b) => { const jpgDim = (buf) => { let o = 2; while (o < buf.length) { const m = buf.readUInt16BE(o), l = buf.readUInt16BE(o + 2); if (m >= 0xffc0 && m <= 0xffc3) return [buf.readUInt16BE(o + 7), buf.readUInt16BE(o + 5)]; o += 2 + l; } }; assert.deepEqual(jpgDim(b[0].buf), [150, 113]); });
     await tool('en', 'resize-image', ['b.png'], (pg) => pg.fill('#width', '200'), async (b) => { assert.deepEqual(pngSize(b[0].buf), [200, 450]); });
     // ZIP made from Blob slices must unzip to exactly the single downloads
@@ -4519,9 +4538,8 @@ PDFDocument.prototype.copyPages = function (...a) {
     await tool('en', 'images-to-pdf', ['anim.gif', 'a.jpg'], null, async (b, st) => { assert.equal(await pdfPages(b[0].buf), 2); assert.ok(/anim\.gif is animated/.test(st) && !/a\.jpg is animated/.test(st), st); });
     // a cut-off JPG goes through the canvas (drawn like a viewer shows it) and is still a JPG inside the PDF
     await tool('en', 'images-to-pdf', ['trunc.jpg'], null, async (b, st) => { assert.ok(/trunc\.jpg ends early/.test(st), st); assert.ok(b[0].buf.includes(Buffer.from('/DCTDecode')), 'embedded as JPEG'); });
-    await optionsOfflineChecks();
-    await researchGuideChecks();
-    await isolationAssetChecks();
+    }
+    async function errorAndListChecks() {
     // errors written for people, naming the file
     await toolErr('en', 'merge-pdf', ['two.pdf', 'enc.pdf'], null, /enc\.pdf is encrypted/);
     await toolErr('en', 'split-pdf', ['enc.pdf'], null, /enc\.pdf is encrypted/);
@@ -4619,26 +4637,83 @@ PDFDocument.prototype.copyPages = function (...a) {
       await ctx.close();
       results.push('en/merge-pdf: .pdf with odd reported type accepted');
     }
-    await mergeListChecks();
-    await orgChecks();
-    await compressChecks();
-    await wmChecks();
-    await lpChecks();
-    await require('./png-e2e.cjs').pngChecks({ browser, base, results, external, errors }); // Compress Image PNG formats
-    await cropChecks();
-    await locChecks();
-    await wavChecks();
-    await zipNameChecks();
-    await require('./csv-e2e.cjs').csvChecks({ browser, base, results, external, errors, axeJs: AXE }); // Fix CSV for Excel (tests/csv-e2e.cjs)
-    await datesChecks();
-    await heicChecks();
-    await hwpChecks();
-    await siteChecks();
-    await a11yChecks();
+    }
+    // the rules that pick the sections (tests/scope.mjs), on this checkout's tools.mjs and e2e.cjs
+    async function scopeRuleChecks() {
+      const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'scope.test.mjs')], { encoding: 'utf8' });
+      assert.equal(r.status, 0, 'tests/scope.test.mjs:\n' + r.stdout + r.stderr);
+      results.push(r.stdout.trim().split('\n').pop());
+    }
+    // ---------- sections: one table, one loop. E2E_SCOPE picks which run (tests/scope.mjs works it out from a diff) ----------
+    // tools: the tool ids a section checks, '@pages' (scans the built site: pages, links, metadata, sitemap, headers,
+    // layout, CLS, accessibility, private words), '@smoke' (every tool page loads, draws its options and finishes one run)
+    // or '@all' (checks every tool). E2E_SCOPE=full (default) runs all; pages runs '@pages'; tools:<id>,<id> runs
+    // '@pages', '@smoke', '@all' and the sections naming one of the ids. One entry per line, in this form (scope.mjs reads it).
+    // A new tool adds its section here; a tool of tools.mjs that no section names fails every run.
+    const SECTIONS = [ // SECTIONS-BEGIN
+      { name: 'source', tools: ['@pages'], run: sourceChecks },
+      { name: 'pdf-pages-node', tools: ['merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'split-long-pdf-page'], run: pdfPagesNodeChecks },
+      { name: 'watermark-node', tools: ['watermark-pdf'], run: watermarkNodeChecks },
+      { name: 'page-size-node', tools: ['organize-pdf', 'split-long-pdf-page'], run: pageSizeNodeChecks },
+      { name: 'long-page-node', tools: ['split-long-pdf-page'], run: longPageNodeChecks },
+      { name: 'ssim-node', tools: ['compress-image'], run: ssimNodeChecks },
+      { name: 'location-node', tools: ['remove-location'], run: locationNodeChecks },
+      { name: 'wav-node', tools: ['repair-wav'], run: wavNodeChecks },
+      { name: 'zip-names-node', tools: ['fix-zip-file-names'], run: zipNamesNodeChecks },
+      { name: 'csv-node', tools: ['fix-csv-for-excel'], run: csvNodeChecks },
+      { name: 'dates-node', tools: ['shift-photo-dates'], run: datesNodeChecks },
+      { name: 'early-pick', tools: ['@smoke'], run: earlyPickChecks },
+      { name: 'cls', tools: ['@pages'], run: clsChecks },
+      { name: 'wide-layout', tools: ['@pages'], run: wideLayoutChecks },
+      { name: 'calc', tools: ['car-depreciation'], run: calcChecks },
+      { name: 'basic-runs', tools: ['images-to-pdf', 'merge-pdf', 'organize-pdf', 'split-pdf', 'pdf-to-images', 'compress-image'], run: basicRuns },
+      { name: 'compress-image-target', tools: ['compress-image'], run: targetChecks },
+      { name: 'more-runs', tools: ['resize-image', 'split-pdf', 'pdf-to-images', 'images-to-pdf', 'compress-image'], run: moreRuns },
+      { name: 'options-offline', tools: ['@all'], run: optionsOfflineChecks },
+      { name: 'research-guides', tools: ['@pages', '@all'], run: researchGuideChecks },
+      { name: 'isolation-assets', tools: ['@pages', 'images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'compress-image'], run: isolationAssetChecks },
+      { name: 'errors-and-lists', tools: ['merge-pdf', 'split-pdf', 'organize-pdf', 'watermark-pdf', 'compress-pdf', 'pdf-to-images', 'images-to-pdf', 'compress-image', 'resize-image', 'crop-image', 'remove-location', 'shift-photo-dates'], run: errorAndListChecks },
+      { name: 'merge-list', tools: ['merge-pdf'], run: mergeListChecks },
+      { name: 'organize', tools: ['organize-pdf', 'split-pdf', 'merge-pdf'], run: orgChecks },
+      { name: 'compress-pdf', tools: ['compress-pdf'], run: compressChecks },
+      { name: 'watermark', tools: ['watermark-pdf'], run: wmChecks },
+      { name: 'long-page', tools: ['split-long-pdf-page'], run: lpChecks },
+      { name: 'png', tools: ['compress-image'], run: () => require('./png-e2e.cjs').pngChecks({ browser, base, results, external, errors }) }, // Compress Image PNG formats
+      { name: 'crop', tools: ['crop-image'], run: cropChecks },
+      { name: 'location', tools: ['remove-location', 'compress-image', 'resize-image'], run: locChecks },
+      { name: 'wav', tools: ['repair-wav'], run: wavChecks },
+      { name: 'zip-names', tools: ['fix-zip-file-names'], run: zipNameChecks },
+      { name: 'csv', tools: ['fix-csv-for-excel'], run: () => require('./csv-e2e.cjs').csvChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // Fix CSV for Excel (tests/csv-e2e.cjs)
+      { name: 'dates', tools: ['shift-photo-dates'], run: datesChecks },
+      { name: 'heic', tools: ['heic-to-jpg', 'compress-image', 'resize-image', 'crop-image', 'images-to-pdf'], run: heicChecks }, // also: those tools' pages link HEIC to JPG
+      { name: 'hwp', tools: ['hwp-viewer'], run: hwpChecks },
+      { name: 'site', tools: ['@pages'], run: siteChecks },
+      { name: 'a11y', tools: ['@pages'], run: a11yChecks },
+      { name: 'scope-rules', tools: ['@pages'], run: scopeRuleChecks },
+    ]; // SECTIONS-END
+    const ids = TOOLS.map((t) => t.id), named = new Set(SECTIONS.flatMap((s) => s.tools));
+    const unnamed = ids.filter((id) => !named.has(id)), unknown = [...named].filter((t) => !t.startsWith('@') && !ids.includes(t));
+    assert.deepEqual(unnamed, [], 'tools.mjs tools that no e2e section names (add the tool\'s section to SECTIONS)');
+    assert.deepEqual(unknown, [], 'SECTIONS names tools that tools.mjs does not have');
+    assert.equal(new Set(SECTIONS.map((s) => s.name)).size, SECTIONS.length, 'SECTIONS names are unique');
+    const scope = process.env.E2E_SCOPE || 'full'; scopeSaid = scope;
+    const want = /^tools:/.test(scope) ? scope.slice(6).split(',') : [];
+    assert.ok(scope === 'full' || scope === 'pages' || (want.length && want.every((id) => ids.includes(id))), `E2E_SCOPE=${scope}: use full, pages or tools:<id>,<id> with ids from tools.mjs`);
+    const picked = (s) => scope === 'full' || s.tools.includes('@pages') || (scope !== 'pages' && s.tools.some((t) => t === '@smoke' || t === '@all' || want.includes(t)));
+    console.log(`setup (server, browser, test files): ${process.uptime().toFixed(1)} s`);
+    for (const s of SECTIONS) {
+      if (!picked(s)) { skipped.push(s.name); continue; }
+      const t0 = Date.now(); ran.push(s.name);
+      await s.run();
+      console.log(`section ${s.name}: ${((Date.now() - t0) / 1000).toFixed(1)} s (at ${process.uptime().toFixed(0)} s)`);
+    }
     assert.deepEqual(external, [], 'external requests: ' + external.join(', '));
     assert.deepEqual(errors, [], 'page errors: ' + errors.join(' | '));
     console.log(results.join('\n'));
-    for (const id of ['merge-pdf', 'split-pdf', 'organize-pdf']) assert.ok(copyPagesRuns[id] > 0, `copyPages watch: no checked run of ${id}`);
+    // the copyPages watch must have seen each page-copying tool that was asked for (a section naming a tool may run only
+    // its refusals, toolErr(), which the watch does not count)
+    const tested = (id) => scope === 'full' || want.includes(id);
+    for (const id of ['merge-pdf', 'split-pdf', 'organize-pdf']) if (tested(id)) assert.ok(copyPagesRuns[id] > 0, `copyPages watch: no checked run of ${id}`);
     console.log(`copyPages at run time: ${copyPagesWatched} calls in checked runs (${Object.entries(copyPagesRuns).map(([k, v]) => `${k} ${v}`).join(', ')}), each merge/split/organize run with at least one, all from src/pdf-pages.js`);
     console.log('external requests: 0 · page errors: 0');
     console.log('E2E OK');
@@ -4647,6 +4722,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     console.error('E2E FAIL:', e.message);
     process.exitCode = 1;
   } finally {
+    console.log(`E2E SCOPE ${scopeSaid} · ran ${ran.length}: ${ran.join(' ') || '-'} · skipped ${skipped.length}: ${skipped.join(' ') || '-'} · total ${(process.uptime() / 60).toFixed(1)} min`);
     await browser.close(); server.close();
   }
 })();
