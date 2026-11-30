@@ -8,7 +8,7 @@
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { decode, makePng, samePixels } = require('./png-read.cjs');
 
-const PNG_REQ = /\/assets\/(png-compress|png-worker|png\/png-(same|fewer))(\.[0-9a-f]+)?\.(js|wasm)(\?|$)/;
+const PNG_REQ = /\/assets\/(png-compress|png-worker|png\/png-(same|fewer))(\.[0-9a-f]+\.h)?\.(js|wasm)(\?|$)/;
 
 function fixtures() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'png-e2e-'));
@@ -34,7 +34,7 @@ async function pngChecks({ browser, base, results, external, errors }) {
   ctx.on('request', (r) => { const u = new URL(r.url()); if (PNG_REQ.test(u.pathname) && !seen.includes(u.pathname)) seen.push(u.pathname); }); // worker requests
   pg.on('pageerror', (e) => errors.push(`png: ${e}`));
   pg.on('console', (m) => { if (m.type() === 'error') errors.push(`png: ${m.text()}`); });
-  const idleZip = pg.waitForRequest(/\/vendor\/fflate(\.[0-9a-f]+)?\.mjs/, { timeout: 20000 }); // the page's idle-time work has run
+  const idleZip = pg.waitForRequest(/\/vendor\/fflate(\.[0-9a-f]+\.h)?\.mjs/, { timeout: 20000 }); // the page's idle-time work has run
   await pg.goto(`${base}/en/compress-image/`, { waitUntil: 'networkidle' });
   await idleZip;
   assert.deepEqual(seen, [], 'page load: no PNG module, worker or WebAssembly request');
@@ -42,7 +42,7 @@ async function pngChecks({ browser, base, results, external, errors }) {
   const open = async (format) => {
     await pg.goto(`${base}/en/compress-image/`, { waitUntil: 'networkidle' });
     if (!format) return;
-    const want = format === 'png-same' ? /\/assets\/png\/png-same(\.[0-9a-f]+)?\.wasm/ : format === 'png-fewer' ? /\/assets\/png\/png-fewer(\.[0-9a-f]+)?\.wasm/ : null;
+    const want = format === 'png-same' ? /\/assets\/png\/png-same(\.[0-9a-f]+\.h)?\.wasm/ : format === 'png-fewer' ? /\/assets\/png\/png-fewer(\.[0-9a-f]+\.h)?\.wasm/ : null;
     const req = want && ctx.waitForEvent('requestfinished', { predicate: (r) => want.test(r.url()), timeout: 20000 }); // the module has arrived
     await pg.selectOption('#format', format);
     if (req) { await req; await pg.waitForSelector('#format-note:not(:empty)', { timeout: 20000 }); }
@@ -155,7 +155,7 @@ async function pngChecks({ browser, base, results, external, errors }) {
   await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
   st = await pg.$eval('#status', (e) => ({ cls: e.className, text: e.textContent }));
   assert.ok(st.cls.includes('ok'), 'after the worker stopped: ' + st.text);
-  assert.ok(urls.some((u) => /png-worker(\.[0-9a-f]+)?\.js\?retry=\d/.test(u)), 'a new worker was started: ' + urls.filter((u) => /png/.test(u)).join(' '));
+  assert.ok(urls.some((u) => /png-worker(\.[0-9a-f]+\.h)?\.js\?retry=\d/.test(u)), 'a new worker was started: ' + urls.filter((u) => /png/.test(u)).join(' '));
   results.push('png: after the worker stopped, the next run started a new worker and finished');
 
   // the worker stops while it works on a file: the page is not told why, so the message names no cause (memory is

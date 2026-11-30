@@ -377,13 +377,13 @@ async function fixtures(browser) {
 const orig = PDFDocument.prototype.copyPages;
 PDFDocument.prototype.copyPages = function (...a) {
   const st = String(new Error().stack); globalThis.__cpCalls = (globalThis.__cpCalls || 0) + 1;
-  if (!/\/pdf-pages(\.[0-9a-f]+)?\.js/.test(st)) (globalThis.__cpOutside ||= []).push(st.split('\n').slice(1, 4).join(' | '));
+  if (!/\/pdf-pages(\.[0-9a-f]+\.h)?\.js/.test(st)) (globalThis.__cpOutside ||= []).push(st.split('\n').slice(1, 4).join(' | '));
   return orig.apply(this, a);
 };`;
   // Tools that copy pages: a run of these must show at least one watched call, otherwise the watch itself is idle
   // (wrapper not served, a hashed name the route does not match) and "0 calls outside" would mean nothing.
   const COPIES_PAGES = /^(merge|split|organize)-pdf$/;
-  const watchCopyPages = (ctx) => ctx.route(/\/vendor\/pdf-lib\.esm\.min(\.[0-9a-f]+)?\.js$/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: PDF_LIB_WRAP(new URL(r.request().url()).pathname + '?real') }));
+  const watchCopyPages = (ctx) => ctx.route(/\/vendor\/pdf-lib\.esm\.min(\.[0-9a-f]+\.h)?\.js$/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: PDF_LIB_WRAP(new URL(r.request().url()).pathname + '?real') }));
   const copyPagesRuns = {};
   const copyPagesSeen = async (pg, id, what = id) => {
     const cp = await pg.evaluate(() => ({ calls: globalThis.__cpCalls || 0, outside: globalThis.__cpOutside || [] }));
@@ -962,7 +962,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     { // the PDF engine's worker cannot be fetched (connection lost before the preload): a sentence, not an endless "Working…"; Start works again once it can load
       const ctx = await browser.newContext(); const pg = await ctx.newPage();
       const block = (r) => r.abort('internetdisconnected');
-      const PDFJS_FILES = /\/pdf(\.worker)?\.min\.[0-9a-f]{10}\.mjs/; // both PDF.js files: a failed module download must not stick (retry uses a new URL)
+      const PDFJS_FILES = /\/pdf(\.worker)?\.min\.[0-9a-f]{10}\.h\.mjs/; // both PDF.js files: a failed module download must not stick (retry uses a new URL)
       await ctx.route(PDFJS_FILES, block);
       await pg.goto(`${base}/en/pdf-to-images/`, { waitUntil: 'load' });
       await pg.waitForTimeout(1500);
@@ -1068,7 +1068,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }); const pg = await ctx.newPage();
       pg.on('pageerror', (e) => errors.push(`organize late grid: ${e}`));
       let release; const gate = new Promise((r) => { release = r; }); let held = 0;
-      await ctx.route(/\/vendor\/pdfjs\/pdf\.min(\.[0-9a-f]{10})?\.mjs(\?|$)/, async (r) => { held++; await gate; await r.continue(); });
+      await ctx.route(/\/vendor\/pdfjs\/pdf\.min(\.[0-9a-f]{10}\.h)?\.mjs(\?|$)/, async (r) => { held++; await gate; await r.continue(); });
       await pg.goto(`${base}/en/organize-pdf/`, { waitUntil: 'load' }); // not networkidle: the held module stays in flight
       await pg.setInputFiles('#file', [path.join(FIX, 'three.pdf')]);
       await pg.tap('#run'); await pg.waitForTimeout(1500);
@@ -1138,7 +1138,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         const hr = await get(a.url), pr = await get(plain);
         assert.equal(hr.status, 200, a.url); assert.equal(pr.status, 200, plain);
         assert.equal(sha(hr.buf), a.sha256, a.url + ' sha256'); assert.equal(sha(pr.buf), a.sha256, plain + ' same bytes');
-        assert.ok(a.url.includes('.' + a.sha256.slice(0, 10) + '.'), a.url + ' name holds the hash');
+        assert.ok(a.url.endsWith('.' + a.sha256.slice(0, 10) + '.h' + plain.match(/\.[a-z0-9]+$/)[0]), a.url + ' name holds the hash and ".h" (what the immutable rules match)');
         if (a.source.startsWith('src/')) { assert.equal(sha(fs.readFileSync(path.join(ROOT, a.source))), a.sha256, a.source + ' unchanged'); n++; }
         assert.equal(hr.h.get('cache-control'), 'public, max-age=31536000, immutable', a.url);
         assert.equal(pr.h.get('cache-control'), 'no-cache', plain);
@@ -1150,6 +1150,12 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal((await get(plain + (plain.includes('cmaps') ? 'UniJIS-UCS2-H.bcmap' : 'FoxitSerif.pfb'))).h.get('cache-control'), 'no-cache', plain);
       }
       assert.equal((await get('/assets/manifest.json')).h.get('cache-control'), 'no-cache', 'manifest no-cache');
+      // files in the same folders that are not scripts keep the host default, as before the rules per folder (2026-11-30)
+      for (const p of ['/assets/icons/icon-192.png', '/assets/og.png', '/vendor/LICENSE-pdfjs.txt', '/vendor/LICENSE-pdf-lib.md']) { const r = await get(p); assert.equal(r.status, 200, p); assert.equal(r.h.get('cache-control'), null, p + ' keeps the host default'); }
+      // rules per folder and extension, not per file: a new tool script adds no rule (Pages allows 100 rules)
+      const hdrRules = fs.readFileSync(path.join(DIST, '_headers'), 'utf8').split('\n').filter((l) => l && !/^\s/.test(l) && !l.startsWith('#'));
+      assert.ok(hdrRules.length <= 100, '_headers rules: ' + hdrRules.length);
+      assert.ok(!hdrRules.some((l) => l.startsWith('/assets/tools/') || Object.keys(man.files).includes(l) || Object.values(man.files).some((a) => a.url === l)), '_headers: no rule names one script: ' + hdrRules.join(' '));
       const urls = new Set([...Object.values(man.files), ...Object.values(man.dirs)].map((a) => a.url));
       for (const id of TOOL_IDS) {
         const h = (await get(`/en/${id}/`)).buf.toString();
@@ -1203,7 +1209,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.equal(seen['compress-image'], 'load,fflate'); assert.equal(seen['pdf-to-images'], 'load,fflate');
       const ctx = await browser.newContext({ acceptDownloads: true }); const pg = await ctx.newPage();
       const dls = []; pg.on('download', (d) => dls.push(d.suggestedFilename()));
-      await ctx.route(/\/fflate\.[0-9a-f]{10}\.mjs/, (r) => r.abort('internetdisconnected'));
+      await ctx.route(/\/fflate\.[0-9a-f]{10}\.h\.mjs/, (r) => r.abort('internetdisconnected'));
       await pg.goto(`${base}/en/compress-image/`, { waitUntil: 'networkidle' }); await pg.waitForTimeout(1500);
       await pg.setInputFiles('#file', ['a.jpg', 'b.png'].map((f) => path.join(FIX, f)));
       await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
@@ -1212,7 +1218,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.equal(await pg.$$eval('#output a.dl', (a) => a.length), 2, 'both single files offered');
       assert.ok(!/usually starts saving/.test(st), 'no ZIP: nothing said to be saved ' + st);
       await pg.waitForTimeout(1000); assert.deepEqual(dls, [], 'no ZIP: nothing saved automatically');
-      await ctx.unroute(/\/fflate\.[0-9a-f]{10}\.mjs/); await pg.click('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+      await ctx.unroute(/\/fflate\.[0-9a-f]{10}\.h\.mjs/); await pg.click('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
       assert.equal(await pg.$$eval('#output a.dl', (a) => a.length), 3, 'ZIP made on the next run once it can load');
       await pg.waitForTimeout(1000); assert.deepEqual(dls, ['compressed-images.zip'], 'next run saves the ZIP only');
       await ctx.close();
@@ -2304,7 +2310,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const hintOf = (k) => `${names[k]}: pictures keep at most ${LV[k].dpi} dpi${LV[k].start < LV[k].dpi ? ` (first tried at ${LV[k].start} dpi)` : ''} and are saved as JPEG at quality ${LV[k].q[0]} (0 to 100), or higher, up to ${LV[k].q.at(-1)}, where that would lose too much detail in the picture or on its page at 100% zoom; if even that would, ${k !== 'better' ? 'they are tried with the gentler settings, and stay as they were only if none of those keeps the detail' : 'they stay as they were'}.`;
       assert.equal(await r.pg.$eval('#level-hint', (e) => e.textContent), hintOf(DEFAULT), 'hint repeats the chosen setting in a line that wraps');
       for (const k of ['better', 'smaller', DEFAULT]) { await r.pg.selectOption('#level', k); assert.equal(await r.pg.$eval('#level-hint', (e) => e.textContent), hintOf(k), `hint follows the select (${k})`); }
-      assert.ok(r.workers.filter((u) => /\/assets\/compress-core(\.[0-9a-f]+)?\.js$/.test(u)).length >= 1, 'pictures worked on in workers: ' + r.workers);
+      assert.ok(r.workers.filter((u) => /\/assets\/compress-core(\.[0-9a-f]+\.h)?\.js$/.test(u)).length >= 1, 'pictures worked on in workers: ' + r.workers);
       const i = await inspect(r.buf, 'cp-photo.pdf');
       assert.equal(r.name, 'cp-photo-compressed.pdf');
       assert.ok(r.buf.length <= 0.5 * r.size, `cp-photo: ${r.buf.length} of ${r.size} bytes, expected at most half`);
@@ -2425,7 +2431,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     }
     { // the picture code cannot be loaded: a sentence, no result; once it loads again, the next Start works
       const ctx = await browser.newContext({ acceptDownloads: true }); const pg = await ctx.newPage();
-      let block = true; await ctx.route(/\/assets\/compress-core(\.[0-9a-f]+)?\.js(\?retry=\d+)?$/, (q) => (block ? q.abort() : q.continue()));
+      let block = true; await ctx.route(/\/assets\/compress-core(\.[0-9a-f]+\.h)?\.js(\?retry=\d+)?$/, (q) => (block ? q.abort() : q.continue()));
       pg.on('pageerror', (e) => errors.push(`compress-pdf core blocked: ${e}`));
       await pg.goto(`${base}/en/compress-pdf/`, { waitUntil: 'networkidle' });
       await pg.setInputFiles('#file', [path.join(FIX, 'cp-photo.pdf')]); await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 60000 });
@@ -2443,7 +2449,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       };
       const runFault = async (mode) => {
         const ctx = await browser.newContext({ acceptDownloads: true }); const pg = await ctx.newPage();
-        if (mode) await ctx.route(/\/assets\/compress-core(\.[0-9a-f]+)?\.js(\?retry=\d+)?$/, async (q) => { const r = await q.fetch(); const body = (await r.text()).replace('export async function processPicture(job) {', '$&\n  ' + INJECT[mode]); assert.ok(body.includes('injected') || mode === 'stop', 'fault injected'); await q.fulfill({ response: r, body }); });
+        if (mode) await ctx.route(/\/assets\/compress-core(\.[0-9a-f]+\.h)?\.js(\?retry=\d+)?$/, async (q) => { const r = await q.fetch(); const body = (await r.text()).replace('export async function processPicture(job) {', '$&\n  ' + INJECT[mode]); assert.ok(body.includes('injected') || mode === 'stop', 'fault injected'); await q.fulfill({ response: r, body }); });
         pg.on('pageerror', (e) => errors.push(`compress-pdf fault ${mode}: ${e}`));
         await pg.goto(`${base}/en/compress-pdf/`, { waitUntil: 'networkidle' });
         await pg.waitForTimeout(500); // the workers have started (idle after load)
@@ -2486,7 +2492,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     }
     { // without workers (they fail to start) the same file comes out byte for byte, worked on in the page itself
       const ctx = await browser.newContext({ acceptDownloads: true }); const pg = await ctx.newPage();
-      let n = 0; await ctx.route(/\/assets\/compress-core(\.[0-9a-f]+)?\.js$/, (q) => (++n > 1 ? q.abort() : q.continue())); // the page's own import loads, the workers' do not
+      let n = 0; await ctx.route(/\/assets\/compress-core(\.[0-9a-f]+\.h)?\.js$/, (q) => (++n > 1 ? q.abort() : q.continue())); // the page's own import loads, the workers' do not
       pg.on('pageerror', (e) => errors.push(`compress-pdf no workers: ${e}`));
       await pg.goto(`${base}/en/compress-pdf/`, { waitUntil: 'networkidle' });
       await pg.setInputFiles('#file', [path.join(FIX, 'cp-photo.pdf')]); await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 60000 });
@@ -3072,7 +3078,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.equal(await pg.$$eval('#filelist .fthumb canvas', (l) => l.length), 2, 'merge list: both pictures drawn');
       assert.ok(workers.length === 2 && workers[0].closed && !workers[1].closed, 'merge list: worker ended after the big file, a new one for the next: ' + JSON.stringify(workers));
       const after = reqs.slice(atLoad);
-      assert.ok(after.filter((u) => /\/pdf\.min\./.test(u)).length === 1 && after.every((u) => /^\/vendor\/pdfjs\/pdf(\.worker)?\.min\.[0-9a-f]{10}\.mjs$/.test(u)), 'merge list: requests with a worker restart: ' + after);
+      assert.ok(after.filter((u) => /\/pdf\.min\./.test(u)).length === 1 && after.every((u) => /^\/vendor\/pdfjs\/pdf(\.worker)?\.min\.[0-9a-f]{10}\.h\.mjs$/.test(u)), 'merge list: requests with a worker restart: ' + after);
       await ctx.close();
       out.push(`file over 32 MB: worker ended after its picture and started again (${workers.length} workers, requests ${after.length}: engine once, worker script ${after.length - 1}x from this site)`);
     }
@@ -3757,7 +3763,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     for (const [w, h, mob] of [[360, 740, true], [1280, 800, false]]) for (const id of TOOL_IDS) {
       const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: mob, hasTouch: mob }); const pg = await ctx.newPage();
       pg.on('pageerror', (e) => errors.push(`${id} cls: ${e}`));
-      await ctx.route(/\/assets\/tools\/[a-z-]+(\.[0-9a-f]+)?\.js$/, async (r) => { await new Promise((ok) => setTimeout(ok, 600)); await r.continue(); });
+      await ctx.route(/\/assets\/tools\/[a-z-]+(\.[0-9a-f]+\.h)?\.js$/, async (r) => { await new Promise((ok) => setTimeout(ok, 600)); await r.continue(); });
       await pg.addInitScript(() => { window.__ls = 0; new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__ls += e.value; }).observe({ type: 'layout-shift', buffered: true }); });
       await pg.goto(`${base}/en/${id}/`, { waitUntil: 'load' });
       // (a poll, not waitForFunction: no 'unsafe-eval' in the CSP) until the held tool script has arrived, then time to run

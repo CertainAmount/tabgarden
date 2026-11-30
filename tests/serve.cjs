@@ -1,7 +1,9 @@
 // Local static server that imitates the Cloudflare Pages rules this site depends on:
 //  - `_redirects` (exact "from to status" lines),
 //  - directory index (`/x/` -> `/x/index.html`, `/x` -> 308 `/x/` when that index exists),
-//  - `_headers`: only blocks for path patterns ("/*" style, one splat); host blocks (https://…) are skipped,
+//  - `_headers`: only blocks for path patterns ("/*" style, one splat); host blocks (https://…) are skipped. As Pages
+//    documents (developers.cloudflare.com/pages/configuration/headers/): matching rules apply in file order, a header
+//    set by two rules gets both values joined with ", ", and "! Name" removes what earlier rules set,
 //  - unknown paths: `404.html` with status 404 if it exists, otherwise the root index.html with 200
 //    (Pages' SPA fallback, which is what production did before 404.html existed).
 // Usage: node tests/serve.cjs [port] [distDir]     or require('./serve.cjs').serve(dist, port, { keepAlive: false })
@@ -22,11 +24,12 @@ function serve(dist, port = 0, { keepAlive = true } = {}) {
     let cur = null;
     for (const line of fs.readFileSync(hf, 'utf8').split('\n')) {
       if (!line.trim() || line.trim().startsWith('#')) continue;
-      if (!/^\s/.test(line)) { cur = line.startsWith('/') ? { re: new RegExp('^' + line.trim().replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace('*', '.*') + '$'), h: {} } : null; if (cur) headerRules.push(cur); continue; }
-      const m = line.trim().match(/^([^:]+):\s*(.*)$/); if (cur && m) cur.h[m[1].toLowerCase()] = m[2];
+      if (!/^\s/.test(line)) { cur = line.startsWith('/') ? { re: new RegExp('^' + line.trim().replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace('*', '.*') + '$'), ops: [] } : null; if (cur) headerRules.push(cur); continue; }
+      const d = line.trim().match(/^!\s*(\S+)$/); if (cur && d) { cur.ops.push([d[1].toLowerCase()]); continue; }
+      const m = line.trim().match(/^([^:]+):\s*(.*)$/); if (cur && m) cur.ops.push([m[1].toLowerCase(), m[2]]);
     }
   }
-  const extra = (p) => Object.assign({}, ...headerRules.filter((r) => r.re.test(p)).map((r) => r.h));
+  const extra = (p) => { const h = {}; for (const r of headerRules) if (r.re.test(p)) for (const [k, v] of r.ops) { if (v === undefined) delete h[k]; else h[k] = k in h ? h[k] + ', ' + v : v; } return h; };
   const isFile = (p) => { try { return fs.statSync(p).isFile(); } catch { return false; } };
   let reqPath = '/';
   const send = (r, status, file) => { r.writeHead(status, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', ...extra(reqPath) }); /* a Content-Type in _headers wins, as on Pages */ r.end(fs.readFileSync(file)); };

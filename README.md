@@ -17,7 +17,7 @@ Every tool runs in your browser. Files are read with the File API and processed 
 
 | Path | What it is |
 |---|---|
-| `src/` | Browser code and styles. The site publishes each file unchanged under a content-hashed name (for example `/assets/common.3f9a1c2b7d.js`, cached for a year) and under its plain path; pages map plain to hashed paths with an import map, so no import path inside a file is rewritten |
+| `src/` | Browser code and styles. The site publishes each file unchanged under a content-hashed name (for example `/assets/common.3f9a1c2b7d.h.js`, cached for a year) and under its plain path; pages map plain to hashed paths with an import map, so no import path inside a file is rewritten |
 | `tools.mjs` | Tool list and interface strings |
 | `build.mjs` | Static site builder (no framework) |
 | `tests/` | End-to-end tests (Playwright + axe-core) |

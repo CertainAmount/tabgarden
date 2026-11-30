@@ -32,7 +32,8 @@ const copy = (from, to) => { const p = path.join(OUT, to); fs.mkdirSync(path.dir
 
 // --- content-hashed asset names (round 4, 2026-11-28) ---
 // Every script, the style sheet and the vendored libraries are also published under a name that holds the start
-// of their SHA-256 (assets/common.3f9a1c2b7d.js) and are cached for a year as immutable; HTML is revalidated on
+// of their SHA-256 followed by ".h" (assets/common.3f9a1c2b7d.h.js) and are cached for a year as immutable (the
+// fixed ".h" lets one _headers rule per folder and extension cover every hashed file, see cacheRules); HTML is revalidated on
 // every visit, so a deploy shows at once and a new page never runs with an old cached common.js.
 // The hashed copies are byte-for-byte the files in src/: the import paths inside them are not rewritten.
 // Instead each tool page carries an import map from the plain path to the hashed one, which the browser applies
@@ -42,6 +43,7 @@ const copy = (from, to) => { const p = path.join(OUT, to); fs.mkdirSync(path.dir
 // with Cache-Control: no-cache for browsers without import maps (they then load modules by their plain paths).
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 const HASH_LEN = 10;
+const HASH_MARK = '.h'; // between the hash and the extension of hashed file names (not folder names): see cacheRules
 const pkgVer = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', name, 'package.json'), 'utf8')).version;
 const ASSET_FILES = [ // [file in this folder, published plain path, how the manifest names the source]
   ['src/common.js', '/assets/common.js'], ['src/nav.js', '/assets/nav.js'], ['src/zip-names.js', '/assets/zip-names.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/pdf-preview.js', '/assets/pdf-preview.js'], ['src/reorder.js', '/assets/reorder.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/long-page.js', '/assets/long-page.js'], ['src/pdf-stamp.js', '/assets/pdf-stamp.js'], ['src/compress-core.js', '/assets/compress-core.js'], ['src/location-meta.js', '/assets/location-meta.js'], ['src/photo-dates.js', '/assets/photo-dates.js'], ['src/wav-repair.js', '/assets/wav-repair.js'], ['src/ssim.js', '/assets/ssim.js'], ['src/style.css', '/assets/style.css'],
@@ -65,7 +67,7 @@ const ASSET_DIRS = [
 ];
 const dirFiles = (dir) => fs.readdirSync(dir, { recursive: true }).map(String).filter((f) => fs.statSync(path.join(dir, f)).isFile()).sort();
 const dirHash = (dir) => sha256(dirFiles(dir).map((f) => `${f.split(path.sep).join('/')}\0${sha256(fs.readFileSync(path.join(dir, f)))}\n`).join(''));
-const ASSETS = Object.fromEntries(ASSET_FILES.map(([src, p, from]) => { const h = sha256(fs.readFileSync(path.join(ROOT, src))); return [p, { file: src, source: from || src, url: p.replace(/(\.[a-z0-9]+)$/, `.${h.slice(0, HASH_LEN)}$1`), sha256: h }]; }));
+const ASSETS = Object.fromEntries(ASSET_FILES.map(([src, p, from]) => { const h = sha256(fs.readFileSync(path.join(ROOT, src))); return [p, { file: src, source: from || src, url: p.replace(/(\.[a-z0-9]+)$/, `.${h.slice(0, HASH_LEN)}${HASH_MARK}$1`), sha256: h }]; }));
 const ASSET_DIR = Object.fromEntries(ASSET_DIRS.map(([src, p, from]) => { const h = dirHash(path.join(ROOT, src)); return [p, { file: src, source: from, url: p.replace(/\/$/, `.${h.slice(0, HASH_LEN)}/`), sha256: h }]; }));
 const hashedUrl = (p) => { if (!ASSETS[p]) { console.error('no hashed asset for ' + p); process.exit(1); } return ASSETS[p].url; };
 // the import map holds what code imports or resolves by path (not the tool scripts, which pages load by hashed name)
@@ -565,17 +567,30 @@ if (dateProblems.length) {
 // links its files. Exact addresses only, never a splat, so no published file is redirected.
 write('_redirects', ['/en/ / 301', '/en / 301', '/research/ /en/how-we-measure/ 301', '/research /en/how-we-measure/ 301',
   ...Object.entries(researchPage).sort().flatMap(([slug, p]) => [`/research/${slug}/ ${p} 301`, `/research/${slug} ${p} 301`])].join('\n') + '\n');
-// Cache rules, one per published path: Pages joins the values of two rules that match the same path with a
-// comma, so hashed and plain names never share a pattern. Pages allows 100 rules; build stops well before that.
+// Cache rules, one per top folder and extension, not one per file (until 2026-11-30 each published file had two
+// rules, 87 with 15 tools, near Pages' limit of 100 rules). What Pages documents and this relies on
+// (developers.cloudflare.com/pages/configuration/headers/, read 2026-11-30): a request matching several rules gets
+// all their headers; a header set twice is joined with a comma (so two Cache-Control rules on one path would
+// conflict); rules apply in file order and "! Name" removes what earlier rules added, so a narrower rule placed after
+// a broader one detaches Cache-Control and sets it again; one splat per pattern, as in "/static/*" and "/*.jpg".
+// So: first "/assets/*.js" etc. give plain names no-cache, then "/assets/*.h.js" etc. (only hashed names hold ".h"
+// before the extension) replace it with immutable, then one rule per hashed folder. Rules = 2 x (top folder,
+// extension) pairs + 2 x hashed folders + 1 (manifest.json): 15 on 2026-11-30, and a new tool script adds none.
+// checkCacheRules (end of the build) applies the written rules to every published file the way the page above
+// describes and stops the build if any file would get a value it should not.
+const IMMUTABLE = 'public, max-age=31536000, immutable';
+const topExt = (p) => [p.match(/^\/[^/]+\//)[0], p.match(/\.[a-z0-9]+$/)[0]];
 function cacheRules() {
-  const imm = 'public, max-age=31536000, immutable';
-  const rules = [...Object.values(ASSETS).map((a) => [a.url, imm]), ...Object.values(ASSET_DIR).map((a) => [a.url + '*', imm]),
-    ...Object.keys(ASSETS).map((p) => [p, 'no-cache']), ...Object.keys(ASSET_DIR).map((p) => [p + '*', 'no-cache']), ['/assets/manifest.json', 'no-cache']];
-  // Pages allows 100 rules in all; _headers has 5 others (/*, security.txt, /research/*, two pages.dev hosts), and 5
-  // are kept spare: 90 cache rules at most (2026-11-30: 87 once 15 tools were merged; the limit was 80 before, which
-  // the merged branches passed one by one but not together). Each new script costs 2 rules.
-  if (rules.length > 90) { console.error('too many _headers rules: ' + rules.length + ' (at most 90: Pages allows 100 in all)'); process.exit(1); }
-  return rules.map(([p, v]) => `\n${p}\n  Cache-Control: ${v}\n`).join('');
+  const pairs = [...new Set(Object.keys(ASSETS).map((p) => topExt(p).join('*')))].sort().map((s) => s.split('*'));
+  const set = (v) => `  Cache-Control: ${v}`, swap = (v) => `  ! Cache-Control\n${set(v)}`;
+  const rules = [...pairs.map(([top, ext]) => [`${top}*${ext}`, set('no-cache')]), ...Object.keys(ASSET_DIR).map((p) => [p + '*', set('no-cache')]),
+    ['/assets/manifest.json', set('no-cache')],
+    ...pairs.map(([top, ext]) => [`${top}*${HASH_MARK}${ext}`, swap(IMMUTABLE)]), ...Object.values(ASSET_DIR).map((a) => [a.url + '*', swap(IMMUTABLE)])];
+  // Pages allows 100 rules in all; _headers has 5 others (/*, security.txt, /research/*, two pages.dev hosts). 30 cache
+  // rules at most: room for 7 more folder/extension pairs or hashed folders, and a change that went back to rules per
+  // file (37 src files on 2026-11-30) stops here at once.
+  if (rules.length > 30) { console.error('too many _headers cache rules: ' + rules.length + ' (at most 30; Pages allows 100 in all)'); process.exit(1); }
+  return rules.map(([p, v]) => `\n${p}\n${v}\n`).join('');
 }
 // Clickjacking: frame-ancestors works only as a response header (a <meta> CSP ignores it), so the header CSP
 // carries that one directive and the full policy stays in <meta>; browsers apply both. X-Frame-Options covers
@@ -721,5 +736,31 @@ Text, data and scripts in this folder: (c) ${SITE_NAME}. The photos keep their o
   }
   if (bad.length) { console.error('private-looking text in published research files:\n  ' + bad.join('\n  ')); if (RELEASE) process.exit(1); }
 }
+// The written _headers, applied to every published file as Pages documents it (path rules in file order, values of
+// a header joined with ", ", "! Name" removes what earlier rules added): plain asset names and manifest.json get
+// no-cache, hashed names and hashed folders immutable, every other file no Cache-Control (the host default).
+function checkCacheRules() {
+  const blocks = fs.readFileSync(path.join(OUT, '_headers'), 'utf8').split('\n').reduce((a, l) => { if (!l.trim() || l.trim().startsWith('#')) return a; if (!/^\s/.test(l)) a.push({ pat: l.trim(), ops: [] }); else a.at(-1).ops.push(l.trim()); return a; }, []);
+  const bad = [];
+  if (blocks.length > 100) bad.push(`${blocks.length} rules (Pages allows 100)`);
+  const rules = blocks.filter((b) => b.pat.startsWith('/')).map((b) => {
+    if ((b.pat.match(/\*/g) || []).length > 1 || /:[A-Za-z]/.test(b.pat)) bad.push('pattern this check cannot read: ' + b.pat);
+    return { re: new RegExp('^' + b.pat.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace('*', '.*') + '$'), ops: b.ops };
+  });
+  const cacheOf = (u) => { let v; for (const r of rules) if (r.re.test(u)) for (const op of r.ops) { const d = op.match(/^!\s*(.+)$/); if (d) { if (d[1].toLowerCase() === 'cache-control') v = undefined; continue; } const m = op.match(/^([^:]+):\s*(.*)$/); if (m && m[1].toLowerCase() === 'cache-control') v = v === undefined ? m[2] : v + ', ' + m[2]; } return v; };
+  const hashed = new Set(Object.values(ASSETS).map((a) => a.url)), plain = new Set([...Object.keys(ASSETS), '/assets/manifest.json']);
+  const under = (u, dirs) => dirs.some((d) => u.startsWith(d));
+  let n = 0;
+  for (const f of fs.readdirSync(OUT, { recursive: true }).map(String)) {
+    if (!fs.statSync(path.join(OUT, f)).isFile() || f.startsWith('_')) continue;
+    const u = '/' + f.split(path.sep).join('/');
+    const want = hashed.has(u) || under(u, Object.values(ASSET_DIR).map((a) => a.url)) ? IMMUTABLE : plain.has(u) || under(u, Object.keys(ASSET_DIR)) ? 'no-cache' : undefined;
+    const got = cacheOf(u); n++;
+    if (got !== want) bad.push(`${u}: Cache-Control ${got ?? '(none)'}, expected ${want ?? '(none)'}`);
+  }
+  if (bad.length) { console.error('_headers cache rules:\n  ' + bad.slice(0, 20).join('\n  ') + (bad.length > 20 ? `\n  ... ${bad.length - 20} more` : '')); process.exit(1); }
+  return n;
+}
+checkCacheRules();
 if (RELEASE) { for (const f of fs.readdirSync(OUT, { recursive: true })) { if (String(f).endsWith('.html') && /contact address pending|\{\{[A-Z_]+\}\}/.test(fs.readFileSync(path.join(OUT, String(f)), 'utf8'))) { console.error('placeholder left in ' + f); process.exit(1); } } }
 console.log(`built ${TOOLS.length * LANGS.length} tool pages, ${LANGS.length} languages -> ${path.relative(ROOT, OUT) || '.'}/ (${RELEASE ? 'release' : 'preview'}${ADSENSE ? ', ads on' : ''})`);
