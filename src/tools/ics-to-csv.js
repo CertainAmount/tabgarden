@@ -162,7 +162,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   if (r.error) throw new UserError(r.error);
   const t = table(r.p, { layout: s.out === 'google' ? 'google' : 'standard', other: s.other && s.out !== 'google', eventsMode: s.mode === 'events' });
   const first = c.found[0].file, stem = c.found.length === 1 ? baseName(first) : 'calendars';
-  if (!t.length) throw new UserError(fmt(T.icNothing, { file: c.found.map((f) => f.file).join(', ') }));
+  if (!t.length) throw new UserError(fmt(t.leftOut ? T.icNothingGoogle : T.icNothing, { file: c.found.map((f) => f.file).join(', '), n: num(t.leftOut || 0) }));
   let blob, name, formulas = 0;
   try {
     if (s.out === 'xlsx') {
