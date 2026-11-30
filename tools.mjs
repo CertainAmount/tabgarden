@@ -28,7 +28,7 @@ export const MEASURED = {
 export const GROUPS = [
   { id: 'pdf', near: ['image'], coming: ['Unlock PDF', 'Protect PDF', 'TIFF to PDF'] },
   { id: 'image', near: ['pdf'], coming: ['TIFF to JPG'] },
-  { id: 'data', near: ['archive', 'doc'], coming: ['Split CSV for Excel', 'ICS to CSV'] },
+  { id: 'data', near: ['archive', 'doc'], coming: ['ICS to CSV'] },
   { id: 'doc', near: ['data', 'archive'], coming: [] },
   { id: 'archive', near: ['data', 'doc'], coming: [] },
   { id: 'calc', near: [], coming: [] },
@@ -366,6 +366,43 @@ export const TOOLS = [
       vcNoCards: '{file} has no BEGIN:VCARD line, so it holds no vCard contacts. Nothing was saved.',
       vcBig: '{file} is larger than the 1 GiB this tool reads in a browser tab.',
       vcCell: 'A cell of contact {row} in {file} (column {col}) is longer than the 32,767 characters an Excel cell can hold, so no .xlsx was made. Save as CSV instead.',
+    } },
+  },
+  {
+    id: 'split-csv-for-excel', group: 'data', accept: 'text/csv,text/plain,text/tab-separated-values,application/vnd.ms-excel,application/csv,text/x-csv,.csv,.tsv,.txt', multiple: false,
+    name: { en: 'Split CSV for Excel', ko: '엑셀용 CSV 나누기' },
+    short: { en: 'Split a CSV with more rows than an Excel sheet holds into parts that each fit, with the header row on every part.', ko: '엑셀 한 시트에 다 안 들어가는 CSV를 시트마다 들어가는 조각으로 나누고, 조각마다 머리줄을 붙입니다.' },
+    title: { en: 'Split a Large CSV for Excel (Over 1,048,576 Rows), No Upload' },
+    description: { en: 'Split a CSV with more rows than Excel’s 1,048,576 into parts that each open in one sheet: cut between rows, the header on every part, as CSV or .xlsx.' },
+    guides: ['why-zip-file-names-break', 'online-file-converters-and-privacy'], // the parts are UTF-8: why text in an old code page turns garbled; files kept on the device
+    uses: ['src/csv-excel.js', 'src/csv-split.js'], // how the encoding and the separator are read and what is refused (Fix CSV's engine); where rows end and how parts are made
+    jsKeys: ['cxSkipped', 'cxReading', 'cxEncLabel', 'cxAuto', 'cxEncUtf8', 'cxEncKo', 'cxEncJa', 'cxEncU16le', 'cxEncU16be', 'cxEncZh', 'cxEncTw', 'cxEncEucJp', 'cxEncWestern', 'cxHowBom', 'cxHowZeros', 'cxHowAscii', 'cxHowUtf8', 'cxHowOnly', 'cxHowGuess', 'cxHowNone',
+      'cxSepLabel', 'cxAutoSep', 'cxAutoSepIs', 'cxComma', 'cxTab', 'cxSemicolon', 'cxOutXlsx', 'cxBad', 'cxAlready', 'cxLossy', 'cxUnclosed', 'cxZip', 'cxXls', 'cxBinary', 'cxCols', 'cxCell', 'cxCellQuote', 'cxNoEngine'], // Fix CSV for Excel's strings this page's script reads
+    measured: 'toolMeasuredSplitCsv', // measured on a local copy before it was published (research/split-csv-for-excel)
+    strings: { en: {
+      scHeader: 'The first row is a header: put it at the top of every part',
+      scPerPart: 'Rows of data in each part',
+      scPerHintHead: 'At most 1,048,575, so that each part and its header row fit in the 1,048,576 rows of one Excel sheet.',
+      scPerHintNone: 'At most 1,048,576, the rows of one Excel sheet.',
+      scOutLabel: 'Save each part as', scOutCsv: 'CSV, UTF-8 with a byte order mark (BOM), same separator',
+      scCounting: 'Counting the rows of {file}… {pct}%',
+      scCount: '{file} has {rows} rows: the header row and {data} rows of data. A line break inside a quoted cell does not start a new row.',
+      scCountNone: '{file} has {rows} rows. A line break inside a quoted cell does not start a new row.',
+      scFits: 'That fits in one Excel sheet ({limit} rows), so the file does not need to be split. To open it in Excel with its letters, leading zeros and long numbers as written, use',
+      scFixName: 'Fix CSV for Excel', scFitsAfter: '.',
+      scOnePart: 'With {per} rows of data in each part, all {data} rows of data fit in one part, so there is nothing to split. Enter a smaller number to split it anyway.',
+      scCaption: '{n} parts, at most {per} rows of data in each',
+      scColPart: 'Part', scColName: 'File name', scColFrom: 'Rows of {file}', scColRowsHead: 'Rows in the part, with the header', scColRows: 'Rows in the part',
+      scMore: 'The table leaves out {n} parts between the last two rows; they follow the same pattern.',
+      scNothing: 'Nothing was split.',
+      scBadSize: 'Enter the number of rows of data in each part as a whole number from 1 to {limit}, such as 500000.',
+      scTooMany: 'That would make more than {limit} parts, and this tool makes at most {limit} at a time. Enter a larger number of rows in each part.',
+      scHead: 'The first row of {file} is longer than {limit} characters, too long to repeat at the top of every part, so nothing was split. If that row is not a header, clear the header box.',
+      scNoSplit: '{file} has {data} rows of data, which fit in one part of {per} rows, so nothing was split.',
+      scDone: '{file} → {n} parts, {first} to {last}: {data} rows of data, at most {per} in each part; read as {enc}.',
+      scDoneHead: 'Each part starts with the header row.',
+      scDoneCsv: 'Each part is UTF-8 with a byte order mark, with the separators, quotes and line ends of the original.',
+      scDoneXlsx: 'Each part is an .xlsx workbook with every cell stored as text, as written.',
     } },
   },
   {
@@ -766,6 +803,7 @@ export const UI = {
     toolMeasuredWatermark: 'Runs in this tab. After testing it on a local copy before publishing, we stamped generated PDFs on the live address on November 30, 2026: saving made 0 network requests, and 3 of 3 runs offline still saved the file.',
     toolMeasuredLongPage: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and finding the cuts and saving made 0 network requests.',
     toolMeasuredVcf: 'Runs in this tab. Tested on a local copy of this site on November 30, 2026, before publishing: with made-up contact files and the network cut after the page loaded, reading a file and saving each kind of copy made 0 network requests.',
+    toolMeasuredSplitCsv: 'Runs in this tab. On November 30, 2026, before publishing, we loaded our build of this page, switched the network off and split two test files into CSV and .xlsx parts: picking, counting, splitting and saving made 0 network requests.',
     toolMeasuredCar: 'Runs in this tab. Tested before publication on our own computer, November 30, 2026: with the network cut, changing inputs, Copy values, Save CSV and Copy link all worked and made 0 network requests.',
     measuredData: 'Scripts and raw data', // link from the measured lines (home, tool pages) to research/site-measurements/SOURCES.md
     toolMeasuredFonts: 'A PDF whose fonts are not stored inside the file (common for Chinese, Japanese and Korean text) makes this tool download font data from this site; offline, that text can be missing and the tool says so.',

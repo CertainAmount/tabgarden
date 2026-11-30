@@ -53,6 +53,7 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ['src/hwp-read.js', '/assets/hwp-read.js'], // HWP Viewer's reader of HWP 5 and HWPX files
   ['src/vcard.js', '/assets/vcard.js'], // VCF to Excel's reader of vCard files
   ['src/car-residual.js', '/assets/car-residual.js'], // Korea Car Depreciation Chart: the residual-rate table and its chart, also drawn here at build time (calcBox)
+  ['src/csv-split.js', '/assets/csv-split.js'], // Split CSV for Excel: where rows end and how parts are made (reads with src/csv-excel.js)
   ...fs.readdirSync(path.join(ROOT, 'src/tools')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/tools/${f}`, `/assets/tools/${f}`]),
   // Crop & Rotate Image: the engine (also imported by the page), its worker, and the WebAssembly build of IJG
   // libjpeg's lossless transform, built by src/jpegtran/build.sh and committed (src/jpegtran/README.md)
