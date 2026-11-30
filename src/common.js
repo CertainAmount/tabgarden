@@ -124,6 +124,7 @@ export function baseName(name) {
 
 // ---------- file types ----------
 const EXT_TYPE = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', avif: 'image/avif', heic: 'image/heic', heif: 'image/heif', hif: 'image/heif', mov: 'video/quicktime', qt: 'video/quicktime', mp4: 'video/mp4', m4v: 'video/mp4', wav: 'audio/wav', wave: 'audio/wav', bwf: 'audio/wav', zip: 'application/zip', csv: 'text/csv', tsv: 'text/tab-separated-values', txt: 'text/plain' }; // zip: Fix ZIP File Names only; csv, tsv, txt: Fix CSV for Excel only; heic to m4v: Remove Location only; wav, wave, bwf: Repair WAV only (other tools do not accept them)
+Object.assign(EXT_TYPE, { hwp: 'application/x-hwp', hwpx: 'application/hwp+zip' }); // HWP Viewer only (its own line: other tools add theirs above)
 // MIME type from the browser, or from the file name when the browser gives none
 export function mimeOf(f) {
   // Some systems report unusual types for ordinary files (application/x-pdf, application/octet-stream),
@@ -485,7 +486,8 @@ export function progress(i, n) {
 // so keyboard and screen-reader users hear "Working…" then "Done." and the next Tab reaches the downloads.
 // When the run ends, the results are scrolled into view (on a phone they are otherwise below the fold).
 // fn gets note(text): things the user should know about a finished result (shown after "Done").
-export async function run(fn) {
+// autoSave: false for a tool whose result is shown on the page (HWP Viewer): its links are offered, none saved at once.
+export async function run(fn, { autoSave = true } = {}) {
   const btn = document.getElementById('run');
   const status = document.getElementById('status');
   const output = document.getElementById('output');
@@ -513,7 +515,7 @@ export async function run(fn) {
     // many files); every single file keeps its own link. No ZIP (too big, or its writer could not be loaded):
     // nothing is saved automatically and the note from zipAndDownload says to save the files one by one.
     const links = output.querySelectorAll('a.dl');
-    const auto = links.length === 1 ? links[0] : output.querySelector('a.dl[data-all]');
+    const auto = !autoSave ? null : links.length === 1 ? links[0] : output.querySelector('a.dl[data-all]');
     hasResults = links.length > 0; // after an error Start stays the main button (try again)
     if (auto) auto.click();
     const saving = !auto ? '' : ' ' + (links.length === 1 ? fmt(T.autoSaved, { file: auto.getAttribute('download') }) : fmt(T.autoSavedZip, { file: auto.getAttribute('download'), n: links.length - 1 }));

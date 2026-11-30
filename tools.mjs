@@ -255,6 +255,56 @@ export const TOOLS = [
       'cxCaption', 'cxCaptionMore', 'cxMoreCols', 'cxDone', 'cxDoneText', 'cxDoneNumbers', 'cxDoneBom', 'cxDoneUtf8', 'cxDoneKinds', 'cxCsvKinds', 'cxLossy', 'cxUnclosed', 'cxSame', 'cxZip', 'cxXls', 'cxBinary', 'cxRows', 'cxCols', 'cxCell', 'cxNoEngine'], // strings only this page's script reads
     measured: 'toolMeasuredCsv', // measured on a local copy before it was published (the other tools: live site)
   },
+  {
+    id: 'hwp-viewer', group: 'file', accept: '.hwp,.hwpx,.zip,application/x-hwp,application/haansofthwp,application/vnd.hancom.hwp,application/vnd.hancom.hwpx,application/hwp+zip,application/zip', multiple: false,
+    name: { en: 'HWP Viewer', ko: 'HWP 보기' },
+    short: { en: 'Read an HWP or HWPX document, copy its text, save its tables as CSV, or print it to PDF.', ko: 'HWP·HWPX 문서를 읽고, 글을 복사하고, 표를 CSV로 저장하거나 PDF로 인쇄합니다.' },
+    title: { en: 'HWP Viewer Online: Open HWP and HWPX Files, No Upload' },
+    description: { en: 'Open HWP and HWPX documents without the Hangul word processor: text, tables and pictures in your browser. Copy the text, save tables as CSV, print to PDF.' },
+    guides: ['online-file-converters-and-privacy'],
+    uses: ['src/zip-names.js', 'src/hwp-read.js'], // how HWPX parts are found in the ZIP; what is read from each format and what is left out
+    limit: { en: 'Shows the text, tables and pictures, not the page layout: lines and pages break differently, and equations show as their script.' }, // one line above the tool
+    // the sentence Hancom's terms ask for in the product's interface, word for word (improve/data/2026-11-30-simple-tools/primary/hancom-license-text.txt)
+    credit: { ko: '본 제품은 한컴의 HWP 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.', en: 'This tool was written from Hancom’s published description of the HWP file format, as the sentence before this one says in Korean. Hancom Inc. makes the Hangul word processor that writes HWP and HWPX files; this site is not made by Hancom or connected with it.' },
+    run: { en: 'Open document', ko: '문서 열기' }, runAgain: { en: 'Open again', ko: '다시 열기' }, startDisabled: { en: 'Open document is available once you have chosen a file.', ko: '파일을 고르면 문서 열기 버튼을 누를 수 있습니다.' },
+    measured: 'toolMeasuredHwp', // measured on a local copy before it was published (the other tools: live site)
+    strings: { en: {
+      hvSkipped: 'Skipped, not an HWP, HWPX or ZIP file by its name or type: {files}. If it is one, rename it to end in .hwp, .hwpx or .zip.',
+      hvIs5: '{file}: an HWP document (the binary HWP 5 format).', hvIsX: '{file}: an HWPX document.',
+      hvIsZip: '{file} is a ZIP file with {n} HWP or HWPX documents in it. Choose one under Document in the ZIP.', hvIsZipOne: '{file} is a ZIP file with 1 HWP or HWPX document in it.',
+      hvNamed: 'Its name ends in .{ext}, but it is {real}; it opens all the same.', hvRealHwp: 'an HWP 5 file', hvRealHwpx: 'an HWPX file', hvRealZip: 'a ZIP of documents',
+      hvDocLabel: 'Document in the ZIP',
+      hvNotHwp: '{file} is not an HWP or HWPX document (it does not start like either), so it was not opened.',
+      hvHwp3: '{file} is in the older HWP 3 format, from before HWP 2002, which this tool does not read. Save it as HWPX in a word processor that reads it, then open that.',
+      hvHwpml: '{file} is an XML file, not HWPX (an HWPX file is a ZIP of XML files). This tool does not read HWPML or other XML documents.',
+      hvPassword: '{file} is protected with a password. This tool has no password field and does not decrypt documents, so it was not opened.',
+      hvDistribution: '{file} is a distribution document, a read-only kind of HWP file whose text is stored encrypted. This tool does not decrypt it, so it was not opened.',
+      hvDrm: '{file} is protected with DRM, which this tool does not open.',
+      hvZipNone: '{file} is a ZIP file with no HWP or HWPX document in it.',
+      hvDamaged: '{file} could not be read; it may be damaged ({why}).', hvCut: '{file} looks cut off (it ends before its own structure says it should), so it was not opened. Try the complete file.',
+      hvTooBig: '{file} is larger than this tool reads in a browser tab (512 MiB for the file, 64 MiB for one part unpacked).',
+      hvSummary: '{file}: {kind}, {paras} paragraphs, {tables} tables ({cells} cells), {chars} characters not counting spaces. Read in {ms} ms.',
+      hvKind5: 'HWP 5 document (format version {v})', hvKindX: 'HWPX document',
+      hvDocName: 'The text of {file}',
+      hvTxt: 'Text (TXT)', hvAllCsv: 'All tables as CSV (ZIP)', hvCopy: 'Copy text', hvPrint: 'Print or save as PDF',
+      hvCopied: 'Copied the text ({n} characters) to the clipboard.', hvCopyFailed: 'This browser did not allow copying. Use Text (TXT) instead.',
+      hvTable: 'Table {n}: {cols} columns × {rows} rows', hvTableName: 'Table {n}', hvCsv: 'Save as CSV', hvCsvN: 'Save as CSV: table {n}',
+      hvCsvSaved: 'Table {n} saved as {name}.', hvGuarded: '{k} cells start with =, +, - or @, so they got an apostrophe in front; a spreadsheet would otherwise read them as formulas.',
+      hvPicAlt: 'Picture {n} from the document', hvNoPic: '[Picture {n}: {ext}, not shown]', hvNoPicLink: '[Picture {n}: a linked file, not stored in the document]', hvObj: '[Embedded object, not shown]',
+      hvNotes: 'Notes',
+      hvNoText: 'No text was found in {file}; it holds {n} pictures, shown below. Text inside a picture cannot be copied.', hvEmpty: 'No text was found in {file}.',
+      hvNoteNoPics: 'Pictures not shown: {n}, in formats browsers do not draw (such as WMF) or kept outside the document; each has a box in its place.',
+      hvNoteNoPicOne: 'Pictures not shown: 1, in a format browsers do not draw (such as WMF) or kept outside the document; it has a box in its place.',
+      hvNoteEq: 'Equations: {n}, shown as the script they are written in, not drawn.',
+      hvNoteObj: 'Embedded objects not shown: {n} (such as a chart or a spreadsheet).',
+      hvNoteHf: 'Headers and footers left out: {n}.',
+      hvTooMany: '{file} has more {what} than this tool reads in a browser tab ({limit}), so it was not opened.', hvWhatRecords: 'records (the units an HWP 5 file is stored in)', hvWhatParas: 'paragraphs', hvWhatCells: 'table cells',
+      hvTooDeep: '{file} has tables, boxes or notes nested deeper than this tool reads, so it was not opened.',
+      hvCfbOther: '{file} is a compound file of another program (such as an old .doc or .xls file), not an HWP document, so it was not opened.',
+      hvNoteHidden: 'Hidden comments left out: {n}.', hvNotePicsBig: 'Pictures not shown because the pictures shown already take 256 MiB: {n}.',
+      hvNoteGrid: 'Tables whose cells overlapped or reached past the table: their cells were placed as far as they fit ({n} cells kept their text inside the cell they overlapped; {k} tables were laid out without their merged cells).',
+    } },
+  },
 ];
 
 export const UI = {
@@ -595,6 +645,7 @@ export const UI = {
     toolMeasuredLocation: 'Runs in this tab. Tested first on a local copy of this site, then, on November 30, 2026, on the live site with the same 24 sample files: the results matched in every column we compare, it kept working after the network was cut, and removing the location and saving made 0 network requests.',
     toolMeasuredZip: 'Runs in this tab. On the live site on November 30, 2026, our 34 test ZIPs (not the two large ones) gave the same results as on the local copy we measured before publishing, in every column, and it kept working offline: fixing the names and saving made 0 network requests. This was measured on the version published earlier that day; the guessing rules for half-width katakana and cut-off UTF-8 names were added after it and have not been run on the live site.',
     toolMeasuredCsv: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and reading the file and saving the copy made 0 network requests.',
+    toolMeasuredHwp: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and opening a document and saving its text and tables made 0 network requests. The page and its scripts are 8 files, about 90 KB with gzip compression (295 KB uncompressed).',
     toolMeasuredDates: 'Runs in this tab. We ran 8 of the test photos again after publishing (November 30, 2026), with two shifts each and 3 runs offline: all 19 results matched our earlier run on a local copy, it kept working after the network was cut, and shifting the dates and saving made 0 network requests.',
     toolMeasuredHeic: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and converting and saving made 0 network requests.',
     toolMeasuredWav: 'Runs in this tab. The same 92 test runs as on our local copy, repeated on the published site on November 30, 2026 (3 of them offline), matched it in every column except the timings; the repairs kept the sound data byte for byte, it kept working after the network was cut, and repairing and saving made 0 network requests.',

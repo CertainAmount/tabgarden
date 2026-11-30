@@ -6,7 +6,7 @@ const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const FIX = path.join(ROOT, 'fixtures');
 const ADS = !!require('fs').existsSync(path.join(ROOT, 'dist', 'ads.txt'));
-const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'split-long-pdf-page', 'remove-location', 'shift-photo-dates', 'heic-to-jpg', 'compress-image', 'resize-image', 'crop-image', 'repair-wav', 'fix-zip-file-names', 'fix-csv-for-excel'];
+const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'split-long-pdf-page', 'remove-location', 'shift-photo-dates', 'heic-to-jpg', 'compress-image', 'resize-image', 'crop-image', 'repair-wav', 'fix-zip-file-names', 'fix-csv-for-excel', 'hwp-viewer'];
 const { serve } = require('./serve.cjs'); // Pages-like: _redirects, 404.html, directory index
 // A second ZIP reader that is not fflate (the site writes ZIPs with fflate; reading them back only with fflate
 // would not catch a fault both sides share): Python's zipfile checks every CRC and returns names and SHA-256s.
@@ -47,6 +47,10 @@ const ZN_DEV = '../../improve/data/2026-11-30-zip-names/dev/';
 // Fix CSV for Excel: its test files (research/fix-csv-for-excel/make_samples.py) made at the start into a temporary folder, named relative to FIX
 const CSV_DIR = require('./csv-e2e.cjs').samples();
 const CSV_DEV = path.relative(FIX, CSV_DIR) + '/';
+// HWP Viewer: the generated test documents of research/hwp-viewer/make-files.mjs (with big.hwpx), in a temporary folder
+const HWP_DIR = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tg-hwp-e2e-'));
+require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'research/hwp-viewer/make-files.mjs'), HWP_DIR, '--big'], { stdio: 'ignore' });
+const HWP_DEV = path.relative(FIX, HWP_DIR) + '/';
 // File pickers: Playwright turns on picker interception only when the first 'filechooser' listener is added, and it
 // sends that switch without waiting for it (playwright-core 1.46 channelOwner._updateSubscription). With
 // waitForEvent right before the key press, the key can reach Chromium first (read from the code, not observed): the event never
@@ -1048,7 +1052,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }); const pg = await ctx.newPage();
       for (const id of TOOL_IDS) {
         await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
-        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'compress-pdf': ['cp-photo.pdf'] , 'crop-image': ['a.jpg'], 'remove-location': [LOC_DEV + 'j01-basic.jpg', LOC_DEV + 'm01-hevc-keys-faststart.mov'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg', DATES_DEV + 'j09-xmp.jpg'], 'heic-to-jpg': [HEIC_DEV + 'a-1000x750.avif', HEIC_DEV + 'w-1000x750.webp'], 'fix-zip-file-names': [ZN_DEV + 'z01-mac-ditto-nfd.zip'], 'repair-wav': [WAV_DEV + 's16s-zero.wav', WAV_DEV + 'u8m-cut.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd05-cp949.csv'] }[id] || ['a.jpg', 'b.png'];
+        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'compress-pdf': ['cp-photo.pdf'] , 'crop-image': ['a.jpg'], 'remove-location': [LOC_DEV + 'j01-basic.jpg', LOC_DEV + 'm01-hevc-keys-faststart.mov'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg', DATES_DEV + 'j09-xmp.jpg'], 'heic-to-jpg': [HEIC_DEV + 'a-1000x750.avif', HEIC_DEV + 'w-1000x750.webp'], 'fix-zip-file-names': [ZN_DEV + 'z01-mac-ditto-nfd.zip'], 'repair-wav': [WAV_DEV + 's16s-zero.wav', WAV_DEV + 'u8m-cut.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd05-cp949.csv'], 'hwp-viewer': [HWP_DEV + 'tx-basic.hwpx'] }[id] || ['a.jpg', 'b.png'];
         await pg.setInputFiles('#file', f.map((x) => path.join(FIX, x)));
         if (id === 'split-pdf') await pg.check('#each');
         await DATES_HOURS(pg, id);
@@ -1093,7 +1097,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       results.push(`organize-pdf Save before the grid is ready (PDF.js held ${held}): Save waits for the grid, link in view after (top ${m.top}, bottom ${m.bottom} of ${m.innerHeight})`);
     }
     { // offline: open the page online, cut the network, then run every tool (each of TOOL_IDS must finish, 0 requests tried)
-      const files = { 'remove-location': [LOC_DEV + 'h01-basic.heic'], 'shift-photo-dates': [DATES_DEV + 'h01-from-j07.heic'], 'heic-to-jpg': [HEIC_DEV + 'a-1000x750.avif'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'organize-pdf': ['sizes.pdf'], 'watermark-pdf': ['sizes.pdf'], 'split-long-pdf-page': ['long.pdf'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's24s-tail.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd05-cp949.csv'] };
+      const files = { 'remove-location': [LOC_DEV + 'h01-basic.heic'], 'shift-photo-dates': [DATES_DEV + 'h01-from-j07.heic'], 'heic-to-jpg': [HEIC_DEV + 'a-1000x750.avif'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'organize-pdf': ['sizes.pdf'], 'watermark-pdf': ['sizes.pdf'], 'split-long-pdf-page': ['long.pdf'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's24s-tail.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd05-cp949.csv'], 'hwp-viewer': [HWP_DEV + 't5-junk.hwp'] };
       const ok = []; let offlineThumbs = 0;
       for (const id of TOOL_IDS) {
         const ctx = await browser.newContext({ serviceWorkers: 'block' }); const pg = await ctx.newPage();
@@ -1152,7 +1156,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal(hr.h.get('cache-control'), 'public, max-age=31536000, immutable', a.url);
         assert.equal(pr.h.get('cache-control'), 'no-cache', plain);
       }
-      assert.equal(n, 41, 'src files in manifest'); // 41 with src/heic-decode.js and the HEIC to JPG script (2026-11-30); 39 with src/csv-excel.js and the Fix CSV for Excel script (2026-11-30); 37 with src/photo-dates.js and the Shift Photo Dates script (2026-11-30); 35 with src/long-page.js and src/tools/split-long-pdf-page.js, Split Long PDF Page (2026-11-30); 33 with src/pdf-preview.js and src/reorder.js, Merge PDF's file pictures and dragging shared with Organize PDF Pages (2026-11-30); 31 with src/zip-names.js and the Fix ZIP File Names script (2026-11-30); 29 with src/wav-repair.js and the Repair WAV script (2026-11-30); 27 with src/ssim.js, how close Compress Image's target-size results look (2026-11-30); 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
+      assert.equal(n, 43, 'src files in manifest'); // 43 with src/hwp-read.js and the HWP Viewer script (2026-11-30); 41 with src/heic-decode.js and the HEIC to JPG script (2026-11-30); 39 with src/csv-excel.js and the Fix CSV for Excel script (2026-11-30); 37 with src/photo-dates.js and the Shift Photo Dates script (2026-11-30); 35 with src/long-page.js and src/tools/split-long-pdf-page.js, Split Long PDF Page (2026-11-30); 33 with src/pdf-preview.js and src/reorder.js, Merge PDF's file pictures and dragging shared with Organize PDF Pages (2026-11-30); 31 with src/zip-names.js and the Fix ZIP File Names script (2026-11-30); 29 with src/wav-repair.js and the Repair WAV script (2026-11-30); 27 with src/ssim.js, how close Compress Image's target-size results look (2026-11-30); 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
       for (const [plain, d] of Object.entries(man.dirs)) {
         const r = await get(d.url + (plain.includes('cmaps') ? 'UniJIS-UCS2-H.bcmap' : 'FoxitSerif.pfb'));
         assert.equal(r.status, 200, d.url); assert.equal(r.h.get('cache-control'), 'public, max-age=31536000, immutable', d.url);
@@ -3875,7 +3879,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     const PNG_NOT_DATED = ['src/png/rust/deflate.rs'];
     const rustFiles = fs.readdirSync(path.join(SRC, 'png/rust')).filter((f) => f.endsWith('.rs')).map((f) => `src/png/rust/${f}`).sort();
     assert.deepEqual(rustFiles, [...PNG_EXTRA.filter((u) => u.endsWith('.rs')), ...PNG_NOT_DATED].sort(), 'src/png/rust files = the dated ones in tools.mjs uses + PNG_NOT_DATED');
-    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/long-page.js', 'src/location-meta.js', 'src/photo-dates.js', 'src/heic-decode.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/ssim.js', 'src/crop-engine.js', 'src/wav-repair.js', 'src/zip-names.js', 'src/csv-excel.js'], 'shared scripts declared in tools.mjs uses');
+    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/long-page.js', 'src/location-meta.js', 'src/photo-dates.js', 'src/heic-decode.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/ssim.js', 'src/crop-engine.js', 'src/wav-repair.js', 'src/zip-names.js', 'src/csv-excel.js', 'src/hwp-read.js'], 'shared scripts declared in tools.mjs uses');
     const importsOf = (code) => {
       const q = `(?:'([^'\\n]+)'|"([^"\\n]+)"|\`([^\`$\\n]+)\`)`;
       const paths = [
@@ -3947,11 +3951,199 @@ PDFDocument.prototype.copyPages = function (...a) {
     results.push(rd.stdout.trim().split('\n').pop());
   }
 
+  // ---------- HWP Viewer (2026-11-30): the generated documents of research/hwp-viewer/make-files.mjs through the page ----------
+  // (tests/hwp-read.mjs checks the reader in Node on the same files, against research/hwp-viewer/count.py). Here: what
+  // the page says after choosing, the drawn text and tables against expected.json, document text that looks like
+  // HTML stays text, the TXT, the CSV of a table and the ZIP of all tables (read back with Python zipfile), refusals in
+  // words, a ZIP of documents, Copy text, printing, 0 requests, axe, keyboard only, phone widths, a document of 400
+  // tables, the page text and the sentence Hancom's terms ask for.
+  async function hwpChecks() {
+    const { spawnSync, execFileSync } = require('child_process'); const os = require('os');
+    const EXP = JSON.parse(fs.readFileSync(path.join(HWP_DIR, 'expected.json'), 'utf8'));
+    const REFUSE = { password: /is protected with a password\. This tool has no password field/, distribution: /is a distribution document/, 'not-hwp': /is not an HWP or HWPX document/, 'not-hwpx': /is a ZIP file with no HWP or HWPX document in it/, hwp3: /is in the older HWP 3 format/, empty: /is empty \(0 bytes\)/, 'cut|damaged': /looks cut off|could not be read/, 'cfb-other': /is a compound file of another program \(such as an old \.doc or \.xls file\), not an HWP document/ };
+    const out = [], tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-hwp-out-'));
+    const open = async (opts = {}) => { const ctx = await browser.newContext({ acceptDownloads: true, ...opts }); const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => errors.push(`hwp-viewer: ${e}`)); pg.on('console', (m) => { if (m.type() === 'error') errors.push(`hwp-viewer: ${m.text()}`); });
+      pg.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', ''].includes(u.hostname) && !/^(blob|data):/.test(r.url())) external.push(r.url()); });
+      await pg.goto(`${base}/en/hwp-viewer/`, { waitUntil: 'networkidle' }); return [ctx, pg]; };
+    const said = async (pg) => { for (let i = 0; i < 300; i++) { const t = await pg.$eval('#options', (e) => (e.querySelector('.hv-info, .hv-err') || {}).textContent || ''); if (t) return t; await pg.waitForTimeout(50); } return ''; }; /* CSP: no waitForFunction */
+    const blobOf = (pg, href) => pg.evaluate(async (h) => { const buf = new Uint8Array(await (await fetch(h)).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s); }, href).then((b) => Buffer.from(b, 'base64'));
+    const runIt = async (pg) => { await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 120000 }); return pg.$eval('#status', (e) => e.className + ' ' + e.textContent); };
+    { // the reader in Node (with the public samples when HWP_SAMPLES is set)
+      const r = spawnSync(process.execPath, [path.join(__dirname, 'hwp-read.mjs')], { encoding: 'utf8' });
+      assert.equal(r.status, 0, 'tests/hwp-read.mjs:\n' + r.stdout + r.stderr);
+      out.push(r.stdout.trim().split('\n').pop());
+    }
+    const docCheck = async (pg, name, exp) => {
+      const d = await pg.evaluate(() => { const doc = document.querySelector('.hv-doc'); return { text: doc.textContent, tables: doc.querySelectorAll('.hv-table').length, tds: doc.querySelectorAll('.hv-table td').length, h1: [...doc.querySelectorAll('.hv-h1')].map((e) => e.textContent), imgs: [...document.querySelectorAll('#output img, #filelist img, #options img')].map((i) => [i.className, i.src.slice(0, 5), i.alt]), bad: document.querySelectorAll('#output script, #output iframe, #output object, #output [onerror]').length, lang: doc.lang }; });
+      assert.equal(d.tables, exp.tables.length, `${name}: tables drawn`);
+      assert.equal(d.tds, exp.tables.reduce((s, t) => s + t[2], 0), `${name}: table cells drawn`);
+      for (const x of exp.has) assert.ok(d.text.includes(x), `${name}: page lacks ${JSON.stringify(x)}`);
+      for (const x of exp.hasNot) assert.ok(!d.text.includes(x), `${name}: page shows ${JSON.stringify(x)}`);
+      assert.equal(d.imgs.length, exp.picturesShown, `${name}: pictures ${JSON.stringify(d.imgs)}`);
+      assert.ok(d.imgs.every(([c, src, alt]) => c === 'hv-pic' && src === 'blob:' && /^Picture \d+ from the document$/.test(alt)), `${name}: only the document's pictures are images ${JSON.stringify(d.imgs)}`);
+      assert.equal(d.bad, 0, `${name}: markup from the document`);
+      if (exp.heading) assert.deepEqual(d.h1, [exp.heading], `${name}: the large title only is marked`);
+      return d;
+    };
+    for (const [name, exp] of Object.entries(EXP)) { // every file alone, with the default settings
+      if (name === 'big.hwpx') continue;
+      const [ctx, pg] = await open();
+      const reqs = []; pg.on('request', (r) => { if (/^https?:/.test(r.url())) reqs.push(r.url()); });
+      await pg.setInputFiles('#file', path.join(HWP_DIR, name));
+      const line = await said(pg);
+      if (exp.refuse) {
+        assert.ok(line.includes(name) && REFUSE[exp.refuse].test(line), `${name} after choosing: ${line}`);
+        const st = await runIt(pg);
+        assert.ok(/\berr\b/.test(st) && st.includes(name) && REFUSE[exp.refuse].test(st), `${name}: ${st}`);
+        assert.equal(await pg.$$eval('#output a.dl', (l) => l.length), 0, `${name}: no download`);
+        await ctx.close(); continue;
+      }
+      if (exp.kind === 'zip') {
+        assert.ok(line.startsWith(`${name} is a ZIP file with 2 HWP or HWPX documents in it.`), `${name}: ${line}`);
+        assert.deepEqual(await pg.$$eval('#hv-doc option', (l) => l.map((o) => o.textContent)), exp.docs, `${name}: documents listed`);
+        let st = await runIt(pg);
+        assert.ok(/\bok\b/.test(st), `${name} first: ${st}`);
+        await docCheck(pg, name + ' (first)', exp.first);
+        await pg.selectOption('#hv-doc', '1'); st = await runIt(pg);
+        assert.ok(/\bok\b/.test(st) && (await pg.$eval('.hv-summary', (e) => e.textContent)).startsWith('둘째 서식.hwp: HWP 5 document (format version 5.1.0.1), '), `${name} second: ${st}`);
+        assert.equal(await pg.$$eval('#output a.dl', (l) => l[0].getAttribute('download')), '둘째 서식.txt', `${name}: TXT named after the document in the ZIP`);
+        assert.deepEqual(reqs, [], `${name}: requests`);
+        await ctx.close(); continue;
+      }
+      assert.ok(line.startsWith(`${name}: ${exp.kind === 'hwp5' ? 'an HWP document (the binary HWP 5 format).' : 'an HWPX document.'}`), `${name} after choosing: ${line}`);
+      if (name === 't5-misnamed.hwpx') assert.ok(line.endsWith('Its name ends in .hwpx, but it is an HWP 5 file; it opens all the same.'), line);
+      const st = await runIt(pg);
+      assert.ok(/\bok\b/.test(st), `${name}: ${st}`);
+      if (exp.equations.length) assert.ok(st.includes(`Equations: ${exp.equations.length}, shown as the script they are written in, not drawn.`), `${name}: ${st}`);
+      if (exp.pictures > exp.picturesShown) assert.ok(/Pictures not shown: 1, in a format browsers do not draw/.test(st) || /Pictures not shown: 1/.test(await pg.$eval('#output', (e) => e.textContent)), `${name}: ${st}`);
+      await docCheck(pg, name, exp);
+      const links = await pg.$$eval('#output a.dl', (l) => l.map((a) => [a.getAttribute('download'), a.href]));
+      const stem = name.replace(/\.[^.]+$/, '');
+      assert.equal(links[0][0], `${stem}.txt`, `${name}: TXT first`);
+      const txt = (await blobOf(pg, links[0][1])).toString('utf8');
+      for (const x of exp.has) assert.ok(txt.includes(x), `${name}: TXT lacks ${JSON.stringify(x)}`);
+      for (const x of exp.hasNot) assert.ok(!txt.includes(x), `${name}: TXT has ${JSON.stringify(x)}`);
+      if (exp.csv) { // the CSV of table 1 (its button), and every table's CSV in the ZIP (read with Python zipfile)
+        assert.equal(links[1][0], `${stem}-tables.zip`, `${name}: ZIP of the tables`);
+        const z = otherUnzip(await blobOf(pg, links[1][1]));
+        assert.ok(!z.bad && z.names.length === exp.tables.length, `${name}: ZIP ${JSON.stringify(z.names)}`);
+        exp.csv.forEach((c, i) => assert.equal(z.sha[`${stem}-table-${i + 1}.csv`], sha256(Buffer.from(c, 'utf8')), `${name}: table ${i + 1} in the ZIP`));
+        const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click('.hv-csv[data-table="1"]')]);
+        const f = path.join(tmp, dl.suggestedFilename()); await dl.saveAs(f);
+        assert.equal(dl.suggestedFilename(), `${stem}-table-1.csv`);
+        assert.equal(fs.readFileSync(f, 'utf8'), exp.csv[0], `${name}: Save as CSV of table 1`);
+        const s2 = await pg.$eval('#status', (e) => e.textContent);
+        assert.ok(s2.startsWith(`Table 1 saved as ${stem}-table-1.csv.`) && s2.includes('cells start with =, +, - or @, so they got an apostrophe in front'), `${name}: ${s2}`);
+      }
+      assert.deepEqual(reqs, [], `${name}: requests from choosing to saving`);
+      await ctx.close();
+    }
+    out.push(`${Object.keys(EXP).length - 1} test files alone: the line after choosing, tables and cells drawn, text (HTML-like text as text, headers and the other branch left out), pictures, TXT, CSV of table 1 and the ZIP of all tables byte for byte, refusals in words, a ZIP of 2 documents, 0 requests`);
+    { // Copy text puts the TXT on the clipboard; printing gives the document only; axe light and dark with a document
+      const [ctx, pg] = await open({ permissions: ['clipboard-read', 'clipboard-write'] });
+      await pg.setInputFiles('#file', path.join(HWP_DIR, 'tx-basic.hwpx')); await said(pg);
+      assert.ok(/\bok\b/.test(await runIt(pg)));
+      const txt = (await blobOf(pg, await pg.$eval('#output a.dl', (a) => a.href))).toString('utf8');
+      await pg.click('#hv-copy');
+      const st = await pg.$eval('#status', (e) => e.textContent);
+      assert.equal(await pg.evaluate(() => navigator.clipboard.readText()), txt, 'Copy text = the TXT');
+      assert.equal(st, `Copied the text (${[...txt].length.toLocaleString('en-US')} characters) to the clipboard.`, st);
+      const axeSrc = fs.readFileSync(AXE, 'utf8');
+      for (const scheme of ['light', 'dark']) {
+        await pg.emulateMedia({ colorScheme: scheme }); await pg.evaluate(axeSrc);
+        const v = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
+        assert.deepEqual(v, [], `axe ${scheme} hwp-viewer with a document: ${v.join(' | ')}`);
+      }
+      await pg.emulateMedia({ media: 'print', colorScheme: 'light' });
+      const pdf = path.join(tmp, 'print.pdf'); await pg.pdf({ path: pdf, format: 'A4' });
+      const printed = execFileSync('pdftotext', ['-enc', 'UTF-8', pdf, '-'], { encoding: 'utf8' });
+      for (const x of ['Report title', 'Before the table', 'Tall A', 'Wide B+C', 'n1', 'The note text']) assert.ok(printed.includes(x), 'print lacks ' + x);
+      for (const x of ['Open document', 'Save as CSV', 'Copy text', 'Choose a file', 'All tools by type', 'HWP Viewer']) assert.ok(!printed.includes(x), 'print has ' + x);
+      await ctx.close();
+      out.push('Copy text = TXT; axe 0 light/dark with a document; printed PDF holds the document only');
+    }
+    { // keyboard only: Tab to the picker, Enter, choose; Tab to Open document, Enter; Tab reaches the TXT download
+      const [ctx, pg] = await open(); const pk = pickers(pg);
+      let tabs = 0; while (tabs++ < 40 && !(await pg.evaluate(() => document.activeElement && document.activeElement.id === 'file'))) await pg.keyboard.press('Tab');
+      assert.ok(tabs < 40, 'keyboard: picker not reached');
+      const [fc] = await Promise.all([pk.next(), pg.keyboard.press('Enter')]);
+      await fc.setFiles([path.join(HWP_DIR, 'tz-forms.zip')]); await said(pg);
+      const seen = [];
+      tabs = 0; while (tabs++ < 20 && !(await pg.evaluate(() => document.activeElement && document.activeElement.id === 'run'))) { await pg.keyboard.press('Tab'); seen.push(await pg.evaluate(() => document.activeElement.id)); }
+      assert.ok(tabs < 20 && seen.includes('hv-doc'), 'keyboard: the document choice and Open document reached ' + seen);
+      await pg.keyboard.press('Enter'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+      tabs = 0; while (tabs++ < 10 && !(await pg.evaluate(() => document.activeElement && document.activeElement.matches('#output a.dl')))) await pg.keyboard.press('Tab');
+      assert.ok(tabs < 10, 'keyboard: download not reached');
+      await ctx.close();
+      out.push('keyboard only: choose (Enter), the document in the ZIP, Open document (Enter), TXT reached by Tab');
+    }
+    for (const [w, h] of [[360, 740], [320, 640]]) { // phone widths: a wide table scrolls in its own box, which can be focused; no sideways page scroll; axe
+      const [ctx, pg] = await open({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true });
+      const long = 'a-very-long-document-name-without-spaces-from-a-public-portal-' + 'x'.repeat(120) + '.hwpx';
+      await pg.setInputFiles('#file', [{ name: long, mimeType: '', buffer: fs.readFileSync(path.join(HWP_DIR, 'tx-wide.hwpx')) }]); await said(pg);
+      assert.equal(await pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth), 0, `hwp-viewer ${w} px after choosing`);
+      await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 }); await pg.waitForTimeout(300);
+      const m = await pg.evaluate(() => { const wr = document.querySelector('.hv-wrap'); return { hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, wide: wr.scrollWidth > wr.clientWidth, tab: wr.getAttribute('tabindex'), name: wr.getAttribute('aria-label') }; });
+      assert.deepEqual(m, { hscroll: 0, wide: true, tab: '0', name: 'Table 1' }, `hwp-viewer ${w} px after opening: ${JSON.stringify(m)}`);
+      await pg.evaluate(fs.readFileSync(AXE, 'utf8'));
+      const v = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
+      assert.deepEqual(v, [], `axe hwp-viewer ${w} px with a wide table: ${v.join(' | ')}`);
+      await ctx.close();
+    }
+    out.push('360 and 320 px: a wide table scrolls in a focusable box named Table 1, no sideways page scroll with a long name (no type given: accepted by .hwpx), axe 0');
+    { // a file name and document text that look like HTML stay text
+      const [ctx, pg] = await open();
+      await pg.setInputFiles('#file', [{ name: '<img src=x onerror=alert(1)>.hwpx', mimeType: 'application/hwp+zip', buffer: fs.readFileSync(path.join(HWP_DIR, 'tx-basic.hwpx')) }]);
+      assert.ok((await said(pg)).startsWith('<img src=x onerror=alert(1)>.hwpx: an HWPX document.'), 'file name as text');
+      assert.ok(/\bok\b/.test(await runIt(pg)));
+      assert.ok((await pg.$eval('.hv-summary', (e) => e.textContent)).startsWith('<img src=x onerror=alert(1)>.hwpx: HWPX document, '), 'summary: file name as text');
+      assert.equal(await pg.$$eval('img:not(.hv-pic)', (l) => l.length), 0, 'file name or document text became markup');
+      await ctx.close();
+    }
+    { // 400 tables, 6,000 paragraphs: all drawn, the page not blocked by one long task
+      const [ctx, pg] = await open();
+      await pg.evaluate(() => { window.__lt = []; new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__lt.push(e.duration); }).observe({ type: 'longtask' }); });
+      await pg.setInputFiles('#file', path.join(HWP_DIR, 'big.hwpx')); await said(pg);
+      const t0 = Date.now(); const st = await runIt(pg); const ms = Date.now() - t0;
+      const m = await pg.evaluate(() => ({ tables: document.querySelectorAll('.hv-doc .hv-table').length, tds: document.querySelectorAll('.hv-doc td').length, lt: Math.round(Math.max(0, ...window.__lt)) }));
+      assert.ok(/\bok\b/.test(st) && m.tables === 400 && m.tds === 38400, `big.hwpx: ${st} ${JSON.stringify(m)}`);
+      assert.ok(m.lt < 500, `big.hwpx: a main-thread task of ${m.lt} ms while opening (all tables laid out at once?)`);
+      await ctx.close();
+      out.push(`400 tables / 38,400 cells drawn in ${ms} ms, longest task ${m.lt} ms`);
+    }
+    { // page text: the limit line, the sentence Hancom's terms ask for (in Korean, marked as Korean), buttons named as on the page
+      const html = await (await fetch(`${base}/en/hwp-viewer/`)).text();
+      const text = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ');
+      assert.ok(html.includes('<p class="tool-limit">Shows the text, tables and pictures, not the page layout: lines and pages break differently, and equations show as their script.</p>'), 'hwp-viewer: one-line limit above the tool');
+      const HANCOM = '본 제품은 한컴의 HWP 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.';
+      assert.ok(html.includes(`<p class="credit"><span lang="ko">${HANCOM}</span>`), 'hwp-viewer: the Hancom sentence under the tool, marked lang="ko"');
+      assert.ok(html.includes(`<span lang="ko">${HANCOM}</span>`) && html.split(HANCOM).length === 3, 'hwp-viewer: the Hancom sentence in the help text too');
+      assert.ok((await (await fetch(`${base}/en/about/`)).text()).includes(`<span lang="ko">${HANCOM}</span>`), 'about page: the Hancom sentence');
+      for (const f of ['src/hwp-read.js', 'src/tools/hwp-viewer.js']) assert.ok(fs.readFileSync(path.join(ROOT, f), 'utf8').includes(HANCOM), f + ': the Hancom sentence in the source');
+      for (const must of ['Choose a file', 'Open document', 'Text (TXT)', 'All tables as CSV (ZIP)', 'Copy text', 'Print or save as PDF', 'Save as CSV', 'Document in the ZIP', 'Chromium 128', 'not made by Hancom', 'distribution documents', 'byte order mark'])
+        assert.ok(text.includes(must), `hwp-viewer page: missing "${must}"`);
+      const { UI: UU } = await import(path.join(ROOT, 'tools.mjs'));
+      const me = TOOLS.find((x) => x.id === 'hwp-viewer');
+      for (const k of ['hvTxt', 'hvAllCsv', 'hvCopy', 'hvPrint', 'hvCsv', 'hvDocLabel']) assert.ok(text.includes(me.strings.en[k]), `page text names the button ${me.strings.en[k]}`);
+      assert.ok(text.includes(me.run.en), 'page names Open document');
+      const banned = /\b(never|always|best|guarantee[sd]?|safe(ly)?|100 ?%|only tool|the only|the first (tool|site|browser|way)|unique|unlimited|no (file )?size limit|popular|most people|everyone|official|partner)\b/i;
+      const own = [/<p class="lead">([\s\S]*?)<\/p>/, /<p class="tool-limit">([\s\S]*?)<\/p>/, /<p class="credit">([\s\S]*?)<\/p>/, /<article class="article">([\s\S]*?)<\/article>/, /<p class="measured">([\s\S]*?)<\/p>/].map((re) => (html.match(re) || [, ''])[1].replace(/<[^>]+>/g, ' ')).join(' ');
+      assert.ok(own.length > 3000, 'hwp-viewer: page text found');
+      const strs = Object.values(me.strings.en).join(' ') + ' ' + [me.short.en, me.title.en, me.description.en, me.limit.en, me.credit.en].join(' ');
+      assert.ok(!banned.test(own) && !banned.test(strs), 'hwp-viewer page: claim not backed by the tests: ' + ((own + ' ' + strs).match(banned) || [])[0]);
+      void UU;
+      out.push('page: limit line, Hancom sentence (lang="ko") under the tool, in the help, on the about page and in both scripts; button names; no banned words');
+    }
+    fs.rmSync(tmp, { recursive: true, force: true });
+    results.push('hwp-viewer: ' + out.join('; '));
+  }
+
   // A file chosen while the page's scripts are still downloading (slow connection) must not be lost: the UX audit of
   // 2026-11-28 found the choice dropped and Start never available on all 7 tools of that day (scripts held 4 s). Here every
   // script is held until the file has been set, then the tool must list the file, offer Start and finish a run.
   async function earlyPickChecks() {
-    const EARLY = { 'remove-location': ['a.jpg'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg'], 'heic-to-jpg': [HEIC_DEV + 'w-1000x750.webp'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's16s-zero.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd07-shift-jis.csv'] };
+    const EARLY = { 'remove-location': ['a.jpg'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg'], 'heic-to-jpg': [HEIC_DEV + 'w-1000x750.webp'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's16s-zero.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd07-shift-jis.csv'], 'hwp-viewer': [HWP_DEV + 'tx-basic.hwpx'] };
     assert.deepEqual(Object.keys(EARLY).sort(), [...TOOL_IDS].sort(), 'early pick: every tool');
     const out = [];
     for (const [id, files] of Object.entries(EARLY)) {
@@ -4000,7 +4192,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.ok(await arrived(), id + ': tool script never arrived');
       await pg.waitForTimeout(500);
       // Merge PDF and Remove Location draw no options, and the ZIP and CSV tools draw theirs only once a file is chosen (no space is kept for them), so there is nothing to wait for
-      assert.ok(/^(merge-pdf|remove-location|fix-zip-file-names|fix-csv-for-excel)$/.test(id) || await pg.$eval('#options', (e) => e.children.length > 0), id + ': options not drawn yet (the test would prove nothing)');
+      assert.ok(/^(merge-pdf|remove-location|fix-zip-file-names|fix-csv-for-excel|hwp-viewer)$/.test(id) || await pg.$eval('#options', (e) => e.children.length > 0), id + ': options not drawn yet (the test would prove nothing)');
       const cls = await pg.evaluate(() => window.__ls);
       assert.ok(cls <= 0.01, `${id} at ${w} px: layout shift ${cls.toFixed(4)} while the options were drawn (want <= 0.01)`);
       out.push(cls);
@@ -4292,6 +4484,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     await require('./csv-e2e.cjs').csvChecks({ browser, base, results, external, errors, axeJs: AXE }); // Fix CSV for Excel (tests/csv-e2e.cjs)
     await datesChecks();
     await heicChecks();
+    await hwpChecks();
     await siteChecks();
     await a11yChecks();
     assert.deepEqual(external, [], 'external requests: ' + external.join(', '));
