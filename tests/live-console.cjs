@@ -1,12 +1,12 @@
 // After a deploy: open every page in the live sitemap and fail on any console error or page error.
 // The local test server cannot reproduce what the hosting platform adds (e.g. Early Hints Link headers).
-// Each page is opened RUNS times, each time in a fresh browser context (empty cache): in round 4 an error
+// Each page is opened RUNS times, each time in a fresh browser context (empty cache): once an error
 // ("An import map is added after module script load was triggered") showed up on 0 to 3 of 3 loads of the
 // same page, so one load per page can miss it. A response from this site that carries a Link header also
 // fails the check: Pages turns <link rel=modulepreload> into such headers (Early Hints), which is what made
 // the browser fetch modules before the import map and caused that error; build.mjs asks Pages not to send them.
 // Every sitemap page must also answer 200 at its own address.
-// Usage: node tests/live-console.cjs [base URL] (RUNS=3 by default)
+// Usage: node tests/live-console.cjs [base URL] (RUNS=3 by default; test tool paths: tests/paths.cjs)
 const { chromium } = require(require('./paths.cjs').pwCore);
 const BASE = process.argv[2] || 'https://tabgarden.com';
 const RUNS = Number(process.env.RUNS || 3);

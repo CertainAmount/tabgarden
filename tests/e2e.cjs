@@ -3,10 +3,25 @@
 const { chromium } = require(require('./paths.cjs').pwCore);
 const http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert');
 const ROOT = path.join(__dirname, '..');
+// Internal words that must not appear in published research files: INTERNAL_WORDS_FILE, default ../internal-words.txt
+// (one regular expression per line, # lines ignored). The list is not part of this code: without the default file
+// that one check is skipped (said once below); a named file that is missing, empty or invalid fails the run.
+const INTERNAL_WORDS = (() => {
+  const named = process.env.INTERNAL_WORDS_FILE, f = named || path.join(ROOT, '..', 'internal-words.txt');
+  if (!named && !fs.existsSync(f)) { console.log(`note: no ${f}, internal-word check of research files skipped`); return []; }
+  const lines = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')) : [];
+  if (!lines.length) throw new Error(`INTERNAL_WORDS_FILE ${f}: no patterns (missing file or no pattern lines)`);
+  return lines.map((l, i) => { try { return new RegExp(l, 'i'); } catch { throw new Error(`INTERNAL_WORDS_FILE line ${i + 1} is not a valid regular expression`); } });
+})();
 const DIST = path.join(ROOT, 'dist');
 const FIX = path.join(ROOT, 'fixtures');
 const ADS = !!require('fs').existsSync(path.join(ROOT, 'dist', 'ads.txt'));
 const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'split-long-pdf-page', 'remove-location', 'shift-photo-dates', 'heic-to-jpg', 'compress-image', 'resize-image', 'crop-image', 'repair-wav', 'fix-zip-file-names', 'fix-csv-for-excel', 'hwp-viewer'];
+// Calculators (tools.mjs kind 'calc'): tool pages without a file input. They are in every page-level check (sitemap,
+// dates, header menu, tool list, measured line, layout shift) through PAGE_IDS, in TOOLS order after the file tools,
+// and have their own checks (calcChecks) instead of the file runs that loop over TOOL_IDS.
+const CALC_IDS = ['car-depreciation'];
+const PAGE_IDS = [...TOOL_IDS, ...CALC_IDS];
 const { serve } = require('./serve.cjs'); // Pages-like: _redirects, 404.html, directory index
 // A second ZIP reader that is not fflate (the site writes ZIPs with fflate; reading them back only with fflate
 // would not catch a fault both sides share): Python's zipfile checks every CRC and returns names and SHA-256s.
@@ -149,7 +164,7 @@ async function fixtures(browser) {
     fs.writeFileSync(path.join(FIX, 'cjk-nofont.pdf'), Buffer.from(out, 'latin1'));
   }
   { const d = await PDFDocument.create(); d.addPage([14400, 14400]); fs.writeFileSync(path.join(FIX, 'poster.pdf'), Buffer.from(await d.save())); } // 200 x 200 inch page
-  // broken PDFs (design review round 4: Split PDF said only "Something unexpected happened."): a "%PDF-" header
+  // broken PDFs (Split PDF once said only "Something unexpected happened."): a "%PDF-" header
   // followed by text (pdf-lib loads it and fails later reading the page tree), and the first half of a real PDF
   fs.writeFileSync(path.join(FIX, 'corrupt.pdf'), Buffer.from('%PDF-1.4 garbage not a real pdf\n', 'latin1'));
   { const t = fs.readFileSync(path.join(FIX, 'three.pdf')); fs.writeFileSync(path.join(FIX, 'half.pdf'), t.subarray(0, t.length >> 1)); }
@@ -171,7 +186,7 @@ async function fixtures(browser) {
       ps[0].node.set(PDFName.of('Annots'), L.context.obj([L.context.register(a1), L.context.register(a2)]));
       fs.writeFileSync(path.join(FIX, 'links.pdf'), Buffer.from(await L.save()));
     }
-    { // six ways a page can point at another page (round 6 review): each file has 4 pages whose text is
+    { // six ways a page can point at another page: each file has 4 pages whose text is
       // "Secret page N", and page 3 is the one left out / not extracted. pdf-lib alone copies page 3 as a hidden page.
       const { PDFString } = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
       const mkRefs = async (name, fn) => {
@@ -194,8 +209,8 @@ async function fixtures(browser) {
         d.catalog.set(PDFName.of('Names'), ctx.obj({ Dests: ctx.register(ctx.obj({ Names: [PDFString.of('sec2'), ctx.obj([pg[1].ref, PDFName.of('Fit')]), PDFString.of('sec3'), ctx.obj({ D: [pg[2].ref, PDFName.of('Fit')] }), PDFString.of('sec4'), ctx.obj([pg[3].ref, PDFName.of('Fit')])] })) }));
         annot(pg[0], { Subtype: 'Link', Dest: PDFString.of('sec2') }); annot(pg[0], { Subtype: 'Link', A: { S: 'GoTo', D: PDFString.of('sec3') } }); annot(pg[0], { Subtype: 'Link', A: { S: 'GoTo', D: PDFString.of('sec4') } }); });
     }
-    { // annotations of a left-out page that a kept page points at without /P (2026-11-29 review: a reply's /IRT to a
-      // note on page 3 left the note's text in the file): leftout-<case>.pdf, built by tests/pdf-pages-leftout.mjs
+    { // annotations of a left-out page that a kept page points at without /P (for example a reply's /IRT to a note
+      // on page 3, which must not leave the note's text in the file): leftout-<case>.pdf, built by tests/pdf-pages-leftout.mjs
       const PL = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
       const LO = await import(path.join(__dirname, 'pdf-pages-leftout.mjs'));
       for (const name of Object.keys(LO.CASES)) fs.writeFileSync(path.join(FIX, `leftout-${name}.pdf`), Buffer.from(await LO.makeCase(PL, name)));
@@ -604,11 +619,11 @@ PDFDocument.prototype.copyPages = function (...a) {
       }
       if (p === '/en/guides/') assert.ok(/^PDF, Image and Other File Guides, Measured — TabGarden$/.test(title) && desc.length >= 110 && desc.length <= 155 && desc.startsWith(`${fs.readdirSync(path.join(ROOT, 'content/en/guides')).filter((f) => f.endsWith('.md')).length} guides on `), `guide list title/description: ${title} | ${desc}`);
       if (/^\/en\/guides\/[^/]+\/$/.test(p)) assert.deepEqual(types, ['Article', 'BreadcrumbList'], p);
-      if (TOOL_IDS.some((id) => p === `/en/${id}/`)) {
+      if (PAGE_IDS.some((id) => p === `/en/${id}/`)) {
         assert.deepEqual(types, ['WebPage', 'BreadcrumbList'], p);
         assert.ok(title.length >= 40 && title.length <= 60, `${p} title length ${title.length}`);
         assert.ok(desc.length >= 110 && desc.length <= 155, `${p} description length ${desc.length}`);
-        assert.ok((html.match(/href="\/en\/guides\/[^"]+\/"/g) || []).length >= 2, p + ' related guides');
+        /* calculators: no guide of their kind yet (none of the file guides is about them) */ if (!CALC_IDS.some((id) => p === `/en/${id}/`)) assert.ok((html.match(/href="\/en\/guides\/[^"]+\/"/g) || []).length >= 2, p + ' related guides');
       }
     }
     { // sitemap: every loc answers 200 itself, is the page's canonical, not noindex, listed once; every public page
@@ -627,7 +642,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.deepEqual(bad, [], 'sitemap lines not in the indented layout'); assert.deepEqual(lines.slice(-2), ['</urlset>', '']);
       assert.ok(!/changefreq|priority|hreflang|xhtml/.test(sm), 'no changefreq/priority (Google ignores them), no hreflang with one language');
       const guideSlugs = fs.readdirSync(path.join(ROOT, 'content/en/guides')).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3)).sort();
-      const order = ['/', ...TOOL_IDS.map((id) => `/en/${id}/`), '/en/guides/', ...guideSlugs.map((g) => `/en/guides/${g}/`), ...['how-we-measure', 'about', 'contact', 'terms', 'privacy', 'sitemap'].map((x) => `/en/${x}/`)];
+      const order = ['/', ...PAGE_IDS.map((id) => `/en/${id}/`), '/en/guides/', ...guideSlugs.map((g) => `/en/guides/${g}/`), ...['how-we-measure', 'about', 'contact', 'terms', 'privacy', 'sitemap'].map((x) => `/en/${x}/`)];
       assert.deepEqual(locs, order, 'sitemap order: home, tools, guide list, guides, method, about, contact, terms, privacy, site map');
       // dates: W3C datetime to the second with a time zone; a commit time of a source (or the build time for
       // uncommitted sources); never before the last commit of the page's own files
@@ -639,12 +654,12 @@ PDFDocument.prototype.copyPages = function (...a) {
       // a tool page's files include the shared scripts its tools.mjs entry declares in `uses` (checked against the
       // imports in sourceChecks), the same rule as build.mjs
       const usesOf = (id) => TOOLS.find((x) => x.id === id)?.uses || [];
-      const ownFiles = (p) => p === '/' ? ['content/en/_home.md'] : TOOL_IDS.some((id) => p === `/en/${id}/`) ? [`content/en/${p.split('/')[2]}.md`, `src/tools/${p.split('/')[2]}.js`, ...usesOf(p.split('/')[2])]
+      const ownFiles = (p) => p === '/' ? ['content/en/_home.md'] : PAGE_IDS.some((id) => p === `/en/${id}/`) ? [`content/en/${p.split('/')[2]}.md`, `src/tools/${p.split('/')[2]}.js`, ...usesOf(p.split('/')[2])]
         : /^\/en\/guides\/[^/]+\/$/.test(p) ? [`content/en/guides/${p.split('/')[3]}.md`] : /^\/en\/(how-we-measure|about|contact|terms|privacy)\/$/.test(p) ? [`content/en/_${p.split('/')[2]}.md`] : [];
       // upper bound, worked out here on its own: the newest commit of everything a page is made from (whole files,
       // folders whose files were added or removed, and the tools.mjs lines it shows, without the "{" / "}," lines
-      // around a block). A lastmod later than that is wrong (review 2026-11-28: Compress Image was dated by the
-      // commit that added the tool block next to it).
+      // around a block). A lastmod later than that is wrong (for example, a date from the commit that added the next
+      // tool block).
       const headT = ex('git', ['show', 'HEAD:./tools.mjs'], { cwd: ROOT, encoding: 'utf8' }).split('\n'), workT = fs.readFileSync(path.join(ROOT, 'tools.mjs'), 'utf8');
       const find = (re, from = 0) => headT.findIndex((l, i) => i >= from && re.test(l));
       const enAt = headT.indexOf('  en: {');
@@ -656,14 +671,25 @@ PDFDocument.prototype.copyPages = function (...a) {
         inner: (re, end) => { const i = find(re); return [i + 2, find(end, i)]; },
       };
       const MEAS = R.inner(/^export const MEASURED = \{$/, /^\};$/);
+      // The same dates worked out with the build's rule (scripts/line-dates.mjs linesDate: in tools.mjs a commit that
+      // certainly changed only comments in a page's lines is left out). The build's date must equal it, and it must
+      // lie between the newest commit with no commit left out (upper bound, max) and that rule (lower bound, rule):
+      // a date earlier than the rule would show a page older than its last change.
+      const { linesDate } = await import(require('url').pathToFileURL(path.join(ROOT, 'scripts/line-dates.mjs')).href);
+      const gitRun = (args) => ex('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 });
+      const latest = (ts) => ts.reduce((x, y) => (Date.parse(y) > Date.parse(x) ? y : x));
       const bound = (files, sets, ranges, fileRanges = []) => {
-        let t = [], dirtyAny = false;
+        let t = [], r = [], dirtyAny = false;
         for (const f of files) { t.push(...gitT('log', '-1', '--format=%cI', '--', f)); if (dirty(f)) dirtyAny = true; if (/\{\{M:/.test(fs.readFileSync(path.join(ROOT, f), 'utf8'))) ranges = [...ranges, MEAS]; }
         for (const d of sets) t.push(...gitT('log', '-1', '--format=%cI', '--diff-filter=ADR', '--', d));
+        r.push(...t); // whole files and folders: every commit counts under both rules
         if (ranges.includes('missing')) dirtyAny = true;
-        for (const [a, b] of ranges.filter((r) => r && r !== 'missing')) { if (!workT.includes(headT.slice(a - 1, b).join('\n'))) dirtyAny = true; t.push(...gitT('log', '-1', '--format=%cI', '-s', '-L', `${a},${b}:tools.mjs`)); }
-        for (const [f, a, b] of fileRanges) { if (dirty(f)) dirtyAny = true; t.push(...gitT('log', '-1', '--format=%cI', '-s', '-L', `${a},${b}:${f}`)); }
-        return { max: t.length ? t.reduce((x, y) => (Date.parse(y) > Date.parse(x) ? y : x)) : null, dirty: dirtyAny || !t.length }; /* no commit at all: a new, uncommitted page */
+        // one log per range, as build.mjs: the newest commit (max), and the build's rule (linesDate) for the rule date
+        for (const [a, b] of ranges.filter((x) => x && x !== 'missing')) { if (!workT.includes(headT.slice(a - 1, b).join('\n'))) dirtyAny = true; t.push(...gitT('log', '-1', '--format=%cI', '-s', '-L', `${a},${b}:tools.mjs`)); r.push(linesDate(gitRun, 'tools.mjs', [[a, b]])); }
+        for (const [f, a, b] of fileRanges) { if (dirty(f)) dirtyAny = true; const g = gitT('log', '-1', '--format=%cI', '-s', '-L', `${a},${b}:${f}`); t.push(...g); r.push(...g); }
+        if (!t.length) return { max: null, rule: null, dirty: true }; // no commit at all: a new, uncommitted page
+        assert.ok(r.every((x) => W3C.test(x)), 'dates by the build rule: ' + r.join(' '));
+        return { max: latest(t), rule: latest(r), dirty: dirtyAny };
       };
       const gfiles = guideSlugs.map((g) => `content/en/guides/${g}.md`);
       const sourcesOf = (p) => {
@@ -689,7 +715,9 @@ PDFDocument.prototype.copyPages = function (...a) {
         if (p === '/en/sitemap/') continue; // checked below: the newest date it shows
         const src = sourcesOf(p);
         if (src.dirty) { assert.ok(Date.now() - Date.parse(lm) < 15 * 60e3, `${p}: uncommitted sources, lastmod ${lm} should be the build time`); continue; }
-        assert.ok(Date.parse(lm) <= Date.parse(src.max), `${p}: lastmod ${lm} is later than the newest commit of its sources (${src.max})`); bounded++;
+        assert.ok(Date.parse(lm) <= Date.parse(src.max), `${p}: lastmod ${lm} is later than the newest commit of its sources (${src.max})`);
+        assert.ok(Date.parse(lm) >= Date.parse(src.rule), `${p}: lastmod ${lm} is EARLIER than the last change by the build's rule (${src.rule})`);
+        assert.equal(lm, src.rule, `${p}: lastmod ${lm} = the date by the build's rule worked out here`); bounded++;
         assert.ok(commits.has(lm) || Date.now() - Date.parse(lm) < 15 * 60e3, `${p}: lastmod ${lm} is neither a commit time nor this build`);
         for (const f of own) assert.ok(Date.parse(lm) >= Date.parse(gitT('log', '-1', '--format=%cI', '--', f)[0]), `${p}: lastmod ${lm} before the last commit of ${f}`);
         if (/^\/en\/guides\/[^/]+\/$/.test(p)) {
@@ -697,7 +725,7 @@ PDFDocument.prototype.copyPages = function (...a) {
           const g = gitT('log', '-1', '--format=%cI', '--', own[0])[0];
           assert.ok(lm === g && lm === ldm && html.includes(`<time datetime="${lm}">`), `${p}: lastmod ${lm}, git ${g}, dateModified ${ldm}, visible date`); exact++;
         }
-        if (TOOL_IDS.some((id) => p === `/en/${id}/`)) { // trust round 2026-11-29: tool pages show the same date as their lastmod
+        if (PAGE_IDS.some((id) => p === `/en/${id}/`)) { // tool pages show the same date as their lastmod
           const ld0 = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
           assert.ok(ld0['@type'] === 'WebPage' && ld0.dateModified === lm && ld0.url === loc, `${p}: WebPage dateModified ${ld0.dateModified} = lastmod ${lm}`);
           const vis = html.match(/<p class="meta">[^]*?Last updated: <time datetime="([^"]+)">([^<]+)<\/time><\/p>/);
@@ -739,7 +767,7 @@ PDFDocument.prototype.copyPages = function (...a) {
           const xd = alts.find((a) => a.startsWith('x-default ')).split(' ')[1]; assert.ok(alts.includes('en ' + xd), loc + ': x-default is the English page');
           for (const a of alts) { const h = a.split(' ')[1]; assert.ok(all.includes(h), `${loc}: alternate ${h} not in the sitemap`); assert.deepEqual(set[h], alts, `${loc} <-> ${h} not reciprocal`); }
         }
-        assert.ok(paired >= 2 * (TOOL_IDS.length + 3), 'two languages: tools, home, guide list and site map carry hreflang (' + paired + ')');
+        assert.ok(paired >= 2 * (PAGE_IDS.length + 3), 'two languages: tools, home, guide list and site map carry hreflang (' + paired + ')');
         assert.ok(set[all.find((l) => /\/en\/guides\/[^/]+\/$/.test(l))].length === 0, 'an untranslated guide carries no hreflang');
         fs.rmSync(ml, { recursive: true, force: true });
         results.push(`sitemap with two test languages: ${paired} URLs with reciprocal hreflang (+x-default) equal to their <head>, untranslated pages without`);
@@ -748,7 +776,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const { spawnSync } = require('child_process'); const os = require('os');
       const r = spawnSync('node', [path.join(ROOT, 'build.mjs'), '--release'], { env: { ...process.env, SITE_URL: 'https://tabgarden.com', CONTACT_EMAIL: 'contact@example.com', OUT_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-nogit-')), GIT_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-nogitdir-')), SITEMAP_ALLOW_UNCOMMITTED: '' }, encoding: 'utf8' });
       assert.ok(r.status !== 0 && /sitemap lastmod cannot be trusted/.test(r.stderr), 'release without git history must fail: ' + r.status + ' ' + r.stderr.slice(0, 200));
-      results.push(`sitemap: ${urls.length} URLs, indented, in menu order, all 200 / canonical / indexable / unique, no orphan pages, no hreflang (one language); lastmod W3C datetime on all, ${bounded} with committed sources between their own files' last commit and the newest commit of all their sources, ${exact} guides = git = dateModified = visible date, ${toolDated} tool pages lastmod = WebPage dateModified = visible date; site map page lists all with the same dates; robots.txt line; release without git history refused`);
+      results.push(`sitemap: ${urls.length} URLs, indented, in menu order, all 200 / canonical / indexable / unique, no orphan pages, no hreflang (one language); lastmod W3C datetime on all, ${bounded} with committed sources = the date by the build's comment rule worked out here, between their own files' last commit and the newest commit of all their sources, ${exact} guides = git = dateModified = visible date, ${toolDated} tool pages lastmod = WebPage dateModified = visible date; site map page lists all with the same dates; robots.txt line; release without git history refused`);
     }
     const contact = (await get('/en/contact/')).text;
     if (!/contact address pending/.test(contact)) assert.ok(/href="mailto:/.test(contact), 'contact mailto link');
@@ -764,7 +792,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     assert.ok(/http-equiv="Content-Security-Policy"/.test(await hres.text()), 'CSP stays in <meta>');
     // measured claims: home block, a line on every tool page, and the method page (in the sitemap, with its tables)
     assert.ok(/<section class="measured"[^>]*>[\s\S]*the 7 tools that were on the site then still finished[\s\S]*href="\/en\/how-we-measure\/"/.test(home), 'home measured block');
-    for (const id of TOOL_IDS) assert.ok(/<p class="measured">[^<]*0 network requests[^<]*<a href="\/en\/how-we-measure\/">/.test((await get(`/en/${id}/`)).text), id + ' measured line');
+    for (const id of PAGE_IDS) assert.ok(/<p class="measured">[^<]*0 network requests[^<]*<a href="\/en\/how-we-measure\/">/.test((await get(`/en/${id}/`)).text), id + ' measured line');
     assert.ok(locs.includes('/en/how-we-measure/'), 'method page in sitemap');
     assert.ok((home.match(/local copy/g) || []).length === 1 && /tools added after that date were tested on a local copy first, and most of them on the live site later; each of their pages says where/.test(home) && /on the live site/.test(home) && /Five of the seven tool pages we measured on November 28 \(tools added later are not part of this count\)/.test(home) && /the 7 tools that were on the site then still finished/.test(home) && /on each of those 7 tools/.test(home) && !/all 7 tools/.test(home) && !/added after this test|six tools|6 tools/.test(home) && home.includes(MEASURED.toolKb) && home.includes(MEASURED.pdfToImagesKb) && home.includes(MEASURED.organizeKb) && home.includes(MEASURED.organizeRequests + ' requests'), 'home: live-site figures, PDF to Images and Organize PDF Pages with their own weight');
     assert.ok(/font data/.test((await get('/en/pdf-to-images/')).text.match(/<p class="measured">[^]*?<\/p>/)[0]), 'pdf-to-images line names the font-data exception');
@@ -889,7 +917,7 @@ PDFDocument.prototype.copyPages = function (...a) {
   }
 
 
-  // ---------- round 2 (2026-11-28): page options, paste, no-enlarge, offline, touch targets, Blob URLs, headers ----------
+  // ---------- page options, paste, no-enlarge, offline, touch targets, Blob URLs, headers ----------
   const pageBoxes = async (buf) => (await PDFDocument.load(buf)).getPages().map((p) => [p.getWidth(), p.getHeight()].map((v) => Math.round(v * 100) / 100));
   // where the image was drawn on page i: the translate (1 0 0 1 x y cm) and scale (w 0 0 h 0 0 cm) operators
   const drawBox = async (buf, i = 0) => {
@@ -906,7 +934,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     return [tr[4], tr[5], sc[0], sc[3]].map((v) => Math.round(v * 100) / 100);
   };
   const near = (got, want, what) => assert.ok(got.length === want.length && got.every((v, i) => Math.abs(v - want[i]) < 0.02), `${what}: got ${got}, want ${want}`);
-  async function r2Checks() {
+  async function optionsOfflineChecks() {
     // page size, orientation and margin (points: A4 595.28 x 841.89, Letter 612 x 792; margins 24 / 54)
     await tool('en', 'images-to-pdf', ['a.jpg'], async (pg) => { await pg.selectOption('#pagesize', 'a4'); assert.equal(await pg.inputValue('#margin'), 'narrow', 'A4 keeps the old 24 pt margin by default'); assert.equal(await pg.inputValue('#orientation'), 'portrait'); },
       async (b) => { assert.deepEqual(await pageBoxes(b[0].buf), [[595.28, 841.89]]); near(await drawBox(b[0].buf), [24, 215.72, 547.28, 410.46], 'A4 narrow'); });
@@ -1074,8 +1102,8 @@ PDFDocument.prototype.copyPages = function (...a) {
       await ctx.close();
       results.push(`mobile 360 px: every control and download link >= 48 px on ${TOOL_IDS.length} tools,`+' no sideways scroll, first result in view (ZIP first)');
     }
-    { // organize-pdf, Save pressed before the page grid is ready (a slow phone): the grid used to be put in above the
-      // result after the result had been scrolled into view, pushing the download link off the screen. The PDF.js
+    { // organize-pdf, Save pressed before the page grid is ready (a slow phone): a grid put in above the result after
+      // the result had been scrolled into view would push the download link off the screen. The PDF.js
       // module is held so the order is the same on every machine: Save must wait for the grid, then scroll.
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }); const pg = await ctx.newPage();
       pg.on('pageerror', (e) => errors.push(`organize late grid: ${e}`));
@@ -1131,8 +1159,8 @@ PDFDocument.prototype.copyPages = function (...a) {
     }
   }
 
-  // ---------- round 4 (2026-11-28): frame and window isolation headers, content-hashed assets, lazy ZIP writer, security.txt ----------
-  async function r4Checks() {
+  // ---------- frame and window isolation headers, content-hashed assets, lazy ZIP writer, security.txt ----------
+  async function isolationAssetChecks() {
     const get = async (p) => { const r = await fetch(base + p); return { status: r.status, h: r.headers, buf: Buffer.from(await r.arrayBuffer()) }; };
     const sha = (b) => require('crypto').createHash('sha256').update(b).digest('hex');
     { // headers on pages, assets and the 404 page
@@ -1156,7 +1184,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal(hr.h.get('cache-control'), 'public, max-age=31536000, immutable', a.url);
         assert.equal(pr.h.get('cache-control'), 'no-cache', plain);
       }
-      assert.equal(n, 43, 'src files in manifest'); // 43 with src/hwp-read.js and the HWP Viewer script (2026-11-30); 41 with src/heic-decode.js and the HEIC to JPG script (2026-11-30); 39 with src/csv-excel.js and the Fix CSV for Excel script (2026-11-30); 37 with src/photo-dates.js and the Shift Photo Dates script (2026-11-30); 35 with src/long-page.js and src/tools/split-long-pdf-page.js, Split Long PDF Page (2026-11-30); 33 with src/pdf-preview.js and src/reorder.js, Merge PDF's file pictures and dragging shared with Organize PDF Pages (2026-11-30); 31 with src/zip-names.js and the Fix ZIP File Names script (2026-11-30); 29 with src/wav-repair.js and the Repair WAV script (2026-11-30); 27 with src/ssim.js, how close Compress Image's target-size results look (2026-11-30); 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
+      assert.equal(n, 45, 'src files in manifest'); // 45 with src/car-residual.js and the Korea Car Depreciation Chart script (2026-11-30); 43 with src/hwp-read.js and the HWP Viewer script (2026-11-30); 41 with src/heic-decode.js and the HEIC to JPG script (2026-11-30); 39 with src/csv-excel.js and the Fix CSV for Excel script (2026-11-30); 37 with src/photo-dates.js and the Shift Photo Dates script (2026-11-30); 35 with src/long-page.js and src/tools/split-long-pdf-page.js, Split Long PDF Page (2026-11-30); 33 with src/pdf-preview.js and src/reorder.js, Merge PDF's file pictures and dragging shared with Organize PDF Pages (2026-11-30); 31 with src/zip-names.js and the Fix ZIP File Names script (2026-11-30); 29 with src/wav-repair.js and the Repair WAV script (2026-11-30); 27 with src/ssim.js, how close Compress Image's target-size results look (2026-11-30); 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
       for (const [plain, d] of Object.entries(man.dirs)) {
         const r = await get(d.url + (plain.includes('cmaps') ? 'UniJIS-UCS2-H.bcmap' : 'FoxitSerif.pfb'));
         assert.equal(r.status, 200, d.url); assert.equal(r.h.get('cache-control'), 'public, max-age=31536000, immutable', d.url);
@@ -1170,7 +1198,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.ok(hdrRules.length <= 100, '_headers rules: ' + hdrRules.length);
       assert.ok(!hdrRules.some((l) => l.startsWith('/assets/tools/') || Object.keys(man.files).includes(l) || Object.values(man.files).some((a) => a.url === l)), '_headers: no rule names one script: ' + hdrRules.join(' '));
       const urls = new Set([...Object.values(man.files), ...Object.values(man.dirs)].map((a) => a.url));
-      for (const id of TOOL_IDS) {
+      for (const id of PAGE_IDS) {
         const h = (await get(`/en/${id}/`)).buf.toString();
         const refs = [...h.matchAll(/(?:src|href)="(\/(?:assets|vendor)\/[^"]+\.(?:js|mjs|css))"/g)].map((m) => m[1]);
         assert.ok(refs.length >= 3 && refs.every((u) => urls.has(u)), `${id}: page loads hashed names only: ${refs}`);
@@ -1179,7 +1207,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.ok(h.indexOf('type="importmap"') < h.indexOf('rel="modulepreload"') && h.indexOf('rel="modulepreload"') < h.indexOf('type="module"'), id + ': import map before preloads and module');
         assert.ok(Object.entries(JSON.parse(im).imports).every(([k, v]) => (man.files[k] || man.dirs[k]).url === v), id + ': import map matches the manifest');
         const pre = [...h.matchAll(/rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]);
-        assert.ok(pre.includes(man.files['/assets/common.js'].url) && !pre.some((u) => u.startsWith('/vendor/')) /* libraries are not preloaded (live Lighthouse, build.mjs) */, `${id}: modulepreload ${pre}`);
+        assert.ok(pre.includes(man.files[CALC_IDS.includes(id) ? '/assets/car-residual.js' : '/assets/common.js'].url) && !pre.some((u) => u.startsWith('/vendor/')) /* libraries are not preloaded (live Lighthouse, build.mjs) */, `${id}: modulepreload ${pre}`);
       }
       results.push(`hashed assets: ${Object.keys(man.files).length} files + ${Object.keys(man.dirs).length} folders, hashed copies = src bytes (${n} src files), immutable vs no-cache, pages use hashed names, import map in CSP by hash`);
     }
@@ -1237,7 +1265,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       await ctx.close();
       results.push(`ZIP writer: ${JSON.stringify(seen)}; blocked -> note + single files, next run makes the ZIP`);
     }
-    { // every picked file left out (round 4 fuzz: pdf-named.txt): pressing Start keeps saying why, not only "choose a file"
+    { // every picked file left out (found by fuzzing: pdf-named.txt): pressing Start keeps saying why, not only "choose a file"
       const ctx = await browser.newContext(); const pg = await ctx.newPage();
       await pg.goto(`${base}/en/split-pdf/`, { waitUntil: 'networkidle' });
       await pg.setInputFiles('#file', [{ name: 'notes.txt', mimeType: 'text/plain', buffer: fs.readFileSync(path.join(FIX, 'two.pdf')) }]);
@@ -1263,13 +1291,13 @@ PDFDocument.prototype.copyPages = function (...a) {
     }
   }
 
-  // ---------- round 3 (2026-11-28): research files, guide openings, tables, split default, auto-save, drop anywhere, names ----------
-  async function r3Checks() {
+  // ---------- research files, guide openings, tables, split default, auto-save, drop anywhere, names ----------
+  async function researchGuideChecks() {
     const get = async (p) => { const r = await fetch(base + p); return { status: r.status, type: r.headers.get('content-type') || '', text: await r.text() }; };
     const guides = fs.readdirSync(path.join(DIST, 'en/guides'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
     assert.equal(guides.length, 13, 'thirteen guides'); // 13 with which-date-is-the-date-taken and why-zip-file-names-break, 11 with wav-files-over-4-gb (2026-11-30)
     let links = 0, tables = 0;
-    const PRIVATE = /\/home\/[a-z]|\/Users\/[A-Za-z]|[a-z0-9._%+-]+@[a-z0-9-]+\.[a-z]{2,}|research_notes|ledger|coordinator|scratchpad|spoof|our rules|(?<!user[- ])\bagents?\b|\bclaude\b|venture-lab|\b(builder|reviewer|strategist)\b/i;
+    const PRIVATE = { test: (s) => [/\/home\/[a-z]|\/Users\/[A-Za-z]|[a-z0-9._%+-]+@[a-z0-9-]+\.[a-z]{2,}/i, ...INTERNAL_WORDS].some((re) => re.test(s)) };
     for (const g of guides) {
       const html = (await get(`/en/guides/${g}/`)).text;
       const art = html.match(/<article class="article">([\s\S]*?)<\/article>/)[1];
@@ -1294,10 +1322,10 @@ PDFDocument.prototype.copyPages = function (...a) {
     assert.ok(/\(not in the tool\)/.test((await get('/en/guides/pdf-page-size-and-dpi/')).text), 'dpi guide: 300 dpi column marked as not in the tool');
     assert.ok(!/cannot tell the difference/.test((await get('/en/compress-image/')).text), 'compress: no unsupported "cannot tell" claim');
     assert.equal((await get('/research/README.txt')).status, 200);
-    { // trust round (2026-11-29): one short line on every tool and guide page says how the page was made, links the
+    { // one short line on every tool and guide page says how the page was made, links the
       // about and method pages, and carries the date; the same line everywhere, not a long block
       const MADE = /<p class="meta">Built and measured by AI agents run by an independent developer: <a href="\/en\/about\/">about<\/a>, <a href="\/en\/how-we-measure\/">how we measure<\/a>\. Last updated: <time datetime="[^"]+">[^<]+<\/time><\/p>/;
-      for (const p of [...TOOL_IDS.map((id) => `/en/${id}/`), ...guides.map((g) => `/en/guides/${g}/`)]) {
+      for (const p of [...PAGE_IDS.map((id) => `/en/${id}/`), ...guides.map((g) => `/en/guides/${g}/`)]) {
         const h = (await get(p)).text; const main = h.match(/<main[^>]*>([\s\S]*)<\/main>/)[1];
         assert.equal((main.match(new RegExp(MADE.source, 'g')) || []).length, 1, p + ': one made-by line with the date');
         assert.ok(main.indexOf('<p class="meta">') < main.indexOf('<p class="lead">') || /^\/en\/guides\//.test(p), p + ': made-by line under the heading');
@@ -1318,7 +1346,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         // and every tool page's measured line; the folder goes to the method page
         assert.deepEqual(await hop('/research/site-measurements/'), [301, '/en/how-we-measure/'], 'site-measurements folder');
         const SM = ' · <a href="/research/site-measurements/SOURCES.md">Scripts and raw data</a></p>';
-        for (const p of ['/', ...TOOL_IDS.map((id) => `/en/${id}/`)]) assert.ok((await get(p)).text.includes(SM), p + ': measured line links the site measurements');
+        for (const p of ['/', ...PAGE_IDS.map((id) => `/en/${id}/`)]) assert.ok((await get(p)).text.includes(SM), p + ': measured line links the site measurements');
         const hwm = (await get('/en/how-we-measure/')).text;
         const sm = [...new Set([...hwm.matchAll(/href="(\/research\/site-measurements\/[^"]+)"/g)].map((m) => m[1]))];
         for (const f of ['SOURCES.md', 'page-load.csv', 'offline.csv', 'lighthouse.csv']) assert.ok(sm.includes(`/research/site-measurements/${f}`), 'how-we-measure links ' + f);
@@ -1338,11 +1366,11 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.ok(/1275 pixels at 150 dpi and 1700 pixels at 200 dpi; we calculated/.test(scan) && /43\.7 × 61\.9 cm<\/strong> \(17\.2 × 24\.4 in\)/.test(scan), 'scan guide: Letter widths marked as calculated, inches beside cm');
       assert.ok(/16\.7 × 22\.2 inches \(42\.3 × 56\.4 cm\)/.test((await get('/en/images-to-pdf/')).text), 'images-to-pdf: cm beside inches');
       assert.ok(/8\.5 × 11 in, 215\.9 × 279\.4 mm/.test((await get('/en/merge-pdf/')).text), 'merge-pdf: mm beside inches');
-      results.push(`trust: made-by line + date on ${TOOL_IDS.length + guides.length} pages, ${cards.length} guide-list measured lines with raw data 200, /research/ folders 301 (exact rules), Letter/inch/cm checks`);
+      results.push(`trust: made-by line + date on ${PAGE_IDS.length + guides.length} pages, ${cards.length} guide-list measured lines with raw data 200, /research/ folders 301 (exact rules), Letter/inch/cm checks`);
     }
     assert.ok(/Do not enlarge smaller images<\/strong> is ticked from the start/.test((await get('/en/guides/resize-images-without-losing-quality/')).text), 'resize guide: no-enlarge default');
     assert.ok(/four of the most detailed photos came out larger as WebP than as JPG \(the sizes for every setting are in <a href="\/en\/guides\/image-quality-vs-file-size\/">/.test((await get('/en/guides/jpg-png-webp/')).text), 'jpg-png-webp FAQ links the quality guide');
-    for (const id of TOOL_IDS) assert.ok(!/saves (it|the PDF|the result) (right|straight) away|is saved by your browser/.test((await get(`/en/${id}/`)).text), id + ': auto-save described without promising it');
+    for (const id of PAGE_IDS) assert.ok(!/saves (it|the PDF|the result) (right|straight) away|is saved by your browser/.test((await get(`/en/${id}/`)).text), id + ': auto-save described without promising it');
     for (const f of fs.readdirSync(path.join(DIST, 'research'), { recursive: true }).map(String)) {
       if (/(^|\/)(inputs|crops)(\/|$)|\.(jpe?g|png|pdf)$/i.test(f)) assert.fail('test files published: research/' + f);
       if (fs.statSync(path.join(DIST, 'research', f)).isFile()) assert.ok(!PRIVATE.test(fs.readFileSync(path.join(DIST, 'research', f), 'utf8')), 'private text in research/' + f);
@@ -1355,7 +1383,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       }
       await ctx.close();
     }
-    { // every built page at 360 and 320 px: no sideways page scroll (a long link in the privacy policy once caused 15 px)
+    { // every built page at 360 and 320 px: no sideways page scroll (a long unbroken link is enough to cause it)
       const pages = ['/'];
       (function walk(dir, rel) { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { if (e.isDirectory()) walk(path.join(dir, e.name), rel + e.name + '/'); else if (e.name === 'index.html' && rel.startsWith('en/') && rel !== 'en/') pages.push('/' + rel); } })(DIST, '');
       for (const width of [360, 320]) {
@@ -1420,7 +1448,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         // after the results the download is the main button; Start (run again) is a plain one, until the files or an option change
         const prim = await pg.$$eval('#run.primary, label.picker.primary, #output a.dl.primary', (l) => l.map((e) => e.id || e.className));
         assert.deepEqual(prim, zipOf ? ['dl btn primary'] : [], id + ': main buttons after the run');
-        // ...and its label says it runs again (UX audit 2026-11-28: a plain "Start" did not read as "run once more")
+        // ...and its label says it runs again (a plain "Start" did not read as "run once more")
         assert.equal(await pg.$eval('#run', (e) => e.textContent), /^(organize|watermark)-pdf$/.test(id) ? 'Save PDF again' : 'Start again', id + ': label after the run');
         if (id === 'organize-pdf') assert.equal(await pg.$eval('.pg-bar [data-act=save]', (e) => e.textContent), 'Save PDF again', 'the Save PDF copy in the page row follows');
         if (id === 'compress-image' && zipOf) { await pg.locator('#quality').fill('50'); assert.equal(await pg.$eval('#run', (e) => e.classList.contains('primary')), true, 'option changed: Start is the main button again'); assert.equal(await pg.$eval('#run', (e) => e.textContent), 'Start', 'option changed: label back to Start'); }
@@ -1446,7 +1474,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       await ctx.close();
       results.push('resize: Size by shows only its own fields (px: Width, Height, Keep ratio; percent: Percent), values kept');
     }
-    { // touch targets outside the tool box (design review round 4): brand, footer, breadcrumb links and the header menu
+    { // touch targets outside the tool box: brand, footer, breadcrumb links and the header menu
       // buttons >= 44 px tall at 360 px; the drop sentence is left out on a narrow touch screen and kept whole (one line
       // of its own) on a desktop
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }); const pg = await ctx.newPage();
@@ -1479,7 +1507,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       // leaving the group or a tap elsewhere closes it.
       const html = (u) => fetch(base + u).then((r) => r.text());
       const locs = [...(await html('/sitemap.xml')).matchAll(/<loc>https?:\/\/[^/]+(\/[^<]*)<\/loc>/g)].map((m) => m[1]);
-      assert.ok(locs.length >= TOOL_IDS.length + 5, 'sitemap pages: ' + locs.length);
+      assert.ok(locs.length >= PAGE_IDS.length + 5, 'sitemap pages: ' + locs.length);
       // tool list above the footer (2026-11-30): every page but the home page has one, outside <main> and before
       // <footer>, with each tool linked exactly once, in TOOL_IDS (header) order, grouped like the header; on a tool
       // page its own link there carries aria-current="page" too (checked here, then left out of the one-per-page count)
@@ -1492,11 +1520,11 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.ok(m, u + ': tool list above the footer');
         assert.ok(h.indexOf('</main>') < h.indexOf(m[0]) && h.indexOf(m[0]) < h.indexOf('<footer>') && /<\/main>\s*$/.test(h.slice(0, h.indexOf(m[0]))) && /^\s*<footer>/.test(h.slice(h.indexOf(m[0]) + m[0].length)), u + ': tool list right after </main> and before <footer>');
         const hrefs = [...m[2].matchAll(/<a href="([^"]+)"/g)].map((x) => x[1]);
-        assert.deepEqual(hrefs, TOOL_IDS.map((id) => `/en/${id}/`), u + `: tool list links = the ${TOOL_IDS.length} tools once each, in order`);
+        assert.deepEqual(hrefs, PAGE_IDS.map((id) => `/en/${id}/`), u + `: tool list links = the ${PAGE_IDS.length} tools once each, in order`);
         const groups = [...m[2].matchAll(/<section><h3>([^<]+)<\/h3><ul>((?:(?!<\/ul>).)*)<\/ul><\/section>/g)].map((g) => [g[1], [...g[2].matchAll(/href="([^"]+)"/g)].map((x) => x[1])]);
         assert.deepEqual(groups, headerGroups(h), u + ': tool list groups = header menu groups');
         const own = [...m[2].matchAll(/<a href="([^"]+)" aria-current="page">/g)].map((x) => x[1]);
-        assert.deepEqual(own, TOOL_IDS.some((id) => u === `/en/${id}/`) ? [u] : [], u + ': aria-current in the tool list only on its own link');
+        assert.deepEqual(own, PAGE_IDS.some((id) => u === `/en/${id}/`) ? [u] : [], u + ': aria-current in the tool list only on its own link');
         const names = [...h.matchAll(/<nav [^>]*aria-label(?:ledby)?="([^"]+)"/g)].map((x) => x[1] === 'tool-index-h' ? m[1] : x[1]);
         assert.equal(new Set(names).size, names.length, u + ': navigation landmark names unique ' + JSON.stringify(names));
         indexed++;
@@ -1507,14 +1535,14 @@ PDFDocument.prototype.copyPages = function (...a) {
         const href = (cur[0][0].match(/href="([^"]+)"/) || [])[1];
         if (u.startsWith('/en/guides/') && u !== '/en/guides/') assert.deepEqual([href, cur[0][1]], ['/en/guides/', 'true'], u + ': guide marks Guides');
         else assert.deepEqual([href, cur[0][1]], [u, 'page'], u + ': aria-current on its own link');
-        const tool = TOOL_IDS.find((id) => u === `/en/${id}/`);
+        const tool = PAGE_IDS.find((id) => u === `/en/${id}/`);
         if (tool) assert.ok(new RegExp(`<details class="nav-group here"[^>]*><summary>(?:(?!</summary>).)+</summary><ul>(?:(?!</ul>).)*href="/en/${tool}/" aria-current="page"`).test(h), u + ': its group is marked');
         else assert.ok(!/nav-group here/.test(h), u + ': no group marked');
       }
       for (const js of [true, false]) {
         const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, javaScriptEnabled: js }); const pg = await ctx.newPage();
         const off = [];
-        for (const id of [...TOOL_IDS, 'guides']) {
+        for (const id of [...PAGE_IDS, 'guides']) {
           await pg.goto(`${base}/en/${id === 'guides' ? 'merge-pdf' : id}/`, { waitUntil: 'load' });
           const sel = `.tools-nav a[href="/en/${id}/"]`;
           const s = await pg.$(`.tools-nav details:has(a[href="/en/${id}/"]) > summary`);
@@ -1584,8 +1612,8 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.deepEqual(await openList(), [false, false, false], 'a click elsewhere closes the open group');
       assert.ok(await pg.$eval('.tools-nav details.here > summary', (e) => e.textContent === 'Image tools' && getComputedStyle(e).borderBottomColor !== 'rgba(0, 0, 0, 0)'), 'the current group button is underlined');
       await ctx.close();
-      results.push(`tool list above the footer: ${indexed} pages (all but home, 404 included) with the ${TOOL_IDS.length} tools once each in header order and groups, own link aria-current, unique navigation landmark names; one column and links >= 48 px at 360, groups side by side at 768, hidden in print`);
-      results.push(`header menu: ${locs.length} sitemap pages with one aria-current each; at 360 px all ${TOOL_IDS.length} tool links + Guides on screen after one tap, with and without JavaScript, header <= 105 px; Enter/Tab/Esc, Tab out and click outside close the group; 320 px with WCAG 1.4.12 spacing no sideways scroll; JavaScript off: focus in the page hides the panel; print hides the menu; dark panel edge 3.2:1`);
+      results.push(`tool list above the footer: ${indexed} pages (all but home, 404 included) with the ${PAGE_IDS.length} tools once each in header order and groups, own link aria-current, unique navigation landmark names; one column and links >= 48 px at 360, groups side by side at 768, hidden in print`);
+      results.push(`header menu: ${locs.length} sitemap pages with one aria-current each; at 360 px all ${PAGE_IDS.length} tool links + Guides on screen after one tap, with and without JavaScript, header <= 105 px; Enter/Tab/Esc, Tab out and click outside close the group; 320 px with WCAG 1.4.12 spacing no sideways scroll; JavaScript off: focus in the page hides the panel; print hides the menu; dark panel edge 3.2:1`);
     }
     // a note and the automatic save in the same status line
     await tool('en', 'compress-image', ['trunc.jpg'], null, async (b, st) => { assert.ok(/Done\. Please note: trunc\.jpg ends early.*Your browser usually starts saving trunc-small\.jpg now/.test(st), st); });
@@ -3429,6 +3457,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     results.push('merge-pdf list: ' + out.join('; '));
   }
 
+  // ---------- Organize PDF Pages: previews, rotate / remove / reorder by mouse and by keyboard ----------
   async function orgChecks() {
     const AXE_SRC = fs.readFileSync(AXE, 'utf8');
     const read = async (buf) => { const d = await PDFDocument.load(buf); return { title: d.getTitle(), w: d.getPages().map((p) => Math.round(p.getWidth())), rot: d.getPages().map((p) => p.getRotation().angle) }; };
@@ -3690,7 +3719,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       }
       out.push(`pages pointing at pages (${rows.join(', ')}): Organize, Split (page 1 and each page) and Merge save exactly the pages shown, no hidden page text, named links resolved`);
     }
-    { // annotations of a left-out page (reply-no-p: the 2026-11-29 case; reply-wrong-p, popup-parent, irt-chain,
+    { // annotations of a left-out page (reply-no-p, reply-wrong-p, popup-parent, irt-chain,
       // irt-through, field-no-p; kept: what must stay): no text of a left-out page's annotation or page in the saved
       // file (decompressed), every text of a kept one still there; a radio button or check box in the saved file is on
       // exactly when it was on in the source (buttons-gap: the value of a left-out button must not move to a kept one
@@ -3792,7 +3821,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         await p3.click('.ps-more summary');
         const m2 = await p3.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, small: [...document.querySelectorAll('.ps-set select, .ps-set input')].filter((e) => e.offsetParent).map((e) => [e.id, e.getBoundingClientRect()]).filter(([, r]) => r.height < 44).map(([t]) => t) }));
         assert.ok(m2.hscroll === 0 && !m2.small.length, `page size settings open ${width} px: ${JSON.stringify(m2)}`);
-        // every settings combination with the settings open (pre-registered row 17, reviewer 2026-11-30: "Shrink only (…)"
+        // every settings combination with the settings open (pre-registered row 17: "Shrink only (…)"
         // made the scaling select ~420 px and the page 506-507 px wide). With isMobile the layout viewport grows to the
         // content, so innerWidth grew with it and "scrollWidth - innerWidth" stayed 0: compare with the device width.
         // Focus goes into the field that is showing (page list or margin): focus must not shift the page sideways either.
@@ -3879,7 +3908,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     const PNG_NOT_DATED = ['src/png/rust/deflate.rs'];
     const rustFiles = fs.readdirSync(path.join(SRC, 'png/rust')).filter((f) => f.endsWith('.rs')).map((f) => `src/png/rust/${f}`).sort();
     assert.deepEqual(rustFiles, [...PNG_EXTRA.filter((u) => u.endsWith('.rs')), ...PNG_NOT_DATED].sort(), 'src/png/rust files = the dated ones in tools.mjs uses + PNG_NOT_DATED');
-    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/long-page.js', 'src/location-meta.js', 'src/photo-dates.js', 'src/heic-decode.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/ssim.js', 'src/crop-engine.js', 'src/wav-repair.js', 'src/zip-names.js', 'src/csv-excel.js', 'src/hwp-read.js'], 'shared scripts declared in tools.mjs uses');
+    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/long-page.js', 'src/location-meta.js', 'src/photo-dates.js', 'src/heic-decode.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/ssim.js', 'src/crop-engine.js', 'src/wav-repair.js', 'src/zip-names.js', 'src/csv-excel.js', 'src/hwp-read.js', 'src/car-residual.js'], 'shared scripts declared in tools.mjs uses');
     const importsOf = (code) => {
       const q = `(?:'([^'\\n]+)'|"([^"\\n]+)"|\`([^\`$\\n]+)\`)`;
       const paths = [
@@ -3949,6 +3978,16 @@ PDFDocument.prototype.copyPages = function (...a) {
     const rd = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'photo-dates.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26 });
     assert.equal(rd.status, 0, 'tests/photo-dates.mjs:\n' + rd.stdout + rd.stderr);
     results.push(rd.stdout.trim().split('\n').pop());
+    // third-party notices (scripts/notices.mjs, also enforced by build.mjs): the drift cases, then the built files
+    const nt = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'notices.test.mjs')], { encoding: 'utf8' });
+    assert.equal(nt.status, 0, 'tests/notices.test.mjs:\n' + nt.stdout + nt.stderr);
+    const decl = JSON.parse(fs.readFileSync(path.join(ROOT, 'third-party.json'), 'utf8'));
+    for (const f of [...decl.components.map((c) => c.publish), 'NOTICES.txt']) assert.ok(fs.statSync(path.join(DIST, 'vendor', f)).size > 0, `dist/vendor/${f}`);
+    results.push(`notices (node): ${nt.stdout.trim().split('\n').pop()}; ${decl.components.length} license files + NOTICES.txt in dist/vendor/`);
+    // Korea Car Depreciation Chart in Node: every cell against the directive's PDF and the Busan CSV, years, rows, amounts, CSV, #
+    const rcd = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'car-residual.mjs')], { encoding: 'utf8' });
+    assert.equal(rcd.status, 0, 'tests/car-residual.mjs:\n' + rcd.stdout + rcd.stderr);
+    results.push(rcd.stdout.trim().split('\n').pop());
   }
 
   // ---------- HWP Viewer (2026-11-30): the generated documents of research/hwp-viewer/make-files.mjs through the page ----------
@@ -4139,8 +4178,8 @@ PDFDocument.prototype.copyPages = function (...a) {
     results.push('hwp-viewer: ' + out.join('; '));
   }
 
-  // A file chosen while the page's scripts are still downloading (slow connection) must not be lost: the UX audit of
-  // 2026-11-28 found the choice dropped and Start never available on all 7 tools of that day (scripts held 4 s). Here every
+  // A file chosen while the page's scripts are still downloading (slow connection) must not be lost: on 2026-11-28 a test
+  // found the choice dropped and Start never available on all 7 tools (scripts held 4 s). Here every
   // script is held until the file has been set, then the tool must list the file, offer Start and finish a run.
   async function earlyPickChecks() {
     const EARLY = { 'remove-location': ['a.jpg'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg'], 'heic-to-jpg': [HEIC_DEV + 'w-1000x750.webp'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's16s-zero.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd07-shift-jis.csv'], 'hwp-viewer': [HWP_DEV + 'tx-basic.hwpx'] };
@@ -4180,7 +4219,7 @@ PDFDocument.prototype.copyPages = function (...a) {
   // 768 and 1920 px too (wide layout 2026-11-30): without its rules for wider tool boxes Split PDF moved 0.019 at 768 px
   async function clsChecks() {
     const out = [];
-    for (const [w, h, mob] of [[360, 740, true], [768, 1024, false], [1280, 800, false], [1920, 1080, false]]) for (const id of TOOL_IDS) {
+    for (const [w, h, mob] of [[360, 740, true], [768, 1024, false], [1280, 800, false], [1920, 1080, false]]) for (const id of PAGE_IDS) {
       const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: mob, hasTouch: mob }); const pg = await ctx.newPage();
       pg.on('pageerror', (e) => errors.push(`${id} cls: ${e}`));
       await ctx.route(/\/assets\/tools\/[a-z-]+(\.[0-9a-f]+\.h)?\.js$/, async (r) => { await new Promise((ok) => setTimeout(ok, 600)); await r.continue(); });
@@ -4192,7 +4231,9 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.ok(await arrived(), id + ': tool script never arrived');
       await pg.waitForTimeout(500);
       // Merge PDF and Remove Location draw no options, and the ZIP and CSV tools draw theirs only once a file is chosen (no space is kept for them), so there is nothing to wait for
-      assert.ok(/^(merge-pdf|remove-location|fix-zip-file-names|fix-csv-for-excel|hwp-viewer)$/.test(id) || await pg.$eval('#options', (e) => e.children.length > 0), id + ': options not drawn yet (the test would prove nothing)');
+      // a calculator's form and chart are in the page from the start: its script must have taken over (chart redrawn)
+      if (CALC_IDS.includes(id)) assert.equal(await pg.$eval('#cd-chart', (e) => e.dataset.ready), '1', id + ': script not run yet (the test would prove nothing)');
+      else assert.ok(/^(merge-pdf|remove-location|fix-zip-file-names|fix-csv-for-excel|hwp-viewer)$/.test(id) || await pg.$eval('#options', (e) => e.children.length > 0), id + ': options not drawn yet (the test would prove nothing)');
       const cls = await pg.evaluate(() => window.__ls);
       assert.ok(cls <= 0.01, `${id} at ${w} px: layout shift ${cls.toFixed(4)} while the options were drawn (want <= 0.01)`);
       out.push(cls);
@@ -4225,7 +4266,113 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.equal(await pg.$eval('#options', (e) => e.getBoundingClientRect().height), 0, id + ': without JavaScript no empty options space');
     }
     await ctx.close();
-    results.push(`layout shift with the tool script held 600 ms: max ${Math.max(...out).toFixed(4)} over ${TOOL_IDS.length} tools at 360, 768, 1280 and 1920 px; no kept space without JavaScript`);
+    results.push(`layout shift with the tool script held 600 ms: max ${Math.max(...out).toFixed(4)} over ${PAGE_IDS.length} tools at 360, 768, 1280 and 1920 px; no kept space without JavaScript`);
+  }
+
+  // Korea Car Depreciation Chart (a calculator, not in the file runs): the first view drawn at build time is what the
+  // script draws too; without JavaScript the rates are there; the worked examples in its text are what its code gives;
+  // the address after # fills the form; wrong input is said; past a row's end no rate; the chart is read by keys, mouse
+  // and touch with the same words as the table; CSV, copy and link work offline with 0 requests; 360 px and print.
+  async function calcChecks() {
+    const ID = 'car-depreciation', U = `${base}/en/${ID}/`;
+    const C = await import(path.join(ROOT, 'src/car-residual.js'));
+    const S = TOOLS.find((x) => x.id === ID).strings.en;
+    const html = await (await fetch(U)).text();
+    { // the worked examples in the text = the page's own code
+      const t = html.match(/<caption id="tbl-\d+">Three examples[\s\S]*?<tbody>([\s\S]*?)<\/tbody>/);
+      assert.ok(t, 'car: examples table');
+      const rows = [...t[1].matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((r) => [...r[1].matchAll(/<t[hd][^>]*>([^<]*)<\/t[hd]>/g)].map((c) => c[1].replace(/&#39;/g, "'")));
+      assert.equal(rows.length, 3, 'car: three examples');
+      const kindOf = Object.fromEntries(Object.entries(S.cdKinds).map(([k, v]) => [v, k]));
+      for (const [label, price, reg, years, rate, amount, last, next] of rows) {
+        const [mName, y] = reg.split(' '), i = { kind: kindOf[label], price: C.parsePrice(price), regYear: Number(y), regMonth: S.cdMonths.indexOf(mName) + 1, ref: '2026-11-30' };
+        const v = C.compute(i);
+        assert.deepEqual([String(v.years), v.points[v.now].rate, C.won(v.points[v.now].value), C.won(v.lastDrop), C.won(v.nextDrop)], [years, rate, amount, last, next], 'car example ' + label);
+      }
+      // the short answer's numbers are the first example's
+      assert.ok(/^<p>Short answer:[^<]*0\.437[^<]*KRW 30,000,000[^<]*KRW 13,110,000/.test(html.match(/<article class="article">([\s\S]*?)<\/article>/)[1]), 'car: short answer numbers');
+      assert.ok(html.includes('124 of 124 cells') && html.includes('7 of 7 rows'), 'car: the check results the text quotes');
+      assert.ok(/<p class="tool-limit">Not the market price itself: [^<]*not the market price itself[^<]*Article 2/.test(html), 'car: the Article 2 sentence above the tool');
+    }
+    { // no JavaScript: form, chart and table of the first row are in the page; buttons hidden
+      const ctx = await browser.newContext({ javaScriptEnabled: false }); const pg = await ctx.newPage();
+      await pg.goto(U, { waitUntil: 'load' });
+      assert.deepEqual(await pg.evaluate(() => [document.querySelectorAll('#cd-rows tr').length, document.querySelectorAll('#cd-svg rect.bar').length, document.querySelector('.cd-actions').getBoundingClientRect().height]), [21, 21, 0], 'car without JavaScript');
+      await ctx.close();
+    }
+    const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 900 } }); await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
+    const pg = await ctx.newPage(); pg.on('pageerror', (e) => errors.push(`car: ${e}`)); pg.on('console', (m) => { if (m.type() === 'error') errors.push(`car: ${m.text()}`); });
+    const ready = () => pg.waitForSelector('#cd-chart[data-ready="1"]');
+    const parts = () => pg.evaluate(() => ['cd-sum', 'cd-cap', 'cd-rows'].map((id) => document.getElementById(id).innerHTML));
+    { // the script's first view = the built one, and the address is left alone until something is changed
+      const built = await (async () => { const c = await browser.newContext({ javaScriptEnabled: false }); const p = await c.newPage(); await p.goto(U); const r = await p.evaluate(() => ['cd-sum', 'cd-cap', 'cd-rows'].map((id) => document.getElementById(id).innerHTML)); await c.close(); return r; })();
+      await pg.goto(U, { waitUntil: 'load' }); await ready();
+      assert.deepEqual(await parts(), built, 'car: the script redraws the same first view');
+      assert.equal(await pg.evaluate(() => location.hash), '', 'car: no # before an input changes');
+      assert.equal(await pg.inputValue('#cd-date'), await pg.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }), 'car: date is today');
+    }
+    { // typed inputs, the address after #, the summary; bad input said; past the end of a row
+      await pg.fill('#cd-price', '30,000,000'); await pg.fill('#cd-year', '2022'); await pg.selectOption('#cd-month', '3'); await pg.fill('#cd-date', '2026-11-30');
+      assert.deepEqual(await pg.evaluate(() => ['cd-now', 'cd-last', 'cd-next'].map((id) => document.getElementById(id).textContent)), ['4 years since first registration: rate 0.437, KRW 13,110,000', 'KRW 2,430,000', 'KRW 2,070,000'], 'car: summary');
+      assert.equal(await pg.evaluate(() => location.hash), '#k=car-kr&p=30000000&y=2022&m=3&d=2026-11-30', 'car: inputs after #');
+      assert.equal(await pg.$eval('#cd-rows tr.now th', (e) => e.textContent), '4 years (now)', 'car: table marks now');
+      assert.equal(await pg.$$eval('#cd-svg .bar.now', (l) => l.length), 1, 'car: one now bar'); assert.equal(await pg.$eval('#cd-svg .now-label', (e) => e.textContent), 'now', 'car: now said in words');
+      await pg.fill('#cd-price', '30.5 million');
+      assert.deepEqual([await pg.$eval('#status', (e) => e.className), await pg.$eval('#status', (e) => e.textContent), await pg.$eval('#cd-rows tr td:nth-child(3)', (e) => e.textContent)], ['status err', S.cdErrPrice, '—'], 'car: a price it cannot read is said, rates still shown');
+      await pg.fill('#cd-price', '30000000'); assert.equal(await pg.$eval('#status', (e) => e.textContent), '', 'car: message gone once fixed');
+      await pg.fill('#cd-year', '2005'); await pg.selectOption('#cd-month', '11');
+      assert.ok(/^21 years since first registration: Table 15 has no rate past 20 years/.test(await pg.$eval('#cd-now', (e) => e.textContent)) && !(await pg.$('#cd-rows tr.now')), 'car: past the end of a row, no rate');
+      await pg.selectOption('#cd-kind', 'moto'); await pg.fill('#cd-year', '2017'); await pg.selectOption('#cd-month', '6');
+      assert.deepEqual(await pg.evaluate(() => ['cd-now', 'cd-next'].map((id) => document.getElementById(id).textContent)), ['9 years since first registration: rate 0.100, KRW 3,000,000', 'KRW 0'], 'car: a row that continues (same hereafter)');
+      assert.equal(await pg.$eval('#cd-rows tr:last-child th', (e) => e.textContent), '6 years or more (now)', 'car: last column of a continuing row');
+      // a shared address fills the form
+      await pg.goto(U + '#k=car-im&p=50000000&y=2016&m=1&d=2026-11-30', { waitUntil: 'load' }); await ready();
+      assert.deepEqual([await pg.inputValue('#cd-kind'), await pg.inputValue('#cd-price'), await pg.$eval('#cd-now', (e) => e.textContent)], ['car-im', '50,000,000', '10 years since first registration: rate 0.117, KRW 5,850,000'], 'car: address after # fills the form');
+    }
+    { // reading the chart: keys, mouse, touch; what it says = the visible line = the table row
+      await pg.focus('#cd-chart'); await pg.keyboard.press('End');
+      const said = () => pg.$eval('#cd-chart', (e) => [e.getAttribute('aria-valuenow'), e.getAttribute('aria-valuetext'), document.getElementById('cd-read').textContent]);
+      let [now, text, vis] = await said(); assert.ok(now === '20' && text === vis && text.startsWith('20 years: rate 0.040 (4% of the base price), value KRW 2,000,000'), 'car: End reads the last year: ' + text);
+      await pg.keyboard.press('Home'); await pg.keyboard.press('ArrowRight'); [now, text] = await said(); assert.ok(now === '1' && text.startsWith('1 year: rate 0.729'), 'car: Home, Right: ' + text);
+      await pg.keyboard.press('PageUp'); assert.equal((await said())[0], '6', 'car: PageUp moves 5 years');
+      const box = await pg.$eval('#cd-svg', (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; });
+      const xOf = (i) => box[0] + 40 + (box[2] - 40 - 56) / 21 * (i + 0.5);
+      await pg.mouse.move(xOf(3), box[1] + box[3] / 2); assert.equal((await said())[0], '3', 'car: mouse over a bar reads it');
+      const vb = await pg.$eval('#cd-svg', (e) => [e.viewBox.baseVal.width, Math.round(e.getBoundingClientRect().width)]); assert.equal(vb[0], vb[1], 'car: chart drawn at its own width');
+    }
+    { // copy, CSV, link
+      await pg.goto(U + '#k=car-kr&p=30000000&y=2022&m=3&d=2026-11-30', { waitUntil: 'load' }); await ready();
+      await pg.click('#cd-copy'); await pg.waitForSelector('#status.ok');
+      const clip = await pg.evaluate(() => navigator.clipboard.readText());
+      assert.ok(clip.split('\n').length === 22 && clip.split('\n')[5] === '4 years (now)\t0.437\t13110000\t2430000', 'car: Copy values: ' + clip.split('\n')[5]);
+      const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click('#cd-csv')]);
+      const csv = fs.readFileSync(await dl.path(), 'utf8');
+      assert.ok(dl.suggestedFilename() === 'car-residual-car-kr-2026-11-30.csv' && csv.startsWith('\ufeff"Residual rates from Table 15') && csv.includes('\r\nBase price (KRW),30000000\r\n') && csv.includes('\r\n4 years (now),0.437,13110000,2430000\r\n'), 'car: CSV ' + dl.suggestedFilename());
+      await pg.click('#cd-link'); await pg.waitForSelector('#status.ok');
+      assert.equal(await pg.evaluate(() => navigator.clipboard.readText()), U + '#k=car-kr&p=30000000&y=2022&m=3&d=2026-11-30', 'car: Copy link');
+      await pg.emulateMedia({ media: 'print' }); assert.equal(await pg.$eval('.cd-actions', (e) => e.getBoundingClientRect().height), 0, 'car: print hides the buttons'); await pg.emulateMedia({ media: 'screen' });
+    }
+    { // offline: every action, 0 requests tried
+      await ctx.setOffline(true); const tried = [];
+      await ctx.route('**/*', (r) => { if (/^https?:/.test(r.request().url())) tried.push(r.request().url()); r.abort('internetdisconnected'); });
+      await pg.selectOption('#cd-kind', 'truck-biz'); await pg.fill('#cd-year', '2021');
+      await pg.click('#cd-copy'); await Promise.all([pg.waitForEvent('download'), pg.click('#cd-csv')]); await pg.click('#cd-link');
+      assert.ok(/^5 years since first registration: rate 0\.242/.test(await pg.$eval('#cd-now', (e) => e.textContent)), 'car offline: redrawn');
+      assert.deepEqual(tried, [], 'car offline: requests tried'); await ctx.unroute('**/*'); await ctx.setOffline(false);
+    }
+    await ctx.close();
+    { // 360 px phone: no sideways scroll, controls 48 px, a tap reads a bar
+      const c = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }); const p = await c.newPage();
+      await p.goto(U + '#k=car-kr&p=30000000&y=2022&m=3&d=2026-11-30', { waitUntil: 'load' }); await p.waitForSelector('#cd-chart[data-ready="1"]');
+      const m = await p.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth,
+        small: [...document.querySelectorAll('.cd-form select, .cd-form input, .cd-actions .btn')].map((e) => e.getBoundingClientRect()).filter((r) => r.height < 47.5 || r.width < 47.5).length }));
+      assert.deepEqual(m, { hscroll: 0, small: 0 }, 'car at 360 px');
+      const b = await p.$eval('#cd-svg', (e) => { const r = e.getBoundingClientRect(); e.scrollIntoView(); const r2 = e.getBoundingClientRect(); return [r2.left, r2.top, r.width, r2.height]; });
+      await p.touchscreen.tap(b[0] + b[2] - 56 - 2, b[1] + b[3] / 2);
+      assert.equal(await p.$eval('#cd-chart', (e) => e.getAttribute('aria-valuenow')), '20', 'car: a tap on the last bar reads it');
+      await c.close();
+    }
+    results.push('car-depreciation: built first view = script view, rates without JavaScript, 3 worked examples = its code, # inputs, bad price said, no rate past a row, keys/mouse/touch read the chart as the table, Copy values / Save CSV / Copy link offline with 0 requests, 360 px, print');
   }
 
   // Wide layout (operator 2026-11-30: "it should follow phone and browser widths, not a fixed column"). One container
@@ -4234,7 +4381,7 @@ PDFDocument.prototype.copyPages = function (...a) {
   // the text from 1000 px (hidden on a phone and in print), its links going to this page's own h2; DOM order unchanged.
   async function wideLayoutChecks() {
     const out = [];
-    const pages = ['/', '/en/compress-image/', '/en/merge-pdf/', '/en/guides/jpg-png-webp/', '/en/privacy/', '/en/guides/', '/en/how-we-measure/'];
+    const pages = ['/', '/en/compress-image/', '/en/merge-pdf/', '/en/guides/jpg-png-webp/', '/en/privacy/', '/en/guides/', '/en/how-we-measure/', '/en/car-depreciation/'];
     for (const [w, mob, cols] of [[320, true, 1], [360, true, 1], [600, false, 2], [768, false, 3], [1024, false, 4], [1280, false, 4], [1920, false, 4], [2560, false, 4]]) {
       const ctx = await browser.newContext({ viewport: { width: w, height: 900 }, isMobile: mob, hasTouch: mob }); const pg = await ctx.newPage();
       for (const u of pages) {
@@ -4289,6 +4436,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     await earlyPickChecks();
     await clsChecks();
     await wideLayoutChecks();
+    await calcChecks();
     await tool('en', 'images-to-pdf', ['a.jpg', 'b.png', 'c.webp'], null, async (b) => { assert.equal(b.length, 1); assert.equal(await pdfPages(b[0].buf), 3); });
     await tool('en', 'images-to-pdf', ['a.jpg', 'b.png'], (pg) => pg.selectOption('#pagesize', 'a4'), async (b) => { const d = await PDFDocument.load(b[0].buf); assert.equal(d.getPageCount(), 2); assert.equal(Math.round(d.getPage(0).getWidth()), 595); });
     await tool('en', 'images-to-pdf', ['rot6.jpg'], null, async (b) => { const d = await PDFDocument.load(b[0].buf); const pg = d.getPage(0); assert.deepEqual([Math.round(pg.getWidth()), Math.round(pg.getHeight())], [600, 800], 'EXIF orientation 6 should become portrait'); });
@@ -4371,9 +4519,9 @@ PDFDocument.prototype.copyPages = function (...a) {
     await tool('en', 'images-to-pdf', ['anim.gif', 'a.jpg'], null, async (b, st) => { assert.equal(await pdfPages(b[0].buf), 2); assert.ok(/anim\.gif is animated/.test(st) && !/a\.jpg is animated/.test(st), st); });
     // a cut-off JPG goes through the canvas (drawn like a viewer shows it) and is still a JPG inside the PDF
     await tool('en', 'images-to-pdf', ['trunc.jpg'], null, async (b, st) => { assert.ok(/trunc\.jpg ends early/.test(st), st); assert.ok(b[0].buf.includes(Buffer.from('/DCTDecode')), 'embedded as JPEG'); });
-    await r2Checks();
-    await r3Checks();
-    await r4Checks();
+    await optionsOfflineChecks();
+    await researchGuideChecks();
+    await isolationAssetChecks();
     // errors written for people, naming the file
     await toolErr('en', 'merge-pdf', ['two.pdf', 'enc.pdf'], null, /enc\.pdf is encrypted/);
     await toolErr('en', 'split-pdf', ['enc.pdf'], null, /enc\.pdf is encrypted/);

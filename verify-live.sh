@@ -11,6 +11,8 @@
 #     manifest names the npm package and version of each. That version must be the one in package-lock.json; its
 #     tarball is downloaded from the address in package-lock.json and checked against the lock file's integrity
 #     hash, and every file the site serves under both names must equal the file in that tarball.
+#     Exception: files the manifest lists as "replaced" (Liberation Sans 2.1.5 in standard_fonts/, in place of the
+#     1.07.4 files of pdfjs-dist) must equal the file of that name in this repository (fonts/).
 #  3. Every page in sitemap.xml and the 404 page: each script is either the page's import map, a JSON data block
 #     (structured data, interface strings) or a module whose address is a hashed path from the manifest; the import
 #     map maps each name to exactly the hashed path in the manifest; every script, style sheet and preload the page
@@ -90,6 +92,13 @@ for (const [plain, a] of Object.entries(dirs)) {
   const d = path.join(root, m[3]);
   const names = fs.readdirSync(d, { recursive: true }).map(String).filter((f) => fs.statSync(path.join(d, f)).isFile()).sort();
   const hashes = Object.fromEntries(names.map((f) => [f.split(path.sep).join('/'), sha(fs.readFileSync(path.join(d, f)))]));
+  // files the site serves from this repository instead of the npm copy (manifest "replaced"; third-party.json
+  // "replaces"): each must replace a file of the package and equal the file here
+  for (const [f, r] of Object.entries(a.replaced || {})) {
+    if (!(f in hashes)) { bad(`${plain}${f}: replaces nothing in ${m[1]}@${m[2]} ${m[3]}`); continue; }
+    if (!fs.existsSync(r.from) || sha(fs.readFileSync(r.from)) !== r.sha256) { bad(`${plain}${f}: ${r.from} here does not have the manifest's sha256`); continue; }
+    hashes[f] = r.sha256; good(`${plain}${f}: served from ${r.from} in this repository instead of ${m[1]}@${m[2]}`);
+  }
   if (sha(Object.entries(hashes).map(([f, h]) => `${f}\0${h}\n`).join('')) !== a.sha256) { bad(`${plain}: manifest folder hash differs from ${m[1]}@${m[2]} ${m[3]}`); continue; }
   let n = 0;
   await pool(Object.entries(hashes).flatMap(([f, h]) => [[a.url + f, h], [plain + f, h]]), 8, async ([u, h]) => {

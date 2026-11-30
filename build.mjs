@@ -7,6 +7,9 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import { LANGS as PUBLIC_LANGS, ALL_LANGS, TOOLS, UI, MEASURED } from './tools.mjs';
+import * as notices from './scripts/notices.mjs';
+import { linesDate } from './scripts/line-dates.mjs';
+import * as CALC from './src/car-residual.js'; // the calculator's first view is drawn here with the same code the page runs
 
 const RELEASE = process.argv.includes('--release');
 // TEST_LANGS=en,ko builds more languages than are public, for tests only (hreflang with two languages); never
@@ -30,7 +33,7 @@ fs.rmSync(OUT, { recursive: true, force: true });
 const write = (rel, s) => { const p = path.join(OUT, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, s); };
 const copy = (from, to) => { const p = path.join(OUT, to); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.cpSync(path.join(ROOT, from), p, { recursive: true }); };
 
-// --- content-hashed asset names (round 4, 2026-11-28) ---
+// --- content-hashed asset names ---
 // Every script, the style sheet and the vendored libraries are also published under a name that holds the start
 // of their SHA-256 followed by ".h" (assets/common.3f9a1c2b7d.h.js) and are cached for a year as immutable (the
 // fixed ".h" lets one _headers rule per folder and extension cover every hashed file, see cacheRules); HTML is revalidated on
@@ -48,6 +51,7 @@ const pkgVer = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'node_module
 const ASSET_FILES = [ // [file in this folder, published plain path, how the manifest names the source]
   ['src/common.js', '/assets/common.js'], ['src/nav.js', '/assets/nav.js'], ['src/zip-names.js', '/assets/zip-names.js'], ['src/csv-excel.js', '/assets/csv-excel.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/pdf-preview.js', '/assets/pdf-preview.js'], ['src/reorder.js', '/assets/reorder.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/long-page.js', '/assets/long-page.js'], ['src/pdf-stamp.js', '/assets/pdf-stamp.js'], ['src/compress-core.js', '/assets/compress-core.js'], ['src/location-meta.js', '/assets/location-meta.js'], ['src/photo-dates.js', '/assets/photo-dates.js'], ['src/heic-decode.js', '/assets/heic-decode.js'], ['src/wav-repair.js', '/assets/wav-repair.js'], ['src/ssim.js', '/assets/ssim.js'], ['src/style.css', '/assets/style.css'],
   ['src/hwp-read.js', '/assets/hwp-read.js'], // HWP Viewer's reader of HWP 5 and HWPX files
+  ['src/car-residual.js', '/assets/car-residual.js'], // Korea Car Depreciation Chart: the residual-rate table and its chart, also drawn here at build time (calcBox)
   ...fs.readdirSync(path.join(ROOT, 'src/tools')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/tools/${f}`, `/assets/tools/${f}`]),
   // Crop & Rotate Image: the engine (also imported by the page), its worker, and the WebAssembly build of IJG
   // libjpeg's lossless transform, built by src/jpegtran/build.sh and committed (src/jpegtran/README.md)
@@ -66,10 +70,14 @@ const ASSET_DIRS = [
   ['node_modules/pdfjs-dist/cmaps', '/vendor/pdfjs/cmaps/', `npm pdfjs-dist@${pkgVer('pdfjs-dist')} cmaps/`],
   ['node_modules/pdfjs-dist/standard_fonts', '/vendor/pdfjs/standard_fonts/', `npm pdfjs-dist@${pkgVer('pdfjs-dist')} standard_fonts/`],
 ];
-const dirFiles = (dir) => fs.readdirSync(dir, { recursive: true }).map(String).filter((f) => fs.statSync(path.join(dir, f)).isFile()).sort();
-const dirHash = (dir) => sha256(dirFiles(dir).map((f) => `${f.split(path.sep).join('/')}\0${sha256(fs.readFileSync(path.join(dir, f)))}\n`).join(''));
+// A folder is served as notices.dirView sees it: the npm copy, with the files third-party.json "replaces" taken from
+// this repository instead (Liberation Sans 2.1.5, OFL, in place of the 1.07.4 files pdfjs-dist ships)
+const THIRD_PARTY = notices.loadDecl(ROOT);
+const dirFiles = (src) => notices.dirView(ROOT, src, THIRD_PARTY);
+const dirHash = (src) => sha256(dirFiles(src).map(([f, from]) => `${f}\0${sha256(fs.readFileSync(path.join(ROOT, from)))}\n`).join(''));
+const replacedIn = (src) => Object.fromEntries([...(notices.overlays(THIRD_PARTY).get(src) || new Map())].map(([name, o]) => [name, { from: o.from, sha256: o.sha256 }]));
 const ASSETS = Object.fromEntries(ASSET_FILES.map(([src, p, from]) => { const h = sha256(fs.readFileSync(path.join(ROOT, src))); return [p, { file: src, source: from || src, url: p.replace(/(\.[a-z0-9]+)$/, `.${h.slice(0, HASH_LEN)}${HASH_MARK}$1`), sha256: h }]; }));
-const ASSET_DIR = Object.fromEntries(ASSET_DIRS.map(([src, p, from]) => { const h = dirHash(path.join(ROOT, src)); return [p, { file: src, source: from, url: p.replace(/\/$/, `.${h.slice(0, HASH_LEN)}/`), sha256: h }]; }));
+const ASSET_DIR = Object.fromEntries(ASSET_DIRS.map(([src, p, from]) => { const h = dirHash(src); return [p, { file: src, source: from, url: p.replace(/\/$/, `.${h.slice(0, HASH_LEN)}/`), sha256: h }]; }));
 const hashedUrl = (p) => { if (!ASSETS[p]) { console.error('no hashed asset for ' + p); process.exit(1); } return ASSETS[p].url; };
 // the import map holds what code imports or resolves by path (not the tool scripts, which pages load by hashed name)
 const IMPORT_MAP = JSON.stringify({ imports: Object.fromEntries([
@@ -79,9 +87,9 @@ const IMPORT_MAP_CSP = `'sha256-${crypto.createHash('sha256').update(IMPORT_MAP)
 // static imports of a module, followed through src/ (vendored files import nothing): each becomes a modulepreload,
 // so the browser fetches common.js together with the tool script instead of one after the other.
 // Libraries (pdf-lib, 185 KB) are not preloaded: on the live site that preload took bandwidth from the first
-// paint and Lighthouse mobile performance fell to 91-92 (2026-11-28, live-lighthouse/round4b). Our own modules are
+// paint (Lighthouse mobile performance 91-92 with that preload, measured on the live site). Our own modules are
 // preloaded after the style sheet, so the style sheet is asked for
-// first. Measured locally with slow 4G (improve/data/round4-speed): merge-pdf load 1.77 s -> 1.51 s in Chromium;
+// first. Measured locally with slow 4G (2026-11-28): merge-pdf load 1.77 s -> 1.51 s in Chromium;
 // Lighthouse's simulation still counts the 185 KB pdf-lib before the first paint (merge-pdf 98 -> 97).
 function staticDeps(p, seen = new Set()) {
   const a = ASSETS[p];
@@ -154,7 +162,7 @@ function readContent(lang, name) {
 }
 
 // English is served at the domain root: `/` is the English home, other pages live under /en/.
-// (Round 1, 2026-11-28: the thin root chooser and the separate /en/ home were merged; /en/ now 301s to /.)
+// There is no separate /en/ home: /en/ 301s to /.
 const homePath = (lang) => (lang === 'en' ? '/' : `/${lang}/`);
 const relPath = (lang, slug = '') => (slug ? `/${lang}/${slug}/` : homePath(lang));
 const url = (lang, slug = '') => SITE_URL + relPath(lang, slug);
@@ -167,7 +175,7 @@ function hasVersion(lang, slug) {
   const g = slug.match(/^guides\/(.+)$/);
   return !!g && fs.existsSync(path.join(ROOT, 'content', lang, 'guides', g[1] + '.md'));
 }
-// hreflang only where a page really has two or more language versions (sitemap decision 2026-11-28): Google's
+// hreflang only where a page really has two or more language versions: Google's
 // page is about "multiple versions of a page for different languages or regions" (developers.google.com/search/
 // docs/specialty/international/localized-versions); with English only, every page pointed at itself twice (en and
 // x-default), which says nothing. The same list feeds the page's <head> and sitemap.xml, so the two cannot disagree
@@ -178,7 +186,7 @@ function alternates(slug) {
   return altList(slug).map(([l, u]) => `<link rel="alternate" hreflang="${l}" href="${u}">\n`).join('');
 }
 const OG_IMAGE = `${SITE_URL}/assets/og.png`;
-const SOURCE_URL = 'https://github.com/CertainAmount/tabgarden'; // public copy of src/, build.mjs, tools.mjs, tests/ (publish-engine.sh)
+const SOURCE_URL = 'https://github.com/CertainAmount/tabgarden'; // public copy of src/, build.mjs, tools.mjs, tests/
 const OG_ALT = 'TabGarden logo, a seedling inside a browser tab, with the words: PDF and image tools that run in your browser.';
 const ORG = { '@type': 'Organization', name: SITE_NAME, url: SITE_URL + '/' };
 // The home page's Organization (E-E-A-T bundle 2026-11-30, developers.google.com/search/docs/appearance/structured-data/
@@ -194,11 +202,11 @@ const breadcrumbs = (items) => ({ '@type': 'BreadcrumbList', itemListElement: it
 // The value is the commit time of the last change to what the page is made from, exactly as git records it (git log
 // %cI: to the second, with the committer's UTC offset), a W3C datetime (www.w3.org/TR/NOTE-datetime: "YYYY-MM-DD
 // Thh:mm:ssTZD"; Google: lastmod "should reflect the date and time of the last significant update", build-sitemap).
-// Before 2026-11-28 it was the day only. The visible date is the calendar day written in that value.
+// The visible date is the calendar day written in that value.
 // "What it is made from" (Google, 2023 lastmod post: primary text, structured data or links count; sidebar and
 // footer do not): the page's own Markdown, a tool's script and the shared scripts its entry lists in `uses`, and only
-// the lines of tools.mjs that hold its own
-// visible text (git log -L follows those lines through history), never the template in build.mjs.
+// the lines of tools.mjs that hold its own visible text (git log -L follows those lines through history; a commit
+// that changed only comments there does not count), never the template in build.mjs.
 // A release build refuses dates it cannot vouch for: no git history, a shallow clone, or a source with
 // uncommitted changes (its date would only be the build time). The test suite builds releases from a working tree
 // into a temporary folder: SITEMAP_ALLOW_UNCOMMITTED=1 is honoured only when OUT_DIR is not dist/, the folder that
@@ -207,13 +215,13 @@ const ALLOW_DIRTY = process.env.SITEMAP_ALLOW_UNCOMMITTED === '1' && path.resolv
 const isoUtc = (d) => new Date(d).toISOString().replace(/\.\d{3}Z$/, 'Z');
 const NOW = isoUtc(Date.now());
 const dateProblems = [];
-const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 });
 const W3C_DT = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(Z|[+-]\d\d:\d\d)$/;
 const gitTimes = (out) => out.split('\n').filter((l) => W3C_DT.test(l));
 const later = (a, b) => (!a ? b : !b ? a : Date.parse(b) > Date.parse(a) ? b : a);
 // line ranges in tools.mjs, found by their text (1-based, inclusive); null when not there. A range never includes
 // the brace lines around a block ("{", "},"): git log -L gives a commit that adds a neighbouring block right next
-// to those shared lines to this range too (review 2026-11-28: adding Organize PDF Pages dated Compress Image).
+// to those shared lines to this range too (adding a tool block would date the block before it).
 const lineRange = {
   block: (startRe, end) => (lines) => { const i = lines.findIndex((l) => startRe.test(l)); if (i < 0) return null; const j = lines.findIndex((l, k) => k > i && l === end); return j < 0 || j < i + 2 ? null : [i + 2, j]; },
   tool: (id) => (lines) => { const i = lines.findIndex((l) => l.includes(`id: '${id}'`)); if (i < 0) return null; const j = lines.findIndex((l, k) => k > i && l === '  },'); return j < 0 ? null : [i + 1, j]; },
@@ -250,10 +258,13 @@ function sourceDates(sources) {
         const head = git(['show', `HEAD:./${rel}`]).split('\n'), work = fs.readFileSync(path.join(ROOT, rel), 'utf8');
         const found = s.ranges.map((r) => r(head)).filter(Boolean);
         for (const r of s.ranges) { const h = r(head); if (!h ? r(work.split('\n')) : !work.includes(head.slice(h[0] - 1, h[1]).join('\n'))) { dateProblems.push(`${rel}: lines for this page changed, not committed`); dirty = true; } }
-        // one git log per range, the latest of them (as tests/e2e.cjs does). One log over several -L ranges gave the
+        // one log per range, the latest of them (as tests/e2e.cjs does). One log over several -L ranges gave the
         // merge commit of a --no-ff merge whose two sides changed different ranges, dating the page by the merge
-        // although the merge changed none of its lines (review 2026-11-30, /en/organize-pdf/ and /en/sitemap/).
-        for (const [a, b] of found) seen(gitTimes(git(['log', '-1', '--format=%cI', '-s', '-L', `${a},${b}:${rel}`]))[0]);
+        // although the merge changed none of its lines. In a script (tools.mjs), a commit that certainly changed
+        // only comments in these lines is not an update of the page; one the reader is unsure about counts
+        // (scripts/line-dates.mjs, the same function e2e checks the dates with; Markdown has no such comments, so
+        // every commit counts there)
+        for (const [a, b] of found) { const t = linesDate(git, rel, [[a, b]]); if (!t || !W3C_DT.test(t)) throw new Error('no commit time for these lines'); seen(t); }
       }
     } catch (e) { dateProblems.push(`${rel}: git not available (${String(e.message).split('\n')[0]})`); dirty = true; }
   }
@@ -294,7 +305,7 @@ function toolIndex(lang, slug) {
 }
 
 // AD_FREE: pages that never carry the ad script, even in ad mode: the site map is a list of links for finding pages,
-// and an ad there would sit among them (review 2026-11-28). Such a page keeps its CSP in ad mode.
+// and an ad there would sit among them. Such a page keeps its CSP in ad mode.
 const AD_FREE = new Set(['sitemap']);
 function page({ lang, slug = '', title, description, body, script, type = 'website', jsonld = [], noindex = false }) {
   const ads = ADSENSE && !AD_FREE.has(slug);
@@ -307,7 +318,7 @@ function page({ lang, slug = '', title, description, body, script, type = 'websi
   // Ad mode (ADSENSE_CLIENT set): the CSP is left out, as before. AdSense loads scripts, frames and beacons
   // from a list of Google hosts that Google does not publish as fixed, and a missing host breaks ads silently.
   // Before ads go live: build with a fake ca-pub value locally, record every host the ad script uses, and
-  // decide whether a tool-page CSP that keeps connect-src 'self' can coexist with ads. [plan, BET.md]
+  // decide whether a tool-page CSP that keeps connect-src 'self' can coexist with ads.
   // Also in ad mode: no manual ad slots are built. During the AdSense review only Auto ads (the script in
   // <head>) run; manual placements come after approval, away from the tool controls.
   const csp = ads ? '' : `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self'; script-src 'self' ${IMPORT_MAP_CSP} https://static.cloudflareinsights.com; worker-src 'self' blob:; connect-src 'self' blob: data: https://cloudflareinsights.com; object-src 'none'; base-uri 'none'">`;
@@ -421,8 +432,8 @@ const JS_KEYS = ['a4', 'letter', 'orientation', 'portrait', 'landscape', 'orient
 // a tool can name its main button differently (Organize PDF Pages: Save PDF); the hint and the label after a run that name it go along
 // a tool's own strings (`jsKeys` in its tools.mjs entry) go into its page only, so other tool pages do not grow;
 // `strings` holds sentences of one tool that are not in UI at all (Compress Image's PNG labels)
-const jsStrings = (t, tool, lang) => ({ ...Object.fromEntries([...JS_KEYS, ...(tool.jsKeys || [])].map((k) => { if (!(k in UI.en)) { console.error(`tools.mjs: ${tool.id} names a string ${k} that UI.en does not have`); process.exit(1); } return [k, t[k]]; })), ...(tool.startDisabled?.[lang] ? { startDisabled: tool.startDisabled[lang] } : {}), ...(tool.runAgain?.[lang] ? { runAgain: tool.runAgain[lang] } : {}), ...(tool.strings ? tool.strings[lang] || tool.strings.en : {}) });
-// The guide list says under each guide what its test measured, with a link to the raw data (trust round, 2026-11-29).
+const jsStrings = (t, tool, lang) => tool.kind === 'calc' ? (tool.strings[lang] || tool.strings.en) : ({ ...Object.fromEntries([...JS_KEYS, ...(tool.jsKeys || [])].map((k) => { if (!(k in UI.en)) { console.error(`tools.mjs: ${tool.id} names a string ${k} that UI.en does not have`); process.exit(1); } return [k, t[k]]; })), ...(tool.startDisabled?.[lang] ? { startDisabled: tool.startDisabled[lang] } : {}), ...(tool.runAgain?.[lang] ? { runAgain: tool.runAgain[lang] } : {}), ...(tool.strings ? tool.strings[lang] || tool.strings.en : {}) });
+// The guide list says under each guide what its test measured, with a link to the raw data.
 // The lines live in content/<lang>/_guide-list.md ("slug: text", one per guide) and not in the guides, so a change
 // to them dates the list page, not the guides. Every guide needs a line and every line a guide.
 function guideListLines(lang, guides) {
@@ -433,8 +444,8 @@ function guideListLines(lang, guides) {
   return lines;
 }
 const guideCards = (lang, list, measuredLines = {}) => list.map((g) => `<li class="card"><a href="/${lang}/guides/${g.slug}/"><strong>${esc(g.title)}</strong><span>${esc(g.description)}</span></a>${measuredLines[g.slug] ? `<p>${esc(UI[lang].guideMeasured)} ${esc(measuredLines[g.slug])}${researchUsed.has(g.slug) ? ` <a href="/research/${g.slug}/SOURCES.md">${esc(UI[lang].rawData)}</a>` : ''}</p>` : ''}</li>`).join('');
-// One short line on tool and guide pages: who made the page and how, with the date it last changed (trust round,
-// 2026-11-29: the about page said it, these pages did not). The same plain line everywhere, no long block; the
+// One short line on tool and guide pages: who made the page and how, with the date it last changed
+// (the about page said it, these pages did not). The same plain line everywhere, no long block; the
 // details stay on the about and method pages. It goes before the date so the date is not fused with the lead.
 // "On this page": an article with three or more h2 gets ids on them and a list of links to them, which sits beside the
 // text on a wide screen and is hidden on a narrow one (style.css .page-toc). It comes before the article, so it is
@@ -455,6 +466,35 @@ function withToc(lang, html) {
   return { html: out, toc: `<nav class="page-toc" aria-label="${esc(UI[lang].onThisPage)}"><ol>${items.join('')}</ol></nav>` };
 }
 const madeLine = (lang, modified) => { const t = UI[lang]; return `<p class="meta">${t.madeBy ? `${esc(t.madeBy)} <a href="/${lang}/about/">${esc(t.madeByAbout)}</a>${t.howWeMeasure ? `, <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure.toLowerCase())}</a>` : ''}. ` : ''}${esc(t.updated)}: <time datetime="${modified}">${esc(longDate(modified, lang))}</time></p>`; };
+
+// A calculator (tools.mjs kind 'calc', Korea Car Depreciation Chart): no file input, so not the file tool box. The form,
+// the summary, the chart and the table are drawn here for the first row of the table with no price and no date, with
+// the same code the page script runs (src/car-residual.js), so the page does not move when the script takes over;
+// without JavaScript the rates are still there to read. The chart is drawn 640 units wide and redrawn at its real width.
+function calcBox(lang, tool, t) {
+  const S = tool.strings[lang] || tool.strings.en, v = CALC.compute({ kind: CALC.ROWS[0].id }), c = CALC.chartSvg(v, S, 640, 0);
+  const n = v.points.length, read = CALC.readout(v, S, 0);
+  return `<section class="tool calc" aria-label="${esc(tool.name[lang])}">
+  <p class="privacy-note">🔒 ${esc(t.privacy)}</p>
+  <form id="cd-form" class="cd-form" novalidate>
+    <label class="cd-kind">${esc(S.cdKind)}<select id="cd-kind">${CALC.ROWS.map((r) => `<option value="${r.id}">${esc(S.cdKinds[r.id])}</option>`).join('')}</select></label>
+    <label>${esc(S.cdPrice)}<input id="cd-price" type="text" inputmode="numeric" autocomplete="off" aria-describedby="cd-price-hint"></label>
+    <p id="cd-price-hint" class="hint">${esc(S.cdPriceHint)}</p>
+    <fieldset class="cd-reg"><legend>${esc(S.cdReg)}</legend><label>${esc(S.cdYear)}<input id="cd-year" type="text" inputmode="numeric" maxlength="4" autocomplete="off"></label><label>${esc(S.cdMonth)}<select id="cd-month"><option value="">—</option>${S.cdMonths.map((m, i) => `<option value="${i + 1}">${esc(m)}</option>`).join('')}</select></label></fieldset>
+    <label>${esc(S.cdDate)}<input id="cd-date" type="date" min="1950-01-01" max="2099-12-31" aria-describedby="cd-date-hint"></label>
+    <p id="cd-date-hint" class="hint">${esc(S.cdDateHint)}</p>
+  </form>
+  <p id="status" class="status" role="status" tabindex="-1"></p>
+  <dl id="cd-sum" class="cd-sum">${CALC.summaryHtml(v, S)}</dl>
+  <div id="cd-chart" class="cd-chart" role="slider" tabindex="0" aria-label="${esc(S.cdChartName)}" aria-valuemin="0" aria-valuemax="${n - 1}" aria-valuenow="0" aria-valuetext="${esc(read)}"><svg id="cd-svg" class="cd-svg" viewBox="${c.viewBox}" aria-hidden="true" focusable="false">${c.inner}</svg></div>
+  <p id="cd-read" class="cd-read">${esc(read)}</p>
+  <div class="cd-actions"><button type="button" id="cd-copy" class="btn">${esc(S.cdCopy)}</button><button type="button" id="cd-csv" class="btn">${esc(S.cdCsv)}</button><button type="button" id="cd-print" class="btn">${esc(S.cdPrint)}</button><button type="button" id="cd-link" class="btn">${esc(S.cdLink)}</button></div>
+  <div id="output" class="output"></div>
+  <div class="table-wrap cd-wrap" role="region" aria-labelledby="cd-cap" tabindex="0"><table id="cd-table" class="cd-table"><caption id="cd-cap">${esc(CALC.captionText(v, S))}</caption><thead><tr><th scope="col">${esc(S.cdColYears)}</th><th scope="col" class="n">${esc(S.cdColRate)}</th><th scope="col" class="n">${esc(S.cdColValue)}</th><th scope="col" class="n">${esc(S.cdColDrop)}</th></tr></thead><tbody id="cd-rows">${CALC.rowsHtml(v, S)}</tbody></table></div>
+  <p class="cd-src">${esc(S.cdSrc)} <a href="${CALC.SOURCE.url}" hreflang="ko">${esc(S.cdSrcLink)}</a> ${esc(S.cdNotAffiliated)}</p>
+  <noscript>${esc(t.noJs)}</noscript>
+</section>`;
+}
 
 for (const lang of LANGS) {
   const t = UI[lang];
@@ -484,7 +524,7 @@ for (const lang of LANGS) {
 <h1>${esc(tool.name[lang])}</h1>
 ${madeLine(lang, modified)}
 <p class="lead">${esc(tool.short[lang])}</p>
-${tool.limit?.[lang] ? `<p class="tool-limit">${esc(tool.limit[lang])}</p>\n` : ''}<section class="tool" aria-label="${esc(tool.name[lang])}">
+${tool.limit?.[lang] ? `<p class="tool-limit">${esc(tool.limit[lang])}</p>\n` : ''}${tool.kind === 'calc' ? calcBox(lang, tool, t) : `<section class="tool" aria-label="${esc(tool.name[lang])}">
   <p class="privacy-note">🔒 ${esc(t.privacy)}</p>
   <div id="drop" class="drop"><label class="btn picker primary">${esc(tool.multiple ? t.choose : t.chooseOne)}<input id="file" class="vh" type="file" accept="${tool.accept}" ${tool.multiple ? 'multiple' : ''}></label> <span>${esc(tool.multiple ? t.drop : t.dropOne)}</span></div>
   <ul id="filelist" class="filelist"></ul>
@@ -495,7 +535,7 @@ ${tool.limit?.[lang] ? `<p class="tool-limit">${esc(tool.limit[lang])}</p>\n` : 
   <div id="progress" class="progress" aria-hidden="true" hidden><progress max="1" value="0"></progress> <span></span></div>
   <div id="output" class="output"></div>
   <noscript>${esc(t.noJs)}</noscript>
-</section>
+</section>`}
 ${tool.credit?.ko ? `<p class="credit"><span lang="ko">${esc(tool.credit.ko)}</span>${lang === 'ko' ? '' : ' ' + esc(tool.credit[lang] || tool.credit.en)}</p>\n` : ''}${t.toolMeasured ? `<p class="measured">${esc(tool.measured ? t[tool.measured] : t.toolMeasured)}${tool.id === 'pdf-to-images' && t.toolMeasuredFonts ? ' ' + esc(t.toolMeasuredFonts) : ''} <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure)}</a>${siteData}</p>` : ''}
 ${art.toc}<article class="article">${art.html}</article>
 ${relatedGuides}
@@ -545,7 +585,7 @@ ${relatedGuides}
   // "what we measured" lines (_guide-list.md) with their link label (rawData)
   addUrl(lang, 'guides', sourceDates([{ set: `content/${lang}/guides` }, ...(fs.existsSync(path.join(ROOT, `content/${lang}/_guide-list.md`)) ? [`content/${lang}/_guide-list.md`] : []), { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+.*guidesIntro: /), lineRange.ui(lang, /^\s+.*rawData: /), lineRange.ui(lang, /^\s+guidesTitle: /)] },
     ...guides.map((g) => ({ file: `content/${lang}/guides/${g.slug}.md`, ranges: [lineRange.head(2)] }))]).modified);
-  // Site map for people (sitemap decision 2026-11-28). Browsers drop XSLT, so sitemap.xml cannot be styled into a
+  // Site map for people. Browsers drop XSLT, so sitemap.xml cannot be styled into a
   // page: Chrome's deprecation page (developer.chrome.com/docs/web-platform/deprecating-xslt, 2025-10-29) says
   // "XSLT stops functioning on Stable releases" from Chrome 158 (2026-11-17). Google: an HTML sitemap "isn't a
   // sitemap format you can submit" but a page linking the important pages helps visitors (build-sitemap). So every
@@ -583,7 +623,7 @@ if (dateProblems.length) {
     body: `<h1>${esc(t.notFoundTitle)}</h1><p class="lead">${esc(t.notFoundLead)}</p><p>${esc(t.notFoundTools)}</p><ul>${tools}<li><a href="/en/guides/">${esc(t.guides)}</a> — ${esc(t.guidesIntro)}</li><li><a href="/">${esc(t.home)}</a></li></ul>` }));
 }
 // the English home moved from /en/ to /
-// /research/ has files but no index page (no new pages during the AdSense review, 2026-11-29): the folder address
+// /research/ has files but no index page: the folder address
 // goes to the method page, which explains the raw data and links it, and each research folder to the page that
 // links its files. Exact addresses only, never a splat, so no published file is redirected.
 write('_redirects', ['/en/ / 301', '/en / 301', '/research/ /en/how-we-measure/ 301', '/research /en/how-we-measure/ 301',
@@ -660,7 +700,7 @@ write('manifest.webmanifest', JSON.stringify({
     { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml' },
   ],
 }, null, 1) + '\n');
-// sitemap.xml, laid out for people as well (sitemap decision 2026-11-28):
+// sitemap.xml, laid out for people as well:
 // - indented, one element per line, like sitemaps.org's own sitemap; a browser shows it as a tree (no XSLT, see
 //   the site map page above), and a comment at the top points people to that page.
 // - order: home, tools, guide list, guides, then the method, about, contact, terms, privacy and site map pages, the
@@ -694,6 +734,13 @@ if (AD_PUB) write('ads.txt', `google.com, ${AD_PUB}, DIRECT, f08c47fec0942fa0\n`
 
 // assets and vendored libraries (licenses copied alongside)
 for (const a of [...Object.entries(ASSETS), ...Object.entries(ASSET_DIR)]) { copy(a[1].file, a[0].slice(1)); copy(a[1].file, a[1].url.slice(1)); }
+// replaced files of a folder over the npm copy, under both names; then every served copy must have the declared sha256
+for (const [p, a] of Object.entries(ASSET_DIR)) for (const [name, o] of Object.entries(replacedIn(a.file))) {
+  for (const base of [p, a.url]) {
+    copy(o.from, base.slice(1) + name);
+    if (sha256(fs.readFileSync(path.join(OUT, base.slice(1) + name))) !== o.sha256) { console.error(`replaced file ${base}${name} is not ${o.from} (sha256 ${o.sha256})`); process.exit(1); }
+  }
+}
 for (const [p, a] of Object.entries(ASSETS)) if (sha256(fs.readFileSync(path.join(OUT, a.url))) !== a.sha256 || sha256(fs.readFileSync(path.join(OUT, p))) !== a.sha256) { console.error('hashed copy differs: ' + p); process.exit(1); }
 // BUILD_COMMIT + BUILD_TIME (set by the deploy script): which commit this dist was built from and when, so the deploy
 // can tell its own fresh build (and, on the live site, its own deployment) from an older one with the same files.
@@ -705,7 +752,7 @@ write('assets/manifest.json', `{
 ${Object.entries(ASSETS).map(([p, a]) => `  ${JSON.stringify(p)}: ${JSON.stringify({ url: a.url, sha256: a.sha256, source: a.source })}`).join(',\n')}
  },
  "dirs": {
-${Object.entries(ASSET_DIR).map(([p, a]) => `  ${JSON.stringify(p)}: ${JSON.stringify({ url: a.url, sha256: a.sha256, source: a.source, files: dirFiles(path.join(ROOT, a.file)).length })}`).join(',\n')}
+${Object.entries(ASSET_DIR).map(([p, a]) => `  ${JSON.stringify(p)}: ${JSON.stringify({ url: a.url, sha256: a.sha256, source: a.source, files: dirFiles(a.file).length, ...(Object.keys(replacedIn(a.file)).length ? { replaced: replacedIn(a.file) } : {}) })}`).join(',\n')}
  }
 }
 `);
@@ -715,12 +762,15 @@ copy('src/icons/apple-touch-icon.png', 'apple-touch-icon.png');
 copy('src/icons/icon-192.png', 'assets/icons/icon-192.png');
 copy('src/icons/icon-512.png', 'assets/icons/icon-512.png');
 copy('src/icons/og.png', 'assets/og.png');
-copy('node_modules/pdf-lib/LICENSE.md', 'vendor/LICENSE-pdf-lib.md');
-copy('node_modules/pdfjs-dist/LICENSE', 'vendor/LICENSE-pdfjs.txt');
-copy('node_modules/fflate/LICENSE', 'vendor/LICENSE-fflate.txt');
-copy('src/jpegtran/LICENSE-IJG.txt', 'vendor/LICENSE-libjpeg.txt'); // IJG libjpeg inside /assets/jpegtran/jpegtran.wasm
-copy('src/jpegtran/LICENSE-wasi-libc.txt', 'vendor/LICENSE-wasi-libc.txt'); // the parts of wasi-libc linked into the same module
-copy('src/png/THIRD-PARTY.txt', 'vendor/LICENSE-png-crates.txt'); // Rust crates inside the PNG modules (src/png/licenses.mjs)
+// third-party notices: third-party.json must match every file copied above, the site's own scripts and
+// WebAssembly modules included (package-lock.json, source maps, license comments, embedded WebAssembly, strings of
+// .wasm files, folder contents) and the lists on the about and terms pages; then every license text and NOTICES.txt
+// go to /vendor/ (scripts/notices.mjs; the public repository gets the same files in third_party/)
+{
+  const problems = notices.check({ root: ROOT, served: { files: ASSET_FILES, dirs: ASSET_DIRS } });
+  if (problems.length) { console.error('third-party notices do not match what is served:\n  ' + problems.join('\n  ')); process.exit(1); }
+  for (const [name, text] of Object.entries(notices.licenseFiles(ROOT))) write(`vendor/${name}`, text);
+}
 // research files (see researchFiles) plus the shared harness the scripts load as ../_harness.cjs
 for (const slug of researchUsed) for (const f of researchFiles(slug)) copy(`research/${slug}/${f.name}`, `research/${slug}/${f.name}`);
 if (researchUsed.size) {
@@ -736,16 +786,20 @@ Text, data and scripts in this folder: (c) ${SITE_NAME}. The photos keep their o
 }
 // Nothing private in what is published: no local paths, e-mail addresses, keys or tokens, no internal notes.
 {
-  const PRIVATE = [/\/home\/[a-z]/i, /\/Users\/[A-Za-z]/, /[A-Z]:\\Users\\/, /[a-z0-9._%+-]+@[a-z0-9-]+\.[a-z]{2,}/i, /research_notes|ledger\//i,
-    // extra operator-specific words live outside the repository (one regex per line), never in this file
-    // (set but missing, empty or with a bad regex: the build stops, so a broken list never means "nothing found")
-    ...(() => {
-      const f = process.env.PRIVATE_PATTERNS_FILE; if (!f) return [];
-      const lines = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean) : [];
-      if (!lines.length) { console.error('PRIVATE_PATTERNS_FILE is set but has no patterns (missing file or blank lines only)'); process.exit(1); }
-      return lines.map((l, i) => { try { return new RegExp(l, 'i'); } catch { console.error(`PRIVATE_PATTERNS_FILE line ${i + 1} is not a valid regular expression`); process.exit(1); } });
-    })(),
-    /coordinator|scratchpad|spoof|our rules|(?<!user[- ])\bagents?\b|\bclaude\b|venture-lab|\b(builder|reviewer|strategist)\b/i,
+  // Word lists kept outside this code, one regex per line: PRIVATE_PATTERNS_FILE (blank lines ignored) and
+  // INTERNAL_WORDS_FILE (default ../internal-words.txt; # lines ignored). A list that is named but missing, empty or
+  // with a bad regex stops the build, so a broken list never means "nothing found"; a list that is not there at
+  // all (an unset PRIVATE_PATTERNS_FILE, no ../internal-words.txt) skips only its own check.
+  const wordList = (name, f, comments) => {
+    const lines = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !(comments && l.startsWith('#'))) : [];
+    if (!lines.length) { console.error(`${name} ${f} has no patterns (missing file or no pattern lines)`); process.exit(1); }
+    return lines.map((l, i) => { try { return new RegExp(l, 'i'); } catch { console.error(`${name} line ${i + 1} is not a valid regular expression`); process.exit(1); } });
+  };
+  const WORDS = process.env.INTERNAL_WORDS_FILE || path.join(ROOT, '..', 'internal-words.txt');
+  if (!process.env.INTERNAL_WORDS_FILE && !fs.existsSync(WORDS)) console.error(`note: no ${WORDS}, internal-word check of research files skipped`);
+  const PRIVATE = [/\/home\/[a-z]/i, /\/Users\/[A-Za-z]/, /[A-Z]:\\Users\\/, /[a-z0-9._%+-]+@[a-z0-9-]+\.[a-z]{2,}/i,
+    ...(process.env.PRIVATE_PATTERNS_FILE ? wordList('PRIVATE_PATTERNS_FILE', process.env.PRIVATE_PATTERNS_FILE, false) : []),
+    ...(process.env.INTERNAL_WORDS_FILE || fs.existsSync(WORDS) ? wordList('INTERNAL_WORDS_FILE', WORDS, true) : []),
     /CLOUDFLARE_API|api[_-]?key\s*[:=]|secret\s*[:=]|token\s*[:=]\s*['"][^'"]{8,}/i, /gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY/];
   const bad = [];
   const dir = path.join(OUT, 'research');

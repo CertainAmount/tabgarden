@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "webtools-site",
+  "name": "tabgarden",
   "compatibility_date": "2026-11-27",
   "observability": {
     "enabled": true

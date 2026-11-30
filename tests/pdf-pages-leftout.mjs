@@ -15,7 +15,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 // annotation cases: 4 pages, page n has the text "Secret page n"; most cases are about page 3 being left out
 export const CASES = {
-  // the reviewer's case (2026-11-29): the note has no /P, the reply on page 1 answers it
+  // the note has no /P, the reply on page 1 answers it
   'reply-no-p': ({ pg, annot, S }) => { const n = annot([2], { Subtype: 'Text', Contents: S('note') }); annot([0], { Subtype: 'Text', Contents: S('reply'), IRT: n, RT: 'R' }); },
   // the note's /P names page 1, but it is listed on page 3
   'reply-wrong-p': ({ pg, annot, S }) => { const n = annot([2], { Subtype: 'Text', Contents: S('note'), P: pg[0].ref }); annot([0], { Subtype: 'Text', Contents: S('reply'), IRT: n, RT: 'R' }); },
@@ -27,7 +27,7 @@ export const CASES = {
   'irt-through': ({ annot, S }) => { const n = annot([3], { Subtype: 'Text', Contents: S('note') }); const r1 = annot([2], { Subtype: 'Text', Contents: S('r1'), IRT: n, RT: 'R' }); annot([0], { Subtype: 'Text', Contents: S('r2'), IRT: r1, RT: 'R' }); },
   // a field with widgets on pages 1 and 3, neither with /P
   'field-no-p': ({ d, ctx, annot, S, N }) => { const f = ctx.nextRef(); const w = [0, 2].map((i) => annot([i], { Subtype: 'Widget', Parent: f, Contents: S('w') })); ctx.assign(f, ctx.obj({ T: S('f', true), FT: 'Tx', Kids: w })); d.catalog.set(N('AcroForm'), ctx.obj({ Fields: [f] })); },
-  // the reviewer's case (2026-11-29): a field tree under one root; a widget on page 1 reaches the root through /Parent
+  // a field tree under one root; a widget on page 1 reaches the root through /Parent
   // and from there every branch through /Kids. What stays and goes with page 3 left out: f2 (widget on 3 only, its
   // /V) goes; f4 -> f5 (two levels, widget on 3) goes; f3 (widgets on 1 and 3) and the radio group g (one button
   // on each) stay with their values, minus the page-3 widget; h1 (no /Kids) and h2 (/Kids empty in the file) are
@@ -64,7 +64,7 @@ export const CASES = {
     ctx.assign(root, ctx.obj({ T: S('root', true), Kids: [f1, f2, f3] }));
     d.catalog.set(N('AcroForm'), ctx.obj({ Fields: [root] }));
   },
-  // the reviewer's case (2026-11-29, w.mjs radio_value): buttons of one field on pages 1 and 3. The value names the
+  // buttons of one field on pages 1 and 3. The value names the
   // on state of the button that is on; tags in the state names and export values (/Opt) say whose they are.
   // r1: the page-3 button is on -> without page 3 the value is /Off and /Opt has the page-1 entry only.
   // r2: the page-1 button is on -> without page 3 the value stays (no over-deletion); without page 1 it is /Off.
@@ -98,7 +98,7 @@ export const CASES = {
     ctx.assign(gm, ctx.obj({ T: S('gm', true), FT: 'Btn', Ff: 49152, V: N('Off'), Opt: [S('a', true), S('b', true), S('c', true)], Kids: mk }));
     d.catalog.set(N('AcroForm'), ctx.obj({ Fields: [g, gm] }));
   },
-  // the reviewer's case (2026-11-29, round 3, t4.mjs): radio buttons on pages 1, 3 and 4 whose state names are
+  // radio buttons on pages 1, 3 and 4 whose state names are
   // positions in /Opt, with the page-3 one on. Without page 3 the page-4 button is renumbered 2 -> 1, so a value
   // /1 left as it was would turn the left-out button's choice into the page-4 button's. gd: the same with the page-1
   // button on (its value must stay). gs: pages 1, 3, 4, the kept page-3 and page-4 buttons share one /N dictionary,
@@ -139,7 +139,7 @@ export const CASES = {
     const pop = ctx.nextRef(); const n1 = annot([0], { Subtype: 'Text', Contents: S('withpopup'), Popup: pop }); ctx.assign(pop, ctx.obj({ Type: 'Annot', Subtype: 'Popup', Rect: [0, 0, 50, 50], Parent: n1 })); pg[2].node.Annots().push(pop);
   },
 };
-// build one case; returns the saved bytes (no object streams, as the reviewer's file)
+// build one case; returns the saved bytes (no object streams, as in the file that showed the fault)
 export async function makeCase(PL, name) {
   const { PDFDocument, PDFName, PDFString, StandardFonts } = PL;
   const d = await PDFDocument.create(); const font = await d.embedFont(StandardFonts.Helvetica);

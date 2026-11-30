@@ -1,0 +1,137 @@
+{
+  "about": "Third-party code and data the site serves, and where each one's license text is published. Read by scripts/notices.mjs: the build checks this file against what it actually copies (package-lock.json, source maps, license comments, embedded WebAssembly, files in copied folders, unique strings in the bundles) and against the lists on the about and terms pages, and stops if they differ. 'npm' = package name in package-lock.json. 'in' = file (or list of files) it is served in: a node_modules bundle or one of the site's WebAssembly modules in src/. 'wasmSources' = which source paths found in a .wasm file the component accounts for (cargo:<crate> <version>, rust-deps:<crate> <version>, rustc-library); with 'crateHeaders' each such crate must be named in its license text. 'trace' = strings unique to that component that must be in that file. 'license' = parts of the published license file, in order. 'replaces' = files of a copied folder served from this repository instead of the npm copy (name, file here, sha256), with where they were fetched. 'font' = the version and license strings each served TrueType font of the component must carry in its name table. 'publish' = file name under /vendor/ and in third_party/ of the public repository.",
+  "components": [
+    {
+      "id": "pdf-lib", "name": "pdf-lib", "npm": "pdf-lib", "spdx": "MIT", "home": "https://github.com/Hopding/pdf-lib",
+      "ownSources": "^\\.\\./es/",
+      "license": [{ "from": "node_modules/pdf-lib/LICENSE.md" }],
+      "publish": "LICENSE-pdf-lib.md",
+      "duty": "keep the copyright and permission notice"
+    },
+    {
+      "id": "pako", "name": "pako", "npm": "pako", "spdx": "(MIT AND Zlib)", "home": "https://github.com/nodeca/pako",
+      "in": "node_modules/pdf-lib/dist/pdf-lib.esm.min.js", "version": "1.0.11 and 1.0.10 (three copies by the source map: pako, @pdf-lib/upng/node_modules/pako and @pdf-lib/standard-fonts/node_modules/pako; versions from node_modules/pdf-lib/yarn.lock)",
+      "trace": ["pako deflate (from Nodeca project)"],
+      "license": [{ "from": "node_modules/pako/LICENSE" }, { "from": "node_modules/pako/lib/zlib/deflate.js", "match": "(?:^//.*\\n)+", "title": "zlib License notice from lib/zlib/deflate.js" }],
+      "publish": "LICENSE-pako.txt",
+      "duty": "MIT: keep the notice; zlib: keep the notice in source copies"
+    },
+    {
+      "id": "upng", "name": "UPNG.js (@pdf-lib/upng)", "npm": "@pdf-lib/upng", "spdx": "MIT", "home": "https://github.com/photopea/UPNG.js",
+      "in": "node_modules/pdf-lib/dist/pdf-lib.esm.min.js", "version": "1.0.1 (node_modules/pdf-lib/yarn.lock)",
+      "trace": ["The input is not a PNG file!"],
+      "license": [{ "from": "node_modules/@pdf-lib/upng/LICENSE" }],
+      "publish": "LICENSE-upng.txt",
+      "duty": "keep the copyright and permission notice"
+    },
+    {
+      "id": "standard-fonts", "name": "@pdf-lib/standard-fonts", "npm": "@pdf-lib/standard-fonts", "spdx": "MIT", "home": "https://github.com/Hopding/standard-fonts",
+      "in": "node_modules/pdf-lib/dist/pdf-lib.esm.min.js", "version": "1.0.0 (node_modules/pdf-lib/yarn.lock)",
+      "trace": ["eJyNnVtzG8mxrf+KAk/nRGh8eBWleZPnItsaj0ZXWNvhB5BsUdgE0TLAFgj"],
+      "license": [{ "from": "node_modules/@pdf-lib/standard-fonts/LICENSE.md" }, { "afmNotices": "node_modules/@pdf-lib/standard-fonts/es", "title": "Notice fields of the bundled font metrics (Adobe AFM data)" }],
+      "publish": "LICENSE-standard-fonts.txt",
+      "duty": "keep the copyright and permission notice; the font metrics keep Adobe's notices"
+    },
+    {
+      "id": "tslib", "name": "tslib", "npm": "tslib", "spdx": "Apache-2.0", "home": "https://github.com/microsoft/tslib",
+      "in": "node_modules/pdf-lib/dist/pdf-lib.esm.min.js", "version": "1.11.1 (node_modules/pdf-lib/yarn.lock; the installed tslib 1.14.1 is 0BSD but is not what the bundle holds)",
+      "trace": ["Generator is already executing.", "Copyright (c) Microsoft Corporation"],
+      "license": [{ "from": "node_modules/pdf-lib/dist/pdf-lib.esm.min.js", "match": "^/\\*![\\s\\S]*?\\*/", "title": "Notice at the top of pdf-lib.esm.min.js" }, { "from": "node_modules/pdfjs-dist/LICENSE", "title": "Apache License 2.0 (text from pdfjs-dist/LICENSE)" }],
+      "publish": "LICENSE-tslib.txt",
+      "duty": "keep the notice, give a copy of the Apache License 2.0"
+    },
+    {
+      "id": "pdfjs", "name": "PDF.js", "npm": "pdfjs-dist", "spdx": "Apache-2.0", "home": "https://github.com/mozilla/pdf.js",
+      "ownSources": "^webpack://pdf\\.js/(\\./src/|webpack/)",
+      "trace": ["@licstart", "Copyright 2024 Mozilla Foundation"],
+      "license": [{ "from": "node_modules/pdfjs-dist/LICENSE" }],
+      "publish": "LICENSE-pdfjs.txt",
+      "duty": "give a copy of the license, keep the notices"
+    },
+    {
+      "id": "openjpeg", "name": "OpenJPEG", "spdx": "BSD-2-Clause", "home": "https://github.com/uclouvain/openjpeg",
+      "in": "node_modules/pdfjs-dist/build/pdf.worker.min.mjs", "version": "2.5.3, commit 6e92b398 (OPENJPEG_GIT_HASH in the mozilla/pdf.js.openjpeg Dockerfile at 154e3b39, \"Update OpenJPEG to 2.5.3\", 2024-12-09; pdf.js v4.10.38 external/openjpeg/openjpeg.js was last changed by \"Update OpenJPEG to 2.5.3\" the same day)",
+      "mapSources": "/external/openjpeg/",
+      "trace": ["OpenJPEG: ", "openjpeg/src/"],
+      "license": [
+        { "from": "licenses/openjpeg-LICENSE", "title": "OpenJPEG LICENSE", "source": "https://raw.githubusercontent.com/uclouvain/openjpeg/6e92b398dc8e0bf1c2d39dc01f4e9f94b15e75f7/LICENSE", "fetched": "2026-11-30", "sha256": "a6af136f3e15038a666b61f376612a07d9a4e48cb7c01adbf3e33b3f14ab49b6" },
+        { "from": "licenses/pdf.js.openjpeg-LICENSE", "title": "pdf.js.openjpeg LICENSE (the build that pdfjs-dist embeds)", "source": "https://raw.githubusercontent.com/mozilla/pdf.js.openjpeg/154e3b397c5b4f22d4f93e3cd8bacde090d6e453/LICENSE", "fetched": "2026-11-30", "sha256": "717fc62da03292dbb4dd0c8280bd4ce7bb8550dcf31d772bc93455fb50313425" }
+      ],
+      "publish": "LICENSE-openjpeg.txt",
+      "duty": "reproduce the copyright notice and conditions in the documentation (binary form)"
+    },
+    {
+      "id": "cmaps", "name": "Adobe CMap resources", "spdx": "BSD-3-Clause", "home": "https://github.com/adobe-type-tools/cmap-resources",
+      "dir": "node_modules/pdfjs-dist/cmaps", "dataFiles": "\\.bcmap$",
+      "license": [{ "from": "node_modules/pdfjs-dist/cmaps/LICENSE" }],
+      "publish": "LICENSE-cmaps.txt",
+      "duty": "reproduce the copyright notice and conditions in the documentation (binary form)"
+    },
+    {
+      "id": "foxit", "name": "Foxit fonts (PDFium)", "spdx": "BSD-3-Clause", "home": "https://pdfium.googlesource.com/pdfium/",
+      "dir": "node_modules/pdfjs-dist/standard_fonts", "dataFiles": "^Foxit[A-Za-z]*\\.pfb$",
+      "license": [{ "from": "node_modules/pdfjs-dist/standard_fonts/LICENSE_FOXIT" }],
+      "publish": "LICENSE-foxit.txt",
+      "duty": "reproduce the copyright notice and conditions in the documentation (binary form)"
+    },
+    {
+      "id": "liberation", "name": "Liberation Sans", "spdx": "OFL-1.1", "home": "https://github.com/liberationfonts/liberation-fonts",
+      "dir": "node_modules/pdfjs-dist/standard_fonts", "dataFiles": "^LiberationSans-[A-Za-z]+\\.ttf$",
+      "version": "2.1.5 (release 2.1.5, liberation-fonts-ttf-2.1.5.tar.gz; replaces the 1.07.4 files that pdfjs-dist ships, whose name table says Liberation Fonts license)",
+      "font": { "version": "2.1.5", "license": "Licensed under the SIL Open Font License, Version 1.1" },
+      "replaces": {
+        "source": "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz (sha256 of the archive 7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0)", "fetched": "2026-11-30",
+        "files": [
+        { "name": "LiberationSans-Regular.ttf", "from": "fonts/liberation-fonts-2.1.5/LiberationSans-Regular.ttf", "sha256": "76d04c18ea243f426b7de1f3ad208e927008f961dc5945e5aad352d0dfde8ee8" },
+        { "name": "LiberationSans-Bold.ttf", "from": "fonts/liberation-fonts-2.1.5/LiberationSans-Bold.ttf", "sha256": "788abee4c806d660e8aee46689dd8540cd4bb98da03dcc9d171ce3efd99a9173" },
+        { "name": "LiberationSans-Italic.ttf", "from": "fonts/liberation-fonts-2.1.5/LiberationSans-Italic.ttf", "sha256": "e5bae5c4cde31f22142753855f4f8fb86da6ff39955ed3c0a11248b0d16948b0" },
+        { "name": "LiberationSans-BoldItalic.ttf", "from": "fonts/liberation-fonts-2.1.5/LiberationSans-BoldItalic.ttf", "sha256": "698da70fc191cc5f33ad4d6d3fe830fe4624b898ea2e3169955928b7c491f1ee" },
+        { "name": "LICENSE_LIBERATION", "from": "fonts/liberation-fonts-2.1.5/LICENSE", "sha256": "93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b" }
+        ]
+      },
+      "license": [{ "from": "fonts/liberation-fonts-2.1.5/LICENSE", "title": "LICENSE of Liberation Fonts 2.1.5", "source": "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz (liberation-fonts-ttf-2.1.5/LICENSE)", "fetched": "2026-11-30", "sha256": "93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b" }],
+      "publish": "LICENSE-liberation.txt",
+      "duty": "ship the copyright notice and the license with the fonts; no sale of the fonts by themselves"
+    },
+    {
+      "id": "fflate", "name": "fflate", "npm": "fflate", "spdx": "MIT", "home": "https://github.com/101arrowz/fflate",
+      "license": [{ "from": "node_modules/fflate/LICENSE" }],
+      "publish": "LICENSE-fflate.txt",
+      "duty": "keep the copyright and permission notice"
+    },
+    {
+      "id": "png-crates", "name": "Rust crates", "spdx": "MIT OR Apache-2.0 (each crate's own, listed in the file)", "home": "https://crates.io/",
+      "in": ["src/png/png-same.wasm", "src/png/png-fewer.wasm"], "version": "the versions in src/png/Cargo.lock",
+      "wasmSources": "^cargo:", "crateHeaders": true,
+      "license": [{ "from": "src/png/THIRD-PARTY.txt" }],
+      "publish": "LICENSE-png-crates.txt",
+      "duty": "keep each crate's copyright and permission notice (src/png/licenses.mjs writes the file from Cargo.lock)"
+    },
+    {
+      "id": "rust-std", "name": "Rust standard library", "spdx": "MIT OR Apache-2.0 (used under MIT; Unicode-3.0 for its Unicode tables)", "home": "https://github.com/rust-lang/rust",
+      "in": ["src/png/png-same.wasm", "src/png/png-fewer.wasm"], "version": "1.99.1 (src/png/rust-toolchain.toml)",
+      "wasmSources": "^(rustc-library|rust-deps:)", "crateHeaders": true,
+      "trace": ["/library/core/"],
+      "license": [{ "from": "licenses/rust-std-1.99.1.txt", "title": "Rust standard library: notices from share/doc/rust/COPYRIGHT-library.html and share/doc/rust/licenses/ of the Rust 1.99.1 toolchain (sections: short and longer version, in-tree files, the out-of-tree crate compiled in; MIT and Unicode-3.0 texts)", "sha256": "87f2e77321faadbaf886062e5a0608eb51b57d14ed652818206df804c7227515" }],
+      "publish": "LICENSE-rust-std.txt",
+      "duty": "keep the copyright and permission notice (MIT); Unicode-3.0: keep the notice"
+    },
+    {
+      "id": "libjpeg", "name": "Independent JPEG Group's software", "spdx": "IJG", "home": "https://www.ijg.org/",
+      "in": "src/jpegtran/jpegtran.wasm", "version": "release 10 (src/jpegtran/README.md)",
+      "trace": ["Thomas G. Lane, Guido Vollbeding"],
+      "license": [{ "from": "src/jpegtran/LICENSE-IJG.txt" }],
+      "publish": "LICENSE-libjpeg.txt",
+      "duty": "say in the documentation that the software is based in part on the work of the Independent JPEG Group"
+    },
+    {
+      "id": "wasi-libc", "name": "wasi-libc", "spdx": "MIT (parts: musl MIT, cloudlibc BSD-2-Clause)", "home": "https://github.com/WebAssembly/wasi-libc",
+      "in": "src/jpegtran/jpegtran.wasm", "version": "tag wasi-sdk-34 (src/jpegtran/README.md)",
+      "trace": ["wasi_snapshot_preview1"],
+      "license": [{ "from": "src/jpegtran/LICENSE-wasi-libc.txt" }],
+      "publish": "LICENSE-wasi-libc.txt",
+      "duty": "keep the copyright and permission notices"
+    }
+  ],
+  "notices": { "about": "content/en/_about.md", "terms": "content/en/_terms.md" }
+}

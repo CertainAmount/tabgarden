@@ -4,13 +4,13 @@
 // has none); `guides` are hand-picked related guide slugs shown on the tool page.
 // `uses`: shared scripts (besides src/tools/<id>.js) whose behaviour the page describes, so a change to them moves
 // the page's Last updated date and lastmod (build.mjs, and tests/e2e.cjs checks the same list against the imports).
-// Public languages. Korean content is kept in the repo but not published until AdSense approval (operator decision 2026-11-28).
+// Public languages. Korean content is kept in the repo but not published until AdSense approval.
 export const LANGS = ['en'];
 export const ALL_LANGS = ['en', 'ko'];
 
 // Page-weight figures shown on the home page and on how-we-measure ({{M:key}} in content/*.md), kept in one place
 // so a new measurement changes them here only (tests/e2e.cjs reads them from here too).
-// Source: improve/data/round6-live/pageload.jsonl, live site, 2026-11-28 03:27-03:29 UTC (empty cache, 1280 x 800).
+// Source: page-load measurement on the live site, 2026-11-28 03:27-03:29 UTC (empty cache, 1280 x 800).
 export const MEASURED = {
   when: 'November 28, 2026, between 12:27 and 12:29 Korea time',
   toolRequests: '7 to 9', toolKb: '58 to 242 KB', pdfToImagesRequests: '9', pdfToImagesKb: '555 KB',
@@ -63,7 +63,7 @@ export const TOOLS = [
     description: { en: 'See a preview of every PDF page, then rotate, remove or drag pages into a new order and save a new PDF. The previews are drawn on your device.' },
     guides: ['what-merging-pdfs-keeps-and-loses', 'extract-pages-from-pdf', 'online-file-converters-and-privacy'],
     uses: ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/page-size.js'], // what is copied with the pages and what is left out; previews; dragging; how pages are resized
-    measured: 'toolMeasuredOrganize', // measured on the live site with the other six tools (improve/data/round6-live); its line adds the preview font note
+    measured: 'toolMeasuredOrganize', // measured on the live site with the other six tools; its line adds the preview font note
     // this tool's main button saves the arranged PDF, so it says so (other tools: Start)
     run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
   },
@@ -258,9 +258,9 @@ export const TOOLS = [
   {
     id: 'hwp-viewer', group: 'file', accept: '.hwp,.hwpx,.zip,application/x-hwp,application/haansofthwp,application/vnd.hancom.hwp,application/vnd.hancom.hwpx,application/hwp+zip,application/zip', multiple: false,
     name: { en: 'HWP Viewer', ko: 'HWP 보기' },
-    short: { en: 'Read an HWP or HWPX document, copy its text, save its tables as CSV, or print it to PDF.', ko: 'HWP·HWPX 문서를 읽고, 글을 복사하고, 표를 CSV로 저장하거나 PDF로 인쇄합니다.' },
+    short: { en: 'Read HWP or HWPX documents, copy text, save tables as CSV, or print to PDF with your browser.', ko: 'HWP·HWPX 문서를 읽고, 글을 복사하고, 표를 CSV로 저장하거나 PDF로 인쇄합니다.' },
     title: { en: 'HWP Viewer Online: Open HWP and HWPX Files, No Upload' },
-    description: { en: 'Open HWP and HWPX documents without the Hangul word processor: text, tables and pictures in your browser. Copy the text, save tables as CSV, print to PDF.' },
+    description: { en: 'Open HWP and HWPX files without the Hangul word processor: text, tables and pictures. Copy the text, save tables as CSV, print to PDF with your browser.' },
     guides: ['online-file-converters-and-privacy'],
     uses: ['src/zip-names.js', 'src/hwp-read.js'], // how HWPX parts are found in the ZIP; what is read from each format and what is left out
     limit: { en: 'Shows the text, tables and pictures, not the page layout: lines and pages break differently, and equations show as their script.' }, // one line above the tool
@@ -303,6 +303,52 @@ export const TOOLS = [
       hvCfbOther: '{file} is a compound file of another program (such as an old .doc or .xls file), not an HWP document, so it was not opened.',
       hvNoteHidden: 'Hidden comments left out: {n}.', hvNotePicsBig: 'Pictures not shown because the pictures shown already take 256 MiB: {n}.',
       hvNoteGrid: 'Tables whose cells overlapped or reached past the table: their cells were placed as far as they fit ({n} cells kept their text inside the cell they overlapped; {k} tables were laid out without their merged cells).',
+    } },
+  },
+  {
+    // a calculator, not a file tool: no file input; build.mjs draws its form, chart and table (kind 'calc'), and its
+    // page strings are only those below. Listed under File tools for now: a fourth header button made the 360 px header
+    // two rows (149 px, limit 105; improve/data/2026-11-30-cardep/nav-width.txt)
+    id: 'car-depreciation', group: 'file', kind: 'calc', accept: '', multiple: false,
+    name: { en: 'Korea Car Depreciation Chart', ko: '지방세 시가표준액 잔가율 차트(중고차 감가)' },
+    short: { en: 'Chart a vehicle’s yearly value with South Korea’s statutory residual rates. Not the market price itself.', ko: '지방세 시가표준액 기준의 차량 잔가율로 해마다 법정 기준액을 차트로 봅니다. 시세가 아닙니다.' },
+    title: { en: 'Korea Car Depreciation Chart: Tax Rates, Not Market Price' },
+    description: { en: 'Chart a car, van, truck or motorcycle’s value by year with the residual rates South Korea sets for local taxes, not the market price itself.' },
+    guides: [],
+    uses: ['src/car-residual.js'], // the table, how years are counted, what is shown past the end of a row
+    limit: { en: 'Not the market price itself: the directive these rates come from calls its standard value “not the market price itself” (Article 2, our translation).' },
+    measured: 'toolMeasuredCar', // local copy before it was published (improve/data/2026-11-30-cardep)
+    strings: { en: {
+      cdKind: 'Vehicle and use',
+      cdKinds: { 'car-kr': 'Passenger car, made in Korea, non-business use', 'car-im': 'Passenger car, imported, non-business use', van: 'Van or bus, non-business use', truck: 'Truck, non-business use',
+        'car-biz': 'Passenger car, business use', 'van-biz': 'Van or bus, business use', 'truck-biz': 'Truck, business use', moto: 'Motorcycle, business or non-business use', camper: 'Detachable camper' },
+      cdPrice: 'Base price (KRW)',
+      cdPriceHint: 'The rates are multiplied by this amount. For local taxes it is the base price that the Minister of the Interior and Safety sets (Article 2 of the directive); this page has no list of those prices, so type your own figure, such as the price when new. Leave it empty to see the rates only.',
+      cdReg: 'First registered', cdYear: 'Year', cdMonth: 'Month',
+      cdMonths: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+      cdDate: 'Value on', cdDateHint: 'Years are counted in whole years from the month of first registration to the month of this date.',
+      cdSumNow: 'Now', cdSumLast: 'Drop over the last year', cdSumNext: 'Drop over the next year, by the table',
+      cdSumNowText: '{years} since first registration: rate {rate}',
+      cdNeedReg: 'Enter the year and month of first registration to see where the vehicle is on the chart.',
+      cdBefore: 'The date to value on is before the month of first registration.',
+      cdPast: '{years} since first registration: Table 15 has no rate past {n} years for this kind of vehicle, so this page shows none.',
+      cdNoEarlier: 'none: the first column is “under 1 year”', cdNoLater: 'none: the table stops at {n} years', cdNoPrice: 'enter a base price to see an amount',
+      cdYears0: 'under 1 year', cdYears1: '1 year', cdYearsN: '{n} years', cdYearsPlus: '{n} years or more',
+      cdRead: '{years}: rate {rate} ({pct} of the base price)', cdReadValue: ', value {value}', cdReadDrop: ', {drop} less than the year before',
+      cdNowMark: '(now)', cdNowLabel: 'now', cdAxisX: 'Years since first registration',
+      cdChartName: 'Chart of residual rates by year. Use the arrow keys to read each year.',
+      cdTableCap: 'Residual rates for: {kind}', cdTableCapPrice: ', base price {price}',
+      cdColYears: 'Years since first registration', cdColRate: 'Rate', cdColValue: 'Value (KRW)', cdColDrop: 'Drop from the year before (KRW)',
+      cdCopy: 'Copy values', cdCsv: 'Save CSV', cdPrint: 'Print', cdLink: 'Copy link',
+      cdCopied: 'Copied {n} rows to the clipboard, with tabs between the columns.', cdCopyFail: 'This browser did not allow copying. Use Save CSV instead.',
+      cdLinkCopied: 'Copied the address of this page with your inputs after the # sign; browsers do not send that part to the server.', cdLinkFail: 'This browser did not allow copying. The address bar holds the same link.',
+      cdSaved: 'Saved {file}.',
+      cdErrPrice: 'Enter the base price as a whole number of won from 1 to 1,000,000,000,000, such as 30000000 or 30,000,000 (commas only between groups of three digits). Until then the chart shows rates only.',
+      cdErrYear: 'Enter the year of first registration as four digits, such as 2021.', cdErrYearRange: 'The year of first registration is more than 50 years before the date to value on; check the year.',
+      cdErrDate: 'Enter a date to value on between 1950 and 2099.', cdNotAffiliated: 'This site is not affiliated with the Ministry of the Interior and Safety.', cdNeedMonth: 'Choose the month of first registration too.',
+      cdSrc: 'Rates: Table 15 of Ministry of the Interior and Safety Directive No. 417, in force from January 1, 2026, as published on the Korean law portal; last checked November 30, 2026.', cdSrcLink: 'Directive (PDF, Korean)',
+      cdSrcShort: 'Residual rates from Table 15 of Ministry of the Interior and Safety Directive No. 417 (South Korea; in force from January 1, 2026). Not the market price itself.',
+      cdCsvPrice: 'Base price (KRW)', cdCsvReg: 'First registered', cdCsvDate: 'Value on', cdCsvKind: 'Vehicle and use',
     } },
   },
 ];
@@ -606,9 +652,6 @@ export const UI = {
     pdZoneRange: '{file}: moving its time zone fields by this shift would take them past −12:00 or +14:00, outside every time zone, so no copy was made. Check the shift, or turn off moving the time zone fields.',
     pdZoneSeconds: '{file}: time zone fields hold whole minutes only, and this shift has seconds in it.',
     pdFileDate: "Each saved copy usually gets the date of saving as its file date on your disk: the browser sets that date, and a web page cannot change it. In the ZIP, each copy is dated with its new date taken instead (see the page for which unzip programs keep it).",
-    // measured claims (improve/advantages.md; data in improve/data/round2-advantages = live site, round2-build = local
-    // copy of this version). Offline, 0-request and page-weight figures: live site after the round 6 deploy
-    // (improve/data/round6-live); re-measure everything when ads are added.
     cropX: 'Left (X)', cropY: 'Top (Y)', ratio: 'Aspect ratio', ratioFree: 'Free', ratioOriginal: 'Same as the picture', fitLabel: 'JPG block grid',
     fitGrow: 'Keep a little more (corner moves up and left)', fitShrink: 'Keep only what is inside the selection', turnGroup: 'Turn and flip',
     rotLeft: 'Rotate left', rotRight: 'Rotate right', flipH: 'Flip horizontal', flipV: 'Flip vertical', cropAll: 'Whole picture',
@@ -640,6 +683,9 @@ export const UI = {
     errCropPreview: '{file} could not be shown as a picture in this browser, so no crop can be selected. It may be damaged.',
     errCropOutside: 'The selection reaches outside {file}. Change the numbers so it fits in the picture.',
     errCropNarrow: 'The selection is too small to keep only its inside in {file}: make it reach past the next {gw} × {gh} px grid line, or choose Keep a little more.',
+    // measured claims: offline, 0-request and page-weight figures were measured on the live site on 2026-11-28,
+    // all seven tools, with sample files;
+    // re-measure everything when ads are added.
     toolMeasured: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and starting a task made 0 network requests.',
     toolMeasuredOrganize: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and drawing the page previews and saving made 0 network requests. A PDF whose fonts are not stored inside it makes the previews download font data from this site; offline, that text is missing from the previews only, and the tool says so.',
     toolMeasuredLocation: 'Runs in this tab. Tested first on a local copy of this site, then, on November 30, 2026, on the live site with the same 24 sample files: the results matched in every column we compare, it kept working after the network was cut, and removing the location and saving made 0 network requests.',
@@ -654,6 +700,7 @@ export const UI = {
     toolMeasuredMerge: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and starting a task made 0 network requests. The small picture of each file (added November 30) needs a PDF engine that this page downloads from this site when you add the first file. On the live site on November 30, 2026, adding 6 test PDFs made 2 requests, for the engine and its worker script, and no others; all 6 pictures were drawn, and after dragging, by mouse and by touch, the merged pages came out in the order shown. Drawing the pictures requests nothing else, except the worker script again after a file of 32 MB or more (restarting it frees its memory; tested on a local copy). Offline before that download, the list has no pictures and merging works the same, as it did on the live site.',
     toolMeasuredWatermark: 'Runs in this tab. After testing it on a local copy before publishing, we stamped generated PDFs on the live address on November 30, 2026: saving made 0 network requests, and 3 of 3 runs offline still saved the file.',
     toolMeasuredLongPage: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and finding the cuts and saving made 0 network requests.',
+    toolMeasuredCar: 'Runs in this tab. Tested before publication on our own computer, November 30, 2026: with the network cut, changing inputs, Copy values, Save CSV and Copy link all worked and made 0 network requests.',
     measuredData: 'Scripts and raw data', // link from the measured lines (home, tool pages) to research/site-measurements/SOURCES.md
     toolMeasuredFonts: 'A PDF whose fonts are not stored inside the file (common for Chinese, Japanese and Korean text) makes this tool download font data from this site; offline, that text can be missing and the tool says so.',
     homeMeasured: {

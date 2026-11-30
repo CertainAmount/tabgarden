@@ -1,11 +1,11 @@
 {
-  "name": "webtools-site",
+  "name": "tabgarden",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
     "test": "node tests/e2e.cjs",
-    "deploy": "echo 'Not from here: deploy with bets/webtools/deploy.sh (clean tree, release build, e2e, deploy, live checks, engine sync in one go).' >&2; exit 1",
+    "deploy": "echo 'Not from here: the site is deployed by a separate release script (clean tree, release build, e2e, deploy, live checks).' >&2; exit 1",
     "preview": "wrangler dev"
   },
   "devDependencies": {

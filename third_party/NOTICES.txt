@@ -1,0 +1,106 @@
+Third-party software and data served by this site, with the license text of each.
+
+pdf-lib
+  version: 1.17.1
+  license: MIT
+  project: https://github.com/Hopding/pdf-lib
+  served in: npm pdf-lib
+  license text: LICENSE-pdf-lib.md
+
+pako
+  version: 1.0.11 and 1.0.10 (three copies by the source map: pako, @pdf-lib/upng/node_modules/pako and @pdf-lib/standard-fonts/node_modules/pako; versions from node_modules/pdf-lib/yarn.lock)
+  license: (MIT AND Zlib)
+  project: https://github.com/nodeca/pako
+  served in: npm pdf-lib/dist/pdf-lib.esm.min.js
+  license text: LICENSE-pako.txt
+
+UPNG.js (@pdf-lib/upng)
+  version: 1.0.1 (node_modules/pdf-lib/yarn.lock)
+  license: MIT
+  project: https://github.com/photopea/UPNG.js
+  served in: npm pdf-lib/dist/pdf-lib.esm.min.js
+  license text: LICENSE-upng.txt
+
+@pdf-lib/standard-fonts
+  version: 1.0.0 (node_modules/pdf-lib/yarn.lock)
+  license: MIT
+  project: https://github.com/Hopding/standard-fonts
+  served in: npm pdf-lib/dist/pdf-lib.esm.min.js
+  license text: LICENSE-standard-fonts.txt
+
+tslib
+  version: 1.11.1 (node_modules/pdf-lib/yarn.lock; the installed tslib 1.14.1 is 0BSD but is not what the bundle holds)
+  license: Apache-2.0
+  project: https://github.com/microsoft/tslib
+  served in: npm pdf-lib/dist/pdf-lib.esm.min.js
+  license text: LICENSE-tslib.txt
+
+PDF.js
+  version: 4.10.38
+  license: Apache-2.0
+  project: https://github.com/mozilla/pdf.js
+  served in: npm pdfjs-dist
+  license text: LICENSE-pdfjs.txt
+
+OpenJPEG
+  version: 2.5.3, commit 6e92b398 (OPENJPEG_GIT_HASH in the mozilla/pdf.js.openjpeg Dockerfile at 154e3b39, "Update OpenJPEG to 2.5.3", 2024-12-09; pdf.js v4.10.38 external/openjpeg/openjpeg.js was last changed by "Update OpenJPEG to 2.5.3" the same day)
+  license: BSD-2-Clause
+  project: https://github.com/uclouvain/openjpeg
+  served in: npm pdfjs-dist/build/pdf.worker.min.mjs
+  license text: LICENSE-openjpeg.txt
+
+Adobe CMap resources
+  version: data in npm pdfjs-dist@4.10.38 cmaps/
+  license: BSD-3-Clause
+  project: https://github.com/adobe-type-tools/cmap-resources
+  served in: npm pdfjs-dist/cmaps/
+  license text: LICENSE-cmaps.txt
+
+Foxit fonts (PDFium)
+  version: data in npm pdfjs-dist@4.10.38 standard_fonts/
+  license: BSD-3-Clause
+  project: https://pdfium.googlesource.com/pdfium/
+  served in: npm pdfjs-dist/standard_fonts/
+  license text: LICENSE-foxit.txt
+
+Liberation Sans
+  version: 2.1.5 (release 2.1.5, liberation-fonts-ttf-2.1.5.tar.gz; replaces the 1.07.4 files that pdfjs-dist ships, whose name table says Liberation Fonts license)
+  license: OFL-1.1
+  project: https://github.com/liberationfonts/liberation-fonts
+  served in: fonts/liberation-fonts-2.1.5/ of this site's code, in place of the same names in npm pdfjs-dist/standard_fonts/
+  license text: LICENSE-liberation.txt
+
+fflate
+  version: 0.8.3
+  license: MIT
+  project: https://github.com/101arrowz/fflate
+  served in: npm fflate
+  license text: LICENSE-fflate.txt
+
+Rust crates
+  version: the versions in src/png/Cargo.lock
+  license: MIT OR Apache-2.0 (each crate's own, listed in the file)
+  project: https://crates.io/
+  served in: png-same.wasm (built from src/png), png-fewer.wasm (built from src/png)
+  license text: LICENSE-png-crates.txt
+
+Rust standard library
+  version: 1.99.1 (src/png/rust-toolchain.toml)
+  license: MIT OR Apache-2.0 (used under MIT; Unicode-3.0 for its Unicode tables)
+  project: https://github.com/rust-lang/rust
+  served in: png-same.wasm (built from src/png), png-fewer.wasm (built from src/png)
+  license text: LICENSE-rust-std.txt
+
+Independent JPEG Group's software
+  version: release 10 (src/jpegtran/README.md)
+  license: IJG
+  project: https://www.ijg.org/
+  served in: jpegtran.wasm (built from src/jpegtran)
+  license text: LICENSE-libjpeg.txt
+
+wasi-libc
+  version: tag wasi-sdk-34 (src/jpegtran/README.md)
+  license: MIT (parts: musl MIT, cloudlibc BSD-2-Clause)
+  project: https://github.com/WebAssembly/wasi-libc
+  served in: jpegtran.wasm (built from src/jpegtran)
+  license text: LICENSE-wasi-libc.txt
