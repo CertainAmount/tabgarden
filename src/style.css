@@ -14,33 +14,39 @@ body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", "Apple SD
 a { color: var(--accent); }
 .top { position: relative; display: flex; flex-wrap: wrap; gap: 0 16px; align-items: center; padding: 4px max(var(--pad), calc((100% - var(--wrap)) / 2)); border-bottom: 1px solid var(--line); }
 .brand { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; text-decoration: none; color: var(--fg); }
-/* header menu: a tab per tool group (PDF tools, Image tools) and Guides, 48 px tall (WCAG 2.5.5 / Android guidance).
-   A group opens as a panel over the page below the header (full header width on a phone, under its tab from 768 px);
-   the tab of the group the page belongs to carries an accent underline like a selected tab, the page's own link
-   in the panel a bar and bold text. Built by build.mjs siteNav from TOOLS[].group. */
+/* header menu: "Tools" (every tool, by group) and Guides, 48 px tall (WCAG 2.5.5 / Android guidance). Tools opens a
+   panel over the page below the header: full header width on a phone, between the page's left and right lines from
+   768 px, with the groups side by side (a column each from 1024 px). On a tool page the Tools tab carries an accent
+   underline like a selected tab, the page's own link in the panel a bar and bold text. Built by build.mjs siteNav
+   from tools.mjs GROUPS. */
 .tools-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; min-width: 0; font-size: 14px; } /* wraps at 320 px with wider letter and word spacing (WCAG 1.4.12) */
 .tools-nav summary, .nav-guides { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 3px 10px 0; border-bottom: 3px solid transparent; border-radius: var(--r-md) var(--r-md) 0 0; color: var(--fg); text-decoration: none; font-weight: 600; white-space: nowrap; cursor: pointer; list-style: none; -webkit-tap-highlight-color: transparent; }
 .tools-nav summary::-webkit-details-marker { display: none; }
-@media (max-width: 479px) { .nav-word { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } } /* PDF, Image, File and Guides in one row at 360 px */
 .tools-nav summary::after { content: ''; width: 6px; height: 6px; margin-top: -4px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .tools-nav details[open] > summary { background: var(--soft); }
 .tools-nav details[open] > summary::after { margin-top: 2px; transform: rotate(-135deg); }
 .tools-nav summary:hover, .nav-guides:hover { background: var(--soft); }
 .tools-nav .here > summary, .nav-guides.here { border-bottom-color: var(--accent); color: var(--accent); }
-.tools-nav ul { position: absolute; z-index: 20; left: 8px; right: 8px; top: calc(100% - 1px); margin: 0; padding: 8px; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 2px 8px;
-  max-height: calc(100vh - 120px); overflow-y: auto; /* two columns from 320 px: 20 tools in two groups still fit a phone screen */
+.nav-panel { position: absolute; z-index: 20; left: 8px; right: 8px; top: calc(100% - 1px); margin: 0; padding: 0 8px 8px; max-height: calc(100vh - 120px); overflow-y: auto;
   background: var(--bg); border: 1px solid var(--line); border-radius: 0 0 var(--r-lg) var(--r-lg); box-shadow: 0 10px 24px rgba(0, 0, 0, .16); }
+/* two columns from 320 px; a group may go on in the next column, its name never ends one, a link never splits. The
+   columns are inside the scrolling panel, not on it: a multi-column box with a height limit adds columns sideways */
+.nav-cols { columns: 2; column-gap: 8px; }
+.nav-sec ul { margin: 0; padding: 0; list-style: none; }
+.nav-sec li { break-inside: avoid; }
+.nav-h { margin: 0; padding: 8px 12px 2px; font-size: 13px; font-weight: 700; color: var(--muted); break-after: avoid; }
 /* with JavaScript off a group stays open; once focus is in the page below, its panel no longer covers it (WCAG 2.4.11).
    With it on, src/nav.js closes the group instead and marks the menu .js */
-body:has(main :focus, footer :focus) .tools-nav:not(.js) ul { display: none; }
-.tools-nav ul a { display: flex; align-items: center; min-height: 48px; padding: 4px 12px; border-radius: var(--r-sm); color: var(--fg); text-decoration: none; line-height: 1.3; }
-.tools-nav ul a:hover { background: var(--soft); text-decoration: underline; }
-.tools-nav ul a[aria-current] { background: var(--soft); color: var(--accent); font-weight: 700; box-shadow: inset 4px 0 0 var(--accent); }
+body:has(main :focus, .tool-index :focus, footer :focus) .tools-nav:not(.js) .nav-panel { display: none; }
+.tools-nav li a { display: flex; align-items: center; min-height: 48px; padding: 4px 12px; border-radius: var(--r-sm); color: var(--fg); text-decoration: none; line-height: 1.3; }
+.tools-nav li a:hover { background: var(--soft); text-decoration: underline; }
+.tools-nav li a[aria-current] { background: var(--soft); color: var(--accent); font-weight: 700; box-shadow: inset 4px 0 0 var(--accent); }
 @media (min-width: 768px) {
-  .tools-nav { position: relative; } /* the panel starts under the first tab whichever group is open, so it never runs past the right edge */
-  .tools-nav ul { left: 0; right: auto; top: calc(100% + 4px); width: min(480px, calc(100vw - 32px)); padding-bottom: 12px; border-radius: var(--r-lg); grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+  .nav-panel { left: max(var(--pad), calc((100% - var(--wrap)) / 2)); right: max(var(--pad), calc((100% - var(--wrap)) / 2)); top: calc(100% + 4px); padding: 4px 12px 12px; border-radius: var(--r-lg); }
+  .nav-cols { columns: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 }
-@media (prefers-color-scheme: dark) { .tools-nav ul { border-color: var(--control); box-shadow: 0 10px 24px rgba(0, 0, 0, .55); } } /* a lighter edge, 4.2:1 on --bg (--line is 1.5:1) */
+@media (min-width: 1024px) { .nav-cols { grid-template-columns: repeat(6, minmax(0, 1fr)); } } /* every group a column: all tools at once */
+@media (prefers-color-scheme: dark) { .nav-panel { border-color: var(--control); box-shadow: 0 10px 24px rgba(0, 0, 0, .55); } } /* a lighter edge, 4.2:1 on --bg (--line is 1.5:1) */
 @media print { .tools-nav { display: none; } }
 /* the page's own link in the footer (About, Privacy, …): shown as text, not as a link to itself */
 footer a[aria-current] { color: var(--fg); font-weight: 600; text-decoration: none; }
@@ -133,6 +139,10 @@ summary { padding-block: 12px; cursor: pointer; }
 .tool-index h3 { margin: 8px 0 0; color: var(--muted); }
 .tool-index ul { margin: 0; padding: 0; list-style: none; }
 .tool-index a { display: flex; align-items: center; min-height: 48px; overflow-wrap: anywhere; }
+/* "Coming next: …" under a group (home page, list above the footer): plain text, no link */
+.coming { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
+.home-group > h2 { margin-top: 32px; }
+.home-group .cards { margin: 8px 0 0; }
 .tool-index a[aria-current] { color: var(--fg); font-weight: 700; text-decoration: none; }
 @media (min-width: 768px) { .tool-index { grid-template-columns: repeat(3, minmax(0, 1fr)); } } /* the full-width heading kept 5 tracks, 2 empty */
 @media print { .tool-index { display: none; } }
@@ -383,7 +393,7 @@ html:has(.crop:not([hidden])) .run-bar { border-top-color: var(--line); }
 .options label.cx-wrap { flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .options label.cx-check { flex-wrap: nowrap; min-width: 0; max-width: 100%; } /* the box stays beside its words, which wrap */
 .options label.cx-check > span { min-width: 0; }
-#cx-numbers { flex-shrink: 0; }
+#cx-numbers, #vc-other { flex-shrink: 0; }
 .options label.cx-wrap select { min-width: 0; max-width: 100%; }
 .options .cx-list { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .options .cx-list > * { flex-basis: auto; margin: 0; }

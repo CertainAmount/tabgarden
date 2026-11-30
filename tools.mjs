@@ -17,6 +17,23 @@ export const MEASURED = {
   organizeRequests: '10', organizeKb: '722 KB',
 };
 
+// Tool groups (bets/webtools/ROADMAP.md, 2026-11-30), in the order the header menu, the home page and the list above
+// the footer show them; their names are UI.<lang>.navGroups. Every tool's `group` must be one of these ids: the build
+// stops on any other value (the old 'file' group was split into data, doc and archive, and calculators got their own).
+// near: the groups a tool page's "Related tools" fills from, in order, when its own group has fewer than 3 other tools
+// (none for calculators: a file tool is not related to a chart).
+// coming: names of tools being built or next on the roadmap, shown as plain text (no link, no page, no date) at the
+// end of the group on the home page and in the list above the footer. The build stops when a name here is already a
+// tool's name or address, so a released tool has to leave this list. Not in the sitemap or structured data.
+export const GROUPS = [
+  { id: 'pdf', near: ['image'], coming: ['Unlock PDF', 'Protect PDF', 'TIFF to PDF'] },
+  { id: 'image', near: ['pdf'], coming: ['TIFF to JPG'] },
+  { id: 'data', near: ['archive', 'doc'], coming: ['Split CSV for Excel', 'ICS to CSV'] },
+  { id: 'doc', near: ['data', 'archive'], coming: [] },
+  { id: 'archive', near: ['data', 'doc'], coming: [] },
+  { id: 'calc', near: [], coming: [] },
+];
+
 export const TOOLS = [
   {
     id: 'images-to-pdf', group: 'pdf', accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true,
@@ -184,7 +201,7 @@ export const TOOLS = [
     measured: 'toolMeasuredCrop', // local copy before it was published, then the live site (improve/data/2026-11-30-crop-live)
   },
   {
-    id: 'repair-wav', group: 'file', accept: 'audio/wav,audio/x-wav,audio/wave,audio/vnd.wave,.wav,.wave,.bwf', multiple: true,
+    id: 'repair-wav', group: 'archive', accept: 'audio/wav,audio/x-wav,audio/wave,audio/vnd.wave,.wav,.wave,.bwf', multiple: true,
     name: { en: 'Repair WAV', ko: 'WAV 고치기' },
     short: { en: 'Fix the length fields of a broken WAV recording.', ko: '길이 칸이 0이거나 틀린 WAV 녹음의 머리만 고칩니다.' },
     title: { en: 'Repair a Broken WAV File Header in Your Browser, No Upload' },
@@ -229,7 +246,7 @@ export const TOOLS = [
     } },
   },
   {
-    id: 'fix-zip-file-names', group: 'file', accept: 'application/zip,.zip', multiple: false,
+    id: 'fix-zip-file-names', group: 'archive', accept: 'application/zip,.zip', multiple: false,
     name: { en: 'Fix ZIP File Names', ko: 'ZIP 파일 이름 고치기' },
     short: { en: 'Fix garbled names in a ZIP without compressing it again.', ko: 'ZIP 안의 깨진 파일 이름을 다시 압축하지 않고 고칩니다.' },
     title: { en: 'Fix Garbled File Names in a ZIP (Mac, Korean, Japanese)' },
@@ -242,7 +259,7 @@ export const TOOLS = [
     measured: 'toolMeasuredZip', // local copy before it was published, then the live site (improve/data/2026-11-30-evening-live)
   },
   {
-    id: 'fix-csv-for-excel', group: 'file', accept: 'text/csv,text/plain,text/tab-separated-values,application/vnd.ms-excel,application/csv,text/x-csv,.csv,.tsv,.txt', multiple: false,
+    id: 'fix-csv-for-excel', group: 'data', accept: 'text/csv,text/plain,text/tab-separated-values,application/vnd.ms-excel,application/csv,text/x-csv,.csv,.tsv,.txt', multiple: false,
     name: { en: 'Fix CSV for Excel', ko: 'CSV 한글 깨짐 고치기' },
     short: { en: 'Fix a CSV whose letters look garbled in Excel, and keep leading zeros and long numbers as written.', ko: '엑셀에서 글자가 깨지는 CSV를 고치고, 앞의 0과 긴 번호를 그대로 둡니다.' },
     title: { en: 'Fix a Garbled CSV in Excel: Korean Text, Leading Zeros' },
@@ -256,7 +273,7 @@ export const TOOLS = [
     measured: 'toolMeasuredCsv', // measured on a local copy before it was published (the other tools: live site)
   },
   {
-    id: 'hwp-viewer', group: 'file', accept: '.hwp,.hwpx,.zip,application/x-hwp,application/haansofthwp,application/vnd.hancom.hwp,application/vnd.hancom.hwpx,application/hwp+zip,application/zip', multiple: false,
+    id: 'hwp-viewer', group: 'doc', accept: '.hwp,.hwpx,.zip,application/x-hwp,application/haansofthwp,application/vnd.hancom.hwp,application/vnd.hancom.hwpx,application/hwp+zip,application/zip', multiple: false,
     name: { en: 'HWP Viewer', ko: 'HWP 보기' },
     short: { en: 'Read HWP or HWPX documents, copy text, save tables as CSV, or print to PDF with your browser.', ko: 'HWP·HWPX 문서를 읽고, 글을 복사하고, 표를 CSV로 저장하거나 PDF로 인쇄합니다.' },
     title: { en: 'HWP Viewer Online: Open HWP and HWPX Files, No Upload' },
@@ -306,10 +323,56 @@ export const TOOLS = [
     } },
   },
   {
+    id: 'vcf-to-excel', group: 'data', accept: 'text/vcard,text/x-vcard,text/directory,application/vcard,.vcf,.vcard', multiple: false,
+    name: { en: 'VCF to Excel', ko: '연락처 파일(VCF)을 엑셀로' },
+    short: { en: 'Turn a contacts file (.vcf) into an Excel sheet or a CSV file, one contact per row.', ko: '연락처 파일(.vcf)을 한 줄에 연락처 하나인 엑셀 표나 CSV로 바꿉니다.' },
+    title: { en: 'VCF to Excel: vCard Contacts to XLSX or CSV, No Upload' },
+    description: { en: 'Turn a .vcf contacts file (vCard 2.1, 3.0 or 4.0) into an Excel sheet or CSV, one contact per row, with phone numbers kept as written. No upload.' },
+    guides: ['online-file-converters-and-privacy'],
+    uses: ['src/csv-excel.js', 'src/vcard.js'], // how the .xlsx is written; how cards are read, which fields get a column, what is left out
+    limit: { en: 'Photos are not exported, and this page does not turn a sheet back into a .vcf file. Check the names in the preview first.' }, // one line above the tool
+    jsKeys: ['cxAuto', 'cxEncUtf8', 'cxEncKo', 'cxEncJa', 'cxEncU16le', 'cxEncU16be', 'cxEncZh', 'cxEncTw', 'cxEncEucJp', 'cxEncWestern', 'cxHowBom', 'cxHowZeros', 'cxHowUtf8', 'cxHowOnly', 'cxHowGuess', 'cxHowNone', 'cxFormula', 'cxNoEngine'], // shared with Fix CSV for Excel
+    measured: 'toolMeasuredVcf', // measured on a local copy before it was published (research/vcf-to-excel)
+    strings: { en: {
+      vcSkippedFile: 'Skipped, not a VCF file by its name or type: {files}. If it is one, rename it to end in .vcf.',
+      vcReading: 'Reading the contacts in {file}…',
+      vcEncLabel: 'Read text without a CHARSET as', vcHowAscii: 'all text is plain ASCII or names its own CHARSET', vcHowWestern: 'guessed: single accented letters inside Latin words, as Windows-1252 writes them',
+      vcOutLabel: 'Save as', vcOutXlsx: 'Excel workbook (.xlsx), every cell as text', vcOutCsv: 'CSV, UTF-8 with a byte order mark (BOM) for Excel', vcOutOutlook: 'CSV with the column names of Outlook\'s import (UTF-8 with a BOM)',
+      vcOther: 'Add an Other column for fields that have no column of their own',
+      vcSummary: '{file}: {cards} ({versions}); {contacts} to save.', vcCards: '{n} cards', vcCard: '1 card', vcContacts: '{n} contacts', vcContact: '1 contact', vcNoVersion: 'no VERSION line',
+      vcGuessNote: 'Text without a CHARSET does not say which encoding it uses, so it is guessed from its bytes. Check the names in the rows below; if they look wrong, choose another encoding.',
+      vcSkipped: 'Cards skipped because they hold nothing for the columns: {n} (card {cards}).', vcSkippedOne: 'Card skipped because it holds nothing for the columns: card {cards}.',
+      vcPhotos: '{n} contacts have a photo. Photos are not exported.', vcPhotosOne: '1 contact has a photo. Photos are not exported.',
+      vcOtherOut: 'Fields with no column of their own, not in the copy: {n}, from contacts: {k} ({list}). Tick Add an Other column to keep them.',
+      vcOtherIn: 'Fields with no column of their own, put in the Other column: {n}, from contacts: {k} ({list}).',
+      vcOtherOutlook: 'Fields with no Outlook column, not in the copy: {n}, from contacts: {k} ({list}).',
+      vcLeft: 'Not in the copy because the matching Outlook columns were already filled: {list}.',
+      vcLeftTel: 'phone numbers: {n}', vcLeftEmail: 'email addresses: {n} (Outlook has 3 columns)', vcLeftAdr: 'addresses: {n}', vcLeftUrl: 'web addresses: {n} (Outlook has 1 column)',
+      vcNested: 'Cards inside another card (the vCard 2.1 property that holds another person\'s card), left out: {n}.',
+      vcNoColon: 'Lines inside a card that are not fields (they have no colon), left out: {n} (line {lines}).',
+      vcOutside: 'Lines outside any card, left out: {n} (line {lines}).',
+      vcUnclosed: 'The last card has no END:VCARD line; it was read up to the end of the file.',
+      vcCharset: 'This browser does not know the CHARSET {list}; those values were read as {enc}.',
+      vcBad: 'Characters that could not be read in their encoding, shown as \ufffd: {n} (in values: {k}). If names look wrong, choose another encoding for text without a CHARSET.',
+      vcAndMore: ' and {n} more',
+      vcCaption: 'All {n} contacts, as they will be saved', vcCaptionMore: 'The first {n} of {total} contacts, as they will be saved',
+      vcMoreCols: 'And {n} more columns not shown here.',
+      vcDone: '{file} → {out}: {n} contacts, {cols} columns.', vcDoneOne: '{file} → {out}: 1 contact, {cols} columns.',
+      vcDoneXlsx: 'Every cell is stored as text, as written, so phone numbers keep a leading 0 or +.',
+      vcDoneCsv: 'UTF-8 with a byte order mark, which Excel reads as UTF-8.',
+      vcDoneOutlook: 'The column names are those of Microsoft\'s sample file for importing contacts into Outlook, in English; Microsoft says they must be in Outlook\'s own language.',
+      vcNothing: '{file} has no contact with anything for the columns, so nothing was saved.',
+      vcNotVcf: '{file} is not a vCard file (it is a ZIP or holds zero bytes, as binary files do), so it was not read.',
+      vcNoCards: '{file} has no BEGIN:VCARD line, so it holds no vCard contacts. Nothing was saved.',
+      vcBig: '{file} is larger than the 1 GiB this tool reads in a browser tab.',
+      vcCell: 'A cell of contact {row} in {file} (column {col}) is longer than the 32,767 characters an Excel cell can hold, so no .xlsx was made. Save as CSV instead.',
+    } },
+  },
+  {
     // a calculator, not a file tool: no file input; build.mjs draws its form, chart and table (kind 'calc'), and its
     // page strings are only those below. Listed under File tools for now: a fourth header button made the 360 px header
     // two rows (149 px, limit 105; improve/data/2026-11-30-cardep/nav-width.txt)
-    id: 'car-depreciation', group: 'file', kind: 'calc', accept: '', multiple: false,
+    id: 'car-depreciation', group: 'calc', kind: 'calc', accept: '', multiple: false,
     name: { en: 'Korea Car Depreciation Chart', ko: '지방세 시가표준액 잔가율 차트(중고차 감가)' },
     short: { en: 'Chart a vehicle’s yearly value with South Korea’s statutory residual rates. Not the market price itself.', ko: '지방세 시가표준액 기준의 차량 잔가율로 해마다 법정 기준액을 차트로 봅니다. 시세가 아닙니다.' },
     title: { en: 'Korea Car Depreciation Chart: Tax Rates, Not Market Price' },
@@ -383,7 +446,9 @@ export const UI = {
     allTools: 'All tools', about: 'About', privacyPolicy: 'Privacy', contact: 'Contact', terms: 'Terms', guides: 'Guides', guidesIntro: 'Practical guides about PDF, image and other files, written from tests we ran with these tools.', language: 'Language',
     related: 'Related tools', faq: 'Frequently asked questions', noJs: 'This tool needs JavaScript to run in your browser.',
     skip: 'Skip to main content', relatedGuides: 'Guides for this tool', updated: 'Last updated', home: 'Home', selected: 'Files selected:',
-    navGroups: { pdf: 'PDF tools', image: 'Image tools', file: 'File tools' }, // header menu: one button per tool group (TOOLS[].group), in the order the groups first appear
+    navGroups: { pdf: 'PDF tools', image: 'Image tools', data: 'Spreadsheets', doc: 'Documents', archive: 'Audio & archives', calc: 'Calculators' }, // the names of GROUPS: header menu, home page sections, list above the footer
+    navTools: 'Tools', // the header menu button that opens every tool by group
+    comingNext: 'Coming next', // before the GROUPS coming names at the end of a group (home page, list above the footer)
     toolIndex: 'All tools by type', // heading of the list above the footer; not "All tools", the header menu's landmark name
     onThisPage: 'On this page', // heading of the list of this page's sections beside the text on a wide screen
     doneNotes: 'Done. Please note:', doneNotesAgain: 'Done again (run {n}). Please note:', notChanged: 'Not changed.', notChangedAgain: 'Not changed (run {n}).', notChangedNotes: 'Not changed. Please note:', notChangedNotesAgain: 'Not changed (run {n}). Please note:', moreNotes: '(+{n} more, listed below)', details: 'Technical details',
@@ -700,6 +765,7 @@ export const UI = {
     toolMeasuredMerge: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and starting a task made 0 network requests. The small picture of each file (added November 30) needs a PDF engine that this page downloads from this site when you add the first file. On the live site on November 30, 2026, adding 6 test PDFs made 2 requests, for the engine and its worker script, and no others; all 6 pictures were drawn, and after dragging, by mouse and by touch, the merged pages came out in the order shown. Drawing the pictures requests nothing else, except the worker script again after a file of 32 MB or more (restarting it frees its memory; tested on a local copy). Offline before that download, the list has no pictures and merging works the same, as it did on the live site.',
     toolMeasuredWatermark: 'Runs in this tab. After testing it on a local copy before publishing, we stamped generated PDFs on the live address on November 30, 2026: saving made 0 network requests, and 3 of 3 runs offline still saved the file.',
     toolMeasuredLongPage: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and finding the cuts and saving made 0 network requests.',
+    toolMeasuredVcf: 'Runs in this tab. Tested on a local copy of this site on November 30, 2026, before publishing: with made-up contact files and the network cut after the page loaded, reading a file and saving each kind of copy made 0 network requests.',
     toolMeasuredCar: 'Runs in this tab. Tested before publication on our own computer, November 30, 2026: with the network cut, changing inputs, Copy values, Save CSV and Copy link all worked and made 0 network requests.',
     measuredData: 'Scripts and raw data', // link from the measured lines (home, tool pages) to research/site-measurements/SOURCES.md
     toolMeasuredFonts: 'A PDF whose fonts are not stored inside the file (common for Chinese, Japanese and Korean text) makes this tool download font data from this site; offline, that text can be missing and the tool says so.',
@@ -757,7 +823,9 @@ export const UI = {
     allTools: '모든 도구', about: '소개', privacyPolicy: '개인정보처리방침', contact: '문의', terms: '이용약관', guides: '가이드', guidesIntro: '이 도구들로 직접 시험해 보고 쓴 PDF·이미지 등 파일 가이드입니다.', language: '언어',
     related: '관련 도구', faq: '자주 묻는 질문', noJs: '이 도구는 브라우저에서 자바스크립트로 동작합니다.',
     skip: '본문으로 건너뛰기', sourceCode: '소스 코드', relatedGuides: '이 도구 관련 가이드', updated: '마지막 수정', home: '홈', selected: '선택한 파일:',
-    navGroups: { pdf: 'PDF 도구', image: '이미지 도구', file: '파일 도구' },
+    navGroups: { pdf: 'PDF 도구', image: '이미지 도구', data: '표·데이터', doc: '문서', archive: '소리·압축', calc: '계산기' },
+    navTools: '도구',
+    comingNext: '다음 예정',
     toolIndex: '종류별 모든 도구',
     onThisPage: '이 페이지 목차',
     madeBy: '독립 개발자가 운영하는 AI 에이전트가 만들고 측정했습니다:', madeByAbout: '소개', guideMeasured: '잰 것:', rawData: '원자료',

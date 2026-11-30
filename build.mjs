@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
-import { LANGS as PUBLIC_LANGS, ALL_LANGS, TOOLS, UI, MEASURED } from './tools.mjs';
+import { LANGS as PUBLIC_LANGS, ALL_LANGS, TOOLS, GROUPS, UI, MEASURED } from './tools.mjs';
 import * as notices from './scripts/notices.mjs';
 import { linesDate } from './scripts/line-dates.mjs';
 import * as CALC from './src/car-residual.js'; // the calculator's first view is drawn here with the same code the page runs
@@ -51,6 +51,7 @@ const pkgVer = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'node_module
 const ASSET_FILES = [ // [file in this folder, published plain path, how the manifest names the source]
   ['src/common.js', '/assets/common.js'], ['src/nav.js', '/assets/nav.js'], ['src/zip-names.js', '/assets/zip-names.js'], ['src/csv-excel.js', '/assets/csv-excel.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/pdf-preview.js', '/assets/pdf-preview.js'], ['src/reorder.js', '/assets/reorder.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/long-page.js', '/assets/long-page.js'], ['src/pdf-stamp.js', '/assets/pdf-stamp.js'], ['src/compress-core.js', '/assets/compress-core.js'], ['src/location-meta.js', '/assets/location-meta.js'], ['src/photo-dates.js', '/assets/photo-dates.js'], ['src/heic-decode.js', '/assets/heic-decode.js'], ['src/wav-repair.js', '/assets/wav-repair.js'], ['src/ssim.js', '/assets/ssim.js'], ['src/style.css', '/assets/style.css'],
   ['src/hwp-read.js', '/assets/hwp-read.js'], // HWP Viewer's reader of HWP 5 and HWPX files
+  ['src/vcard.js', '/assets/vcard.js'], // VCF to Excel's reader of vCard files
   ['src/car-residual.js', '/assets/car-residual.js'], // Korea Car Depreciation Chart: the residual-rate table and its chart, also drawn here at build time (calcBox)
   ...fs.readdirSync(path.join(ROOT, 'src/tools')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/tools/${f}`, `/assets/tools/${f}`]),
   // Crop & Rotate Image: the engine (also imported by the page), its worker, and the WebAssembly build of IJG
@@ -274,25 +275,37 @@ function sourceDates(sources) {
 const maxDate = (...ds) => ds.reduce(later, null);
 const longDate = (d, lang) => new Date(d.slice(0, 10) + 'T00:00:00Z').toLocaleDateString(lang === 'ko' ? 'ko-KR' : 'en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
 
-// Header menu (redesign 2026-11-30): one disclosure per tool group plus Guides, instead of one sideways-scrolling row
-// of every tool (at 360 px only the first 3 of 10 were on screen). The groups and their order come from TOOLS[].group
-// (first appearance) and UI.navGroups, so a new tool lands in its group's list without touching this. <details> opens
-// without JavaScript; name="site-nav" keeps one group open at a time; src/nav.js adds Esc and closing on a tap
-// outside. The current page's link carries aria-current="page" and its group button is marked (.here); a guide
-// marks Guides with aria-current="true" (the section it is in), the guide list with "page".
-const NAV_GROUPS = [...new Set(TOOLS.map((x) => x.group))];
+// Tool groups (tools.mjs GROUPS, ROADMAP.md): a tool whose group is not one of them stops the build, so a branch that
+// still says 'file' (the group split on 2026-11-30) or a misspelt group cannot slip into a group of its own. A coming
+// name that is already a tool (by name or address) stops it too: a released tool leaves the coming list.
+{
+  const ids = GROUPS.map((g) => g.id), slugOf = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  for (const x of TOOLS) if (!ids.includes(x.group)) { console.error(`tools.mjs: ${x.id} has group '${x.group}', which is not one of GROUPS: ${ids.map((i) => `'${i}'`).join(', ')}.` + (x.group === 'file' ? " The 'file' group was split on 2026-11-30: CSV, VCF and other spreadsheet data -> 'data', HWP and mail files -> 'doc', ZIP and WAV -> 'archive', calculators -> 'calc' (bets/webtools/ROADMAP.md)." : '')); process.exit(1); }
+  for (const g of GROUPS) {
+    if (!TOOLS.some((x) => x.group === g.id)) { console.error(`tools.mjs: the group '${g.id}' has no tool; leave it out of GROUPS until one is released (its coming names wait in ROADMAP.md)`); process.exit(1); }
+    for (const n of g.near) if (!ids.includes(n)) { console.error(`tools.mjs: GROUPS ${g.id} near names an unknown group '${n}'`); process.exit(1); }
+    for (const c of g.coming) { const hit = TOOLS.find((x) => Object.values(x.name).some((v) => v.toLowerCase() === c.toLowerCase()) || x.id === slugOf(c)); if (hit) { console.error(`tools.mjs: '${c}' is in GROUPS ${g.id} coming, but ${hit.id} is already a tool; take it out of the coming list`); process.exit(1); } }
+  }
+  for (const lang of ALL_LANGS) for (const g of ids) if (!UI[lang].navGroups?.[g]) { console.error(`tools.mjs: UI.${lang}.navGroups has no name for the tool group '${g}'`); process.exit(1); }
+}
+// [group, its tools in TOOLS order]: the order of the header menu, the home page sections and the list above the footer
+const GROUPED = GROUPS.map((g) => [g, TOOLS.filter((x) => x.group === g.id)]);
+const toolLink = (lang, slug) => (x) => `<li><a href="/${lang}/${x.id}/"${x.id === slug ? ' aria-current="page"' : ''}>${esc(x.name[lang])}</a></li>`;
+const comingLine = (lang, g) => (g.coming.length ? `<p class="coming">${esc(UI[lang].comingNext)}: ${esc(g.coming.join(', '))}</p>` : '');
+
+// Header menu (redesign 2026-11-30, regrouped the same day): "Tools", one disclosure that opens every tool under its
+// group heading (tools.mjs GROUPS), plus Guides. Measured against group buttons (one per group on a wide screen,
+// "Tools" on a narrow one): improve/data/2026-11-30-nav-groups/MEASURE.md. One structure at every width: one row with
+// the site name from 320 px, every tool on screen after one tap, each link once in the page. <details> opens without
+// JavaScript; src/nav.js adds Esc and closing on a tap outside. The current page's link carries aria-current="page"
+// and on a tool page the Tools button is marked (.here); a guide marks Guides with aria-current="true" (the section
+// it is in), the guide list with "page". The group names are <p> with ids that label their lists (not headings: the
+// panel sits before the page's h1).
 function siteNav(lang, slug) {
-  const t = UI[lang];
-  const groups = NAV_GROUPS.map((g) => {
-    if (!t.navGroups?.[g]) { console.error(`tools.mjs: UI.${lang}.navGroups has no name for the tool group "${g}"`); process.exit(1); }
-    const tools = TOOLS.filter((x) => x.group === g), here = tools.some((x) => x.id === slug);
-    // the words after the first ("tools") are hidden on narrow screens (style.css .nav-word), so three groups and Guides
-    // fit one row at 360 px; they stay in the button's name, so the name still starts with the visible word
-    const [w1, ...more] = t.navGroups[g].split(' ');
-    return `<details class="nav-group${here ? ' here' : ''}" name="site-nav"><summary><span>${esc(w1)}${more.length ? `<span class="nav-word"> ${esc(more.join(' '))}</span>` : ''}</span></summary><ul>${tools.map((x) => `<li><a href="/${lang}/${x.id}/"${x.id === slug ? ' aria-current="page"' : ''}>${esc(x.name[lang])}</a></li>`).join('')}</ul></details>`;
-  }).join('');
+  const t = UI[lang], link = toolLink(lang, slug), here = TOOLS.some((x) => x.id === slug);
+  const all = `<details class="nav-all${here ? ' here' : ''}" name="site-nav"><summary>${esc(t.navTools)}</summary><div class="nav-panel"><div class="nav-cols">${GROUPED.map(([g, tools]) => `<div class="nav-sec"><p class="nav-h" id="nh-${g.id}">${esc(t.navGroups[g.id])}</p><ul aria-labelledby="nh-${g.id}">${tools.map(link).join('')}</ul></div>`).join('')}</div></div></details>`;
   const inGuides = slug === 'guides' || String(slug).startsWith('guides/');
-  return `${groups}<a class="nav-guides${inGuides ? ' here' : ''}" href="/${lang}/guides/"${slug === 'guides' ? ' aria-current="page"' : inGuides ? ' aria-current="true"' : ''}>${esc(t.guides)}</a>`;
+  return `${all}<a class="nav-guides${inGuides ? ' here' : ''}" href="/${lang}/guides/"${slug === 'guides' ? ' aria-current="page"' : inGuides ? ' aria-current="true"' : ''}>${esc(t.guides)}</a>`;
 }
 // Every tool by group, above the footer of every page but the home page (whose cards are the same list), so a visitor
 // who arrived on one page from search sees the other groups' tools without opening the header menu (research
@@ -300,7 +313,7 @@ function siteNav(lang, slug) {
 // Its landmark name (t.toolIndex) differs from the header menu's (t.allTools): two navigation landmarks, two names.
 function toolIndex(lang, slug) {
   const t = UI[lang];
-  const groups = NAV_GROUPS.map((g) => `<section><h3>${esc(t.navGroups[g])}</h3><ul>${TOOLS.filter((x) => x.group === g).map((x) => `<li><a href="/${lang}/${x.id}/"${x.id === slug ? ' aria-current="page"' : ''}>${esc(x.name[lang])}</a></li>`).join('')}</ul></section>`).join('');
+  const groups = GROUPED.map(([g, tools]) => `<section><h3>${esc(t.navGroups[g.id])}</h3><ul>${tools.map(toolLink(lang, slug)).join('')}</ul>${comingLine(lang, g)}</section>`).join('');
   return `<nav class="tool-index" aria-labelledby="tool-index-h"><h2 id="tool-index-h">${esc(t.toolIndex)}</h2>${groups}</nav>`;
 }
 
@@ -509,7 +522,10 @@ for (const lang of LANGS) {
     // a tool article links its own measurement files with {{RESEARCH:slug}} (guides use {{RESEARCH}})
     const article = readContent(lang, tool.id)?.replace(/\{\{RESEARCH:([a-z0-9-]+)\}\}/g, (m, slug) => researchLinks(slug, `/${lang}/${tool.id}/`));
     const others = TOOLS.filter((x) => x.id !== tool.id);
-    const related = [...others.filter((x) => x.group === tool.group), ...others.filter((x) => x.group !== tool.group)].slice(0, Math.max(3, others.filter((x) => x.group === tool.group).length)).map((x) => `<li><a href="/${lang}/${x.id}/">${esc(x.name[lang])}</a> — ${esc(x.short[lang])}</li>`).join('');
+    // Related tools: every other tool of its group; a group with fewer than 3 others fills up to 3 from its GROUPS near
+    // groups, in that order, never from an unrelated one (a calculator among file tools); none at all leaves it out
+    const same = others.filter((x) => x.group === tool.group), near = GROUPS.find((g) => g.id === tool.group).near.flatMap((n) => others.filter((x) => x.group === n));
+    const related = [...same, ...near].slice(0, Math.max(3, same.length)).map((x) => `<li><a href="/${lang}/${x.id}/">${esc(x.name[lang])}</a> — ${esc(x.short[lang])}</li>`).join('');
     const tg = (tool.guides || []).map((s) => { if (guides.length && !guideBySlug[s]) { console.error(`tools.mjs: ${tool.id} links missing guide ${s}`); process.exit(1); } return guideBySlug[s]; }).filter(Boolean);
     const relatedGuides = tg.length ? `<aside class="related" aria-labelledby="related-guides"><h2 id="related-guides">${esc(t.relatedGuides)}</h2><ul>${tg.map((g) => `<li><a href="/${lang}/guides/${g.slug}/">${esc(g.title)}</a> — ${esc(g.description)}</li>`).join('')}</ul></aside>` : '';
     // a tool page's date (sitemap lastmod, the visible date and dateModified): its article, its script, the shared
@@ -539,7 +555,7 @@ ${tool.limit?.[lang] ? `<p class="tool-limit">${esc(tool.limit[lang])}</p>\n` : 
 ${tool.credit?.ko ? `<p class="credit"><span lang="ko">${esc(tool.credit.ko)}</span>${lang === 'ko' ? '' : ' ' + esc(tool.credit[lang] || tool.credit.en)}</p>\n` : ''}${t.toolMeasured ? `<p class="measured">${esc(tool.measured ? t[tool.measured] : t.toolMeasured)}${tool.id === 'pdf-to-images' && t.toolMeasuredFonts ? ' ' + esc(t.toolMeasuredFonts) : ''} <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure)}</a>${siteData}</p>` : ''}
 ${art.toc}<article class="article">${art.html}</article>
 ${relatedGuides}
-<aside class="related" aria-labelledby="related-tools"><h2 id="related-tools">${esc(t.related)}</h2><ul>${related}</ul></aside>
+${related ? `<aside class="related" aria-labelledby="related-tools"><h2 id="related-tools">${esc(t.related)}</h2><ul>${related}</ul></aside>` : ''}
 <script id="ui-strings" type="application/json">${JSON.stringify(jsStrings(t, tool, lang)).replace(/</g, '\\u003c')}</script>`;
     write(`${lang}/${tool.id}/index.html`, page({ lang, slug: tool.id, title: tool.title?.[lang] || `${tool.name[lang]} — ${SITE_NAME}`, description: tool.description?.[lang] || tool.short[lang], body, script: `/assets/tools/${tool.id}.js`,
       jsonld: [{ '@type': 'WebPage', name: tool.name[lang], url: url(lang, tool.id), dateModified: modified, inLanguage: lang, isPartOf: { '@type': 'WebSite', name: SITE_NAME, url: url(lang) } },
@@ -547,17 +563,19 @@ ${relatedGuides}
     addUrl(lang, tool.id, modified);
   }
   // home (English: the domain root)
-  const cards = TOOLS.map((x) => `<li class="card"><a href="/${lang}/${x.id}/"><strong>${esc(x.name[lang])}</strong><span>${esc(x.short[lang])}</span></a></li>`).join('');
+  // home: one section per tool group (GROUPS order), its heading, its cards and its coming names
+  const cards = GROUPED.map(([g, tools]) => `<section class="home-group" aria-labelledby="g-${g.id}"><h2 id="g-${g.id}">${esc(t.navGroups[g.id])}</h2><ul class="cards">${tools.map((x) => `<li class="card"><a href="/${lang}/${x.id}/"><strong>${esc(x.name[lang])}</strong><span>${esc(x.short[lang])}</span></a></li>`).join('')}</ul>${comingLine(lang, g)}</section>`).join('');
   const intro = readContent(lang, '_home');
   write(lang === 'en' ? 'index.html' : `${lang}/index.html`, page({ lang, slug: '', title: t.homeTitle || `${SITE_NAME} — ${t.tagline}`, description: t.homeDescription || t.tagline,
-    body: `<h1>${esc(SITE_NAME)}</h1><p class="lead">${esc(t.tagline)}</p><ul class="cards">${cards}</ul>${t.homeMeasured ? `<section class="measured" aria-labelledby="measured-h"><h2 id="measured-h">${esc(t.homeMeasured.title)}</h2><ul>${t.homeMeasured.items.map(([b, x]) => `<li><strong>${esc(b)}</strong> ${esc(x)}</li>`).join('')}</ul><p>${esc(t.homeMeasured.note)} <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure)}</a>${siteData}</p></section>` : ''}<div class="home-more"><article class="article">${intro ? md(intro) : ''}</article>${guides.length ? `<section class="home-guides"><h2>${esc(t.guides)}</h2><p>${esc(t.guidesIntro)}</p><ul>${guides.map((g) => `<li><a href="/${lang}/guides/${g.slug}/">${esc(g.title)}</a></li>`).join('')}</ul></section>` : ''}</div>`,
+    body: `<h1>${esc(SITE_NAME)}</h1><p class="lead">${esc(t.tagline)}</p>${cards}${t.homeMeasured ? `<section class="measured" aria-labelledby="measured-h"><h2 id="measured-h">${esc(t.homeMeasured.title)}</h2><ul>${t.homeMeasured.items.map(([b, x]) => `<li><strong>${esc(b)}</strong> ${esc(x)}</li>`).join('')}</ul><p>${esc(t.homeMeasured.note)} <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure)}</a>${siteData}</p></section>` : ''}<div class="home-more"><article class="article">${intro ? md(intro) : ''}</article>${guides.length ? `<section class="home-guides"><h2>${esc(t.guides)}</h2><p>${esc(t.guidesIntro)}</p><ul>${guides.map((g) => `<li><a href="/${lang}/guides/${g.slug}/">${esc(g.title)}</a></li>`).join('')}</ul></section>` : ''}</div>`,
     jsonld: [{ '@type': 'WebSite', name: SITE_NAME, url: url(lang), inLanguage: lang }, ORG_FULL] }));
   // the home page's lastmod: its intro, its own lines in tools.mjs (lead, measured block and the figures in it, each
-  // tool card's name and line) and the guide links it lists (each guide's title line, guides added or removed).
+  // tool card's name and line, the group headings and coming names over and under the cards: GROUPS and its UI names)
+  // and the guide links it lists (each guide's title line, guides added or removed).
   // Google (2023 lastmod post) allows leaving lastmod out for a page that "just aggregates the other pages", but it
   // also counts changed links as significant, so the date of the last change to those links is a real date.
   addUrl(lang, '', sourceDates([`content/${lang}/_home.md`, { set: `content/${lang}/guides` }, { set: 'src/tools' },
-    { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+siteName: .*tagline: /), lineRange.block(new RegExp(`^ {4}homeMeasured: \\{$`), '    },'), lineRange.ui(lang, /^\s+measuredData: /), MEASURED_LINES, ...TOOLS.flatMap((x) => [lineRange.toolKey(x.id, 'name'), lineRange.toolKey(x.id, 'short')])] },
+    { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+siteName: .*tagline: /), lineRange.block(/^export const GROUPS = \[$/, '];'), lineRange.ui(lang, /^\s+navGroups: /), lineRange.ui(lang, /^\s+comingNext: /), lineRange.block(new RegExp(`^ {4}homeMeasured: \\{$`), '    },'), lineRange.ui(lang, /^\s+measuredData: /), MEASURED_LINES, ...TOOLS.flatMap((x) => [lineRange.toolKey(x.id, 'name'), lineRange.toolKey(x.id, 'short')])] },
     ...guides.map((g) => ({ file: `content/${lang}/guides/${g.slug}.md`, ranges: [lineRange.head(1)] }))]).modified);
   // legal pages
   for (const [slug, key] of [['about', 'about'], ['privacy', 'privacyPolicy'], ['contact', 'contact'], ['terms', 'terms'], ['how-we-measure', 'howWeMeasure']]) {

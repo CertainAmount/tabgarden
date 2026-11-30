@@ -16,7 +16,7 @@ const INTERNAL_WORDS = (() => {
 const DIST = path.join(ROOT, 'dist');
 const FIX = path.join(ROOT, 'fixtures');
 const ADS = !!require('fs').existsSync(path.join(ROOT, 'dist', 'ads.txt'));
-const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'split-long-pdf-page', 'remove-location', 'shift-photo-dates', 'heic-to-jpg', 'compress-image', 'resize-image', 'crop-image', 'repair-wav', 'fix-zip-file-names', 'fix-csv-for-excel', 'hwp-viewer'];
+const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'split-long-pdf-page', 'remove-location', 'shift-photo-dates', 'heic-to-jpg', 'compress-image', 'resize-image', 'crop-image', 'repair-wav', 'fix-zip-file-names', 'fix-csv-for-excel', 'hwp-viewer', 'vcf-to-excel'];
 // Calculators (tools.mjs kind 'calc'): tool pages without a file input. They are in every page-level check (sitemap,
 // dates, header menu, tool list, measured line, layout shift) through PAGE_IDS, in TOOLS order after the file tools,
 // and have their own checks (calcChecks) instead of the file runs that loop over TOOL_IDS.
@@ -66,6 +66,8 @@ const CSV_DEV = path.relative(FIX, CSV_DIR) + '/';
 const HWP_DIR = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tg-hwp-e2e-'));
 require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'research/hwp-viewer/make-files.mjs'), HWP_DIR, '--big'], { stdio: 'ignore' });
 const HWP_DEV = path.relative(FIX, HWP_DIR) + '/';
+// VCF to Excel: the made-up contact files of research/vcf-to-excel/make_samples.py, in a temporary folder
+const VCF_DEV = path.relative(FIX, require('./vcf-e2e.cjs').samples()) + '/';
 // File pickers: Playwright turns on picker interception only when the first 'filechooser' listener is added, and it
 // sends that switch without waiting for it (playwright-core 1.46 channelOwner._updateSubscription). With
 // waitForEvent right before the key press, the key can reach Chromium first (read from the code, not observed): the event never
@@ -693,7 +695,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       };
       const gfiles = guideSlugs.map((g) => `content/en/guides/${g}.md`);
       const sourcesOf = (p) => {
-        if (p === '/') return bound(['content/en/_home.md'], ['content/en/guides', 'src/tools'], [R.ui(/^\s+siteName: .*tagline: /), R.inner(/^ {4}homeMeasured: \{$/, /^ {4}\},$/), R.ui(/^\s+measuredData: /), MEAS, ...TOOLS.flatMap((x) => [R.key(x.id, 'name'), R.key(x.id, 'short')])], gfiles.map((f) => [f, 1, 1]));
+        if (p === '/') return bound(['content/en/_home.md'], ['content/en/guides', 'src/tools'], [R.ui(/^\s+siteName: .*tagline: /), R.inner(/^export const GROUPS = \[$/, /^\];$/), R.ui(/^\s+navGroups: /), R.ui(/^\s+comingNext: /), R.inner(/^ {4}homeMeasured: \{$/, /^ {4}\},$/), R.ui(/^\s+measuredData: /), MEAS, ...TOOLS.flatMap((x) => [R.key(x.id, 'name'), R.key(x.id, 'short')])], gfiles.map((f) => [f, 1, 1]));
         if (p === '/en/guides/') return bound(['content/en/_guide-list.md'], ['content/en/guides'], [R.ui(/guidesIntro: /), R.ui(/rawData: /), R.ui(/^\s+guidesTitle: /)], gfiles.map((f) => [f, 1, 2]));
         const tool = TOOLS.find((x) => p === `/en/${x.id}/`);
         if (tool) return bound([`content/en/${tool.id}.md`, `src/tools/${tool.id}.js`, ...usesOf(tool.id)], [], [R.tool(tool.id), R.ui(new RegExp(`^\\s+${tool.measured || 'toolMeasured'}: `)), R.ui(/^\s+measuredData: /), tool.id === 'pdf-to-images' ? R.ui(/^\s+toolMeasuredFonts: /) : null]);
@@ -1080,7 +1082,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }); const pg = await ctx.newPage();
       for (const id of TOOL_IDS) {
         await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
-        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'compress-pdf': ['cp-photo.pdf'] , 'crop-image': ['a.jpg'], 'remove-location': [LOC_DEV + 'j01-basic.jpg', LOC_DEV + 'm01-hevc-keys-faststart.mov'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg', DATES_DEV + 'j09-xmp.jpg'], 'heic-to-jpg': [HEIC_DEV + 'a-1000x750.avif', HEIC_DEV + 'w-1000x750.webp'], 'fix-zip-file-names': [ZN_DEV + 'z01-mac-ditto-nfd.zip'], 'repair-wav': [WAV_DEV + 's16s-zero.wav', WAV_DEV + 'u8m-cut.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd05-cp949.csv'], 'hwp-viewer': [HWP_DEV + 'tx-basic.hwpx'] }[id] || ['a.jpg', 'b.png'];
+        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'compress-pdf': ['cp-photo.pdf'] , 'crop-image': ['a.jpg'], 'remove-location': [LOC_DEV + 'j01-basic.jpg', LOC_DEV + 'm01-hevc-keys-faststart.mov'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg', DATES_DEV + 'j09-xmp.jpg'], 'heic-to-jpg': [HEIC_DEV + 'a-1000x750.avif', HEIC_DEV + 'w-1000x750.webp'], 'fix-zip-file-names': [ZN_DEV + 'z01-mac-ditto-nfd.zip'], 'repair-wav': [WAV_DEV + 's16s-zero.wav', WAV_DEV + 'u8m-cut.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd05-cp949.csv'], 'hwp-viewer': [HWP_DEV + 'tx-basic.hwpx'], 'vcf-to-excel': [VCF_DEV + 's01-v30-utf8.vcf'] }[id] || ['a.jpg', 'b.png'];
         await pg.setInputFiles('#file', f.map((x) => path.join(FIX, x)));
         if (id === 'split-pdf') await pg.check('#each');
         await DATES_HOURS(pg, id);
@@ -1089,7 +1091,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         for (let t = Date.now(); Date.now() - t < 1000 && !(await pg.$eval('#output a.dl', (a) => { const r = a.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }).catch(() => false)); await pg.waitForTimeout(50));
         const m = await pg.evaluate(() => {
           const small = [...document.querySelectorAll('.tools-nav a, .picker, #run, .options label, .options select, .options input:not([type=checkbox]):not([type=range]), .filelist button, #output a.dl')]
-            .filter((e) => e.getClientRects().length).map((e) => [e.tagName + '.' + e.className + ' ' + (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 25), e.getBoundingClientRect()]).filter(([, r]) => r.height < 47.5 || r.width < 47.5).map(([n, r]) => `${n} ${Math.round(r.width)}x${Math.round(r.height)}`);
+            .filter((e) => e.getClientRects().length && e.checkVisibility()).map((e) => [e.tagName + '.' + e.className + ' ' + (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 25), e.getBoundingClientRect()]).filter(([, r]) => r.height < 47.5 || r.width < 47.5).map(([n, r]) => `${n} ${Math.round(r.width)}x${Math.round(r.height)}`);
           const a = document.querySelector('#output a.dl').getBoundingClientRect();
           const where = { top: +a.top.toFixed(2), bottom: +a.bottom.toFixed(2), innerHeight, scrollY, outputHeight: document.getElementById('output').offsetHeight, pageCards: document.querySelectorAll('.pages > li').length, ms: Math.round(performance.now()) };
           return { small, hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, firstLinkVisible: a.top >= 0 && a.bottom <= innerHeight, where, first: document.querySelector('#output a.dl').getAttribute('download') };
@@ -1125,7 +1127,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       results.push(`organize-pdf Save before the grid is ready (PDF.js held ${held}): Save waits for the grid, link in view after (top ${m.top}, bottom ${m.bottom} of ${m.innerHeight})`);
     }
     { // offline: open the page online, cut the network, then run every tool (each of TOOL_IDS must finish, 0 requests tried)
-      const files = { 'remove-location': [LOC_DEV + 'h01-basic.heic'], 'shift-photo-dates': [DATES_DEV + 'h01-from-j07.heic'], 'heic-to-jpg': [HEIC_DEV + 'a-1000x750.avif'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'organize-pdf': ['sizes.pdf'], 'watermark-pdf': ['sizes.pdf'], 'split-long-pdf-page': ['long.pdf'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's24s-tail.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd05-cp949.csv'], 'hwp-viewer': [HWP_DEV + 't5-junk.hwp'] };
+      const files = { 'remove-location': [LOC_DEV + 'h01-basic.heic'], 'shift-photo-dates': [DATES_DEV + 'h01-from-j07.heic'], 'heic-to-jpg': [HEIC_DEV + 'a-1000x750.avif'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'organize-pdf': ['sizes.pdf'], 'watermark-pdf': ['sizes.pdf'], 'split-long-pdf-page': ['long.pdf'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's24s-tail.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd05-cp949.csv'], 'hwp-viewer': [HWP_DEV + 't5-junk.hwp'], 'vcf-to-excel': [VCF_DEV + 's03-v21-cp949.vcf'] };
       const ok = []; let offlineThumbs = 0;
       for (const id of TOOL_IDS) {
         const ctx = await browser.newContext({ serviceWorkers: 'block' }); const pg = await ctx.newPage();
@@ -1184,7 +1186,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal(hr.h.get('cache-control'), 'public, max-age=31536000, immutable', a.url);
         assert.equal(pr.h.get('cache-control'), 'no-cache', plain);
       }
-      assert.equal(n, 45, 'src files in manifest'); // 45 with src/car-residual.js and the Korea Car Depreciation Chart script (2026-11-30); 43 with src/hwp-read.js and the HWP Viewer script (2026-11-30); 41 with src/heic-decode.js and the HEIC to JPG script (2026-11-30); 39 with src/csv-excel.js and the Fix CSV for Excel script (2026-11-30); 37 with src/photo-dates.js and the Shift Photo Dates script (2026-11-30); 35 with src/long-page.js and src/tools/split-long-pdf-page.js, Split Long PDF Page (2026-11-30); 33 with src/pdf-preview.js and src/reorder.js, Merge PDF's file pictures and dragging shared with Organize PDF Pages (2026-11-30); 31 with src/zip-names.js and the Fix ZIP File Names script (2026-11-30); 29 with src/wav-repair.js and the Repair WAV script (2026-11-30); 27 with src/ssim.js, how close Compress Image's target-size results look (2026-11-30); 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
+      assert.equal(n, 47, 'src files in manifest'); // 47 with src/vcard.js and the VCF to Excel script (2026-11-30); 45 with src/car-residual.js and the Korea Car Depreciation Chart script (2026-11-30); 43 with src/hwp-read.js and the HWP Viewer script (2026-11-30); 41 with src/heic-decode.js and the HEIC to JPG script (2026-11-30); 39 with src/csv-excel.js and the Fix CSV for Excel script (2026-11-30); 37 with src/photo-dates.js and the Shift Photo Dates script (2026-11-30); 35 with src/long-page.js and src/tools/split-long-pdf-page.js, Split Long PDF Page (2026-11-30); 33 with src/pdf-preview.js and src/reorder.js, Merge PDF's file pictures and dragging shared with Organize PDF Pages (2026-11-30); 31 with src/zip-names.js and the Fix ZIP File Names script (2026-11-30); 29 with src/wav-repair.js and the Repair WAV script (2026-11-30); 27 with src/ssim.js, how close Compress Image's target-size results look (2026-11-30); 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
       for (const [plain, d] of Object.entries(man.dirs)) {
         const r = await get(d.url + (plain.includes('cmaps') ? 'UniJIS-UCS2-H.bcmap' : 'FoxitSerif.pfb'));
         assert.equal(r.status, 200, d.url); assert.equal(r.h.get('cache-control'), 'public, max-age=31536000, immutable', d.url);
@@ -1499,9 +1501,10 @@ PDFDocument.prototype.copyPages = function (...a) {
       await ctx2.close();
       results.push('touch targets: brand, footer, breadcrumb links, menu buttons and summaries >= 44 px at 360 px; drop sentence hidden on touch phones, whole on desktop');
     }
-    { // header menu (redesign 2026-11-30): one <details> per tool group + Guides. At 360 px every tool link is on screen and
-      // is what a tap there hits after ONE tap on its group button, with and without JavaScript (the old sideways row
-      // showed 3 of 10); the header is no taller than the old one (105 px at 360); no sideways scroll with a group open;
+    { // header menu (redesign 2026-11-30, regrouped the same day): Tools (one <details>: every tool under its group name,
+      // tools.mjs GROUPS) + Guides. At 360 px every tool link is on screen (scrolled into view inside the panel at most,
+      // the page not scrolled) and is what a tap there hits after ONE tap on Tools, with and without JavaScript; the
+      // header is one row with the site name (<= 60 px at 360; 101 px with three group buttons); no sideways scroll open;
       // every page in the sitemap has exactly one aria-current, on the link to itself (a guide: Guides, "true"); the
       // group of the current tool is marked; Esc closes the open group and puts focus back on its button; focus
       // leaving the group or a tap elsewhere closes it.
@@ -1512,7 +1515,19 @@ PDFDocument.prototype.copyPages = function (...a) {
       // <footer>, with each tool linked exactly once, in TOOL_IDS (header) order, grouped like the header; on a tool
       // page its own link there carries aria-current="page" too (checked here, then left out of the one-per-page count)
       const indexRe = /<nav class="tool-index" aria-labelledby="tool-index-h"><h2 id="tool-index-h">([^<]+)<\/h2>((?:(?!<\/nav>)[\s\S])*)<\/nav>/;
-      const headerGroups = (h) => [...h.match(/<nav class="tools-nav"[\s\S]*?<\/nav>/)[0].matchAll(/<summary>((?:(?!<\/summary>).)+)<\/summary><ul>((?:(?!<\/ul>).)*)<\/ul>/g)].map((m) => [m[1].replace(/<[^>]+>/g, ''), [...m[2].matchAll(/href="([^"]+)"/g)].map((x) => x[1])]);
+      const headerGroups = (h) => [...h.match(/<nav class="tools-nav"[\s\S]*?<\/nav>/)[0].matchAll(/<p class="nav-h" id="nh-([a-z]+)">([^<]+)<\/p><ul aria-labelledby="nh-\1">((?:(?!<\/ul>).)*)<\/ul>/g)].map((m) => [m[2], [...m[3].matchAll(/href="([^"]+)"/g)].map((x) => x[1])]);
+      // groups (2026-11-30): GROUPS order, each tool in its own group (tools.mjs), the five tools moved out of the old
+      // "File tools" in theirs; "Coming next" names as plain text (no link) after a group's list, exactly GROUPS coming
+      const { TOOLS: TT, GROUPS: GG, UI: UU } = await import(path.join(ROOT, 'tools.mjs'));
+      const NAV_IDS = GG.flatMap((g) => PAGE_IDS.filter((id) => TT.find((x) => x.id === id).group === g.id));
+      assert.deepEqual([...NAV_IDS].sort(), [...PAGE_IDS].sort(), 'every page in PAGE_IDS is in one group');
+      assert.deepEqual(Object.fromEntries(['fix-csv-for-excel', 'hwp-viewer', 'fix-zip-file-names', 'repair-wav', 'car-depreciation'].map((id) => [id, TT.find((x) => x.id === id).group])),
+        { 'fix-csv-for-excel': 'data', 'hwp-viewer': 'doc', 'fix-zip-file-names': 'archive', 'repair-wav': 'archive', 'car-depreciation': 'calc' }, 'groups of the former file tools (ROADMAP.md)');
+      const wantGroups = GG.map((g) => [UU.en.navGroups[g.id].replace(/&/g, '&amp;'), NAV_IDS.filter((id) => TT.find((x) => x.id === id).group === g.id).map((id) => `/en/${id}/`), g.coming.length ? `${UU.en.comingNext}: ${g.coming.join(', ')}` : null]);
+      { const home = await html('/'); // home page: a section per group, its h2, its cards, its coming line
+        const secs = [...home.matchAll(/<section class="home-group" aria-labelledby="g-([a-z]+)"><h2 id="g-\1">([^<]+)<\/h2><ul class="cards">((?:(?!<\/ul>).)*)<\/ul>(?:<p class="coming">([^<]*)<\/p>)?<\/section>/g)];
+        assert.deepEqual(secs.map((m) => [m[2], [...m[3].matchAll(/<li class="card"><a href="([^"]+)"/g)].map((x) => x[1]), m[4] ?? null]), wantGroups, 'home: one section per group, in GROUPS order, with its tools and coming names');
+        assert.ok(!/<p class="coming">[^<]*<a /.test(home) && !/<p class="coming">[^<]*(soon|20\d\d)/i.test(home), 'home: coming lines are plain text, no link, no date'); }
       let indexed = 0;
       for (const u of [...locs, '/404.html']) {
         const h = await html(u), m = h.match(indexRe);
@@ -1520,9 +1535,10 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.ok(m, u + ': tool list above the footer');
         assert.ok(h.indexOf('</main>') < h.indexOf(m[0]) && h.indexOf(m[0]) < h.indexOf('<footer>') && /<\/main>\s*$/.test(h.slice(0, h.indexOf(m[0]))) && /^\s*<footer>/.test(h.slice(h.indexOf(m[0]) + m[0].length)), u + ': tool list right after </main> and before <footer>');
         const hrefs = [...m[2].matchAll(/<a href="([^"]+)"/g)].map((x) => x[1]);
-        assert.deepEqual(hrefs, PAGE_IDS.map((id) => `/en/${id}/`), u + `: tool list links = the ${PAGE_IDS.length} tools once each, in order`);
-        const groups = [...m[2].matchAll(/<section><h3>([^<]+)<\/h3><ul>((?:(?!<\/ul>).)*)<\/ul><\/section>/g)].map((g) => [g[1], [...g[2].matchAll(/href="([^"]+)"/g)].map((x) => x[1])]);
-        assert.deepEqual(groups, headerGroups(h), u + ': tool list groups = header menu groups');
+        assert.deepEqual(hrefs, NAV_IDS.map((id) => `/en/${id}/`), u + `: tool list links = the ${PAGE_IDS.length} tools once each, in group order`);
+        const groups = [...m[2].matchAll(/<section><h3>([^<]+)<\/h3><ul>((?:(?!<\/ul>).)*)<\/ul>(?:<p class="coming">([^<]*)<\/p>)?<\/section>/g)].map((g) => [g[1], [...g[2].matchAll(/href="([^"]+)"/g)].map((x) => x[1]), g[3] ?? null]);
+        assert.deepEqual(groups, wantGroups, u + ': tool list groups = GROUPS, with their coming names as text');
+        assert.deepEqual(groups.map((g) => g.slice(0, 2)), headerGroups(h), u + ': tool list groups = header menu groups');
         const own = [...m[2].matchAll(/<a href="([^"]+)" aria-current="page">/g)].map((x) => x[1]);
         assert.deepEqual(own, PAGE_IDS.some((id) => u === `/en/${id}/`) ? [u] : [], u + ': aria-current in the tool list only on its own link');
         const names = [...h.matchAll(/<nav [^>]*aria-label(?:ledby)?="([^"]+)"/g)].map((x) => x[1] === 'tool-index-h' ? m[1] : x[1]);
@@ -1536,8 +1552,8 @@ PDFDocument.prototype.copyPages = function (...a) {
         if (u.startsWith('/en/guides/') && u !== '/en/guides/') assert.deepEqual([href, cur[0][1]], ['/en/guides/', 'true'], u + ': guide marks Guides');
         else assert.deepEqual([href, cur[0][1]], [u, 'page'], u + ': aria-current on its own link');
         const tool = PAGE_IDS.find((id) => u === `/en/${id}/`);
-        if (tool) assert.ok(new RegExp(`<details class="nav-group here"[^>]*><summary>(?:(?!</summary>).)+</summary><ul>(?:(?!</ul>).)*href="/en/${tool}/" aria-current="page"`).test(h), u + ': its group is marked');
-        else assert.ok(!/nav-group here/.test(h), u + ': no group marked');
+        if (tool) assert.ok(new RegExp(`<details class="nav-all here"[^>]*><summary>(?:(?!</summary>).)+</summary><div class="nav-panel">(?:(?!</details>).)*href="/en/${tool}/" aria-current="page"`).test(h), u + ': Tools is marked');
+        else assert.ok(!/nav-all here/.test(h), u + ': Tools not marked');
       }
       for (const js of [true, false]) {
         const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, javaScriptEnabled: js }); const pg = await ctx.newPage();
@@ -1547,12 +1563,13 @@ PDFDocument.prototype.copyPages = function (...a) {
           const sel = `.tools-nav a[href="/en/${id}/"]`;
           const s = await pg.$(`.tools-nav details:has(a[href="/en/${id}/"]) > summary`);
           if (s) await s.tap(); else assert.equal(id, 'guides', id + ': link outside a group');
-          const m = await pg.evaluate((sel) => { const a = document.querySelector(sel), b = a.getBoundingClientRect(), e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
-            return { ok: b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight && (e === a || a.contains(e)), h: b.height, hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth,
+          const m = await pg.evaluate((sel) => { const a = document.querySelector(sel), p = a.closest('.nav-panel'); if (p) { const r = a.getBoundingClientRect(), q = p.getBoundingClientRect(); if (r.bottom > q.bottom) p.scrollTop += r.bottom - q.bottom + 8; }
+            const b = a.getBoundingClientRect(), e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+            return { ok: b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight && (e === a || a.contains(e)), h: b.height, hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, scrollY,
               header: document.querySelector('header.top').getBoundingClientRect().height, open: document.querySelectorAll('.tools-nav details[open]').length }; }, sel);
-          if (!m.ok || m.h < 48 || m.hscroll || m.header > 105 || m.open > 1) off.push(`${id} ${JSON.stringify(m)}`);
+          if (!m.ok || m.h < 48 || m.hscroll || m.scrollY || m.header > 60 || m.open > 1) off.push(`${id} ${JSON.stringify(m)}`);
         }
-        assert.deepEqual(off, [], `360 px, JavaScript ${js ? 'on' : 'off'}: a tool link not on screen after one tap on its group`);
+        assert.deepEqual(off, [], `360 px, JavaScript ${js ? 'on' : 'off'}: a tool link not on screen after one tap on Tools`);
         await ctx.close();
       }
       // review 2026-11-30: 320 px with the WCAG 1.4.12 text spacing, no sideways scroll with a group closed or open and
@@ -1565,17 +1582,17 @@ PDFDocument.prototype.copyPages = function (...a) {
         for (const id of js ? ['remove-location', 'organize-pdf', 'guides', 'repair-wav'] : []) { /* repair-wav: its 4 GiB select ran 34 px past 320 px with this spacing (review 2026-11-30) */
           await pg.goto(`${base}/en/${id}/`, { waitUntil: 'load' });
           await pg.addStyleTag({ content: '* { letter-spacing: .12em !important; word-spacing: .16em !important; line-height: 1.5 !important; } p { margin-bottom: 2em !important; }' });
-          for (const g of [null, 0, 1, 2]) {
+          for (const g of [null, 0]) {
             if (g !== null) await (await pg.$$('.tools-nav summary'))[g].tap();
             const m = await pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth,
-              off: [...document.querySelectorAll('.tools-nav summary, .nav-guides, .tools-nav details[open] a')].map((e) => e.getBoundingClientRect()).filter((b) => b.left < 0 || b.right > 320).length }));
+              off: [...document.querySelectorAll('.tools-nav summary, .nav-guides, .tools-nav details[open] a, .tools-nav details[open] .nav-h')].map((e) => e.getBoundingClientRect()).filter((b) => b.left < 0 || b.right > 320).length }));
             if (m.hscroll || m.off) bad.push(`${id} group ${g} ${JSON.stringify(m)}`);
           }
         }
         assert.deepEqual(bad, [], '320 px with wider text spacing');
         if (!js) {
-          await pg.goto(`${base}/en/remove-location/`, { waitUntil: 'load' }); await (await pg.$$('.tools-nav summary'))[1].tap();
-          const shown = () => pg.$eval('.tools-nav details[open] ul', (u) => getComputedStyle(u).display !== 'none');
+          await pg.goto(`${base}/en/remove-location/`, { waitUntil: 'load' }); await (await pg.$$('.tools-nav summary'))[0].tap();
+          const shown = () => pg.$eval('.tools-nav details[open] .nav-panel', (u) => getComputedStyle(u).display !== 'none');
           assert.equal(await shown(), true, 'JavaScript off: the tapped group shows its panel');
           await pg.focus('main a'); assert.equal(await shown(), false, 'JavaScript off: focus in the page hides the open panel');
           await pg.focus('.tools-nav summary'); assert.equal(await shown(), true, 'JavaScript off: focus back in the menu shows it again');
@@ -1584,12 +1601,16 @@ PDFDocument.prototype.copyPages = function (...a) {
       }
       { const ctx = await browser.newContext({ viewport: { width: 768, height: 900 }, colorScheme: 'dark' }); const pg = await ctx.newPage();
         await pg.goto(`${base}/en/remove-location/`, { waitUntil: 'load' }); await pg.click('.tools-nav details.here > summary');
-        assert.equal(await pg.$eval('.tools-nav details[open] ul', (u) => getComputedStyle(u).borderTopColor), 'rgb(111, 122, 144)', 'dark panel edge: --control, 4.2:1 on --bg (contrast.txt)');
+        assert.equal(await pg.$eval('.tools-nav details[open] .nav-panel', (u) => getComputedStyle(u).borderTopColor), 'rgb(111, 122, 144)', 'dark panel edge: --control, 4.2:1 on --bg (contrast.txt)');
         await pg.emulateMedia({ media: 'print' });
         assert.equal(await pg.$eval('.tools-nav', (n) => n.getBoundingClientRect().height), 0, 'print: header menu hidden');
         assert.equal(await pg.$eval('.tool-index', (n) => n.getBoundingClientRect().height), 0, 'print: tool list hidden');
         await pg.emulateMedia({ media: 'screen' });
-        assert.equal(await pg.$eval('.tool-index', (n) => new Set([...n.querySelectorAll('section')].map((s) => Math.round(s.getBoundingClientRect().top))).size), 1, '768 px: tool list groups side by side');
+        assert.equal(await pg.$eval('.tool-index', (n) => new Set([...n.querySelectorAll('section')].map((s) => Math.round(s.getBoundingClientRect().left))).size), 3, '768 px: tool list groups side by side, 3 columns');
+        assert.equal(await pg.$eval('.nav-cols', (n) => new Set([...n.querySelectorAll('.nav-h')].map((s) => Math.round(s.getBoundingClientRect().left))).size), 3, '768 px: the Tools panel shows the groups in 3 columns');
+        await pg.setViewportSize({ width: 1280, height: 800 });
+        assert.deepEqual(await pg.$eval('.nav-panel', (n) => { const r = n.getBoundingClientRect(); return { cols: new Set([...n.querySelectorAll('.nav-h')].map((s) => Math.round(s.getBoundingClientRect().left))).size, inner: n.scrollHeight - n.clientHeight, fits: r.bottom <= innerHeight }; }), { cols: GG.length, inner: 0, fits: true }, '1280 px: the Tools panel shows every group in its own column, all tools at once');
+        await pg.setViewportSize({ width: 768, height: 900 });
         await ctx.close(); }
       { const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }); const pg = await ctx.newPage();
         await pg.goto(`${base}/en/merge-pdf/`, { waitUntil: 'load' });
@@ -1601,19 +1622,19 @@ PDFDocument.prototype.copyPages = function (...a) {
       await pg.goto(`${base}/en/crop-image/`, { waitUntil: 'load' });
       const openList = () => pg.$$eval('.tools-nav details', (ds) => ds.map((d) => d.open));
       await pg.focus('.tools-nav summary'); await pg.keyboard.press('Enter');
-      assert.deepEqual(await openList(), [true, false, false], 'Enter opens the PDF group');
+      assert.deepEqual(await openList(), [true], 'Enter opens Tools');
       await pg.keyboard.press('Tab');
       assert.equal(await pg.evaluate(() => document.activeElement.getAttribute('href')), '/en/images-to-pdf/', 'Tab goes into the open list');
       await pg.keyboard.press('Escape');
-      assert.deepEqual([await openList(), await pg.evaluate(() => document.activeElement.textContent)], [[false, false, false], 'PDF tools'], 'Esc closes and returns focus to the button');
-      await pg.keyboard.press('Enter'); { const n = TOOLS.filter((x) => x.group === 'pdf').length; for (let i = 0; i <= n; i++) await pg.keyboard.press('Tab'); } // past every link of the PDF group
-      assert.deepEqual([await openList(), await pg.evaluate(() => document.activeElement.textContent)], [[false, false, false], 'Image tools'], 'Tab past the list closes it');
-      await pg.keyboard.press('Enter'); await pg.mouse.click(640, 700);
-      assert.deepEqual(await openList(), [false, false, false], 'a click elsewhere closes the open group');
-      assert.ok(await pg.$eval('.tools-nav details.here > summary', (e) => e.textContent === 'Image tools' && getComputedStyle(e).borderBottomColor !== 'rgba(0, 0, 0, 0)'), 'the current group button is underlined');
+      assert.deepEqual([await openList(), await pg.evaluate(() => document.activeElement.textContent)], [[false], 'Tools'], 'Esc closes and returns focus to the button');
+      await pg.keyboard.press('Enter'); for (let i = 0; i <= PAGE_IDS.length; i++) await pg.keyboard.press('Tab'); // past every tool link
+      assert.deepEqual([await openList(), await pg.evaluate(() => document.activeElement.textContent)], [[false], 'Guides'], 'Tab past the list closes it');
+      await pg.focus('.tools-nav summary'); await pg.keyboard.press('Enter'); await pg.mouse.click(640, 700);
+      assert.deepEqual(await openList(), [false], 'a click elsewhere closes Tools');
+      assert.ok(await pg.$eval('.tools-nav details.here > summary', (e) => e.textContent === 'Tools' && getComputedStyle(e).borderBottomColor !== 'rgba(0, 0, 0, 0)'), 'on a tool page the Tools button is underlined');
       await ctx.close();
-      results.push(`tool list above the footer: ${indexed} pages (all but home, 404 included) with the ${PAGE_IDS.length} tools once each in header order and groups, own link aria-current, unique navigation landmark names; one column and links >= 48 px at 360, groups side by side at 768, hidden in print`);
-      results.push(`header menu: ${locs.length} sitemap pages with one aria-current each; at 360 px all ${PAGE_IDS.length} tool links + Guides on screen after one tap, with and without JavaScript, header <= 105 px; Enter/Tab/Esc, Tab out and click outside close the group; 320 px with WCAG 1.4.12 spacing no sideways scroll; JavaScript off: focus in the page hides the panel; print hides the menu; dark panel edge 3.2:1`);
+      results.push(`groups: ${GG.length} (${GG.map((g) => `${g.id} ${NAV_IDS.filter((id) => TT.find((x) => x.id === id).group === g.id).length}`).join(', ')}), home sections and coming lines as text; tool list above the footer: ${indexed} pages (all but home, 404 included) with the ${PAGE_IDS.length} tools once each in header order and groups, own link aria-current, unique navigation landmark names; one column and links >= 48 px at 360, groups side by side at 768, hidden in print`);
+      results.push(`header menu: ${locs.length} sitemap pages with one aria-current each; at 360 px all ${PAGE_IDS.length} tool links + Guides on screen after one tap on Tools, with and without JavaScript, header one row <= 60 px; Tools panel 3 columns at 768, a column per group at 1280; Enter/Tab/Esc, Tab out and click outside close the group; 320 px with WCAG 1.4.12 spacing no sideways scroll; JavaScript off: focus in the page hides the panel; print hides the menu; dark panel edge 3.2:1`);
     }
     // a note and the automatic save in the same status line
     await tool('en', 'compress-image', ['trunc.jpg'], null, async (b, st) => { assert.ok(/Done\. Please note: trunc\.jpg ends early.*Your browser usually starts saving trunc-small\.jpg now/.test(st), st); });
@@ -3908,7 +3929,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     const PNG_NOT_DATED = ['src/png/rust/deflate.rs'];
     const rustFiles = fs.readdirSync(path.join(SRC, 'png/rust')).filter((f) => f.endsWith('.rs')).map((f) => `src/png/rust/${f}`).sort();
     assert.deepEqual(rustFiles, [...PNG_EXTRA.filter((u) => u.endsWith('.rs')), ...PNG_NOT_DATED].sort(), 'src/png/rust files = the dated ones in tools.mjs uses + PNG_NOT_DATED');
-    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/long-page.js', 'src/location-meta.js', 'src/photo-dates.js', 'src/heic-decode.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/ssim.js', 'src/crop-engine.js', 'src/wav-repair.js', 'src/zip-names.js', 'src/csv-excel.js', 'src/hwp-read.js', 'src/car-residual.js'], 'shared scripts declared in tools.mjs uses');
+    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/long-page.js', 'src/location-meta.js', 'src/photo-dates.js', 'src/heic-decode.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/ssim.js', 'src/crop-engine.js', 'src/wav-repair.js', 'src/zip-names.js', 'src/csv-excel.js', 'src/hwp-read.js', 'src/vcard.js', 'src/car-residual.js'], 'shared scripts declared in tools.mjs uses');
     const importsOf = (code) => {
       const q = `(?:'([^'\\n]+)'|"([^"\\n]+)"|\`([^\`$\\n]+)\`)`;
       const paths = [
@@ -3992,6 +4013,12 @@ PDFDocument.prototype.copyPages = function (...a) {
     const rc = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'csv-excel.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 300000 });
     assert.equal(rc.status, 0, 'tests/csv-excel.mjs:\n' + rc.stdout + rc.stderr);
     results.push(rc.stdout.trim().split('\n').pop());
+  }
+  function vcardNodeChecks() { // (its own section, so it runs with the VCF to Excel sections)
+    // the VCF to Excel engine in Node on its made-up contact files and the 18 public samples, each copy judged by research/vcf-to-excel/check.py
+    const rv = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'vcard.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 300000 });
+    assert.equal(rv.status, 0, 'tests/vcard.mjs:\n' + rv.stdout + rv.stderr);
+    results.push(rv.stdout.trim().split('\n').pop());
   }
   function datesNodeChecks() { // (split out of sourceChecks so each runs with its tool's sections)
     // the Shift Photo Dates engine in Node on its development test files, seven settings, judged by research/shift-photo-dates/check.py
@@ -4202,7 +4229,7 @@ PDFDocument.prototype.copyPages = function (...a) {
   // found the choice dropped and Start never available on all 7 tools (scripts held 4 s). Here every
   // script is held until the file has been set, then the tool must list the file, offer Start and finish a run.
   async function earlyPickChecks() {
-    const EARLY = { 'remove-location': ['a.jpg'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg'], 'heic-to-jpg': [HEIC_DEV + 'w-1000x750.webp'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's16s-zero.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd07-shift-jis.csv'], 'hwp-viewer': [HWP_DEV + 'tx-basic.hwpx'] };
+    const EARLY = { 'remove-location': ['a.jpg'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg'], 'heic-to-jpg': [HEIC_DEV + 'w-1000x750.webp'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's16s-zero.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd07-shift-jis.csv'], 'hwp-viewer': [HWP_DEV + 'tx-basic.hwpx'], 'vcf-to-excel': [VCF_DEV + 's02-v21-android-qp.vcf'] };
     assert.deepEqual(Object.keys(EARLY).sort(), [...TOOL_IDS].sort(), 'early pick: every tool');
     const out = [];
     for (const [id, files] of Object.entries(EARLY)) {
@@ -4253,7 +4280,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       // Merge PDF and Remove Location draw no options, and the ZIP and CSV tools draw theirs only once a file is chosen (no space is kept for them), so there is nothing to wait for
       // a calculator's form and chart are in the page from the start: its script must have taken over (chart redrawn)
       if (CALC_IDS.includes(id)) assert.equal(await pg.$eval('#cd-chart', (e) => e.dataset.ready), '1', id + ': script not run yet (the test would prove nothing)');
-      else assert.ok(/^(merge-pdf|remove-location|fix-zip-file-names|fix-csv-for-excel|hwp-viewer)$/.test(id) || await pg.$eval('#options', (e) => e.children.length > 0), id + ': options not drawn yet (the test would prove nothing)');
+      else assert.ok(/^(merge-pdf|remove-location|fix-zip-file-names|fix-csv-for-excel|hwp-viewer|vcf-to-excel)$/.test(id) || await pg.$eval('#options', (e) => e.children.length > 0), id + ': options not drawn yet (the test would prove nothing)');
       const cls = await pg.evaluate(() => window.__ls);
       assert.ok(cls <= 0.01, `${id} at ${w} px: layout shift ${cls.toFixed(4)} while the options were drawn (want <= 0.01)`);
       out.push(cls);
@@ -4661,6 +4688,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       { name: 'wav-node', tools: ['repair-wav'], run: wavNodeChecks },
       { name: 'zip-names-node', tools: ['fix-zip-file-names'], run: zipNamesNodeChecks },
       { name: 'csv-node', tools: ['fix-csv-for-excel'], run: csvNodeChecks },
+      { name: 'vcf-node', tools: ['vcf-to-excel'], run: vcardNodeChecks },
       { name: 'dates-node', tools: ['shift-photo-dates'], run: datesNodeChecks },
       { name: 'early-pick', tools: ['@smoke'], run: earlyPickChecks },
       { name: 'cls', tools: ['@pages'], run: clsChecks },
@@ -4687,6 +4715,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       { name: 'dates', tools: ['shift-photo-dates'], run: datesChecks },
       { name: 'heic', tools: ['heic-to-jpg', 'compress-image', 'resize-image', 'crop-image', 'images-to-pdf'], run: heicChecks }, // also: those tools' pages link HEIC to JPG
       { name: 'hwp', tools: ['hwp-viewer'], run: hwpChecks },
+      { name: 'vcf', tools: ['vcf-to-excel'], run: () => require('./vcf-e2e.cjs').vcfChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // VCF to Excel (tests/vcf-e2e.cjs)
       { name: 'site', tools: ['@pages'], run: siteChecks },
       { name: 'a11y', tools: ['@pages'], run: a11yChecks },
       { name: 'scope-rules', tools: ['@pages'], run: scopeRuleChecks },
