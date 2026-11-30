@@ -126,6 +126,8 @@ export function baseName(name) {
 const EXT_TYPE = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', avif: 'image/avif', heic: 'image/heic', heif: 'image/heif', hif: 'image/heif', mov: 'video/quicktime', qt: 'video/quicktime', mp4: 'video/mp4', m4v: 'video/mp4', wav: 'audio/wav', wave: 'audio/wav', bwf: 'audio/wav', zip: 'application/zip', csv: 'text/csv', tsv: 'text/tab-separated-values', txt: 'text/plain' }; // zip: Fix ZIP File Names only; csv, tsv, txt: Fix CSV for Excel only; heic to m4v: Remove Location only; wav, wave, bwf: Repair WAV only (other tools do not accept them)
 Object.assign(EXT_TYPE, { hwp: 'application/x-hwp', hwpx: 'application/hwp+zip' }); // HWP Viewer only (its own line: other tools add theirs above)
 Object.assign(EXT_TYPE, { vcf: 'text/vcard', vcard: 'text/vcard' }); // VCF to Excel only
+Object.assign(EXT_TYPE, { tif: 'image/tiff', tiff: 'image/tiff' }); // TIFF to PDF only
+Object.assign(EXT_TYPE, { ics: 'text/calendar', ical: 'text/calendar', ifb: 'text/calendar' }); // ICS to CSV & Excel only (it also takes .zip)
 // MIME type from the browser, or from the file name when the browser gives none
 export function mimeOf(f) {
   // Some systems report unusual types for ordinary files (application/x-pdf, application/octet-stream),

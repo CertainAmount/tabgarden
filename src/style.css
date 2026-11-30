@@ -106,7 +106,7 @@ h3 { font-size: 18px; line-height: 1.25; margin: 24px 0 8px; }
 .options { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 12px; font-size: 14px; }
 .options label { display: inline-flex; align-items: center; gap: 6px; min-height: 48px; }
 .options label[hidden] { display: none; }
-.options select, .options input[type=number], .options input[type=text], .options input[type=datetime-local] { min-height: 48px; padding: 0 8px; font: inherit; border: 1px solid var(--control); border-radius: var(--r-sm); background: var(--raised); color: var(--fg); } /* same edge and face as the buttons; size as before (--o) */
+.options select, .options input[type=number], .options input[type=text], .options input[type=datetime-local], .options input[type=date] { min-height: 48px; padding: 0 8px; font: inherit; border: 1px solid var(--control); border-radius: var(--r-sm); background: var(--raised); color: var(--fg); } /* same edge and face as the buttons; size as before (--o) */
 .options label.wide { flex: 1 1 100%; flex-wrap: wrap; max-width: 100%; } .options label.wide select { width: 100%; max-width: min(100%, 26em); } /* Compress PDF: long option names wrap this label, not the page */
 .options input[type=checkbox] { width: 22px; height: 22px; margin: 0; }
 .options input[type=range] { height: 44px; margin: 0; }
@@ -258,6 +258,8 @@ main:focus { outline: none; }
 @media (max-width: 358px) { [data-tool=heic-to-jpg] { --o: 265px; } }
 @media (max-width: 352px) { [data-tool=heic-to-jpg] { --o: 288px; } }
 @media (max-width: 305px) { [data-tool=heic-to-jpg] { --o: 310px; } }
+[data-tool=tiff-to-pdf] { --o: 48px; } /* TIFF to PDF: measured 280-1920 px in 1 px steps (100 px up to 601 px, 48 px from 602 px) */
+@media (max-width: 601px) { [data-tool=tiff-to-pdf] { --o: 100px; } }
 /* Organize PDF Pages: a sticky row of page tools over a grid of page cards (preview button + two 44 px buttons) */
 .organizer { flex-basis: 100%; min-width: 0; }
 .organizer[hidden] { display: none; }

@@ -52,8 +52,11 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ['src/common.js', '/assets/common.js'], ['src/nav.js', '/assets/nav.js'], ['src/zip-names.js', '/assets/zip-names.js'], ['src/csv-excel.js', '/assets/csv-excel.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/pdf-preview.js', '/assets/pdf-preview.js'], ['src/reorder.js', '/assets/reorder.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/long-page.js', '/assets/long-page.js'], ['src/pdf-stamp.js', '/assets/pdf-stamp.js'], ['src/compress-core.js', '/assets/compress-core.js'], ['src/location-meta.js', '/assets/location-meta.js'], ['src/photo-dates.js', '/assets/photo-dates.js'], ['src/heic-decode.js', '/assets/heic-decode.js'], ['src/wav-repair.js', '/assets/wav-repair.js'], ['src/ssim.js', '/assets/ssim.js'], ['src/style.css', '/assets/style.css'],
   ['src/hwp-read.js', '/assets/hwp-read.js'], // HWP Viewer's reader of HWP 5 and HWPX files
   ['src/vcard.js', '/assets/vcard.js'], // VCF to Excel's reader of vCard files
+  ['src/icalendar-read.js', '/assets/icalendar-read.js'], // ICS to CSV & Excel: the iCalendar reader, repeats, time zones, its .xlsx writer
   ['src/car-residual.js', '/assets/car-residual.js'], // Korea Car Depreciation Chart: the residual-rate table and its chart, also drawn here at build time (calcBox)
   ['src/pdf-password.js', '/assets/pdf-password.js'], // Unlock PDF and Protect PDF: reading a PDF's encryption, the owner-password check, one file's unlock or protect
+  ['src/tiff-read.js', '/assets/tiff-read.js'], // TIFF to PDF: reading TIFF files (fields, strips and tiles, unpacking, fax codes)
+  ['src/tiff-pdf.js', '/assets/tiff-pdf.js'], // TIFF to PDF: writing the PDF and the pictures for PNG and JPG
   ['src/csv-split.js', '/assets/csv-split.js'], // Split CSV for Excel: where rows end and how parts are made (reads with src/csv-excel.js)
   ...fs.readdirSync(path.join(ROOT, 'src/tools')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/tools/${f}`, `/assets/tools/${f}`]),
   // Crop & Rotate Image: the engine (also imported by the page), its worker, and the WebAssembly build of IJG
