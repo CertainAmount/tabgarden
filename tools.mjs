@@ -47,10 +47,11 @@ export const TOOLS = [
     id: 'split-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,
     name: { en: 'Split PDF', ko: 'PDF 나누기' },
     short: { en: 'Extract chosen pages, or save every page as its own PDF.', ko: '원하는 페이지만 뽑거나, 모든 페이지를 각각의 PDF로 저장합니다.' },
-    title: { en: 'Split PDF: Extract Pages or Save Each Page, No Upload' },
-    description: { en: 'Pull pages out of a PDF with ranges like 1-3, 5, or save every page as its own PDF with a ZIP download. It all runs in your browser; nothing is uploaded.' },
+    title: { en: 'Split PDF: Separate Pages or Ranges Into Files, No Upload' },
+    description: { en: 'Separate PDF pages into files, one per page or one per range (such as 1-3; 4-10), or extract chosen pages into one PDF. All in your browser, no upload.' },
     guides: ['extract-pages-from-pdf', 'what-merging-pdfs-keeps-and-loses', 'online-file-converters-and-privacy'],
     uses: ['src/pdf-pages.js'], // what is copied with the pages and what is left out
+    jsKeys: ['spOverlap', 'spPerRange', 'spErrRange'], // strings only this page's script reads
   },
   {
     id: 'organize-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,
@@ -189,7 +190,7 @@ export const UI = {
     downloadAll: 'Download all (ZIP)', working: 'Working…', done: 'Done.', doneAgain: 'Done again (run {n}).', runAgain: 'Start again', autoSaved: 'Your browser usually starts saving {file} now; if it does not, use the link below.', autoSavedZip: 'Your browser usually starts saving {file} now, one ZIP with all {n} files; if it does not, use the link below. Each file also has its own link.', error: 'The task did not finish.',
     privacy: 'Processed on your device. Nothing is uploaded.', moveUp: 'Up', moveDown: 'Down', remove: 'Remove',
     quality: 'Quality', width: 'Width', height: 'Height', keepRatio: 'Keep aspect ratio', unit: 'Size by', percent: 'Percent',
-    pages: 'Pages (e.g. 1-3, 5)', eachPage: 'Save each listed page as a separate PDF', pagesHint: 'Leave Pages empty to save every page as its own PDF (with a ZIP of all of them when the PDF has more than one page).', errNoPages: 'The page list "{text}" names no pages. Type page numbers such as 1-3, 5, or leave the field empty to save every page.', format: 'Format', scale: 'Resolution',
+    pages: 'Pages (e.g. 1-3, 5)', eachPage: 'Save each listed page as a separate PDF', pagesHint: 'Leave Pages empty to save every page as its own PDF (with a ZIP of all of them when the PDF has more than one page). Put ; between ranges to get one PDF for each range: 1-3; 4-10; 11-.', spOverlap: 'Some pages are in more than one of the files, as the ranges ask: {pages}.', spPerRange: 'One file per range', spErrRange: 'The page range "{part}" is not valid. Use page numbers and ranges such as 1-3, 5, with ; between files: 1-3; 4-10.', errNoPages: 'The page list "{text}" names no pages. Type page numbers such as 1-3, 5, or leave the field empty to save every page.', format: 'Format', scale: 'Resolution',
     pageSize: 'Page size', fit: 'Same as image', a4: 'A4', letter: 'US Letter', before: 'Before', after: 'After',
     orientation: 'Orientation', portrait: 'Portrait', landscape: 'Landscape', orientAuto: 'Match each image', margin: 'Margin', marginNone: 'None', marginNarrow: 'Narrow', marginWide: 'Wide',
     noEnlarge: 'Do not enlarge smaller images', warnNotEnlarged: '{file} is already smaller than the size you chose, so it keeps its size of {w} × {h} pixels.',
@@ -404,7 +405,7 @@ export const UI = {
     downloadAll: '모두 내려받기(ZIP)', working: '처리 중…', done: '완료했습니다.', doneAgain: '다시 완료했습니다({n}번째 실행).', runAgain: '다시 시작', autoSaved: '보통 브라우저가 지금 {file} 파일을 저장하기 시작합니다. 저장되지 않으면 아래 링크를 누르세요.', autoSavedZip: '보통 브라우저가 지금 파일 {n}개를 모두 담은 ZIP 하나({file})를 저장하기 시작합니다. 저장되지 않으면 아래 링크를 누르세요. 파일마다 따로 받는 링크도 있습니다.', error: '작업을 끝내지 못했습니다.',
     privacy: '내 기기에서 처리합니다. 아무것도 업로드하지 않습니다.', moveUp: '위로', moveDown: '아래로', remove: '빼기',
     quality: '화질', width: '가로', height: '세로', keepRatio: '비율 유지', unit: '크기 기준', percent: '퍼센트',
-    pages: '페이지 (예: 1-3, 5)', eachPage: '적은 페이지를 각각의 PDF로 저장', pagesHint: '페이지 칸을 비워 두면 모든 페이지를 각각의 PDF로 저장합니다(2쪽 이상이면 전체 ZIP도 만듭니다).', errNoPages: '페이지 목록 "{text}"에 쪽 번호가 없습니다. 1-3, 5처럼 쪽 번호를 쓰거나, 칸을 비워 모든 쪽을 저장하세요.', format: '형식', scale: '해상도',
+    pages: '페이지 (예: 1-3, 5)', eachPage: '적은 페이지를 각각의 PDF로 저장', pagesHint: '페이지 칸을 비워 두면 모든 페이지를 각각의 PDF로 저장합니다(2쪽 이상이면 전체 ZIP도 만듭니다). 범위 사이에 ;를 넣으면 범위마다 PDF 하나씩 만듭니다: 1-3; 4-10; 11-.', spOverlap: '범위대로 둘 이상의 파일에 들어간 쪽이 있습니다: {pages}.', spPerRange: '범위마다 파일 하나', spErrRange: '페이지 범위 "{part}"를 알아볼 수 없습니다. 1-3, 5처럼 쪽 번호와 범위로 쓰고, 파일 사이에는 ;를 넣으세요: 1-3; 4-10.', errNoPages: '페이지 목록 "{text}"에 쪽 번호가 없습니다. 1-3, 5처럼 쪽 번호를 쓰거나, 칸을 비워 모든 쪽을 저장하세요.', format: '형식', scale: '해상도',
     pageSize: '페이지 크기', fit: '이미지와 같게', a4: 'A4', letter: 'US Letter', before: '전', after: '후',
     orientation: '방향', portrait: '세로', landscape: '가로', orientAuto: '이미지마다 맞춤', margin: '여백', marginNone: '없음', marginNarrow: '좁게', marginWide: '넓게',
     noEnlarge: '더 작은 이미지는 키우지 않기', warnNotEnlarged: '{file} 파일은 고른 크기보다 이미 작아서 {w} × {h} 픽셀 그대로 두었습니다.',

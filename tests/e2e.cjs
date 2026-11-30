@@ -1568,7 +1568,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     { // split hint names the ZIP only for files of more than one page; a wrong file dropped on a single-file tool keeps the chosen PDF
       const ctx = await browser.newContext(); const pg = await ctx.newPage();
       await pg.goto(`${base}/en/split-pdf/`, { waitUntil: 'networkidle' });
-      assert.equal(await pg.$eval('#pages-hint', (e) => e.textContent), 'Leave Pages empty to save every page as its own PDF (with a ZIP of all of them when the PDF has more than one page).');
+      assert.equal(await pg.$eval('#pages-hint', (e) => e.textContent), 'Leave Pages empty to save every page as its own PDF (with a ZIP of all of them when the PDF has more than one page). Put ; between ranges to get one PDF for each range: 1-3; 4-10; 11-.');
       assert.equal(await pg.getAttribute('#ranges', 'aria-describedby'), 'pages-hint');
       await pg.setInputFiles('#file', [path.join(FIX, 'three.pdf')]);
       await pg.setInputFiles('#file', [path.join(FIX, 'a.jpg')]);
@@ -3172,6 +3172,56 @@ PDFDocument.prototype.copyPages = function (...a) {
       const o = otherUnzip(z.buf); assert.equal(o.bad, null, 'zip CRC (python zipfile)'); assert.deepEqual(o.names.sort(), rest.map((x) => x.name).sort(), 'zip names (python zipfile)');
       for (const x of rest) assert.equal(o.sha[x.name], sha256(x.buf), 'zip content (python zipfile) ' + x.name); };
     await tool('en', 'split-pdf', ['three.pdf'], (pg) => pg.check('#each'), async (b) => zipMatches(b));
+    { // split, ranges with ";": one PDF per part (in the typed order), each with exactly its pages (pdftotext per page),
+      // plus a ZIP of them; a page in two parts is said; one part with ";" is the single extract as before; with the box
+      // ticked ";" counts like ","; a part past the end stops with the sentence that quotes it
+      const { execFileSync } = require('child_process');
+      const texts = (buf) => { const f = path.join(require('os').tmpdir(), `split-groups-${process.pid}.pdf`); fs.writeFileSync(f, buf); try { return execFileSync('pdftotext', [f, '-'], { encoding: 'utf8' }).split('\f').map((t) => t.trim()).filter(Boolean); } finally { fs.rmSync(f, { force: true }); } };
+      await tool('en', 'split-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', '3; 1-2'), async (b, st) => {
+        assert.deepEqual(b.map((x) => x.name), ['three-parts.zip', 'three-part1.pdf', 'three-part2.pdf']);
+        assert.deepEqual(texts(b[1].buf), ['Three page 3']); assert.deepEqual(texts(b[2].buf), ['Three page 1', 'Three page 2']);
+        zipMatches(b); assert.ok(!/more than one of the files/.test(st), st);
+      });
+      await tool('en', 'split-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', '1-2; 2-3'), async (b, st) => {
+        assert.deepEqual(b.map((x) => x.name), ['three-parts.zip', 'three-part1.pdf', 'three-part2.pdf']);
+        assert.deepEqual([await pdfPages(b[1].buf), await pdfPages(b[2].buf)], [2, 2]);
+        assert.ok(/notes/.test(st) && /Some pages are in more than one of the files, as the ranges ask: 2\./.test(st), st);
+      });
+      await tool('en', 'split-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', ' 1, 3 ;; '), async (b) => { assert.deepEqual(b.map((x) => x.name), ['three-extract.pdf']); assert.deepEqual(texts(b[0].buf), ['Three page 1', 'Three page 3']); });
+      await tool('en', 'split-pdf', ['three.pdf'], async (pg) => { await pg.fill('#ranges', '3; 1'); await pg.check('#each'); }, async (b) => assert.deepEqual(b.map((x) => x.name), ['three-pages.zip', 'three-p003.pdf', 'three-p001.pdf']));
+      await toolErr('en', 'split-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', '1; 4'), /^The task did not finish\. The page range "4" is outside this PDF, which has pages 1 to 3\.$/);
+      await toolErr('en', 'split-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', '1; 3-2'), /^The task did not finish\. The page range "3-2" is not valid\./);
+      await toolErr('en', 'split-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', ' ; ;'), /^The task did not finish\. The page list "; ;" names no pages\./);
+      // the full-width semicolon of Korean and Japanese keyboards is a ";"; a comma keeps its meaning
+      await tool('en', 'split-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', '3；1, 2'), async (b) => { assert.deepEqual(b.map((x) => x.name), ['three-parts.zip', 'three-part1.pdf', 'three-part2.pdf']); assert.deepEqual(texts(b[2].buf), ['Three page 1', 'Three page 2']); });
+      { // a list pasted one range per line becomes parts divided by "; " (a text field would join the lines);
+        // "One file per range" fills three parts that fit the chosen file, unticks the box and moves the focus to
+        // the field; it works from the keyboard; without a file it fills a general example
+        const ctx = await browser.newContext(); const pg = await ctx.newPage();
+        pg.on('pageerror', (e) => errors.push(`split-pdf per-range: ${e}`));
+        await pg.goto(`${base}/en/split-pdf/`, { waitUntil: 'networkidle' });
+        await pg.focus('#ranges');
+        await pg.$eval('#ranges', (e) => { const d = new DataTransfer(); d.setData('text/plain', '1-2\r\n 3 \n'); e.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); });
+        assert.equal(await pg.inputValue('#ranges'), '1-2; 3', 'pasted lines');
+        await pg.fill('#ranges', '');
+        assert.equal(await pg.getAttribute('#per-range', 'type'), 'button');
+        assert.equal(await pg.textContent('#per-range'), 'One file per range');
+        await pg.click('#per-range');
+        for (let i = 0; i < 100 && !(await pg.inputValue('#ranges')); i++) await pg.waitForTimeout(20);
+        assert.equal(await pg.inputValue('#ranges'), '1-3; 4-10; 11-', 'no file: general example');
+        await pg.setInputFiles('#file', [path.join(FIX, 'three.pdf')]); await pg.check('#each'); await pg.fill('#ranges', '');
+        await pg.focus('#per-range'); await pg.keyboard.press('Enter');
+        for (let i = 0; i < 100 && !(await pg.inputValue('#ranges')); i++) await pg.waitForTimeout(20);
+        assert.equal(await pg.inputValue('#ranges'), '1; 2; 3', '3 pages');
+        assert.equal(await pg.isChecked('#each'), false, 'box unticked');
+        assert.equal(await pg.$eval('#ranges', (e) => document.activeElement === e), true, 'focus on the field');
+        await pg.click('#run');
+        for (let i = 0; i < 500 && !/\b(ok|err)\b/.test(await pg.$eval('#status', (e) => e.className)); i++) await pg.waitForTimeout(20);
+        assert.deepEqual(await pg.$$eval('#output a.dl', (as) => as.map((a) => a.getAttribute('download'))), ['three-parts.zip', 'three-part1.pdf', 'three-part2.pdf', 'three-part3.pdf']);
+        await ctx.close();
+        results.push('split: full-width semicolon, pasted lines, One file per range (mouse and keyboard)');
+      }
+    }
     await tool('en', 'pdf-to-images', ['three.pdf'], (pg) => pg.selectOption('#format', 'image/jpeg'), async (b) => { assert.equal(b.filter((x) => x.name.endsWith('.jpg')).length, 3); zipMatches(b); });
     // robustness: cut-off images finish (no freeze) and say so; broken EXIF is ignored; GIF/BMP accepted
     await tool('en', 'images-to-pdf', ['a.jpg', 'trunc.png', 'c.webp'], null, async (b, st) => { assert.equal(await pdfPages(b[0].buf), 3); assert.ok(/notes/.test(st) && /trunc\.png ends early/.test(st), st); });
@@ -3195,7 +3245,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     await toolErr('en', 'organize-pdf', ['enc.pdf'], null, /enc\.pdf is encrypted/);
     await toolErr('en', 'watermark-pdf', ['enc.pdf'], null, /enc\.pdf is encrypted/);
     await toolErr('en', 'merge-pdf', ['two.pdf', 'trunc.jpg'], null, /^The task did not finish\. Merging needs at least two PDF files\. Add another file, then press Start\.$/); // the .jpg is skipped at pick time
-    await toolErr('en', 'split-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', 'abc'), /^The task did not finish\. The page range "abc" is not valid\. Use page numbers and ranges such as 1-3, 5\.$/);
+    await toolErr('en', 'split-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', 'abc'), /^The task did not finish\. The page range "abc" is not valid\. Use page numbers and ranges such as 1-3, 5, with ; between files: 1-3; 4-10\.$/);
     await toolErr('en', 'split-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', '2-9'), /The page range "2-9" is outside this PDF, which has pages 1 to 3\./);
     await toolErr('en', 'resize-image', ['a.jpg'], (pg) => pg.fill('#width', '0'), /^The task did not finish\. Enter a width of at least 1 pixel\.$/);
     await toolErr('en', 'images-to-pdf', ['zero.jpg'], null, /zero\.jpg is empty/);

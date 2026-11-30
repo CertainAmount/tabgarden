@@ -147,13 +147,20 @@ main:focus { outline: none; }
 @media (scripting: enabled) { .options:empty { min-height: var(--o, 0); } }
 [data-tool=images-to-pdf] { --o: 46px; }
 [data-tool=pdf-to-images] { --o: 46px; }
-[data-tool=split-pdf] { --o: 72px; }
+[data-tool=split-pdf] { --o: 94px; }
 [data-tool=compress-pdf] { --o: 240px; }
 [data-tool=watermark-pdf] { --o: 225px; }
 [data-tool=compress-image] { --o: 150px; }
 [data-tool=resize-image] { --o: 98px; }
 [data-tool=repair-wav] { --o: 48px; }
 @media (max-width: 355px) { [data-tool=repair-wav] { --o: 67px; } }
+/* Split PDF with its One file per range button (2026-11-30): heights drawn in Chromium 128 at every width */
+@media (max-width: 767px) { [data-tool=split-pdf] { --o: 146px; } }
+@media (max-width: 669px) { [data-tool=split-pdf] { --o: 169px; } }
+@media (max-width: 471px) { [data-tool=split-pdf] { --o: 191px; } }
+@media (max-width: 460px) { [data-tool=split-pdf] { --o: 243px; } }
+@media (max-width: 377px) { [data-tool=split-pdf] { --o: 265px; } }
+@media (max-width: 316px) { [data-tool=split-pdf] { --o: 288px; } }
 /* Compress PDF with its size limit field and help (2026-11-30): heights drawn in Chromium 128 at every width */
 @media (max-width: 781px) { [data-tool=compress-pdf] { --o: 262px; } }
 @media (max-width: 647px) { [data-tool=compress-pdf] { --o: 285px; } }
@@ -168,14 +175,11 @@ main:focus { outline: none; }
 @media (max-width: 342px) { [data-tool=compress-pdf] { --o: 492px; } }
 @media (max-width: 320px) { [data-tool=compress-pdf] { --o: 515px; } }
 @media (max-width: 314px) { [data-tool=compress-pdf] { --o: 537px; } }
-@media (max-width: 839px) { [data-tool=split-pdf] { --o: 94px; } }
 @media (max-width: 701px) { [data-tool=compress-image] { --o: 173px; } }
 @media (max-width: 695px) { [data-tool=watermark-pdf] { --o: 277px; } }
-@media (max-width: 595px) { [data-tool=split-pdf] { --o: 146px; } }
 @media (max-width: 531px) { [data-tool=resize-image] { --o: 150px; } }
 @media (max-width: 501px) { [data-tool=compress-image] { --o: 225px; } }
 @media (max-width: 471px) { [data-tool=watermark-pdf] { --o: 374px; } }
-@media (max-width: 451px) { [data-tool=split-pdf] { --o: 169px; } }
 @media (max-width: 429px) { [data-tool=watermark-pdf] { --o: 448px; } }
 @media (max-width: 423px) { [data-tool=images-to-pdf] { --o: 98px; } }
 @media (max-width: 396px) { [data-tool=compress-image] { --o: 270px; } }
