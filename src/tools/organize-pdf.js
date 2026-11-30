@@ -1,4 +1,6 @@
-import { T, el, fmt, filePicker, run, addDownload, importAgain, baseName, withFile, readPdf, explain, setStatus, UserError } from '../common.js';
+import { T, el, fmt, filePicker, run, addDownload, afterLoad, baseName, withFile, readPdf, explain, setStatus, UserError } from '../common.js';
+import { loadPdfjs, onFontMissing, docOptions, drawPage, hasEncrypt } from '../pdf-preview.js';
+import { dragOrder, lazyDraw } from '../reorder.js';
 import { copyPagesClean, dropUnreachable, copyInfo } from '../pdf-pages.js';
 import * as PS from '../page-size.js';
 import * as PL from '../../vendor/pdf-lib.esm.min.js';
@@ -9,51 +11,10 @@ const { PDFDocument, degrees } = PL;
 // with pdf-lib. Nothing is sent anywhere: the previews come from the file in memory, the PDF engine is fetched
 // from this site when the browser is idle after load (as in PDF to Images), so the tool also works offline.
 
-// ---------- PDF.js, loaded when idle (same scheme as pdf-to-images.js) ----------
-const WORKER_WAIT_MS = 30000;
-let lib = null, libTries = 0;
-const libUrl = (p) => (import.meta.resolve ? import.meta.resolve(p) : new URL(p, import.meta.url).href);
-function startWorker() {
-  const port = new Worker(libUrl('../../vendor/pdfjs/pdf.worker.min.mjs'), { type: 'module' });
-  return new Promise((resolve, reject) => {
-    const done = (ok, why) => { clearTimeout(timer); port.removeEventListener('message', onMsg); port.removeEventListener('error', onErr); if (ok) resolve(port); else { port.terminate(); reject(new Error(why)); } };
-    const onMsg = () => done(true);
-    const onErr = (e) => { e.preventDefault(); done(false, 'PDF.js worker failed to load'); };
-    const timer = setTimeout(() => done(false, `PDF.js worker did not start within ${WORKER_WAIT_MS / 1000} s`), WORKER_WAIT_MS);
-    port.addEventListener('message', onMsg);
-    port.addEventListener('error', onErr);
-  });
-}
-function loadPdfjs() {
-  lib ||= Promise.all([importAgain('../../vendor/pdfjs/pdf.min.mjs', import.meta, libTries++), startWorker()])
-    .then(([pdfjs, port]) => ({ pdfjs, worker: new pdfjs.PDFWorker({ port }) }))
-    .catch((e) => { lib = null; throw new UserError(T.errPreviewEngine, String((e && e.message) || e)); });
-  return lib;
-}
-// Font data for PDFs whose fonts are not inside the file: fetched from this site only when a page needs it,
-// on the page (not in the worker), so a failure (offline) leaves that text out of the preview instead of an error.
-const fontData = new Map();
+// ---------- PDF.js, loaded when idle (same scheme as pdf-to-images.js; the loader is shared with Merge PDF) ----------
 let fontMissing = false; // some preview text could not be drawn (font data not loaded, for example offline)
-async function getFontData(url) {
-  if (fontData.has(url)) return fontData.get(url);
-  const r = await fetch(url).catch((e) => { fontMissing = true; showFontNote(); throw e; });
-  if (!r.ok) { fontMissing = true; showFontNote(); }
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  const d = new Uint8Array(await r.arrayBuffer());
-  fontData.set(url, d);
-  return d;
-}
-class CMapFactory {
-  constructor({ baseUrl, isCompressed = true }) { this.baseUrl = baseUrl; this.isCompressed = isCompressed; }
-  async fetch({ name }) { return { cMapData: await getFontData(this.baseUrl + name + (this.isCompressed ? '.bcmap' : '')), isCompressed: this.isCompressed }; }
-}
-class FontFactory {
-  constructor({ baseUrl }) { this.baseUrl = baseUrl; }
-  async fetch({ filename }) { return getFontData(this.baseUrl + filename); }
-}
-const whenIdle = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 4000 }) : setTimeout(f, 200));
-if (document.readyState === 'complete') whenIdle(() => loadPdfjs().catch(() => {}));
-else addEventListener('load', () => whenIdle(() => loadPdfjs().catch(() => {})), { once: true });
+onFontMissing(() => { fontMissing = true; showFontNote(); });
+afterLoad(() => loadPdfjs().catch(() => {}));
 
 // ---------- rotation ----------
 // The page's own /Rotate, read the way PDF.js reads it (so the preview and the saved file agree): a value that is
@@ -221,50 +182,11 @@ grid.addEventListener('keydown', (e) => {
 });
 
 // ---------- dragging with a mouse or pen (touch keeps scrolling the page; the Move buttons do the same job) ----------
-let drag = null, swallowClick = false;
-const clearMark = () => grid.querySelectorAll('.drop-before, .drop-after').forEach((x) => x.classList.remove('drop-before', 'drop-after'));
-function dropTarget(x, y) {
-  const li = document.elementFromPoint(x, y)?.closest('.pages > li');
-  const t = li && pages.find((p) => p.li === li);
-  if (!t) return null;
-  const r = li.getBoundingClientRect();
-  return { t, after: x > r.left + r.width / 2 };
-}
-grid.addEventListener('pointerdown', (e) => {
-  if (e.pointerType === 'touch' || e.button !== 0 || e.target.closest('.pg-act')) return;
-  const li = e.target.closest('.pages > li'), p = li && pages.find((x) => x.li === li);
-  if (p) drag = { p, x: e.clientX, y: e.clientY, on: false, id: e.pointerId };
-});
-grid.addEventListener('pointermove', (e) => {
-  if (!drag || e.pointerId !== drag.id) return;
-  if (!drag.on) {
-    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return;
-    drag.on = true; drag.p.li.classList.add('dragging'); grid.setPointerCapture(e.pointerId);
-  }
-  e.preventDefault();
-  clearMark();
-  const d = dropTarget(e.clientX, e.clientY);
-  if (d && d.t !== drag.p) d.t.li.classList.add(d.after ? 'drop-after' : 'drop-before');
-  if (e.clientY < 48) scrollBy(0, -24); else if (e.clientY > visibleBottom() - 48) scrollBy(0, 24);
-});
-const endDrag = (e, cancel) => {
-  if (!drag || (e && e.pointerId !== drag.id)) return;
-  const { p, on } = drag; drag = null;
-  clearMark(); p.li.classList.remove('dragging');
-  if (!on) return;
-  swallowClick = true; setTimeout(() => { swallowClick = false; }, 0);
-  if (cancel) return;
-  const d = dropTarget(e.clientX, e.clientY);
-  if (!d || d.t === p) { select(p); return; }
-  let to = posOf(d.t) + (d.after ? 1 : 0);
-  if (to > posOf(p)) to--;
-  select(p);
-  moveTo(p, to);
-};
-grid.addEventListener('pointerup', (e) => endDrag(e, false));
-grid.addEventListener('pointercancel', (e) => endDrag(e, true));
+const pageOf = (li) => pages.find((p) => p.li === li);
+dragOrder({ list: grid, axis: 'x', skip: '.pg-act', bottom: visibleBottom,
+  onSame: (li) => select(pageOf(li)),
+  onMove: (li, to) => { const p = pageOf(li); select(p); moveTo(p, to); } });
 grid.addEventListener('click', (e) => {
-  if (swallowClick) { e.stopPropagation(); e.preventDefault(); return; }
   const b = e.target.closest('button'); if (!b) return;
   const li = b.closest('.pages > li'), p = li && pages.find((x) => x.li === li);
   if (!p) return;
@@ -279,9 +201,6 @@ grid.addEventListener('click', (e) => {
 // size to 0) to a pool the next preview reuses, so a long PDF does not keep hundreds of canvases alive.
 const THUMB = 112;
 const pool = [];
-let queue = new Set(), drawing = false;
-const near = new IntersectionObserver((es) => { for (const x of es) { const p = x.target.__page; if (x.isIntersecting) { if (!p.canvas) queue.add(p); } else queue.delete(p); } pump(); }, { rootMargin: '400px 0px' });
-const far = new IntersectionObserver((es) => { for (const x of es) { const p = x.target.__page; p.far = !x.isIntersecting; if (p.far) release(p); } }, { rootMargin: '2400px 0px' });
 function release(p) {
   if (!p.canvas) return;
   const c = p.canvas; p.canvas = null;
@@ -289,48 +208,29 @@ function release(p) {
   if (pool.length < 24) pool.push(c);
   p.thumb.classList.remove('drawn');
 }
-async function pump() {
-  if (drawing || !doc) return;
-  drawing = true;
-  const my = token;
-  try {
-    while (queue.size && my === token) {
-      // nearest to the top of the screen first, in page order
-      const p = [...queue].sort((a, b) => posOf(a) - posOf(b))[0];
-      queue.delete(p);
-      if (p.canvas) continue;
-      try {
-        const page = await doc.getPage(p.orig + 1);
-        if (my !== token) break;
-        const vp1 = page.getViewport({ scale: 1 }); // includes the page's own /Rotate
-        const ratio = Math.min(2, window.devicePixelRatio || 1);
-        const scale = (THUMB * ratio) / Math.max(vp1.width, vp1.height);
-        const vp = page.getViewport({ scale });
-        const c = pool.pop() || document.createElement('canvas');
-        c.width = Math.max(1, Math.floor(vp.width)); c.height = Math.max(1, Math.floor(vp.height));
-        c.style.width = `${c.width / ratio}px`; c.style.height = `${c.height / ratio}px`;
-        const ctx = c.getContext('2d');
-        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
-        await page.render({ canvasContext: ctx, viewport: vp }).promise;
-        page.cleanup();
-        if (my !== token) { c.width = 0; c.height = 0; break; }
-        c.setAttribute('aria-hidden', 'true');
-        p.canvas = c; p.thumb.prepend(c); p.thumb.classList.add('drawn');
-        paint(p);
-        if (p.far) release(p); // scrolled far away while it was being drawn: give it back at once
-      } catch (e) {
-        if (my !== token) break;
-        p.thumb.classList.add('failed'); // the card keeps its page number; saving still copies the page as it is
-        console.warn(e);
-      }
+const lazy = lazyDraw({
+  ready: () => !!doc, need: (p) => !p.canvas, release,
+  order: (a, b) => posOf(a) - posOf(b), // nearest to the top of the screen first, in page order
+  async draw(p, alive) {
+    try {
+      const page = await doc.getPage(p.orig + 1);
+      if (!alive()) return;
+      const c = await drawPage(page, THUMB, pool.pop());
+      if (!alive()) { c.width = 0; c.height = 0; return; }
+      c.setAttribute('aria-hidden', 'true');
+      p.canvas = c; p.thumb.prepend(c); p.thumb.classList.add('drawn');
+      paint(p);
+    } catch (e) {
+      if (!alive()) return;
+      p.thumb.classList.add('failed'); // the card keeps its page number; saving still copies the page as it is
+      console.warn(e);
     }
-  } finally { drawing = false; }
-  if (queue.size) pump(); // a newer file's previews may have queued up while an old page was drawing
-}
+  },
+});
 
 function clearGrid() {
   token++;
-  queue = new Set(); near.disconnect(); far.disconnect();
+  lazy.reset();
   for (const p of pages) release(p);
   pages = []; current = null;
   grid.replaceChildren(); box.hidden = true; big.hidden = true; info.textContent = '';
@@ -349,7 +249,7 @@ async function open(file) {
     if (file.size && await hasEncrypt(file)) throw new UserError(fmt(T.errEncrypted, { file: file.name }));
     if (my !== token) return;
     const { pdfjs, worker } = await loadPdfjs();
-    const d = await withFile(file, 'pdf', async () => pdfjs.getDocument({ worker, data: new Uint8Array(await file.arrayBuffer()), cMapUrl: libUrl('../../vendor/pdfjs/cmaps/'), cMapPacked: true, standardFontDataUrl: libUrl('../../vendor/pdfjs/standard_fonts/'), isEvalSupported: false, useWorkerFetch: false, CMapReaderFactory: CMapFactory, StandardFontDataFactory: FontFactory }).promise);
+    const d = await withFile(file, 'pdf', async () => pdfjs.getDocument({ worker, data: new Uint8Array(await file.arrayBuffer()), ...docOptions(true) }).promise);
     if (my !== token) { d.destroy().catch(() => {}); return; }
     doc = d; docFile = file;
     const n = d.numPages;
@@ -365,14 +265,13 @@ async function open(file) {
       const state = el('span', { class: 'pg-state', 'aria-hidden': 'true' });
       const li = el('li', {}, btn, state, el('span', { class: 'pg-acts' }, rot, rm));
       const p = { orig: i, rot: 0, removed: false, li, btn, cap, state, thumb, rm, canvas: null };
-      li.__page = p;
       pages.push(p); frag.append(li);
     }
     grid.append(frag);
     box.hidden = false;
     if (n >= BIG_PDF) { big.textContent = fmt(T.pagesBig, { n }); big.hidden = false; }
     select(pages[0], false); paintAll(); mirror();
-    for (const p of pages) { near.observe(p.li); far.observe(p.li); }
+    for (const p of pages) lazy.observe(p.li, p);
     info.textContent = fmt(n === 1 ? T.pagesReadyOne : T.pagesReady, { file: file.name, n });
     if (fontMissing) showFontNote();
   } catch (e) {
@@ -385,20 +284,6 @@ async function open(file) {
     info.textContent = u.message;
   }
 }
-// Does the file name an /Encrypt dictionary (in its trailer or cross-reference stream)? Read in 4 MB pieces
-// that overlap by 16 bytes, so a large file is not held twice.
-async function hasEncrypt(file) {
-  const STEP = 4 << 20, pat = [47, 69, 110, 99, 114, 121, 112, 116]; // "/Encrypt"
-  for (let off = 0; off < file.size; off += STEP) {
-    const u = new Uint8Array(await file.slice(off, Math.min(file.size, off + STEP + 16)).arrayBuffer());
-    for (let i = u.indexOf(47); i >= 0 && i + 8 <= u.length; i = u.indexOf(47, i + 1)) {
-      let k = 1; while (k < 8 && u[i + k] === pat[k]) k++;
-      if (k === 8) return true;
-    }
-  }
-  return false;
-}
-
 // Save waits for the grid of the file being opened: on a slow phone a Save pressed before the previews were ready
 // finished first, then the grid (747 px tall for 3 pages at 360 px wide) was put in above the result,
 // which had already been scrolled into view, and pushed the download link off the screen. Bounded, so a preview engine

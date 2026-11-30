@@ -44,7 +44,7 @@ const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 const HASH_LEN = 10;
 const pkgVer = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', name, 'package.json'), 'utf8')).version;
 const ASSET_FILES = [ // [file in this folder, published plain path, how the manifest names the source]
-  ['src/common.js', '/assets/common.js'], ['src/nav.js', '/assets/nav.js'], ['src/zip-names.js', '/assets/zip-names.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/pdf-stamp.js', '/assets/pdf-stamp.js'], ['src/compress-core.js', '/assets/compress-core.js'], ['src/location-meta.js', '/assets/location-meta.js'], ['src/wav-repair.js', '/assets/wav-repair.js'], ['src/ssim.js', '/assets/ssim.js'], ['src/style.css', '/assets/style.css'],
+  ['src/common.js', '/assets/common.js'], ['src/nav.js', '/assets/nav.js'], ['src/zip-names.js', '/assets/zip-names.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/pdf-preview.js', '/assets/pdf-preview.js'], ['src/reorder.js', '/assets/reorder.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/long-page.js', '/assets/long-page.js'], ['src/pdf-stamp.js', '/assets/pdf-stamp.js'], ['src/compress-core.js', '/assets/compress-core.js'], ['src/location-meta.js', '/assets/location-meta.js'], ['src/photo-dates.js', '/assets/photo-dates.js'], ['src/wav-repair.js', '/assets/wav-repair.js'], ['src/ssim.js', '/assets/ssim.js'], ['src/style.css', '/assets/style.css'],
   ...fs.readdirSync(path.join(ROOT, 'src/tools')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/tools/${f}`, `/assets/tools/${f}`]),
   // Crop & Rotate Image: the engine (also imported by the page), its worker, and the WebAssembly build of IJG
   // libjpeg's lossless transform, built by src/jpegtran/build.sh and committed (src/jpegtran/README.md)
@@ -571,7 +571,10 @@ function cacheRules() {
   const imm = 'public, max-age=31536000, immutable';
   const rules = [...Object.values(ASSETS).map((a) => [a.url, imm]), ...Object.values(ASSET_DIR).map((a) => [a.url + '*', imm]),
     ...Object.keys(ASSETS).map((p) => [p, 'no-cache']), ...Object.keys(ASSET_DIR).map((p) => [p + '*', 'no-cache']), ['/assets/manifest.json', 'no-cache']];
-  if (rules.length > 80) { console.error('too many _headers rules: ' + rules.length); process.exit(1); }
+  // Pages allows 100 rules in all; _headers has 5 others (/*, security.txt, /research/*, two pages.dev hosts), and 5
+  // are kept spare: 90 cache rules at most (2026-11-30: 87 once 15 tools were merged; the limit was 80 before, which
+  // the merged branches passed one by one but not together). Each new script costs 2 rules.
+  if (rules.length > 90) { console.error('too many _headers rules: ' + rules.length + ' (at most 90: Pages allows 100 in all)'); process.exit(1); }
   return rules.map(([p, v]) => `\n${p}\n  Cache-Control: ${v}\n`).join('');
 }
 // Clickjacking: frame-ancestors works only as a response header (a <meta> CSP ignores it), so the header CSP

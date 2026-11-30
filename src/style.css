@@ -59,10 +59,25 @@ h1 { font-size: 28px; margin: 16px 0 4px; }
 .filelist li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .filelist .fname { flex: 1; overflow-wrap: anywhere; }
 .filelist .btn.small { min-width: 48px; padding: 6px 12px; font-size: 14px; }
+/* file list with pictures (Merge PDF): sizes fixed from the start so rows do not move; a finger drags by the picture only */
+.filelist.thumbs li { display: grid; grid-template-columns: 60px minmax(0, 1fr) auto; grid-template-areas: "t n b"; gap: 4px 10px; padding: 6px 0; user-select: none; -webkit-user-select: none; cursor: grab; }
+.filelist.thumbs .fthumb { grid-area: t; display: flex; align-items: center; justify-content: center; width: 60px; height: 60px; touch-action: none; }
+.filelist.thumbs .fthumb:not(.drawn)::before { content: ''; width: 40px; height: 52px; border: 1px dashed var(--line); border-radius: 2px; }
+.filelist.thumbs .fthumb.none::before { border-style: solid; background: repeating-linear-gradient(45deg, transparent 0 6px, var(--line) 6px 7px); }
+.filelist.thumbs .fthumb canvas { display: block; max-width: 56px; max-height: 56px; box-shadow: 0 0 0 1px var(--line); }
+.filelist.thumbs .ftext { grid-area: n; display: flex; flex-direction: column; min-width: 0; }
+.filelist.thumbs .fmeta { min-height: 1.5em; line-height: 1.5; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.filelist.thumbs .fmeta.warn { color: var(--err); }
+.filelist.thumbs .fbtns { grid-area: b; display: flex; flex-wrap: wrap; gap: 8px; cursor: auto; }
+.filelist.thumbs li.dragging { opacity: .45; }
+.filelist.thumbs li.drop-before { box-shadow: 0 -3px 0 0 var(--accent); }
+.filelist.thumbs li.drop-after { box-shadow: 0 3px 0 0 var(--accent); }
+@media not (pointer: coarse) { .touch-only { display: none; } }
+@media (max-width: 599px) { .filelist.thumbs li { grid-template-columns: 60px minmax(0, 1fr); grid-template-areas: "t n" "t b"; } }
 .options { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 12px; font-size: 14px; }
 .options label { display: inline-flex; align-items: center; gap: 6px; min-height: 48px; }
 .options label[hidden] { display: none; }
-.options select, .options input[type=number], .options input[type=text] { min-height: 48px; padding: 0 8px; font: inherit; }
+.options select, .options input[type=number], .options input[type=text], .options input[type=datetime-local] { min-height: 48px; padding: 0 8px; font: inherit; }
 .options label.wide { flex: 1 1 100%; flex-wrap: wrap; max-width: 100%; } .options label.wide select { width: 100%; max-width: min(100%, 26em); } /* Compress PDF: long option names wrap this label, not the page */
 .options input[type=checkbox] { width: 22px; height: 22px; margin: 0; }
 .options input[type=range] { height: 44px; margin: 0; }
@@ -74,6 +89,8 @@ h1 { font-size: 28px; margin: 16px 0 4px; }
 summary { padding-block: 12px; cursor: pointer; }
 .output .dl-row { padding: 4px 0; } .output .sl-result { margin: 4px 0 8px; overflow-wrap: anywhere; } /* Remove Location: one line per file, long names wrap */
 .output .wav-result, .output .wav-part { margin: 4px 0 8px; overflow-wrap: anywhere; } .options .wav-plan { flex-basis: 100%; margin: 0; padding-left: 1.2em; overflow-wrap: anywhere; } .options .wav-plan:empty { display: none; } .options label.wav-big { flex-wrap: wrap; max-width: 100%; min-width: 0; } .options label.wav-big select { max-width: 100%; min-width: 0; } /* Repair WAV */
+.output .pd-result { margin: 4px 0 8px; overflow-wrap: anywhere; } /* Shift Photo Dates: one line per file */
+.tool .pd-preview { max-width: 100%; margin: 12px 0 0; } .pd-preview th, .pd-preview td { overflow-wrap: anywhere; } .pd-preview td.d { white-space: nowrap; } .tool .pd-note { margin: 6px 0 0; font-size: 14px; } /* its preview table, below the button */
 .output .dl { width: 100%; justify-content: flex-start; text-align: left; overflow-wrap: anywhere; }
 .article { margin-top: 28px; }
 .article a, .lead a, main p a, main li a { overflow-wrap: anywhere; }
@@ -122,7 +139,8 @@ main:focus { outline: none; }
 .measured h2 { font-size: 17px; margin: 0; color: var(--fg); }
 .tool .measured { margin: 12px 0 0; }
 .table-wrap { overflow-x: auto; }
-.article table { border-collapse: collapse; font-size: 14px; margin: 8px 0 16px; }
+.article table, .pd-preview table { border-collapse: collapse; font-size: 14px; margin: 8px 0 16px; }
+.pd-preview table { margin: 0; } .pd-preview th, .pd-preview td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; } .pd-preview thead th { background: var(--soft); } .pd-preview caption { caption-side: top; text-align: left; font-weight: 600; padding: 0 0 6px; } .pd-preview td.n { text-align: right; }
 .article th, .article td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
 .article thead th { background: var(--soft); }
 .article caption { caption-side: top; text-align: left; font-weight: 600; padding: 0 0 6px; }
@@ -150,6 +168,7 @@ main:focus { outline: none; }
 [data-tool=split-pdf] { --o: 94px; }
 [data-tool=compress-pdf] { --o: 240px; }
 [data-tool=watermark-pdf] { --o: 225px; }
+[data-tool=split-long-pdf-page] { --o: 56px; }
 [data-tool=compress-image] { --o: 150px; }
 [data-tool=resize-image] { --o: 98px; }
 [data-tool=repair-wav] { --o: 48px; }
@@ -177,6 +196,7 @@ main:focus { outline: none; }
 @media (max-width: 314px) { [data-tool=compress-pdf] { --o: 537px; } }
 @media (max-width: 701px) { [data-tool=compress-image] { --o: 173px; } }
 @media (max-width: 695px) { [data-tool=watermark-pdf] { --o: 277px; } }
+@media (max-width: 659px) { [data-tool=split-long-pdf-page] { --o: 108px; } }
 @media (max-width: 531px) { [data-tool=resize-image] { --o: 150px; } }
 @media (max-width: 501px) { [data-tool=compress-image] { --o: 225px; } }
 @media (max-width: 471px) { [data-tool=watermark-pdf] { --o: 374px; } }
@@ -186,6 +206,19 @@ main:focus { outline: none; }
 @media (max-width: 367px) { [data-tool=resize-image] { --o: 254px; } }
 @media (max-width: 365px) { [data-tool=pdf-to-images] { --o: 98px; } }
 @media (max-width: 339px) { [data-tool=watermark-pdf] { --o: 522px; } }
+[data-tool=shift-photo-dates] { --o: 280px; } /* Shift Photo Dates: measured 300-1300 px in 2 px steps */
+@media (max-width: 769px) { [data-tool=shift-photo-dates] { --o: 302px; } }
+@media (max-width: 541px) { [data-tool=shift-photo-dates] { --o: 324px; } }
+@media (max-width: 535px) { [data-tool=shift-photo-dates] { --o: 376px; } }
+@media (max-width: 511px) { [data-tool=shift-photo-dates] { --o: 379px; } }
+@media (max-width: 483px) { [data-tool=shift-photo-dates] { --o: 401px; } }
+@media (max-width: 455px) { [data-tool=shift-photo-dates] { --o: 404px; } }
+@media (max-width: 427px) { [data-tool=shift-photo-dates] { --o: 426px; } }
+@media (max-width: 419px) { [data-tool=shift-photo-dates] { --o: 448px; } }
+@media (max-width: 381px) { [data-tool=shift-photo-dates] { --o: 500px; } }
+@media (max-width: 363px) { [data-tool=shift-photo-dates] { --o: 552px; } }
+@media (max-width: 355px) { [data-tool=shift-photo-dates] { --o: 575px; } }
+@media (max-width: 311px) { [data-tool=shift-photo-dates] { --o: 597px; } }
 /* Organize PDF Pages: a sticky row of page tools over a grid of page cards (preview button + two 44 px buttons) */
 .organizer { flex-basis: 100%; min-width: 0; }
 .organizer[hidden] { display: none; }
@@ -251,6 +284,12 @@ html:has(.crop:not([hidden])) .run-bar { border-top-color: var(--line); }
 .crop select { min-width: 0; max-width: 100%; }
 .crop label { min-width: 0; max-width: 100%; flex-wrap: wrap; }
 .crop-stage[hidden] { display: none; }
+/* Split Long PDF Page: each long page as a narrow strip with its cut lines, beside what it becomes */
+.lp-preview { flex-basis: 100%; }
+.lp-page { margin: 0 0 12px; display: flex; gap: 12px; align-items: flex-start; }
+.lp-scroll { max-height: 420px; overflow: auto; border: 1px solid var(--line); flex-shrink: 0; }
+.lp-scroll canvas { display: block; }
+.lp-page figcaption { min-width: 0; overflow-wrap: anywhere; }
 /* Fix ZIP File Names: the summary, warnings and the before/after table take the whole options row; long names wrap */
 .options .zn-summary, .options .zn-err, .options .zn-table { flex-basis: 100%; min-width: 0; margin: 0; }
 .options .zn-err { color: var(--err); }

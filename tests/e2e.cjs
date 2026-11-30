@@ -6,7 +6,7 @@ const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const FIX = path.join(ROOT, 'fixtures');
 const ADS = !!require('fs').existsSync(path.join(ROOT, 'dist', 'ads.txt'));
-const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'remove-location', 'compress-image', 'resize-image', 'crop-image', 'repair-wav', 'fix-zip-file-names'];
+const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'split-long-pdf-page', 'remove-location', 'shift-photo-dates', 'compress-image', 'resize-image', 'crop-image', 'repair-wav', 'fix-zip-file-names'];
 const { serve } = require('./serve.cjs'); // Pages-like: _redirects, 404.html, directory index
 // A second ZIP reader that is not fflate (the site writes ZIPs with fflate; reading them back only with fflate
 // would not catch a fault both sides share): Python's zipfile checks every CRC and returns names and SHA-256s.
@@ -31,6 +31,9 @@ const AXE = require('./paths.cjs').axeJs;
 // Remove Location gives a copy only of files with a location field; its runs use the development test files of its test
 // plan (generated, made-up positions), relative to FIX so the loops that join FIX can name them
 const LOC_DEV = '../../improve/data/round15-strip-location/dev/';
+// Shift Photo Dates: its generated test photos (research/shift-photo-dates/make_photos.py); a run also needs a shift (DATES_HOURS)
+const DATES_DEV = '../../improve/data/2026-11-30-photo-dates/dev/';
+const DATES_HOURS = async (pg, id) => { if (id === 'shift-photo-dates') await pg.fill('#pd-hours', '9'); };
 // Repair WAV test files: made at the start by research/repair-wav/make_cases.py (seed 1, the development set of
 // improve/2026-11-30-repair-wav-prereg.md) into a temporary folder, named relative to FIX like LOC_DEV
 const WAV_DIR = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tg-wav-e2e-'));
@@ -103,6 +106,16 @@ async function fixtures(browser) {
   };
   fs.writeFileSync(path.join(FIX, 'three.pdf'), await mk(3, 'Three'));
   fs.writeFileSync(path.join(FIX, 'two.pdf'), await mk(2, 'Two'));
+  // Merge PDF's list (pictures, dragging): ml-01 ... ml-20, with 1 + (k mod 3) pages whose text is "ML<k> page <i>"
+  for (let k = 1; k <= 20; k++) fs.writeFileSync(path.join(FIX, `ml-${String(k).padStart(2, '0')}.pdf`), await mk(1 + (k % 3), 'ML' + String(k).padStart(2, '0')));
+  { // ml-big.pdf: one page that is one uncompressed 3500 x 3500 picture (36.75 MB), over Merge PDF's 32 MB worker restart size
+    const L = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
+    const d = await L.PDFDocument.create(), W = 3500;
+    const ref = d.context.register(d.context.stream(require('crypto').randomBytes(W * W * 3), { Type: 'XObject', Subtype: 'Image', Width: W, Height: W, ColorSpace: 'DeviceRGB', BitsPerComponent: 8 }));
+    const p = d.addPage([500, 500]); p.node.setXObject(L.PDFName.of('Im0'), ref);
+    p.pushOperators(L.pushGraphicsState(), L.concatTransformationMatrix(500, 0, 0, 500, 0, 0), L.drawObject('Im0'), L.popGraphicsState());
+    fs.writeFileSync(path.join(FIX, 'ml-big.pdf'), await d.save());
+  }
   fs.copyFileSync(path.join(FIX, 'two.pdf'), path.join(FIX, 'two-pdf.txt')); // a real PDF with a .txt name
   { // "encrypted" PDF: a plain file whose trailer names an /Encrypt dictionary (pdf-lib and viewers treat it as encrypted)
     const d = await PDFDocument.create(); d.addPage([200, 200]);
@@ -179,6 +192,11 @@ async function fixtures(browser) {
       // Page size option of Organize PDF Pages: 8 pages of mixed sizes, turns, crop box, UserUnit, a link, a field, bookmarks
       fs.writeFileSync(path.join(FIX, 'pagesize-mixed.pdf'), Buffer.from(await (await import(path.join(__dirname, 'page-size.mjs'))).makeMixed(PL)));
       // 3 pages with content and annotations outside the crop box (tests/page-size.mjs makeOutside)
+      // a 3000 pt tall page between an A4 and a US Letter page, with a link, a note, a bookmark (tests/long-page.mjs makeLong)
+      fs.writeFileSync(path.join(FIX, 'long.pdf'), Buffer.from(await (await import(path.join(__dirname, 'long-page.mjs'))).makeLong(PL)));
+      // long pages 1,440 pt wide (split) and 4,200 pt wide (refused for its width, not its length; fact check 2026-11-30)
+      fs.writeFileSync(path.join(FIX, 'long-wide.pdf'), Buffer.from(await (await import(path.join(__dirname, 'long-page.mjs'))).makeLong(PL, { width: 1440, height: 4320 })));
+      fs.writeFileSync(path.join(FIX, 'long-wider.pdf'), Buffer.from(await (await import(path.join(__dirname, 'long-page.mjs'))).makeLong(PL, { width: 4200, height: 12600 })));
       fs.writeFileSync(path.join(FIX, 'pagesize-outside.pdf'), Buffer.from(await (await import(path.join(__dirname, 'page-size.mjs'))).makeOutside(PL)));
     }
     { // signed.pdf: a form whose /SigFlags says the file has signatures (Watermark PDF warns that a change breaks them)
@@ -1024,9 +1042,10 @@ PDFDocument.prototype.copyPages = function (...a) {
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }); const pg = await ctx.newPage();
       for (const id of TOOL_IDS) {
         await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
-        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'compress-pdf': ['cp-photo.pdf'] , 'crop-image': ['a.jpg'], 'remove-location': [LOC_DEV + 'j01-basic.jpg', LOC_DEV + 'm01-hevc-keys-faststart.mov'], 'fix-zip-file-names': [ZN_DEV + 'z01-mac-ditto-nfd.zip'], 'repair-wav': [WAV_DEV + 's16s-zero.wav', WAV_DEV + 'u8m-cut.wav'] }[id] || ['a.jpg', 'b.png'];
+        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'compress-pdf': ['cp-photo.pdf'] , 'crop-image': ['a.jpg'], 'remove-location': [LOC_DEV + 'j01-basic.jpg', LOC_DEV + 'm01-hevc-keys-faststart.mov'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg', DATES_DEV + 'j09-xmp.jpg'], 'fix-zip-file-names': [ZN_DEV + 'z01-mac-ditto-nfd.zip'], 'repair-wav': [WAV_DEV + 's16s-zero.wav', WAV_DEV + 'u8m-cut.wav'] }[id] || ['a.jpg', 'b.png'];
         await pg.setInputFiles('#file', f.map((x) => path.join(FIX, x)));
         if (id === 'split-pdf') await pg.check('#each');
+        await DATES_HOURS(pg, id);
         await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
         const m = await pg.evaluate(() => {
           const small = [...document.querySelectorAll('.tools-nav a, .picker, #run, .options label, .options select, .options input:not([type=checkbox]):not([type=range]), .filelist button, #output a.dl')]
@@ -1065,7 +1084,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       results.push(`organize-pdf Save before the grid is ready (PDF.js held ${held}): Save waits for the grid, link in view after (top ${m.top}, bottom ${m.bottom} of ${m.innerHeight})`);
     }
     { // offline: open the page online, cut the network, then run every tool (each of TOOL_IDS must finish, 0 requests tried)
-      const files = { 'remove-location': [LOC_DEV + 'h01-basic.heic'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'organize-pdf': ['sizes.pdf'], 'watermark-pdf': ['sizes.pdf'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's24s-tail.wav'] };
+      const files = { 'remove-location': [LOC_DEV + 'h01-basic.heic'], 'shift-photo-dates': [DATES_DEV + 'h01-from-j07.heic'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'organize-pdf': ['sizes.pdf'], 'watermark-pdf': ['sizes.pdf'], 'split-long-pdf-page': ['long.pdf'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's24s-tail.wav'] };
       const ok = []; let offlineThumbs = 0;
       for (const id of TOOL_IDS) {
         const ctx = await browser.newContext({ serviceWorkers: 'block' }); const pg = await ctx.newPage();
@@ -1076,6 +1095,11 @@ PDFDocument.prototype.copyPages = function (...a) {
         await ctx.setOffline(true);
         await ctx.route('**/*', (r) => { if (/^https?:/.test(r.request().url())) tried.push(r.request().url()); r.abort('internetdisconnected'); });
         await pg.setInputFiles('#file', files[id].map((x) => path.join(FIX, x)));
+        if (id === 'merge-pdf') { // the PDF engine for the pictures was never fetched: the rows say so, the merge works the same
+          await pg.waitForTimeout(500);
+          assert.deepEqual(await pg.$$eval('#filelist .fmeta', (l) => l.map((e) => e.textContent)), ['No preview while offline', 'No preview while offline'], 'offline merge-pdf: rows without pictures say why');
+        }
+        await DATES_HOURS(pg, id);
         if (id === 'organize-pdf') { // the page previews are drawn offline too, then a page is turned before saving
           await pg.waitForSelector('.pages > li:nth-child(6) .pg-box.drawn', { timeout: 15000 });
           offlineThumbs = await pg.$$eval('.pg-box.drawn', (l) => l.length);
@@ -1119,7 +1143,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal(hr.h.get('cache-control'), 'public, max-age=31536000, immutable', a.url);
         assert.equal(pr.h.get('cache-control'), 'no-cache', plain);
       }
-      assert.equal(n, 31, 'src files in manifest'); // 31 with src/zip-names.js and the Fix ZIP File Names script (2026-11-30); 29 with src/wav-repair.js and the Repair WAV script (2026-11-30); 27 with src/ssim.js, how close Compress Image's target-size results look (2026-11-30); 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
+      assert.equal(n, 37, 'src files in manifest'); // 37 with src/photo-dates.js and the Shift Photo Dates script (2026-11-30); 35 with src/long-page.js and src/tools/split-long-pdf-page.js, Split Long PDF Page (2026-11-30); 33 with src/pdf-preview.js and src/reorder.js, Merge PDF's file pictures and dragging shared with Organize PDF Pages (2026-11-30); 31 with src/zip-names.js and the Fix ZIP File Names script (2026-11-30); 29 with src/wav-repair.js and the Repair WAV script (2026-11-30); 27 with src/ssim.js, how close Compress Image's target-size results look (2026-11-30); 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
       for (const [plain, d] of Object.entries(man.dirs)) {
         const r = await get(d.url + (plain.includes('cmaps') ? 'UniJIS-UCS2-H.bcmap' : 'FoxitSerif.pfb'));
         assert.equal(r.status, 200, d.url); assert.equal(r.h.get('cache-control'), 'public, max-age=31536000, immutable', d.url);
@@ -1224,7 +1248,7 @@ PDFDocument.prototype.copyPages = function (...a) {
   async function r3Checks() {
     const get = async (p) => { const r = await fetch(base + p); return { status: r.status, type: r.headers.get('content-type') || '', text: await r.text() }; };
     const guides = fs.readdirSync(path.join(DIST, 'en/guides'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
-    assert.equal(guides.length, 12, 'twelve guides'); // 12 with why-zip-file-names-break, 11 with wav-files-over-4-gb (2026-11-30)
+    assert.equal(guides.length, 13, 'thirteen guides'); // 13 with which-date-is-the-date-taken and why-zip-file-names-break, 11 with wav-files-over-4-gb (2026-11-30)
     let links = 0, tables = 0;
     const PRIVATE = /\/home\/[a-z]|\/Users\/[A-Za-z]|[a-z0-9._%+-]+@[a-z0-9-]+\.[a-z]{2,}|research_notes|ledger|coordinator|scratchpad|spoof|our rules|(?<!user[- ])\bagents?\b|\bclaude\b|venture-lab|\b(builder|reviewer|strategist)\b/i;
     for (const g of guides) {
@@ -1238,7 +1262,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const words = art.replace(/<[^>]+>/g, ' ').replace(/&[a-z]+;/g, ' ').split(/\s+/).filter(Boolean);
       const first = words.slice(0, 100).join(' ');
       assert.ok(/^Short answer:/.test(first) && /\d/.test(first.replace(/^Short answer:/, '')), `${g}: no measured number in the first 100 words: ${first.slice(0, 120)}`);
-      assert.ok(/November (28|30), 2026,? \(?Korea time/.test(first), /* 30: wav-files-over-4-gb */ `${g}: date (Korea time) of the measurement in the first 100 words`);
+      assert.ok(/November (28|30), 2026,? \(?Korea time/.test(first), /* 30: wav-files-over-4-gb, which-date-is-the-date-taken */ `${g}: date (Korea time) of the measurement in the first 100 words`);
       assert.ok(!/This guide (explains|shows|answers|walks|covers|compares|reports)|sounds like|sounds trivial/i.test(art), `${g}: stock phrase`);
       // tables: caption, column and row headers, a named focusable scroll region
       for (const t of art.matchAll(/<div class="table-wrap"([^>]*)><table>([\s\S]*?)<\/table>/g)) {
@@ -1535,7 +1559,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.equal(await pg.evaluate(() => document.activeElement.getAttribute('href')), '/en/images-to-pdf/', 'Tab goes into the open list');
       await pg.keyboard.press('Escape');
       assert.deepEqual([await openList(), await pg.evaluate(() => document.activeElement.textContent)], [[false, false, false], 'PDF tools'], 'Esc closes and returns focus to the button');
-      await pg.keyboard.press('Enter'); for (let i = 0; i < 8; i++) await pg.keyboard.press('Tab');
+      await pg.keyboard.press('Enter'); { const n = TOOLS.filter((x) => x.group === 'pdf').length; for (let i = 0; i <= n; i++) await pg.keyboard.press('Tab'); } // past every link of the PDF group
       assert.deepEqual([await openList(), await pg.evaluate(() => document.activeElement.textContent)], [[false, false, false], 'Image tools'], 'Tab past the list closes it');
       await pg.keyboard.press('Enter'); await pg.mouse.click(640, 700);
       assert.deepEqual(await openList(), [false, false, false], 'a click elsewhere closes the open group');
@@ -2036,6 +2060,186 @@ PDFDocument.prototype.copyPages = function (...a) {
     }
     fs.rmSync(tmp, { recursive: true, force: true });
     results.push('fix-zip-file-names: ' + out.join('; '));
+  }
+
+  // ---------- Shift Photo Dates (2026-11-30): the development test files through the page ----------
+  // (bets/webtools/improve/data/2026-11-30-photo-dates/dev, made by research/shift-photo-dates/make_photos.py; tests/photo-dates.mjs
+  // checks the engine on the same files with seven settings). Here: one batch with the preview table, the saved copies
+  // judged by research/shift-photo-dates/check.py (exiftool, Pillow, djpeg, sips, Python datetime, byte ranges), the ZIP's
+  // entry dates, one photo's real time, time zones, refusals in words, field errors, phone width, keyboard, axe, page text.
+  async function datesChecks() {
+    const DEV = path.join(ROOT, '../improve/data/2026-11-30-photo-dates/dev');
+    const { execFileSync } = require('child_process'); const os = require('os');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-dates-e2e-'));
+    const out = [];
+    const open = async (opts = {}) => { const ctx = await browser.newContext({ acceptDownloads: true, ...opts }); const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => errors.push(`shift-photo-dates: ${e}`)); pg.on('console', (m) => { if (m.type() === 'error') errors.push(`shift-photo-dates: ${m.text()}`); });
+      pg.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', ''].includes(u.hostname) && !/^(blob|data):/.test(r.url())) external.push(r.url()); });
+      await pg.goto(`${base}/en/shift-photo-dates/`, { waitUntil: 'networkidle' }); return [ctx, pg]; };
+    const blobOf = (pg, href) => pg.evaluate(async (h) => { const buf = new Uint8Array(await (await fetch(h)).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s); }, href).then((b) => Buffer.from(b, 'base64'));
+    const rowsOf = (pg) => pg.$$eval('#output .dl-row', (l) => l.map((r) => ({ name: (r.querySelector('a.dl') || {}).getAttribute?.('download'), href: (r.querySelector('a.dl') || {}).href, line: (r.querySelector('.pd-result') || {}).textContent || '' })));
+    const preview = async (pg, n) => { let rows = []; for (let t = Date.now(); Date.now() - t < 15000; await pg.waitForTimeout(100)) { rows = await pg.$$eval('.pd-preview tbody tr', (l) => l.map((r) => [...r.children].map((c) => c.textContent))); if (rows.length === n && rows.every((r) => r[2])) break; } return rows; };
+    const exifDate = (f, tag) => execFileSync('exiftool', ['-s3', '-' + tag, f], { encoding: 'utf8' }).trim();
+    const plus = (d, s) => new Date(Date.parse(d.replace(/^(\d+):(\d+):(\d+) /, '$1-$2-$3T') + 'Z') + s * 1000).toISOString().replace(/^(\d+)-(\d+)-(\d+)T([\d:]+)\..*$/, '$1:$2:$3 $4');
+    const judge = (runs) => { const j = path.join(tmp, `runs-${Date.now()}.json`); fs.writeFileSync(j, JSON.stringify(runs));
+      const r = require('child_process').spawnSync('python3', [path.join(ROOT, 'research/shift-photo-dates/check.py'), j, j + '.csv'], { encoding: 'utf8', timeout: 300000 });
+      assert.equal(r.status, 0, 'check.py: ' + r.stdout + r.stderr); return r.stdout.trim(); };
+    const good = fs.readdirSync(DEV).filter((x) => /^[jphw]\d\d/.test(x)).sort();
+    const bad = { 'x01-cut-short.jpg': /x01-cut-short\.jpg looks cut off/, 'x02-text-named.jpg': /x02-text-named\.jpg could not be read as a JPG, PNG, WebP or HEIC file/, 'x03-empty.jpg': /x03-empty\.jpg is empty \(0 bytes\)/,
+      'x04-bad-directory.jpg': /x04-bad-directory\.jpg has metadata this tool cannot read safely \(an Exif directory that does not fit in its block\)/, 'x05-png-named.jpg': /x05-png-named\.jpg is a PNG file with a \.jpg name, so it was not changed\. Rename it to end in \.png/ };
+    const NONE = ['j05-no-dates.jpg', 'j06-no-exif.jpg', 'j23-gps-utc-only.jpg'];
+    { // the whole batch plus the broken files, +9 hours: the preview, a copy per file with dates, sentences, a ZIP, 0 requests
+      const [ctx, pg] = await open();
+      await pg.setInputFiles('#file', [...good, ...Object.keys(bad)].map((x) => path.join(DEV, x)));
+      const all = good.length + Object.keys(bad).length;
+      assert.equal(await pg.$$eval('#filelist li', (l) => l.length), all, 'shift-photo-dates: every file listed (HEIC accepted)');
+      await pg.fill('#pd-hours', '9');
+      assert.equal(await pg.$eval('#pd-shift', (e) => e.textContent), 'Shift: +9 hours. Every date moves that much later.');
+      const pv = await preview(pg, all);
+      assert.deepEqual(pv.find((r) => r[0] === 'j01-all3.jpg'), ['j01-all3.jpg', '2024-05-01 10:20:30', '2024-05-01 19:20:30', '3'], 'preview row: ' + JSON.stringify(pv.slice(0, 3)));
+      assert.deepEqual(pv.find((r) => r[0] === 'j13-month-end.jpg').slice(1, 3), ['2024-01-31 23:30:00', '2024-02-01 08:30:00'], 'preview: month end');
+      assert.equal(pv.find((r) => r[0] === 'j05-no-dates.jpg')[2], 'No date to move'); assert.ok(/looks cut off/.test(pv.find((r) => r[0] === 'x01-cut-short.jpg')[2]), 'preview names the cut file');
+      const reqs = []; pg.on('request', (r) => reqs.push(r.url()));
+      await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 60000 });
+      const st = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent);
+      assert.ok(/\bok\b/.test(st), 'shift-photo-dates batch: ' + st);
+      const shown = await pg.$$eval('#output .notes li', (l) => l.map((e) => e.textContent));
+      for (const [f, re] of Object.entries(bad)) assert.ok(shown.some((t) => re.test(t)) || re.test(st), `shift-photo-dates batch: no sentence for ${f}: ${st}`);
+      assert.ok(shown.some((t) => t.startsWith('Each saved copy usually gets the date of saving as its file date')) || st.includes('Each saved copy usually gets the date of saving as its file date'), 'file date note');
+      const rows = await rowsOf(pg), zip = rows.find((r) => r.name === 'dates-shifted.zip'); assert.ok(zip, 'ZIP of all copies');
+      const files = rows.filter((r) => r.name && r.name !== 'dates-shifted.zip');
+      assert.equal(files.length, good.length - NONE.length, 'one copy per file with a date to move');
+      const lines = await pg.$$eval('#output .pd-result', (l) => l.map((e) => e.textContent));
+      assert.ok(lines.includes('j05-no-dates.jpg: none of the dates this tool reads are in it, so there is nothing to move and no copy was made; your original is unchanged.'), 'no-date line: ' + lines.join(' | '));
+      assert.ok(lines.includes('j23-gps-utc-only.jpg: its only date is the GPS date and time, which you chose to leave, so no copy was made.'), 'GPS-only line');
+      const runs = [];
+      for (const f of good.filter((x) => !NONE.includes(x))) {
+        const r = files.find((x) => x.name === f.replace(/\.(\w+)$/, '-shifted.$1')); assert.ok(r, 'copy of ' + f);
+        const dst = path.join(tmp, r.name); fs.writeFileSync(dst, await blobOf(pg, r.href));
+        runs.push({ label: 'e2e plus 9 h', file: f, orig: path.join(DEV, f), out: dst, seconds: 9 * 3600, offsets: false, gps: false });
+      }
+      assert.ok(lines.some((t) => t.startsWith('j01-all3.jpg: moved 3 dates; date taken 2024-05-01 10:20:30 → 2024-05-01 19:20:30 (ModifyDate, DateTimeOriginal, CreateDate).')), 'j01 line');
+      assert.ok(lines.some((t) => t.startsWith('j18-blank-original.jpg: moved 1 date') && t.includes('DateTimeOriginal was left blank by the camera (an unknown date), so it stays blank.')), 'blank date line');
+      assert.ok(lines.some((t) => t.startsWith('j20-iptc-dates.jpg') && t.includes('IPTC date and time fields, which this tool does not change')), 'IPTC note');
+      assert.ok(lines.some((t) => t.startsWith('j08-gps-time.jpg') && t.includes('The GPS date and time (UTC) were left as they were.')), 'GPS left note');
+      const said = judge(runs);
+      // the ZIP: the copies by name and bytes (another reader than fflate), each entry dated with its new date taken
+      const zb = await blobOf(pg, zip.href), z = otherUnzip(zb);
+      assert.equal(z.bad, null, 'ZIP CRC'); assert.deepEqual(z.names.sort(), files.map((x) => x.name).sort(), 'ZIP names');
+      for (const x of files) assert.equal(z.sha[x.name], sha256(fs.readFileSync(path.join(tmp, x.name))), x.name + ' in the ZIP = its own link');
+      fs.writeFileSync(path.join(tmp, 'all.zip'), zb);
+      const ent = JSON.parse(execFileSync('python3', ['-I', '-c', 'import sys,zipfile,json\nprint(json.dumps({i.filename:"%04d:%02d:%02d %02d:%02d:%02d"%i.date_time for i in zipfile.ZipFile(sys.argv[1]).infolist()}))', path.join(tmp, 'all.zip')], { encoding: 'utf8' }));
+      // the entry's date is the copy's date taken: the first real date of DateTimeOriginal, CreateDate, ModifyDate (Exif), then XMP
+      for (const x of files) { const f = path.join(tmp, x.name), d = [exifDate(f, 'ExifIFD:DateTimeOriginal'), exifDate(f, 'ExifIFD:CreateDate'), exifDate(f, 'IFD0:ModifyDate'), exifDate(f, 'XMP:CreateDate')].map((v) => v.replace(/[+-]\d\d:\d\d$|Z$/, '')).find((v) => /^\d{4}:\d\d:\d\d \d\d:\d\d:\d\d$/.test(v));
+        if (d) assert.equal(ent[x.name], d.replace(/(\d\d)$/, (m) => String(+m - (+m % 2)).padStart(2, '0')), x.name + ': ZIP entry date'); }
+      assert.deepEqual(reqs.filter((u) => /^https?:/.test(u)), [], 'shift-photo-dates: requests while working');
+      const axeSrc = fs.readFileSync(AXE, 'utf8');
+      for (const scheme of ['light', 'dark']) {
+        await pg.emulateMedia({ colorScheme: scheme }); await pg.evaluate(axeSrc);
+        const v = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
+        assert.deepEqual(v, [], `axe ${scheme} shift-photo-dates with the preview and results: ${v.join(' | ')}`);
+      }
+      await ctx.close();
+      out.push(`batch of ${all}: preview table, ${files.length} copies -shifted judged by check.py (${said}), 3 without a date no copy and their line, 5 refusals in words, ZIP entries dated with the new date taken, 0 requests; axe 0 light/dark`);
+    }
+    { // one photo's real time; time zones moved with the dates; Z left in XMP
+      const [ctx, pg] = await open();
+      await pg.setInputFiles('#file', ['j01-all3.jpg', 'j07-offsets-subsec.jpg', 'j10-xmp-utc.jpg'].map((x) => path.join(DEV, x)));
+      await pg.selectOption('#pd-mode', 'ref');
+      for (let t = Date.now(); Date.now() - t < 10000 && (await pg.$$eval('#pd-ref option', (l) => l.length)) < 3; await pg.waitForTimeout(100));
+      await pg.selectOption('#pd-ref', { label: 'j07-offsets-subsec.jpg (2024-05-01 10:20:30)' });
+      await pg.fill('#pd-real', '2024-05-01T01:20'); await pg.check('#pd-zones'); // (Chromium keeps no :00 seconds in the value)
+      for (let t = Date.now(); Date.now() - t < 5000 && !/−9 hours 30 seconds/.test(await pg.$eval('#pd-shift', (e) => e.textContent)); await pg.waitForTimeout(100));
+      assert.equal(await pg.$eval('#pd-shift', (e) => e.textContent), 'Shift: −9 hours 30 seconds. Every date moves that much earlier.');
+      await pg.click('#run'); await pg.waitForSelector('#status.err', { timeout: 30000 }); // a zone shift needs whole minutes
+      assert.ok((await pg.$eval('#status', (e) => e.textContent)).includes('Time zone fields hold whole minutes only, and this shift has seconds in it.'), 'zone seconds refused');
+      await pg.fill('#pd-real', '2024-05-01T01:20:30'); await pg.waitForTimeout(400);
+      await pg.click('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+      const rows = (await rowsOf(pg)).filter((r) => r.name && r.name.endsWith('.jpg')), runs = [];
+      for (const r of rows) { const dst = path.join(tmp, 'tz-' + r.name); fs.writeFileSync(dst, await blobOf(pg, r.href)); runs.push({ label: 'e2e minus 9 h, zones', file: r.name.replace('-shifted', ''), orig: path.join(DEV, r.name.replace('-shifted', '')), out: dst, seconds: -9 * 3600, offsets: true, gps: false }); }
+      assert.equal(rows.length, 3, 'three copies');
+      assert.equal(exifDate(path.join(tmp, 'tz-j07-offsets-subsec-shifted.jpg'), 'OffsetTimeOriginal'), '+00:00', 'zone moved');
+      assert.ok((await pg.$$eval('#output .pd-result', (l) => l.map((e) => e.textContent))).some((t) => t.startsWith('j10-xmp-utc.jpg') && t.includes('XMP xmp:CreateDate ("2024-05-01T10:20:30Z") would need a longer or shorter text after the shift')), 'Z left, said');
+      judge(runs);
+      await ctx.close();
+      out.push("one photo's real time: −9 h 30 s shown, refused with zones (seconds), −9 h with zones: +09:00 → +00:00, XMP Z left and said; check.py passed");
+    }
+    { // field errors: a shift of 0, a fraction, nothing in the reference list
+      const [ctx, pg] = await open();
+      await pg.setInputFiles('#file', [path.join(DEV, 'j01-all3.jpg')]);
+      await pg.click('#run'); await pg.waitForSelector('#status.err');
+      assert.ok((await pg.$eval('#status', (e) => e.textContent)).includes('The shift is 0, so no date would change.'), 'zero shift');
+      await pg.fill('#pd-hours', '1.5'); await pg.click('#run'); await pg.waitForSelector('#status.err');
+      assert.ok((await pg.$eval('#status', (e) => e.textContent)).includes('Days, Hours and Minutes take whole numbers of 0 or more'), 'fraction');
+      assert.equal(await pg.$$eval('#output a.dl', (l) => l.length), 0, 'no download after a field error');
+      await ctx.close();
+      out.push('field errors: a shift of 0 and 1.5 hours refused in words, no download');
+    }
+    for (const [f, re] of Object.entries(bad)) { // alone: the run ends in that sentence and offers no file
+      const [ctx, pg] = await open();
+      await pg.setInputFiles('#file', [path.join(DEV, f)]); await pg.fill('#pd-hours', '1'); await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+      const [cls, msg] = await pg.$eval('#status', (e) => [e.className, e.textContent]);
+      assert.ok(/err/.test(cls) && re.test(msg), `shift-photo-dates ${f}: ${msg}`);
+      assert.equal(await pg.$$eval('#output a.dl', (l) => l.length), 0, f + ': no download');
+      await ctx.close();
+    }
+    out.push('5 broken files alone: error sentence with the file name, no download');
+    { // the file name is shown as text, never as markup (list, preview, line)
+      const [ctx, pg] = await open();
+      await pg.setInputFiles('#file', [{ name: '<img src=x onerror=alert(1)>.jpg', mimeType: 'image/jpeg', buffer: fs.readFileSync(path.join(DEV, 'j01-all3.jpg')) }]);
+      await pg.fill('#pd-hours', '2'); await preview(pg, 1);
+      await pg.click('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+      assert.equal(await pg.$$eval('#output img, #filelist img, .pd-preview img', (l) => l.length), 0, 'file name became markup');
+      assert.ok((await pg.$eval('#output .pd-result', (e) => e.textContent)).startsWith('<img src=x onerror=alert(1)>.jpg: moved 3 dates'), 'file name as text');
+      await ctx.close();
+    }
+    { // keyboard only: picker (Enter), Hours (type), Start (Enter), then the download by Tab
+      const [ctx, pg] = await open(); const pk = pickers(pg);
+      let tabs = 0; while (tabs++ < 40 && !(await pg.evaluate(() => document.activeElement && document.activeElement.id === 'file'))) await pg.keyboard.press('Tab');
+      assert.ok(tabs < 40, 'keyboard: picker not reached');
+      const [fc] = await Promise.all([pk.next(), pg.keyboard.press('Enter')]);
+      await fc.setFiles([path.join(DEV, 'j01-all3.jpg'), path.join(DEV, 'h02-orientation6.heic')]);
+      tabs = 0; while (tabs++ < 30 && !(await pg.evaluate(() => document.activeElement && document.activeElement.id === 'pd-hours'))) await pg.keyboard.press('Tab');
+      assert.ok(tabs < 30, 'keyboard: Hours not reached');
+      await pg.keyboard.press('Control+A'); await pg.keyboard.type('3');
+      tabs = 0; while (tabs++ < 30 && !(await pg.evaluate(() => document.activeElement && document.activeElement.id === 'run'))) await pg.keyboard.press('Tab');
+      assert.ok(tabs < 30, 'keyboard: Start not reached');
+      await pg.keyboard.press('Enter'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+      tabs = 0; while (tabs++ < 10 && !(await pg.evaluate(() => document.activeElement && document.activeElement.matches('#output a.dl')))) await pg.keyboard.press('Tab');
+      assert.ok(tabs < 10, 'keyboard: download not reached');
+      await ctx.close();
+      out.push('keyboard only: choose (Enter), Hours, Start (Enter), download link reached by Tab');
+    }
+    for (const [w, h] of [[360, 740], [320, 640]]) { // phone width: Start on screen after choosing, no sideways scroll with the preview (long names too)
+      const [ctx, pg] = await open({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true });
+      const long = 'a-very-long-file-name-without-spaces-from-a-messaging-app-' + 'x'.repeat(120) + '.jpg';
+      await pg.setInputFiles('#file', [{ name: 'j01-all3.jpg', mimeType: 'image/jpeg', buffer: fs.readFileSync(path.join(DEV, 'j01-all3.jpg')) }, { name: long, mimeType: 'image/jpeg', buffer: fs.readFileSync(path.join(DEV, 'j09-xmp.jpg')) }]);
+      await pg.waitForTimeout(300);
+      const m1 = await pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, run: (() => { const r = document.getElementById('run').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })() }));
+      assert.deepEqual(m1, { hscroll: 0, run: true }, `shift-photo-dates ${w} px after choosing: ${JSON.stringify(m1)}`);
+      await pg.fill('#pd-hours', '9'); await preview(pg, 2);
+      await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+      const hs = await pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth);
+      assert.equal(hs, 0, `shift-photo-dates ${w} px after the run: sideways scroll ${hs}`);
+      await ctx.close();
+      out.push(`${w} px: Start on screen after choosing, no sideways scroll with the preview table and a long name`);
+    }
+    { // page text: what moves, the file-date trap and the limits are there; claims the tests do not back are not
+      const html = await (await fetch(`${base}/en/shift-photo-dates/`)).text();
+      const text = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ');
+      assert.ok(html.includes('<p class="tool-limit">Changes the dates inside the file, not its date on your disk: a saved copy usually gets the date of saving there.</p>'), 'one-line limit above the tool');
+      for (const must of ['DateTimeOriginal', 'CreateDate', 'ModifyDate', 'OffsetTime', 'GPSDateStamp', 'xmp:CreateDate', 'photoshop:DateCreated', 'maker note', 'IPTC', 'MOV', 'generated by our script', 'none came from a real phone or camera', 'is not decoded or saved again', 'unzip'])
+        assert.ok(text.includes(must), `shift-photo-dates page: missing "${must}"`);
+      const banned = /\b(only tool|the only|unique|unlimited|no (file )?size limit|never|always|best|guarantee[ds]?|100 ?%|safe|first tool|iPhone|Galaxy|Google Photos|Apple Photos|Lightroom|other tools (can't|cannot|do not))\b/i;
+      // this page's own words: its article, lead, one-line limit, title and description, and the strings its script shows
+      // (the shared header and footer are not this page's claims: the footer tagline says files "never leave")
+      const { TOOLS: TT, UI: UU } = await import(path.join(ROOT, 'tools.mjs')); const me = TT.find((x) => x.id === 'shift-photo-dates');
+      const own = [html.match(/<article class="article">([\s\S]*?)<\/article>/)[1].replace(/<[^>]+>/g, ' '), me.short.en, me.limit.en, me.title.en, me.description.en, ...me.jsKeys.map((k) => UU.en[k])].join(' ');
+      assert.ok(!banned.test(own), 'shift-photo-dates page: claim not backed by the tests: ' + (own.match(banned) || [])[0]);
+      out.push('page: fields, file-date trap and limits present, no banned claims');
+    }
+    fs.rmSync(tmp, { recursive: true, force: true });
+    results.push('shift-photo-dates: ' + out.join('; '));
   }
   // ---------- Compress PDF (2026-11-28, v2): the e2e set and its expected ranges ----------
   // improve/2026-11-28-compress-pdf-prereg-v2.md: resolution as declared (pdfimages ppi), page views at 96 dpi
@@ -2719,6 +2923,279 @@ PDFDocument.prototype.copyPages = function (...a) {
     results.push('watermark-pdf: ' + out.join('; '));
   }
 
+  // Split Long PDF Page: the long page of long.pdf (3000 pt between an A4 and a US Letter page) becomes A4 pieces with
+  // every line once and in order (pdftotext), the short pages stay; the preview shows the cut lines before saving and
+  // follows the options; refusals in words; axe 0 with the preview; 360 and 320 px without sideways scroll
+  async function lpChecks() {
+    const { execFileSync } = require('child_process'); const os = require('os');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-lp-e2e-'));
+    const text = (buf) => { const f = path.join(tmp, 'x.pdf'); fs.writeFileSync(f, buf); return execFileSync('pdftotext', [f, '-'], { encoding: 'utf8' }); };
+    const lines = (buf) => [...text(buf).matchAll(/Line (\d+) of the long page/g)].map((m) => +m[1]);
+    const want = lines(fs.readFileSync(path.join(FIX, 'long.pdf')));
+    const sizes = async (buf) => (await PDFDocument.load(buf)).getPages().map((p) => `${Math.round(p.getWidth())}x${Math.round(p.getHeight())}`);
+    const out = [];
+    await tool('en', 'split-long-pdf-page', ['long.pdf'], async (pg) => {
+      await pg.waitForSelector('#lp-preview figure', { timeout: 20000 });
+      const f = await pg.$eval('#lp-preview figure', (e) => ({ kinds: e.dataset.kinds, cap: e.querySelector('figcaption').textContent, canvas: !!e.querySelector('.lp-scroll[role=region][tabindex="0"] canvas') }));
+      assert.ok(f.kinds === 'bbb' && f.canvas && /^Page 2 \(210 × 1,058 mm\) becomes 4 pages, A4\. Cut lines, in mm from the top of that page: \d+, \d+, \d+\.$/.test(f.cap), 'preview: ' + JSON.stringify(f));
+    }, async (b, st) => {
+      assert.deepEqual(b.map((x) => x.name), ['long-a4.pdf']);
+      assert.deepEqual(await sizes(b[0].buf), ['595x842', '595x842', '595x842', '595x842', '595x842', '612x792'], 'pieces are A4, the Letter page stays');
+      assert.ok(want.length > 150 && JSON.stringify(lines(b[0].buf)) === JSON.stringify(want), 'every line once and in order');
+      assert.ok(/\bok\b/.test(st) && !/\bnotes\b/.test(st), 'no warning on long.pdf: ' + st);
+    });
+    { // the line under the result
+      const ctx = await browser.newContext(); const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => errors.push(`split-long-pdf-page summary: ${e}`));
+      await pg.goto(`${base}/en/split-long-pdf-page/`, { waitUntil: 'networkidle' });
+      await pg.setInputFiles('#file', [path.join(FIX, 'long.pdf')]);
+      await pg.waitForSelector('#lp-preview figure', { timeout: 20000 });
+      await pg.selectOption('#lp-size', 'letter');
+      let cap = ''; for (let t = Date.now(); Date.now() - t < 10000 && !/US Letter/.test(cap); await pg.waitForTimeout(100)) cap = await pg.$eval('#lp-preview', (e) => e.textContent);
+      assert.ok(/becomes 4 pages, US Letter\./.test(cap), 'preview follows the page size: ' + cap);
+      await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+      assert.equal(await pg.$eval('#output .lp-summary', (e) => e.textContent), 'The long page became 4 pages, US Letter; the new file has 6 pages. 2 other pages were kept as they are.');
+      assert.equal(await pg.$eval('#output a.dl', (e) => e.getAttribute('download')), 'long-letter.pdf');
+      await ctx.close();
+      out.push('preview before saving, follows the page size; summary line');
+    }
+    await tool('en', 'split-long-pdf-page', ['long.pdf'], async (pg) => { await pg.selectOption('#lp-size', 'custom'); await pg.fill('#lp-height', '100'); }, async (b) => {
+      assert.deepEqual(b.map((x) => x.name), ['long-split.pdf']);
+      const s = await sizes(b[0].buf);
+      assert.ok(s.length > 12 && s.every((x) => /^(595|612)x283$/.test(x)), 'custom 100 mm: ' + s);
+      assert.ok(JSON.stringify(lines(b[0].buf)) === JSON.stringify(want), 'custom: every line once and in order');
+    });
+    out.push('A4, US Letter and 100 mm pieces');
+    await toolErr('en', 'split-long-pdf-page', ['long.pdf'], async (pg) => { await pg.selectOption('#lp-size', 'custom'); await pg.fill('#lp-height', '20'); }, /^The task did not finish\. Type a page height in millimetres from 50 to 5000, then press Save PDF\.$/);
+    await toolErr('en', 'split-long-pdf-page', ['three.pdf'], null, /^The task did not finish\. three\.pdf has no page long enough to cut \(A4\), so there is nothing to split\.$/);
+    await toolErr('en', 'split-long-pdf-page', ['corrupt.pdf'], null, /corrupt\.pdf could not be read as a PDF/);
+    await toolErr('en', 'split-long-pdf-page', ['enc.pdf'], null, /^The task did not finish\. enc\.pdf is encrypted/);
+    await tool('en', 'split-long-pdf-page', ['long-wide.pdf'], null, async (b) => { const s = await sizes(b[0].buf); assert.ok(s.length > 3 && s.slice(1, -1).every((x) => x === '595x842'), 'a 1,440 pt wide long page is split: ' + s); });
+    await toolErr('en', 'split-long-pdf-page', ['long-wider.pdf'], null, /^The task did not finish\. Page 2 of long-wider\.pdf is 1,481\.7 mm wide, wider than the 1,411\.1 mm this tool can look through in a browser tab\. Nothing was saved\.$/);
+    out.push('refusals: height, nothing to split, damaged, encrypted, a page too wide (by its width); a 1,440 pt wide page split');
+    { // axe 0 with the preview, light and dark; 360 and 320 px: no sideways scroll, options >= 48 px
+      const axeSrc = fs.readFileSync(AXE, 'utf8');
+      for (const [scheme, w, h, mob] of [['light', 1280, 800, false], ['dark', 1280, 800, false], ['light', 360, 740, true], ['dark', 320, 640, true]]) {
+        const ctx = await browser.newContext({ colorScheme: scheme, viewport: { width: w, height: h }, isMobile: mob, hasTouch: mob }); const pg = await ctx.newPage();
+        pg.on('pageerror', (e) => errors.push(`split-long-pdf-page axe: ${e}`));
+        await pg.goto(`${base}/en/split-long-pdf-page/`, { waitUntil: 'networkidle' });
+        await pg.setInputFiles('#file', [path.join(FIX, 'long.pdf')]);
+        await pg.waitForSelector('#lp-preview figure', { timeout: 20000 });
+        await pg.evaluate(axeSrc);
+        const v = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
+        assert.deepEqual(v, [], `axe ${scheme} ${w} px split-long-pdf-page with the preview: ${v.join(' | ')}`);
+        const m = await pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth,
+          small: [...document.querySelectorAll('.options label, .options select, .options input:not([type=checkbox])')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().height < 47.5).map((e) => e.id || e.textContent.slice(0, 20)) }));
+        assert.deepEqual(m, { hscroll: 0, small: [] }, `split-long-pdf-page ${w} px: ${JSON.stringify(m)}`);
+        await ctx.close();
+      }
+      out.push('axe 0 with the preview (light, dark; 1280, 360, 320 px), no sideways scroll, options >= 48 px');
+    }
+    fs.rmSync(tmp, { recursive: true, force: true });
+    results.push('split-long-pdf-page: ' + out.join('; '));
+  }
+
+  // Merge PDF's file list (2026-11-30): a picture of each file's first page and its page count, drawn on this device
+  // with PDF.js (fetched from this site when the first file is added) as rows come near the screen; rows dragged by
+  // mouse anywhere but the buttons or by a finger on the picture, or moved with Up and Down (keyboard), the status line
+  // saying the new place; the merged file's pages (read back with pdftotext) come in the order the list shows.
+  async function mergeListChecks() {
+    const AXE_SRC = fs.readFileSync(AXE, 'utf8');
+    const ML = (k) => `ml-${String(k).padStart(2, '0')}.pdf`, pagesOf = (k) => 1 + (k % 3);
+    const names = (pg) => pg.$$eval('#filelist .fname', (l) => l.map((e) => e.textContent.split(' · ')[0]));
+    const metas = (pg) => pg.$$eval('#filelist .fmeta', (l) => l.map((e) => e.textContent));
+    const status = (pg) => pg.$eval('#status', (e) => e.textContent);
+    const settled = async (pg, ms = 20000) => { // every row has its page count or its reason (a poll: no unsafe-eval for waitForFunction)
+      const t0 = Date.now();
+      while (Date.now() - t0 < ms) { if ((await metas(pg)).every((t) => t)) return Date.now() - t0; await pg.waitForTimeout(50); }
+      throw new Error('merge list: rows without a page count after ' + ms + ' ms: ' + JSON.stringify(await metas(pg)));
+    };
+    const geometry = (pg) => pg.evaluate(() => ({ rows: [...document.querySelectorAll('#filelist li')].map((li) => { const r = li.getBoundingClientRect(); return [Math.round(r.top * 100), Math.round(r.height * 100)]; }), thumbs: [...document.querySelectorAll('#filelist .fthumb')].map((e) => `${e.offsetWidth}x${e.offsetHeight}`), run: Math.round(document.getElementById('run').getBoundingClientRect().top * 100) }));
+    const textOrder = (buf) => { // the page labels of the merged file, page by page
+      const f = path.join(require('os').tmpdir(), `ml-${process.pid}-${Date.now()}.pdf`); fs.writeFileSync(f, buf);
+      try { return (require('child_process').execFileSync('pdftotext', ['-raw', f, '-'], { encoding: 'utf8' }).match(/ML\d\d page \d/g) || []); } finally { fs.rmSync(f, { force: true }); }
+    };
+    const want = (order) => order.flatMap((n) => { const k = Number(n.slice(3, 5)); return [...Array(pagesOf(k)).keys()].map((i) => `ML${n.slice(3, 5)} page ${i + 1}`); });
+    const merged = async (pg) => {
+      await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+      const st = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent); assert.ok(/\bok\b/.test(st), 'merge list: ' + st);
+      const b64 = await pg.$eval('#output a.dl', async (a) => { const u = new Uint8Array(await (await fetch(a.href)).arrayBuffer()); let s = ''; for (const v of u) s += String.fromCharCode(v); return btoa(s); });
+      return Buffer.from(b64, 'base64');
+    };
+    const page = async (ctx) => {
+      const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => errors.push(`merge list: ${e}`));
+      pg.on('console', (m) => { if (m.type() === 'error') errors.push(`merge list: ${m.text()}`); });
+      await pg.goto(`${base}/en/merge-pdf/`, { waitUntil: 'networkidle' });
+      return pg;
+    };
+    const out = [];
+    { // pictures and page counts; the PDF engine comes from this site when the first file is added, and nothing else
+      // is fetched for the pictures; the rows keep their place while the pictures arrive
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const reqs = []; ctx.on('request', (r) => { if (/^https?:/.test(r.url())) reqs.push(r.url()); });
+      const pg = await page(ctx);
+      assert.ok(!reqs.some((u) => /pdfjs/.test(u)), 'merge list: PDF engine fetched before a file was added: ' + reqs.filter((u) => /pdfjs/.test(u)));
+      const atLoad = reqs.length;
+      await pg.setInputFiles('#file', [ML(1), ML(2), ML(3), 'enc.pdf', 'corrupt.pdf'].map((f) => path.join(FIX, f)));
+      await pg.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const g0 = await geometry(pg), drawn0 = await pg.$$eval('#filelist .fthumb.drawn', (l) => l.length);
+      const ms = await settled(pg);
+      assert.deepEqual(await metas(pg), ['2 pages', '3 pages', '1 page', 'Encrypted: cannot be merged', 'No preview for this file'], 'merge list: page counts and reasons');
+      assert.deepEqual(await pg.$$eval('#filelist .fthumb', (l) => l.map((e) => !!e.querySelector('canvas'))), [true, true, true, false, false], 'merge list: a picture for each readable file');
+      assert.deepEqual(await pg.$$eval('#filelist .fthumb canvas', (l) => l.map((c) => Math.max(c.offsetWidth, c.offsetHeight))), [56, 56, 56], 'merge list: pictures 56 px on their longer side');
+      const g1 = await geometry(pg);
+      assert.ok(drawn0 === 0 && JSON.stringify(g0) === JSON.stringify(g1) && g1.thumbs.every((t) => t === '60x60'), `merge list: rows moved while the pictures arrived (${drawn0} drawn at first) ${JSON.stringify([g0, g1])}`);
+      const engine = reqs.slice(atLoad);
+      assert.ok(engine.length === 2 && engine.every((u) => u.startsWith(base + '/vendor/pdfjs/pdf')), 'merge list: requests for the pictures: ' + engine);
+      await pg.setInputFiles('#file', [ML(4), ML(5)].map((f) => path.join(FIX, f)));
+      await settled(pg); await pg.waitForTimeout(1500);
+      // the rows already there keep their pictures when files are added (review R1: the list is drawn again then, and
+      // its pictures were released for good); settled() reads the page counts only, so the canvases are counted here
+      assert.deepEqual(await pg.$$eval('#filelist .fthumb', (l) => l.map((e) => !!e.querySelector('canvas'))), [true, true, true, false, false, true, true], 'merge list: pictures after adding more files');
+      assert.equal(reqs.length, atLoad + 2, 'merge list: more files, more requests: ' + reqs.slice(atLoad + 2));
+      assert.equal(await pg.$eval('#filelist .fmeta.warn', (e) => getComputedStyle(e).color === getComputedStyle(document.querySelector('#filelist .fmeta:not(.warn)')).color), false, 'merge list: the encrypted row stands out');
+      await ctx.close();
+      out.push(`pictures and page counts in ${ms} ms for 5 rows (encrypted and unreadable rows named), rows did not move, pictures kept when 2 files were added, PDF engine = ${engine.length} requests to this site on the first file, 0 after`);
+    }
+    { // a file of 32 MB or more: after its picture the PDF.js worker is ended (its memory is given back) and a new one
+      // draws the next file; the engine module is not fetched again
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const reqs = []; ctx.on('request', (r) => { if (/^https?:/.test(r.url())) reqs.push(new URL(r.url()).pathname); });
+      const pg = await page(ctx);
+      const workers = []; pg.on('worker', (w) => { const x = { closed: false }; workers.push(x); w.on('close', () => { x.closed = true; }); });
+      const atLoad = reqs.length;
+      assert.ok(fs.statSync(path.join(FIX, 'ml-big.pdf')).size >= 32 << 20, 'ml-big.pdf is over the restart size');
+      await pg.setInputFiles('#file', ['ml-big.pdf', ML(1)].map((f) => path.join(FIX, f)));
+      await settled(pg, 30000); await pg.waitForTimeout(300);
+      assert.deepEqual(await metas(pg), ['1 page', '2 pages'], 'merge list: big file and the one after it');
+      assert.equal(await pg.$$eval('#filelist .fthumb canvas', (l) => l.length), 2, 'merge list: both pictures drawn');
+      assert.ok(workers.length === 2 && workers[0].closed && !workers[1].closed, 'merge list: worker ended after the big file, a new one for the next: ' + JSON.stringify(workers));
+      const after = reqs.slice(atLoad);
+      assert.ok(after.filter((u) => /\/pdf\.min\./.test(u)).length === 1 && after.every((u) => /^\/vendor\/pdfjs\/pdf(\.worker)?\.min\.[0-9a-f]{10}\.mjs$/.test(u)), 'merge list: requests with a worker restart: ' + after);
+      await ctx.close();
+      out.push(`file over 32 MB: worker ended after its picture and started again (${workers.length} workers, requests ${after.length}: engine once, worker script ${after.length - 1}x from this site)`);
+    }
+    { // mouse: drag rows (drop mark shown while dragging), the status line says where; the merged pages follow the list
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const pg = await page(ctx);
+      await pg.setInputFiles('#file', [1, 2, 3, 4, 5].map((k) => path.join(FIX, ML(k))));
+      await settled(pg);
+      const drag = async (from, to, frac) => {
+        const a = await pg.locator(`#filelist li:nth-child(${from}) .fname`).boundingBox(), b = await pg.locator(`#filelist li:nth-child(${to})`).boundingBox();
+        await pg.mouse.move(a.x + 10, a.y + a.height / 2); await pg.mouse.down();
+        await pg.mouse.move(b.x + 120, b.y + b.height * frac, { steps: 12 });
+        const marks = await pg.$$eval('#filelist .drop-before, #filelist .drop-after', (l) => l.map((e) => e.className));
+        await pg.mouse.up();
+        return marks;
+      };
+      { // Esc while dragging: the row stays, no mark is left, and the release that follows does nothing
+        const a = await pg.locator('#filelist li:nth-child(5) .fname').boundingBox(), b = await pg.locator('#filelist li:nth-child(2)').boundingBox();
+        const st0 = await status(pg);
+        await pg.mouse.move(a.x + 10, a.y + a.height / 2); await pg.mouse.down();
+        await pg.mouse.move(b.x + 120, b.y + b.height * 0.2, { steps: 12 });
+        await pg.keyboard.press('Escape');
+        const left = await pg.$$eval('#filelist .drop-before, #filelist .drop-after, #filelist .dragging', (l) => l.length);
+        await pg.mouse.up();
+        assert.deepEqual([await names(pg), left, await status(pg)], [[1, 2, 3, 4, 5].map(ML), 0, st0], 'merge list: Esc cancels a drag');
+      }
+      assert.deepEqual(await drag(5, 2, 0.2), ['drop-before'], 'merge list: drop mark while dragging');
+      assert.deepEqual(await names(pg), [ML(1), ML(5), ML(2), ML(3), ML(4)], 'merge list: row 5 dropped before row 2');
+      assert.equal(await status(pg), `${ML(5)} moved to position 2 of 5.`);
+      assert.deepEqual(await drag(1, 5, 0.8), ['drop-after'], 'merge list: drop mark below the last row');
+      assert.equal(await pg.$eval('#filelist-touch', (e) => e.getClientRects().length), 0, 'merge list: the touch hint is not shown with a mouse');
+      const order = await names(pg);
+      assert.deepEqual(order, [ML(5), ML(2), ML(3), ML(4), ML(1)], 'merge list: row 1 dropped after the last row');
+      assert.equal(await status(pg), `${ML(1)} moved to position 5 of 5.`);
+      assert.deepEqual(await metas(pg), [5, 2, 3, 4, 1].map((k) => (pagesOf(k) === 1 ? '1 page' : `${pagesOf(k)} pages`)), 'merge list: counts move with their rows');
+      // a plain click on a row (no drag) moves nothing; a click on Up after the drag still works
+      await pg.click('#filelist li:nth-child(3) .fname'); assert.deepEqual(await names(pg), order, 'merge list: a click is not a drag');
+      const t = textOrder(await merged(pg));
+      assert.deepEqual(t, want(order), 'merge list: merged pages in the order of the list after dragging');
+      await ctx.close();
+      out.push(`mouse drag: Esc cancels, 2 moves, drop mark, status "moved to position", merged pages ${t.length} in list order (pdftotext)`);
+    }
+    { // keyboard only: Up and Down keep the focus on the moved file's button; the status says where it went
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const pg = await page(ctx);
+      await pg.setInputFiles('#file', [1, 2, 3, 4].map((k) => path.join(FIX, ML(k))));
+      await pg.getByRole('button', { name: `Down: ${ML(1)}` }).focus();
+      await pg.keyboard.press('Enter'); await pg.keyboard.press('Enter');
+      assert.equal(await pg.evaluate(() => document.activeElement.getAttribute('aria-label')), `Down: ${ML(1)}`, 'merge list: focus stays on the moved file');
+      assert.equal(await status(pg), `${ML(1)} moved to position 3 of 4.`);
+      assert.equal(await pg.$eval('#status', (e) => e.getAttribute('role')), 'status', 'merge list: the status line is announced');
+      await pg.getByRole('button', { name: `Up: ${ML(4)}` }).focus(); for (let i = 0; i < 3; i++) await pg.keyboard.press('Space');
+      const order = await names(pg);
+      assert.deepEqual(order, [ML(4), ML(2), ML(3), ML(1)], 'merge list: keyboard order');
+      assert.equal(await status(pg), `${ML(4)} moved to position 1 of 4.`);
+      const t = textOrder(await merged(pg));
+      assert.deepEqual(t, want(order), 'merge list: merged pages in the order of the list after keyboard moves');
+      await ctx.close();
+      out.push('keyboard: Down x2, Up x3 (Enter, Space), focus kept, status announced, merged pages in list order');
+    }
+    { // a finger: dragging a row by its picture moves it; a swipe on the name scrolls instead; then 20 files on a phone:
+      // only rows near the screen get their picture until the list is scrolled, and nothing is wider than the screen
+      const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+      const pg = await page(ctx);
+      const cdp = await ctx.newCDPSession(pg);
+      const swipe = async (x0, y0, x1, y1) => {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }] });
+        for (let i = 1; i <= 10; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + ((x1 - x0) * i) / 10, y: y0 + ((y1 - y0) * i) / 10 }] }); await pg.waitForTimeout(16); }
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await pg.waitForTimeout(100);
+      };
+      await pg.setInputFiles('#file', [1, 2, 3].map((k) => path.join(FIX, ML(k))));
+      await settled(pg);
+      assert.equal(await pg.$eval('#filelist-touch', (e) => e.getClientRects().length ? e.textContent : ''), 'On a touch screen, drag a file by its picture.', 'merge list: touch hint on a touch screen');
+      await pg.evaluate(() => document.querySelector('#filelist').scrollIntoView({ block: 'center' }));
+      const a = await pg.locator('#filelist li:nth-child(3) .fthumb').boundingBox(), b = await pg.locator('#filelist li:nth-child(1)').boundingBox();
+      await swipe(a.x + 30, a.y + 30, a.x + 30, b.y + 6);
+      assert.deepEqual(await names(pg), [ML(3), ML(1), ML(2)], 'merge list: finger drag by the picture');
+      const n = await pg.locator('#filelist li:nth-child(2) .fname').boundingBox();
+      await swipe(n.x + 20, n.y + n.height / 2, n.x + 20, n.y + n.height / 2 - 120);
+      assert.deepEqual(await names(pg), [ML(3), ML(1), ML(2)], 'merge list: a swipe on the name does not move the row');
+      const t = textOrder(await merged(pg));
+      assert.deepEqual(t, want([ML(3), ML(1), ML(2)]), 'merge list: merged pages after the finger drag');
+      await pg.close();
+      const p2 = await page(ctx);
+      await p2.setInputFiles('#file', [...Array(20).keys()].map((i) => path.join(FIX, ML(i + 1))));
+      await p2.waitForTimeout(2500);
+      // (adding files scrolls Start, under the list, into view: the rows near it are drawn, the first ones wait)
+      const early = await p2.$$eval('#filelist .fthumb', (l) => l.map((e) => { const r = e.getBoundingClientRect(); return [e.classList.contains('drawn'), r.bottom > -400 && r.top < innerHeight + 400]; }));
+      assert.ok(early.some(([d]) => d) && early.some(([d]) => !d) && early.every(([d, near]) => d === near), 'merge list: 20 files, pictures only near the screen first (drawn, near): ' + JSON.stringify(early));
+      await p2.evaluate(() => document.querySelector('#filelist li:first-child').scrollIntoView({ block: 'start' }));
+      await settled(p2);
+      const m = await p2.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, drawn: document.querySelectorAll('#filelist .fthumb.drawn').length,
+        cut: [...document.querySelectorAll('#filelist .fmeta')].filter((e) => e.scrollWidth > e.clientWidth).length,
+        small: [...document.querySelectorAll('#filelist button')].filter((e) => { const r = e.getBoundingClientRect(); return r.width < 44 || r.height < 44; }).length }));
+      assert.deepEqual(m, { hscroll: 0, drawn: 20, cut: 0, small: 0 }, 'merge list at 360 px: ' + JSON.stringify(m));
+      await ctx.close();
+      out.push(`finger: drag by the picture moves, a swipe on the name does not; 20 files at 360 px: ${early.filter(([d]) => d).length} pictures before scrolling, 20 after, no sideways scroll, buttons >= 44 px`);
+    }
+    { // 320 px: the longest reason fits on its line
+      const ctx = await browser.newContext({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true });
+      const pg = await page(ctx);
+      await pg.setInputFiles('#file', [ML(1), 'enc.pdf', 'corrupt.pdf'].map((f) => path.join(FIX, f)));
+      await settled(pg);
+      const m = await pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, cut: [...document.querySelectorAll('#filelist .fmeta')].filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent) }));
+      assert.deepEqual(m, { hscroll: 0, cut: [] }, 'merge list at 320 px: ' + JSON.stringify(m));
+      await ctx.close();
+    }
+    for (const [scheme, w] of [['light', 1280], ['dark', 1280], ['light', 360]]) { // axe with the list open, an encrypted row among them
+      const ctx = await browser.newContext({ colorScheme: scheme, viewport: { width: w, height: 800 }, ...(w < 500 ? { isMobile: true, hasTouch: true } : {}) });
+      const pg = await page(ctx);
+      await pg.setInputFiles('#file', [ML(1), ML(2), 'enc.pdf'].map((f) => path.join(FIX, f)));
+      await settled(pg);
+      await pg.getByRole('button', { name: `Down: ${ML(1)}` }).click();
+      await pg.evaluate(AXE_SRC);
+      const v = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
+      assert.deepEqual(v, [], `axe ${scheme} ${w} px merge-pdf with the list: ${v.join(' | ')}`);
+      await ctx.close();
+    }
+    out.push('axe 0 with the list open (light, dark at 1280 px; light at 360 px)');
+    results.push('merge-pdf list: ' + out.join('; '));
+  }
+
   async function orgChecks() {
     const AXE_SRC = fs.readFileSync(AXE, 'utf8');
     const read = async (buf) => { const d = await PDFDocument.load(buf); return { title: d.getTitle(), w: d.getPages().map((p) => Math.round(p.getWidth())), rot: d.getPages().map((p) => p.getRotation().angle) }; };
@@ -3169,7 +3646,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     const PNG_NOT_DATED = ['src/png/rust/deflate.rs'];
     const rustFiles = fs.readdirSync(path.join(SRC, 'png/rust')).filter((f) => f.endsWith('.rs')).map((f) => `src/png/rust/${f}`).sort();
     assert.deepEqual(rustFiles, [...PNG_EXTRA.filter((u) => u.endsWith('.rs')), ...PNG_NOT_DATED].sort(), 'src/png/rust files = the dated ones in tools.mjs uses + PNG_NOT_DATED');
-    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/location-meta.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/ssim.js', 'src/crop-engine.js', 'src/wav-repair.js', 'src/zip-names.js'], 'shared scripts declared in tools.mjs uses');
+    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/long-page.js', 'src/location-meta.js', 'src/photo-dates.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/ssim.js', 'src/crop-engine.js', 'src/wav-repair.js', 'src/zip-names.js'], 'shared scripts declared in tools.mjs uses');
     const importsOf = (code) => {
       const q = `(?:'([^'\\n]+)'|"([^"\\n]+)"|\`([^\`$\\n]+)\`)`;
       const paths = [
@@ -3189,6 +3666,12 @@ PDFDocument.prototype.copyPages = function (...a) {
       const found = importsOf(fs.readFileSync(path.join(SRC, 'tools', `${x.id}.js`), 'utf8'));
       assert.equal(found.unread, 0, `${x.id}: an import() whose path is not written out (cannot check tools.mjs uses)`);
       const imports = found.paths.map((m) => path.relative(ROOT, path.resolve(SRC, 'tools', m)));
+      // shared scripts that a shared script imports count too (src/long-page.js uses src/page-size.js and src/pdf-pages.js)
+      for (let i = 0; i < imports.length; i++) {
+        const f = imports[i];
+        if (!/^src\/[^/]+\.js$/.test(f) || f === 'src/common.js' || !fs.existsSync(path.join(ROOT, f))) continue;
+        for (const m of importsOf(fs.readFileSync(path.join(ROOT, f), 'utf8')).paths) { const r = path.relative(ROOT, path.resolve(ROOT, path.dirname(f), m)); if (!imports.includes(r)) imports.push(r); }
+      }
       const reached = imports.includes('src/png-compress.js') ? [...imports, ...PNG_EXTRA] : imports;
       assert.deepEqual(declared.filter((u) => reached.includes(u)), x.uses || [], `${x.id}: tools.mjs uses = the declared shared scripts it imports`);
     }
@@ -3205,6 +3688,10 @@ PDFDocument.prototype.copyPages = function (...a) {
     const rs = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'page-size.mjs')], { encoding: 'utf8', env: { ...process.env, PDF_LIB: path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js') } });
     assert.equal(rs.status, 0, 'tests/page-size.mjs:\n' + rs.stdout + rs.stderr);
     results.push(rs.stdout.trim().split('\n').pop());
+    // the Split Long PDF Page engine in Node, gaps from pdftoppm, read back with Poppler (tests/long-page.mjs)
+    const rlp = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'long-page.mjs')], { encoding: 'utf8', env: { ...process.env, PDF_LIB: path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js') } });
+    assert.equal(rlp.status, 0, 'tests/long-page.mjs:\n' + rlp.stdout + rlp.stderr);
+    results.push(rlp.stdout.trim().split('\n').pop());
     // Compress Image's look-alike measure (src/ssim.js) against scikit-image numbers
     const rq = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'ssim.mjs')], { encoding: 'utf8' });
     assert.equal(rq.status, 0, 'tests/ssim.mjs:\n' + rq.stdout + rq.stderr);
@@ -3221,13 +3708,17 @@ PDFDocument.prototype.copyPages = function (...a) {
     const rz = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'zip-names.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 300000 });
     assert.equal(rz.status, 0, 'tests/zip-names.mjs:\n' + rz.stdout + rz.stderr);
     results.push(rz.stdout.trim().split('\n').pop());
+    // the Shift Photo Dates engine in Node on its development test files, seven settings, judged by research/shift-photo-dates/check.py
+    const rd = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'photo-dates.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26 });
+    assert.equal(rd.status, 0, 'tests/photo-dates.mjs:\n' + rd.stdout + rd.stderr);
+    results.push(rd.stdout.trim().split('\n').pop());
   }
 
   // A file chosen while the page's scripts are still downloading (slow connection) must not be lost: the UX audit of
   // 2026-11-28 found the choice dropped and Start never available on all 7 tools of that day (scripts held 4 s). Here every
   // script is held until the file has been set, then the tool must list the file, offer Start and finish a run.
   async function earlyPickChecks() {
-    const EARLY = { 'remove-location': ['a.jpg'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's16s-zero.wav'] };
+    const EARLY = { 'remove-location': ['a.jpg'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's16s-zero.wav'] };
     assert.deepEqual(Object.keys(EARLY).sort(), [...TOOL_IDS].sort(), 'early pick: every tool');
     const out = [];
     for (const [id, files] of Object.entries(EARLY)) {
@@ -3248,6 +3739,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.ok(s0.list === files.length && s0.off === null, `${id}: file chosen before the scripts loaded was dropped (${JSON.stringify(s0)}, scripts held ${held}, let through ${passed})`);
       assert.ok(/^Files selected: \d+$/.test(await pg.$eval('#status', (e) => e.textContent)), id + ': status after the early pick');
       if (id === 'organize-pdf') await pg.waitForSelector('.pages > li:nth-child(3)', { timeout: 15000 });
+      await DATES_HOURS(pg, id);
       await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
       const st = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent);
       assert.ok(/\bok\b/.test(st), `${id} early pick run: ${st}`);
@@ -3475,14 +3967,17 @@ PDFDocument.prototype.copyPages = function (...a) {
       await ctx.close();
       results.push('en/merge-pdf: .pdf with odd reported type accepted');
     }
+    await mergeListChecks();
     await orgChecks();
     await compressChecks();
     await wmChecks();
+    await lpChecks();
     await require('./png-e2e.cjs').pngChecks({ browser, base, results, external, errors }); // Compress Image PNG formats
     await cropChecks();
     await locChecks();
     await wavChecks();
     await zipNameChecks();
+    await datesChecks();
     await siteChecks();
     await a11yChecks();
     assert.deepEqual(external, [], 'external requests: ' + external.join(', '));

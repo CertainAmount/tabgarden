@@ -39,9 +39,11 @@ export const TOOLS = [
     name: { en: 'Merge PDF', ko: 'PDF 합치기' },
     short: { en: 'Join several PDF files into one, in the order you choose.', ko: '여러 PDF 파일을 원하는 순서로 하나로 합칩니다.' },
     title: { en: 'Merge PDF Files in Your Browser, No Upload Needed' },
-    description: { en: 'Combine several PDF files into one, page by page, in the order you set with Up and Down. The files are joined inside your browser and never uploaded.' },
+    description: { en: 'Combine several PDF files into one, page by page, in the order you set by dragging or with Up and Down. Joined in your browser, never uploaded.' },
     guides: ['what-merging-pdfs-keeps-and-loses', 'extract-pages-from-pdf', 'online-file-converters-and-privacy'],
-    uses: ['src/pdf-pages.js'], // what is copied with the pages and what is left out
+    uses: ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js'], // what is copied with the pages and what is left out; the first-page pictures; dragging
+    measured: 'toolMeasuredMerge', // the file pictures (2026-11-30) are newer than the live-site measurements (improve/data/round6-live)
+    jsKeys: ['mgPages', 'mgPagesOne', 'mgEncrypted', 'mgNoPreview', 'mgOffline', 'mgNoEngine', 'fileMoved', 'mgTouchHint'], // strings only this page's script reads
   },
   {
     id: 'split-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,
@@ -60,7 +62,7 @@ export const TOOLS = [
     title: { en: 'Organize PDF Pages: Rotate, Delete and Reorder, No Upload' },
     description: { en: 'See a preview of every PDF page, then rotate, remove or drag pages into a new order and save a new PDF. The previews are drawn on your device.' },
     guides: ['what-merging-pdfs-keeps-and-loses', 'extract-pages-from-pdf', 'online-file-converters-and-privacy'],
-    uses: ['src/pdf-pages.js', 'src/page-size.js'], // what is copied with the pages and what is left out; how pages are resized
+    uses: ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/page-size.js'], // what is copied with the pages and what is left out; previews; dragging; how pages are resized
     measured: 'toolMeasuredOrganize', // measured on the live site with the other six tools (improve/data/round6-live); its line adds the preview font note
     // this tool's main button saves the arranged PDF, so it says so (other tools: Start)
     run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
@@ -90,6 +92,19 @@ export const TOOLS = [
     run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
   },
   {
+    id: 'split-long-pdf-page', group: 'pdf', accept: 'application/pdf', multiple: false,
+    name: { en: 'Split Long PDF Page', ko: '긴 PDF 쪽 나누기' },
+    short: { en: 'Cut one very long PDF page into A4 or US Letter pages, in the gaps between lines where there is one.', ko: '아주 긴 PDF 한 쪽을 글줄 사이 빈 곳이 있는 곳에서 잘라 A4나 US Letter 쪽들로 나눕니다.' },
+    title: { en: 'Split a Long PDF Page into A4 or Letter Pages, No Upload' },
+    description: { en: 'Cut a web page saved as one long PDF page into A4 or US Letter pages, in the gaps between lines where there is one. Text stays text. No upload.' },
+    guides: ['pdf-page-size-and-dpi', 'online-file-converters-and-privacy'],
+    uses: ['src/pdf-pages.js', 'src/page-size.js', 'src/long-page.js'], // objects nothing points at any more are not saved again; the page geometry it reads; where cuts go and what each new page holds (imported through src/long-page.js)
+    jsKeys: ['lpCustom', 'lpCustomName', 'lpHeight', 'lpHeightHint', 'lpNoEnlarge', 'lpFinding', 'lpFindingPct', 'lpCutsMore', 'lpPictureNote', 'lpPlan', 'lpPlanOne', 'lpCuts', 'lpPicture', 'lpForced', 'lpForcedNote', 'lpNoLong', 'lpMorePages', 'lpRotated', 'lpOnlyRotated',
+      'lpPreviewLabel', 'lpDone', 'lpDoneOne', 'lpOthers', 'lpOthersOne', 'lpSigned', 'errLpHeight', 'errLpTooWide', 'errLpTooLong', 'errLpEngine'], // strings only this page's script reads
+    measured: 'toolMeasuredLongPage', // measured on a local copy before it was published (the other tools: live site)
+    run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
+  },
+  {
     id: 'remove-location', group: 'image', accept: 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,video/quicktime,video/mp4,.mov,.mp4', multiple: true,
     name: { en: 'Remove Location', ko: '위치 정보 지우기' },
     short: { en: 'Take the GPS position out of photos and videos without re-saving them.', ko: '사진과 영상을 다시 저장하지 않고 GPS 위치만 지웁니다.' },
@@ -100,6 +115,24 @@ export const TOOLS = [
     limit: { en: 'Removes only the fields listed under What it removes; it can miss other places a location is stored.' }, // one line above the tool (fact check 2026-11-30)
     jsKeys: ['slSkipped', 'slWorking', 'slFound', 'slFoundOne', 'slNone', 'slNoneButUnread', 'slNoneCount', 'slNoneCountOne', 'slLeft2', 'slLeft2Bin', 'slWarn', 'slWarnMakerNote', 'slWarnAttached', 'slWarnComment', 'slWarnTrack', 'slWarnGpsBox', 'slWarnUnread', 'slWarnPlace', 'slWarnPlaceField', 'slMismatch', 'slCut', 'slUnsupported', 'slLeft', 'slUnknown'], // strings only this page's script reads
     measured: 'toolMeasuredLocation', // measured on a local copy before it was published (the other tools: live site)
+  },
+  {
+    id: 'shift-photo-dates', group: 'image', accept: 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif', multiple: true,
+    name: { en: 'Shift Photo Dates', ko: '사진 날짜 옮기기' },
+    short: { en: 'Move the date taken of many photos at once by hours or days, the pictures left as they are.', ko: '여러 사진의 촬영 시각을 몇 시간·며칠씩 한꺼번에 옮깁니다. 그림은 그대로 둡니다.' },
+    title: { en: 'Change Date Taken on Multiple Photos or Fix the Time Zone' },
+    description: { en: 'Move the date taken of many JPG, PNG, WebP or HEIC photos by days, hours and minutes, for a wrong camera clock or time zone. Pixels stay untouched.' },
+    guides: ['which-date-is-the-date-taken', 'online-file-converters-and-privacy'],
+    uses: ['src/photo-dates.js'], // which date fields move, how, and what is refused
+    limit: { en: 'Changes the dates inside the file, not its date on your disk: a saved copy usually gets the date of saving there.' }, // the trap of this job, one line above the tool
+    run: { en: 'Shift dates', ko: '날짜 옮기기' }, runAgain: { en: 'Shift dates again', ko: '다시 옮기기' }, startDisabled: { en: 'Shift dates is available once you have chosen a file.', ko: '파일을 고르면 날짜 옮기기 버튼을 누를 수 있습니다.' },
+    jsKeys: ['pdMode', 'pdByAmount', 'pdByPhoto', 'pdDirection', 'pdLater', 'pdEarlier', 'pdDays', 'pdHours', 'pdMinutes', 'pdRefFile', 'pdRealTime', 'pdRefNone', 'pdZones', 'pdZonesHint', 'pdGps',
+      'pdShiftLater', 'pdShiftEarlier', 'pdShiftZero', 'pdDay', 'pdDaysN', 'pdHour', 'pdHoursN', 'pdMinute', 'pdMinutesN', 'pdSecond', 'pdSecondsN', 'pdPreview', 'pdColFile', 'pdColNow', 'pdColAfter', 'pdColFields',
+      'pdPreviewFirst', 'pdPreviewCount', 'pdPreviewCountOne', 'pdPreviewZero', 'pdZonesRange', 'pdRowNone', 'pdRowGpsOnly', 'pdRowUnread', 'pdErrRef', 'pdErrRealTime', 'pdErrAmount', 'pdErrZero', 'pdErrZoneSeconds', 'pdSkipped', 'pdWorking',
+      'pdMoved', 'pdMovedOne', 'pdMovedNoMain', 'pdMovedOneNoMain', 'pdWhyBlank', 'pdWhyNotDate', 'pdWhyNoTime', 'pdWhyNoSeconds', 'pdWhyLength', 'pdWhyGpsOdd', 'pdWhyGpsNoDate', 'pdWhyGpsNoTime',
+      'pdNoteGps', 'pdNoteIptc', 'pdNoteXmp16', 'pdNoteXmpPacked', 'pdNoteXmpExtended', 'pdNone', 'pdNoneSkipped', 'pdNoneGpsOnly', 'pdNoneCount', 'pdNoneCountOne', 'pdUnknown', 'pdMismatch', 'pdCut', 'pdDamaged',
+      'pdRange', 'pdZoneRange', 'pdZoneSeconds', 'pdFileDate'], // strings only this page's script reads
+    measured: 'toolMeasuredDates', // measured on a local copy before it was published (the other tools: live site)
   },
   {
     id: 'compress-image', group: 'image', accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true,
@@ -262,6 +295,8 @@ export const UI = {
     pagesLoading: 'Opening {file}…', pagesReady: '{file}: {n} pages. Previews are drawn as they come into view.', pagesReadyOne: '{file}: 1 page.', previewFonts: 'Some text in the previews may be missing: this PDF uses fonts that are not inside it, and their data could not be downloaded from this site (are you offline?). The saved PDF is not affected.', pagesBig: 'This PDF has {n} pages. The previews are drawn on this device as you scroll, which can be slow on a phone. Saving works the same; for very long files, Split PDF can take out a part first.',
     errAllRemoved: 'Every page is marked to be left out, so there is nothing to save. Press Keep page on at least one page.',
     errPreviewEngine: 'The PDF engine that draws the page previews could not be loaded (check your internet connection, then choose the file again). Save PDF still saves every page unchanged.',
+    mgPages: '{n} pages', mgPagesOne: '1 page', mgEncrypted: 'Encrypted: cannot be merged', mgNoPreview: 'No preview for this file',
+    mgOffline: 'No preview while offline', mgNoEngine: 'No preview: PDF engine not loaded', fileMoved: '{file} moved to position {pos} of {n}.', mgTouchHint: 'On a touch screen, drag a file by its picture.',
     cpLevel: 'Compression', cpSmaller: 'Smaller file', cpBalanced: 'Balanced', cpBetter: 'Better quality', cpOption: '{name}: {dpi} dpi, JPEG {q}',
     cpHint: '{name}: pictures keep at most {dpi} dpi{first} and are saved as JPEG at quality {q} (0 to 100), or higher, up to {qmax}, where that would lose too much detail in the picture or on its page at 100% zoom; if even that would, {then}.',
     cpHintFirst: ' (first tried at {start} dpi)',
@@ -312,6 +347,28 @@ export const UI = {
     errWmChars: 'The watermark text has characters this tool cannot write as text yet: {chars}. Use Western European letters, digits and punctuation, then press Save PDF again.',
     errWmNoPages: '{file} has no pages, so there is nothing to put a watermark on.',
     warnSigned: '{file} has a digital signature. Any change to the file, this watermark too, means the signature will no longer verify.',
+    lpCustom: 'Custom height', lpCustomName: 'pages {mm} mm tall', lpHeight: 'Page height (mm)', lpHeightHint: 'Each new page keeps the width of the long page and gets this height, from {min} to {max} mm.',
+    lpNoEnlarge: 'Do not enlarge narrow pages (a receipt keeps its size)',
+    lpFinding: 'Finding the gaps between lines in {file}…', lpFindingPct: 'Finding the gaps between lines in {file}: page {page}, {pct}% looked through…',
+    lpCutsMore: 'and {n} more',
+    lpPictureNote: 'Cuts through a picture or a drawing, but not through a line of text: {n} (dashed in the preview).',
+    lpPlan: 'Page {page} ({w} × {h} mm) becomes {n} pages, {paper}.', lpPlanOne: 'Page {page} ({w} × {h} mm) becomes {n} page, {paper}.',
+    lpCuts: 'Cut lines, in mm from the top of that page: {list}.',
+    lpPicture: 'Dashed cuts ({list}) go through a picture or a drawing, but not through a line of text.',
+    lpForced: 'Dashed cuts ({list}) found no gap within the page height, so they are exactly at the page height and may go through a line of text.',
+    lpForcedNote: 'Cuts that found no gap and may go through a line of text: {n} (dashed in the preview).',
+    lpNoLong: '{file} has no page long enough to cut ({paper}), so there is nothing to split.',
+    lpMorePages: '{n} more long pages are split the same way (not shown).',
+    lpRotated: 'Turned by its rotation setting and kept as it is: page {pages}.',
+    lpOnlyRotated: '{file}: the long page (page {pages}) is turned by its rotation setting, which this tool does not split, so there is nothing to save.',
+    lpPreviewLabel: 'Page {page} with its cut lines',
+    lpDone: '{long} long pages became {n} pages, {paper}; the new file has {total} pages.', lpDoneOne: 'The long page became {n} pages, {paper}; the new file has {total} pages.',
+    lpOthers: '{n} other pages were kept as they are.', lpOthersOne: '1 other page was kept as it is.',
+    lpSigned: '{file} has a digital signature. Any change to the file, this one too, means the signature will no longer verify.',
+    errLpHeight: 'Type a page height in millimetres from {min} to {max}, then press Save PDF.',
+    errLpTooWide: 'Page {page} of {file} is {mm} mm wide, wider than the {max} mm this tool can look through in a browser tab. Nothing was saved.',
+    errLpTooLong: 'Page {page} of {file} is {m} m tall, longer than the {max} m this tool can look through in a browser tab. Nothing was saved.',
+    errLpEngine: 'The PDF engine that finds the gaps between lines could not be loaded. Check your internet connection, then choose the file again.',
     psKeep: "Keep each page's size", psLegal: 'US Legal', psA3: 'A3', psA5: 'A5', psFirst: 'Same as the first page', psLargest: 'Same as the largest page',
     psMore: 'Scaling, orientation, margin and pages', psScaling: 'Scaling', psFit: 'Fit to the new size', psShrink: 'Shrink only (content smaller than the sheet is not enlarged)', psOrientAuto: 'Match each page', psUnit: 'Margin unit',
     psApply: 'Apply to', psAll: 'All pages', psListed: 'Only the pages listed', psPages: 'Page numbers', psCount: '{n} pages', psCountOne: '1 page',
@@ -373,6 +430,47 @@ export const UI = {
     znBroken: '{file} could not be read as a ZIP ({why}), so no copy was made.',
     znUnsupported: '{file} has something this tool does not handle ({why}), so no copy was made.',
     znVerify: 'The new ZIP for {file} did not read back as planned ({what}), so it is not offered. Your file was not changed.',
+    pdMode: 'Shift by', pdByAmount: 'An amount of time', pdByPhoto: "One photo's real time", pdDirection: 'Move', pdLater: 'Later (+)', pdEarlier: 'Earlier (−)', pdDays: 'Days', pdHours: 'Hours', pdMinutes: 'Minutes',
+    pdRefFile: 'Photo', pdRealTime: 'It was really taken at', pdRefNone: 'No chosen photo has a date taken',
+    pdZones: 'Also move the time zone fields (OffsetTime) by the same amount',
+    pdZonesHint: 'Choose this when the camera clock was right but set to another time zone, such as home time on a trip: the dates then show the local time and still mean the same moment. Leave it off when the clock itself was wrong.',
+    pdZonesRange: 'Time zone fields can only end up between −12:00 and +14:00, in whole minutes; a file whose field would go past that gets no copy, and its line says why.',
+    pdGps: 'Also move the GPS date and time (the GPS time is UTC)',
+    pdShiftLater: 'Shift: {amount}. Every date moves that much later.', pdShiftEarlier: 'Shift: {amount}. Every date moves that much earlier.', pdShiftZero: 'Shift: 0. Nothing would change yet.',
+    pdDay: '{n} day', pdDaysN: '{n} days', pdHour: '{n} hour', pdHoursN: '{n} hours', pdMinute: '{n} minute', pdMinutesN: '{n} minutes', pdSecond: '{n} second', pdSecondsN: '{n} seconds',
+    pdPreview: 'Preview: date taken now and after the shift', pdColFile: 'File', pdColNow: 'Now', pdColAfter: 'After', pdColFields: 'Dates that move',
+    pdPreviewZero: 'The shift is 0: nothing would change yet.', pdPreviewFirst: 'The table shows the first 200 of {n} files; all of them are shifted.', pdPreviewCount: '{n} of {total} files have dates that will move.', pdPreviewCountOne: '1 of {total} files has dates that will move.',
+    pdRowNone: 'No date to move', pdRowGpsOnly: 'Only a GPS date (choose the GPS box to move it)', pdRowUnread: 'Could not be read',
+    pdErrRef: 'Choose a photo that has a date taken, then enter when it was really taken.', pdErrRealTime: 'Enter the real date and time of the chosen photo, with the seconds if you know them.',
+    pdErrAmount: 'Days, Hours and Minutes take whole numbers of 0 or more, such as 9. To move dates back, choose Earlier.',
+    pdErrZero: 'The shift is 0, so no date would change. Enter an amount, or the real time of one photo.',
+    pdErrZoneSeconds: 'Time zone fields hold whole minutes only, and this shift has seconds in it. Turn off moving the time zone fields, or enter a real time with 00 seconds.',
+    pdSkipped: 'Skipped, not a JPG, PNG, WebP or HEIC file by its name or type: {files}. If it is one, rename it to end in .jpg, .png, .webp or .heic.',
+    pdWorking: 'Reading {file}…',
+    pdMoved: '{file}: moved {n} dates; date taken {from} → {to} ({list}).', pdMovedOne: '{file}: moved 1 date, {from} → {to} ({list}).', pdMovedNoMain: '{file}: moved {n} dates ({list}).', pdMovedOneNoMain: '{file}: moved 1 date ({list}).',
+    pdWhyBlank: '{field} was left blank by the camera (an unknown date), so it stays blank.',
+    pdWhyNotDate: '{field} holds "{value}", which is not a date this tool can read, so it was left as it was.',
+    pdWhyNoTime: '{field} holds a day without a time of day ("{value}"), which a shift of hours or minutes cannot move, so it was left as it was.',
+    pdWhyNoSeconds: '{field} holds a time without seconds ("{value}"), which a shift with seconds cannot move, so it was left as it was.',
+    pdWhyLength: '{field} ("{value}") would need a longer or shorter text after the shift, and this tool only changes dates in place, so it was left as it was.',
+    pdWhyGpsOdd: 'The GPS date and time ("{value}") are not in a form this tool can move, so they were left as they were.',
+    pdWhyGpsNoDate: 'The GPS time ("{value}") would pass midnight, and the file has no GPS date to move with it, so it was left as it was.',
+    pdWhyGpsNoTime: 'The GPS date ("{value}") has no GPS time with it, so only a shift of whole days could move it; it was left as it was.',
+    pdNoteGps: 'The GPS date and time (UTC) were left as they were.', pdNoteIptc: 'The file also has IPTC date and time fields, which this tool does not change; some apps show those.',
+    pdNoteXmp16: 'Its XMP is written in UTF-16, which this tool does not read, so dates there were not moved.', pdNoteXmpPacked: 'Its XMP is compressed, which this tool does not change, so dates there were not moved.',
+    pdNoteXmpExtended: 'It has extended XMP, which this tool does not read; dates there, if any, were not moved.',
+    pdNone: '{file}: none of the dates this tool reads are in it, so there is nothing to move and no copy was made; your original is unchanged.',
+    pdNoneSkipped: '{file}: no date in it could be moved ({list}), so no copy was made; your original is unchanged.',
+    pdNoneGpsOnly: '{file}: its only date is the GPS date and time, which you chose to leave, so no copy was made.',
+    pdNoneCount: 'No copy for {n} files with no date to move (see the line for each file).', pdNoneCountOne: 'No copy for 1 file with no date to move (see its line).',
+    pdUnknown: '{file} could not be read as a JPG, PNG, WebP or HEIC file. It may be damaged, or its contents may not match its name. It was not changed.',
+    pdMismatch: '{file} is a {real} file with a .{ext} name, so it was not changed. Rename it to end in .{realExt}, then add it again.',
+    pdCut: '{file} looks cut off (it ends before its own structure says it should), so no copy was made. Try the complete file.',
+    pdDamaged: '{file} has metadata this tool cannot read safely ({why}), so no copy was made.',
+    pdRange: '{file}: shifting by {amount} would take a date outside the years 1 to 9999, so no copy was made.',
+    pdZoneRange: '{file}: moving its time zone fields by this shift would take them past −12:00 or +14:00, outside every time zone, so no copy was made. Check the shift, or turn off moving the time zone fields.',
+    pdZoneSeconds: '{file}: time zone fields hold whole minutes only, and this shift has seconds in it.',
+    pdFileDate: "Each saved copy usually gets the date of saving as its file date on your disk: the browser sets that date, and a web page cannot change it. In the ZIP, each copy is dated with its new date taken instead (see the page for which unzip programs keep it).",
     // measured claims (improve/advantages.md; data in improve/data/round2-advantages = live site, round2-build = local
     // copy of this version). Offline, 0-request and page-weight figures: live site after the round 6 deploy
     // (improve/data/round6-live); re-measure everything when ads are added.
@@ -411,17 +509,20 @@ export const UI = {
     toolMeasuredOrganize: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and drawing the page previews and saving made 0 network requests. A PDF whose fonts are not stored inside it makes the previews download font data from this site; offline, that text is missing from the previews only, and the tool says so.',
     toolMeasuredLocation: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and removing the location and saving made 0 network requests.',
     toolMeasuredZip: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and fixing the names and saving made 0 network requests.',
+    toolMeasuredDates: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and shifting the dates and saving made 0 network requests.',
     toolMeasuredWav: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and repairing and saving made 0 network requests.',
     toolMeasuredCrop: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and cropping and saving made 0 network requests.',
     toolMeasuredCompress: 'Runs in this tab. In our automated test with sample files on November 28, 2026 (a copy of this site on a test computer, before ads), it kept working after the network was cut, and compressing made 0 network requests. It is newer than the live-site figures on the home page.',
+    toolMeasuredMerge: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and starting a task made 0 network requests. The small picture of each file (added November 30, tested on a local copy of this site) needs a PDF engine that this page downloads from this site when you add the first file. Drawing the pictures requests nothing else, except the worker script of the engine from this site again after a file of 32 MB or more (restarting it frees its memory). Offline before that download, the list has no pictures and merging works the same.',
     toolMeasuredWatermark: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and adding the watermark and saving made 0 network requests.',
+    toolMeasuredLongPage: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and finding the cuts and saving made 0 network requests.',
     measuredData: 'Scripts and raw data', // link from the measured lines (home, tool pages) to research/site-measurements/SOURCES.md
     toolMeasuredFonts: 'A PDF whose fonts are not stored inside the file (common for Chinese, Japanese and Korean text) makes this tool download font data from this site; offline, that text can be missing and the tool says so.',
     homeMeasured: {
       title: 'What we measured',
       items: [
         ['Works offline.', 'Open a tool, then disconnect: the 7 tools that were on the site then still finished the job in our test with sample files on the live site (tools added after that date were tested on a local copy; each of their pages says so).'],
-        ['No network requests while your files are processed.', 'In the same test, starting a task made 0 requests on each of those 7 tools. (PDF to Images, and Organize PDF Pages for its page previews, may download font data from this site for PDFs that do not include their fonts.)'],
+        ['No network requests while your files are processed.', 'In the same test, starting a task made 0 requests on each of those 7 tools. (PDF to Images, and Organize PDF Pages for its page previews, may download font data from this site for PDFs that do not include their fonts. Since November 30, Merge PDF downloads its PDF engine from this site when the first file is added, for the small picture of each file.)'],
         ['Accessible.', 'Lighthouse accessibility score 100 and 0 axe-core issues on the pages we tested, in light and dark mode.'],
         ['Light pages.', `Five of the seven tool pages we measured on November 28 (tools added later are not part of this count) loaded with ${MEASURED.toolRequests} requests and ${MEASURED.toolKb} on the live site. PDF to Images and Organize PDF Pages also download their PDF engine in the background so that they work offline: ${MEASURED.pdfToImagesRequests} requests and ${MEASURED.pdfToImagesKb} for PDF to Images, ${MEASURED.organizeRequests} requests and ${MEASURED.organizeKb} for Organize PDF Pages. The 4 other PDF and image sites we compared loaded 43 to 259 requests and 745 to 1,841 KB.`],
         ['No cookies, one outside service.', 'Our only third-party request is Cloudflare Web Analytics, which sets no cookies.'],

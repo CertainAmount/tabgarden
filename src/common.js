@@ -85,6 +85,7 @@ export async function zipBlob(files) {
   });
   for (const f of files) {
     const entry = new ZipPassThrough(f.name);
+    if (f.mtime) entry.mtime = f.mtime; // the entry's date (local time); Shift Photo Dates gives each copy its new date taken
     zip.add(entry);
     const size = f.blob.size;
     if (!size) entry.push(new Uint8Array(0), true);
@@ -300,26 +301,34 @@ function setReady(v) {
   if (pick) pick.classList.toggle('primary', !ready);
 }
 // skipped: the sentence for files of other types (default: the PDF or the image one)
-export function filePicker({ accept, multiple, reorder, onChange, skipped: skippedText }) {
+// decorate(file): optional, for lists with a small preview per file (Merge PDF, Images to PDF): returns
+// { thumb, meta }, two elements the tool keeps for that file and fills in later (a picture, "3 pages"). They are put
+// into the file's row on every redraw, so a picture drawn once stays; the row keeps their space from the start.
+export function filePicker({ accept, multiple, reorder, onChange, skipped: skippedText, decorate }) {
   setReady(false);
   const input = document.getElementById('file');
   const zone = document.getElementById('drop');
   const list = document.getElementById('filelist');
+  if (decorate) list.classList.add('thumbs');
   let files = [];
   // Row buttons carry the file name in their accessible name ("Remove: two.pdf"). After a move or removal,
   // focus goes back to the matching button so keyboard users do not lose their place.
   const render = (focus) => {
     list.replaceChildren();
     files.forEach((f, i) => {
-      const row = el('li', {}, el('span', { class: 'fname' }, `${f.name} · ${humanSize(f.size)}`));
+      const name = el('span', { class: 'fname' }, `${f.name} · ${humanSize(f.size)}`);
+      const d = decorate && decorate(f);
+      const row = d ? el('li', {}, d.thumb, el('span', { class: 'ftext' }, name, d.meta)) : el('li', {}, name);
+      const btns = d ? el('span', { class: 'fbtns' }) : row;
+      if (d) row.append(btns);
       const btn = (label, action, fn) => el('button', { type: 'button', class: 'btn small', 'data-action': action, 'aria-label': `${label}: ${f.name}`, onclick: fn }, label);
       if (reorder && files.length > 1) {
-        row.append(
-          btn(T.moveUp, 'up', () => { if (i > 0) { [files[i - 1], files[i]] = [files[i], files[i - 1]]; changed({ index: i - 1, action: 'up' }); } }),
-          btn(T.moveDown, 'down', () => { if (i < files.length - 1) { [files[i + 1], files[i]] = [files[i], files[i + 1]]; changed({ index: i + 1, action: 'down' }); } }),
+        btns.append(
+          btn(T.moveUp, 'up', () => move(i, i - 1, 'up')),
+          btn(T.moveDown, 'down', () => move(i, i + 1, 'down')),
         );
       }
-      row.append(btn(T.remove, 'remove', () => { files.splice(i, 1); changed({ index: Math.min(i, files.length - 1), action: 'remove' }); }));
+      btns.append(btn(T.remove, 'remove', () => { files.splice(i, 1); changed({ index: Math.min(i, files.length - 1), action: 'remove' }); }));
       list.append(row);
     });
     if (focus) {
@@ -329,10 +338,18 @@ export function filePicker({ accept, multiple, reorder, onChange, skipped: skipp
     }
   };
   let skipped = [];
-  const changed = (focus) => {
+  // Moves file i to position `to` (Up, Down, or a drag: how). The status line, which screen readers announce, says
+  // where it went ("two.pdf moved to position 3 of 5."). After a drag no button is focused (the pointer did the move).
+  const move = (i, to, how) => {
+    if (i < 0 || i >= files.length || to < 0 || to >= files.length || to === i) return;
+    const [f] = files.splice(i, 1); files.splice(to, 0, f);
+    changed(how === 'drag' ? null : { index: to, action: how }, T.fileMoved ? fmt(T.fileMoved, { file: f.name, pos: to + 1, n: files.length }) : '');
+  };
+  const changed = (focus, said) => {
     hasResults = false; // the list changed: the next step is Start again
     render(focus); onChange(files);
     setReady(files.length > 0);
+    if (said) { pickNote = ''; skipped = []; setStatus(said); return; }
     let msg = `${T.selected} ${files.length}`;
     pickNote = '';
     if (skipped.length) {
@@ -389,7 +406,7 @@ export function filePicker({ accept, multiple, reorder, onChange, skipped: skipp
     e.preventDefault();
     add(e.dataTransfer.files); showStart();
   });
-  return { get files() { return files; } };
+  return { get files() { return files; }, list, move };
 }
 
 // ---------- images and canvases ----------
