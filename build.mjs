@@ -44,7 +44,7 @@ const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 const HASH_LEN = 10;
 const pkgVer = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', name, 'package.json'), 'utf8')).version;
 const ASSET_FILES = [ // [file in this folder, published plain path, how the manifest names the source]
-  ['src/common.js', '/assets/common.js'], ['src/nav.js', '/assets/nav.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/pdf-stamp.js', '/assets/pdf-stamp.js'], ['src/compress-core.js', '/assets/compress-core.js'], ['src/location-meta.js', '/assets/location-meta.js'], ['src/ssim.js', '/assets/ssim.js'], ['src/style.css', '/assets/style.css'],
+  ['src/common.js', '/assets/common.js'], ['src/nav.js', '/assets/nav.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/pdf-stamp.js', '/assets/pdf-stamp.js'], ['src/compress-core.js', '/assets/compress-core.js'], ['src/location-meta.js', '/assets/location-meta.js'], ['src/wav-repair.js', '/assets/wav-repair.js'], ['src/ssim.js', '/assets/ssim.js'], ['src/style.css', '/assets/style.css'],
   ...fs.readdirSync(path.join(ROOT, 'src/tools')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/tools/${f}`, `/assets/tools/${f}`]),
   // Crop & Rotate Image: the engine (also imported by the page), its worker, and the WebAssembly build of IJG
   // libjpeg's lossless transform, built by src/jpegtran/build.sh and committed (src/jpegtran/README.md)
@@ -271,7 +271,10 @@ function siteNav(lang, slug) {
   const groups = NAV_GROUPS.map((g) => {
     if (!t.navGroups?.[g]) { console.error(`tools.mjs: UI.${lang}.navGroups has no name for the tool group "${g}"`); process.exit(1); }
     const tools = TOOLS.filter((x) => x.group === g), here = tools.some((x) => x.id === slug);
-    return `<details class="nav-group${here ? ' here' : ''}" name="site-nav"><summary>${esc(t.navGroups[g])}</summary><ul>${tools.map((x) => `<li><a href="/${lang}/${x.id}/"${x.id === slug ? ' aria-current="page"' : ''}>${esc(x.name[lang])}</a></li>`).join('')}</ul></details>`;
+    // the words after the first ("tools") are hidden on narrow screens (style.css .nav-word), so three groups and Guides
+    // fit one row at 360 px; they stay in the button's name, so the name still starts with the visible word
+    const [w1, ...more] = t.navGroups[g].split(' ');
+    return `<details class="nav-group${here ? ' here' : ''}" name="site-nav"><summary><span>${esc(w1)}${more.length ? `<span class="nav-word"> ${esc(more.join(' '))}</span>` : ''}</span></summary><ul>${tools.map((x) => `<li><a href="/${lang}/${x.id}/"${x.id === slug ? ' aria-current="page"' : ''}>${esc(x.name[lang])}</a></li>`).join('')}</ul></details>`;
   }).join('');
   const inGuides = slug === 'guides' || String(slug).startsWith('guides/');
   return `${groups}<a class="nav-guides${inGuides ? ' here' : ''}" href="/${lang}/guides/"${slug === 'guides' ? ' aria-current="page"' : inGuides ? ' aria-current="true"' : ''}>${esc(t.guides)}</a>`;

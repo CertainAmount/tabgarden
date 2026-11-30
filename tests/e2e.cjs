@@ -6,7 +6,7 @@ const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const FIX = path.join(ROOT, 'fixtures');
 const ADS = !!require('fs').existsSync(path.join(ROOT, 'dist', 'ads.txt'));
-const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'remove-location', 'compress-image', 'resize-image', 'crop-image'];
+const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'remove-location', 'compress-image', 'resize-image', 'crop-image', 'repair-wav'];
 const { serve } = require('./serve.cjs'); // Pages-like: _redirects, 404.html, directory index
 // A second ZIP reader that is not fflate (the site writes ZIPs with fflate; reading them back only with fflate
 // would not catch a fault both sides share): Python's zipfile checks every CRC and returns names and SHA-256s.
@@ -31,6 +31,11 @@ const AXE = require('./paths.cjs').axeJs;
 // Remove Location gives a copy only of files with a location field; its runs use the development test files of its test
 // plan (generated, made-up positions), relative to FIX so the loops that join FIX can name them
 const LOC_DEV = '../../improve/data/round15-strip-location/dev/';
+// Repair WAV test files: made at the start by research/repair-wav/make_cases.py (seed 1, the development set of
+// improve/2026-11-30-repair-wav-prereg.md) into a temporary folder, named relative to FIX like LOC_DEV
+const WAV_DIR = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tg-wav-e2e-'));
+require('child_process').execFileSync('python3', [path.join(ROOT, 'research/repair-wav/make_cases.py'), '1', WAV_DIR], { stdio: 'ignore' });
+const WAV_DEV = path.relative(FIX, WAV_DIR) + '/';
 // File pickers: Playwright turns on picker interception only when the first 'filechooser' listener is added, and it
 // sends that switch without waiting for it (playwright-core 1.46 channelOwner._updateSubscription). With
 // waitForEvent right before the key press, the key can reach Chromium first (read from the code, not observed): the event never
@@ -567,7 +572,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.deepEqual(org.sameAs, ['https://github.com/CertainAmount/tabgarden']); assert.ok(html.includes(`<a href="${org.sameAs[0]}">`), 'sameAs = the footer source link');
         if (org.email) assert.ok(html.includes(`href="mailto:${org.email}"`), 'Organization email is shown on the home page');
       }
-      if (p === '/en/guides/') assert.ok(/^PDF and Image File Guides, With Measured Results — TabGarden$/.test(title) && desc.length >= 110 && desc.length <= 155 && desc.startsWith(`${fs.readdirSync(path.join(ROOT, 'content/en/guides')).filter((f) => f.endsWith('.md')).length} guides on `), `guide list title/description: ${title} | ${desc}`);
+      if (p === '/en/guides/') assert.ok(/^PDF, Image and Other File Guides, Measured — TabGarden$/.test(title) && desc.length >= 110 && desc.length <= 155 && desc.startsWith(`${fs.readdirSync(path.join(ROOT, 'content/en/guides')).filter((f) => f.endsWith('.md')).length} guides on `), `guide list title/description: ${title} | ${desc}`);
       if (/^\/en\/guides\/[^/]+\/$/.test(p)) assert.deepEqual(types, ['Article', 'BreadcrumbList'], p);
       if (TOOL_IDS.some((id) => p === `/en/${id}/`)) {
         assert.deepEqual(types, ['WebPage', 'BreadcrumbList'], p);
@@ -1017,7 +1022,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }); const pg = await ctx.newPage();
       for (const id of TOOL_IDS) {
         await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
-        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'compress-pdf': ['cp-photo.pdf'] , 'crop-image': ['a.jpg'], 'remove-location': [LOC_DEV + 'j01-basic.jpg', LOC_DEV + 'm01-hevc-keys-faststart.mov'] }[id] || ['a.jpg', 'b.png'];
+        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'compress-pdf': ['cp-photo.pdf'] , 'crop-image': ['a.jpg'], 'remove-location': [LOC_DEV + 'j01-basic.jpg', LOC_DEV + 'm01-hevc-keys-faststart.mov'], 'repair-wav': [WAV_DEV + 's16s-zero.wav', WAV_DEV + 'u8m-cut.wav'] }[id] || ['a.jpg', 'b.png'];
         await pg.setInputFiles('#file', f.map((x) => path.join(FIX, x)));
         if (id === 'split-pdf') await pg.check('#each');
         await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
@@ -1058,7 +1063,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       results.push(`organize-pdf Save before the grid is ready (PDF.js held ${held}): Save waits for the grid, link in view after (top ${m.top}, bottom ${m.bottom} of ${m.innerHeight})`);
     }
     { // offline: open the page online, cut the network, then run every tool (each of TOOL_IDS must finish, 0 requests tried)
-      const files = { 'remove-location': [LOC_DEV + 'h01-basic.heic'], 'organize-pdf': ['sizes.pdf'], 'watermark-pdf': ['sizes.pdf'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'] };
+      const files = { 'remove-location': [LOC_DEV + 'h01-basic.heic'], 'organize-pdf': ['sizes.pdf'], 'watermark-pdf': ['sizes.pdf'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's24s-tail.wav'] };
       const ok = []; let offlineThumbs = 0;
       for (const id of TOOL_IDS) {
         const ctx = await browser.newContext({ serviceWorkers: 'block' }); const pg = await ctx.newPage();
@@ -1112,7 +1117,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal(hr.h.get('cache-control'), 'public, max-age=31536000, immutable', a.url);
         assert.equal(pr.h.get('cache-control'), 'no-cache', plain);
       }
-      assert.equal(n, 27, 'src files in manifest'); // 27 with src/ssim.js, how close Compress Image's target-size results look (2026-11-30); 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
+      assert.equal(n, 29, 'src files in manifest'); // 29 with src/wav-repair.js and the Repair WAV script (2026-11-30); 27 with src/ssim.js, how close Compress Image's target-size results look (2026-11-30); 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
       for (const [plain, d] of Object.entries(man.dirs)) {
         const r = await get(d.url + (plain.includes('cmaps') ? 'UniJIS-UCS2-H.bcmap' : 'FoxitSerif.pfb'));
         assert.equal(r.status, 200, d.url); assert.equal(r.h.get('cache-control'), 'public, max-age=31536000, immutable', d.url);
@@ -1217,7 +1222,7 @@ PDFDocument.prototype.copyPages = function (...a) {
   async function r3Checks() {
     const get = async (p) => { const r = await fetch(base + p); return { status: r.status, type: r.headers.get('content-type') || '', text: await r.text() }; };
     const guides = fs.readdirSync(path.join(DIST, 'en/guides'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
-    assert.equal(guides.length, 10, 'ten guides');
+    assert.equal(guides.length, 11, 'eleven guides'); // 11 with wav-files-over-4-gb (2026-11-30)
     let links = 0, tables = 0;
     const PRIVATE = /\/home\/[a-z]|\/Users\/[A-Za-z]|[a-z0-9._%+-]+@[a-z0-9-]+\.[a-z]{2,}|research_notes|ledger|coordinator|scratchpad|spoof|our rules|(?<!user[- ])\bagents?\b|\bclaude\b|venture-lab|\b(builder|reviewer|strategist)\b/i;
     for (const g of guides) {
@@ -1231,7 +1236,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const words = art.replace(/<[^>]+>/g, ' ').replace(/&[a-z]+;/g, ' ').split(/\s+/).filter(Boolean);
       const first = words.slice(0, 100).join(' ');
       assert.ok(/^Short answer:/.test(first) && /\d/.test(first.replace(/^Short answer:/, '')), `${g}: no measured number in the first 100 words: ${first.slice(0, 120)}`);
-      assert.ok(/November 28, 2026,? \(?Korea time/.test(first), `${g}: date (Korea time) of the measurement in the first 100 words`);
+      assert.ok(/November (28|30), 2026,? \(?Korea time/.test(first), /* 30: wav-files-over-4-gb */ `${g}: date (Korea time) of the measurement in the first 100 words`);
       assert.ok(!/This guide (explains|shows|answers|walks|covers|compares|reports)|sounds like|sounds trivial/i.test(art), `${g}: stock phrase`);
       // tables: caption, column and row headers, a named focusable scroll region
       for (const t of art.matchAll(/<div class="table-wrap"([^>]*)><table>([\s\S]*?)<\/table>/g)) {
@@ -1318,7 +1323,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       }
       results.push(`all ${pages.length} pages: no sideways scroll at 360 and 320 px`);
     }
-    results.push(`guides: ${links} research links answer 200 as text/plain, nothing private; Short answer with a number and the date in the first 100 words (10/10); ${tables} captioned tables with th scope; 360 px no sideways scroll`);
+    results.push(`guides: ${links} research links answer 200 as text/plain, nothing private; Short answer with a number and the date in the first 100 words (${guides.length}/${guides.length}); ${tables} captioned tables with th scope; 360 px no sideways scroll`);
     // split: nothing typed -> every page as its own PDF plus a ZIP (no copy of the whole file)
     await tool('en', 'split-pdf', ['three.pdf'], null, async (b) => {
       assert.deepEqual(b.map((x) => x.name), ['three-pages.zip', 'three-p001.pdf', 'three-p002.pdf', 'three-p003.pdf']);
@@ -1434,7 +1439,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       // <footer>, with each tool linked exactly once, in TOOL_IDS (header) order, grouped like the header; on a tool
       // page its own link there carries aria-current="page" too (checked here, then left out of the one-per-page count)
       const indexRe = /<nav class="tool-index" aria-labelledby="tool-index-h"><h2 id="tool-index-h">([^<]+)<\/h2>((?:(?!<\/nav>)[\s\S])*)<\/nav>/;
-      const headerGroups = (h) => [...h.match(/<nav class="tools-nav"[\s\S]*?<\/nav>/)[0].matchAll(/<summary>([^<]+)<\/summary><ul>((?:(?!<\/ul>).)*)<\/ul>/g)].map((m) => [m[1], [...m[2].matchAll(/href="([^"]+)"/g)].map((x) => x[1])]);
+      const headerGroups = (h) => [...h.match(/<nav class="tools-nav"[\s\S]*?<\/nav>/)[0].matchAll(/<summary>((?:(?!<\/summary>).)+)<\/summary><ul>((?:(?!<\/ul>).)*)<\/ul>/g)].map((m) => [m[1].replace(/<[^>]+>/g, ''), [...m[2].matchAll(/href="([^"]+)"/g)].map((x) => x[1])]);
       let indexed = 0;
       for (const u of [...locs, '/404.html']) {
         const h = await html(u), m = h.match(indexRe);
@@ -1458,7 +1463,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         if (u.startsWith('/en/guides/') && u !== '/en/guides/') assert.deepEqual([href, cur[0][1]], ['/en/guides/', 'true'], u + ': guide marks Guides');
         else assert.deepEqual([href, cur[0][1]], [u, 'page'], u + ': aria-current on its own link');
         const tool = TOOL_IDS.find((id) => u === `/en/${id}/`);
-        if (tool) assert.ok(new RegExp(`<details class="nav-group here"[^>]*><summary>[^<]+</summary><ul>(?:(?!</ul>).)*href="/en/${tool}/" aria-current="page"`).test(h), u + ': its group is marked');
+        if (tool) assert.ok(new RegExp(`<details class="nav-group here"[^>]*><summary>(?:(?!</summary>).)+</summary><ul>(?:(?!</ul>).)*href="/en/${tool}/" aria-current="page"`).test(h), u + ': its group is marked');
         else assert.ok(!/nav-group here/.test(h), u + ': no group marked');
       }
       for (const js of [true, false]) {
@@ -1484,10 +1489,10 @@ PDFDocument.prototype.copyPages = function (...a) {
       for (const js of [true, false]) { // addStyleTag runs a script in the page, so the spacing pass is with JavaScript on (nav.js only adds a class)
         const ctx = await browser.newContext({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true, javaScriptEnabled: js, bypassCSP: true }); const pg = await ctx.newPage();
         const bad = [];
-        for (const id of js ? ['remove-location', 'organize-pdf', 'guides'] : []) {
+        for (const id of js ? ['remove-location', 'organize-pdf', 'guides', 'repair-wav'] : []) { /* repair-wav: its 4 GiB select ran 34 px past 320 px with this spacing (review 2026-11-30) */
           await pg.goto(`${base}/en/${id}/`, { waitUntil: 'load' });
           await pg.addStyleTag({ content: '* { letter-spacing: .12em !important; word-spacing: .16em !important; line-height: 1.5 !important; } p { margin-bottom: 2em !important; }' });
-          for (const g of [null, 0, 1]) {
+          for (const g of [null, 0, 1, 2]) {
             if (g !== null) await (await pg.$$('.tools-nav summary'))[g].tap();
             const m = await pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth,
               off: [...document.querySelectorAll('.tools-nav summary, .nav-guides, .tools-nav details[open] a')].map((e) => e.getBoundingClientRect()).filter((b) => b.left < 0 || b.right > 320).length }));
@@ -1523,15 +1528,15 @@ PDFDocument.prototype.copyPages = function (...a) {
       await pg.goto(`${base}/en/crop-image/`, { waitUntil: 'load' });
       const openList = () => pg.$$eval('.tools-nav details', (ds) => ds.map((d) => d.open));
       await pg.focus('.tools-nav summary'); await pg.keyboard.press('Enter');
-      assert.deepEqual(await openList(), [true, false], 'Enter opens the PDF group');
+      assert.deepEqual(await openList(), [true, false, false], 'Enter opens the PDF group');
       await pg.keyboard.press('Tab');
       assert.equal(await pg.evaluate(() => document.activeElement.getAttribute('href')), '/en/images-to-pdf/', 'Tab goes into the open list');
       await pg.keyboard.press('Escape');
-      assert.deepEqual([await openList(), await pg.evaluate(() => document.activeElement.textContent)], [[false, false], 'PDF tools'], 'Esc closes and returns focus to the button');
+      assert.deepEqual([await openList(), await pg.evaluate(() => document.activeElement.textContent)], [[false, false, false], 'PDF tools'], 'Esc closes and returns focus to the button');
       await pg.keyboard.press('Enter'); for (let i = 0; i < 8; i++) await pg.keyboard.press('Tab');
-      assert.deepEqual([await openList(), await pg.evaluate(() => document.activeElement.textContent)], [[false, false], 'Image tools'], 'Tab past the list closes it');
+      assert.deepEqual([await openList(), await pg.evaluate(() => document.activeElement.textContent)], [[false, false, false], 'Image tools'], 'Tab past the list closes it');
       await pg.keyboard.press('Enter'); await pg.mouse.click(640, 700);
-      assert.deepEqual(await openList(), [false, false], 'a click elsewhere closes the open group');
+      assert.deepEqual(await openList(), [false, false, false], 'a click elsewhere closes the open group');
       assert.ok(await pg.$eval('.tools-nav details.here > summary', (e) => e.textContent === 'Image tools' && getComputedStyle(e).borderBottomColor !== 'rgba(0, 0, 0, 0)'), 'the current group button is underlined');
       await ctx.close();
       results.push(`tool list above the footer: ${indexed} pages (all but home, 404 included) with the ${TOOL_IDS.length} tools once each in header order and groups, own link aria-current, unique navigation landmark names; one column and links >= 48 px at 360, groups side by side at 768, hidden in print`);
@@ -1763,6 +1768,139 @@ PDFDocument.prototype.copyPages = function (...a) {
     }
     fs.rmSync(tmp, { recursive: true, force: true });
     results.push('remove-location: ' + out.join('; '));
+  }
+  // ---------- Repair WAV (2026-11-30): the development files of the test plan through the page ----------
+  // (improve/2026-11-30-repair-wav-prereg.md; made by research/repair-wav/make_cases.py seed 1 into WAV_DIR;
+  // tests/wav-repair.mjs checks the engine on the same files in Node). Here: what the page says after choosing and
+  // after Start, the copies read back with ffprobe and ffmpeg, refusals in words, no copy of correct files, 0
+  // requests, axe with results shown, keyboard only, phone width, the page text.
+  async function wavChecks() {
+    const { execFileSync, spawnSync } = require('child_process'); const os = require('os');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-wav-out-'));
+    const { cases } = JSON.parse(fs.readFileSync(path.join(WAV_DIR, 'cases.json'), 'utf8'));
+    const names = Object.keys(cases).sort(), fix = names.filter((n) => cases[n].expect === 'repaired'), fine = names.filter((n) => cases[n].expect === 'unchanged'), bad = names.filter((n) => cases[n].expect.startsWith('refused'));
+    const REFUSE = { empty: /is empty \(0 bytes\)/, notwav: /does not start like a WAV file \(RIFF or RF64\), so it was not changed/, nofmt: /has no readable format chunk \(fmt\) before the audio.*This tool does not guess them/, codec: /holds audio in a format this tool does not repair \(format code 0x0055\)/, bigendian: /is a big-endian RIFX file/, noaudio: /has no audio after its header/ };
+    const out = [];
+    const open = async (opts = {}) => { const ctx = await browser.newContext({ acceptDownloads: true, ...opts }); const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => errors.push(`repair-wav: ${e}`)); pg.on('console', (m) => { if (m.type() === 'error') errors.push(`repair-wav: ${m.text()}`); });
+      pg.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', ''].includes(u.hostname) && !/^(blob|data):/.test(r.url())) external.push(r.url()); });
+      await pg.goto(`${base}/en/repair-wav/`, { waitUntil: 'networkidle' }); return [ctx, pg]; };
+    const blobOf = (pg, href) => pg.evaluate(async (h) => { const buf = new Uint8Array(await (await fetch(h)).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s); }, href).then((b) => Buffer.from(b, 'base64'));
+    const planLines = async (pg, n) => { let l = []; for (let i = 0; i < 300 && l.length < n; i++) { l = await pg.$$eval('#wav-plan li', (x) => x.map((e) => e.textContent)); if (l.length < n) await pg.waitForTimeout(100); } return l; }; /* CSP: no waitForFunction */
+    const frames = (f) => Number(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=duration_ts', '-of', 'csv=p=0', f], { encoding: 'utf8' }).trim());
+    const audio = (f) => sha256(spawnSync('ffmpeg', ['-v', 'error', '-i', f, '-map', '0:a', '-c', 'copy', '-f', 'data', '-'], { maxBuffer: 1 << 28 }).stdout);
+    { // every file at once: a line per file before Start, then copies of the broken ones, sentences for the rest, a ZIP
+      const [ctx, pg] = await open();
+      await pg.setInputFiles('#file', names.map((n) => path.join(WAV_DIR, n)));
+      assert.equal(await pg.$$eval('#filelist li', (l) => l.length), names.length, 'repair-wav: every .wav listed');
+      const before = await planLines(pg, names.length);
+      assert.equal(before.length, names.length, 'repair-wav: a line per file after choosing');
+      for (const n of fix) { const t = before.find((x) => x.startsWith(n + ': ')); assert.ok(t && /Start makes a copy with new sizes in its header and the same [\d,]+ audio bytes: [\d.]+ s of (PCM|float) audio, [\d,]+ Hz, \d+-bit, (mono|stereo)\./.test(t), `repair-wav before Start, ${n}: ${t}`); }
+      for (const n of fine) assert.ok(before.some((x) => x.startsWith(n + ': nothing to fix.')), `repair-wav before Start, ${n}`);
+      for (const n of bad) assert.ok(before.some((x) => x.includes(n) && REFUSE[cases[n].expect.split(':')[1]].test(x)), `repair-wav before Start, ${n}: ${before.filter((x) => x.includes(n))}`);
+      assert.equal(await pg.$$eval('#output a.dl', (l) => l.length), 0, 'repair-wav: nothing saved before Start');
+      const reqs = []; pg.on('request', (r) => reqs.push(r.url()));
+      await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 120000 });
+      const st = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent);
+      assert.ok(/\bok\b/.test(st), 'repair-wav batch: ' + st);
+      const notes = st + ' ' + (await pg.$$eval('#output .notes li', (l) => l.map((e) => e.textContent).join(' ')));
+      for (const n of bad) assert.ok(notes.includes(n), `repair-wav batch: no sentence for ${n}`);
+      assert.ok(notes.includes(`No copy for ${fine.length} files: they had nothing to fix`), 'repair-wav batch: no-copy note: ' + st);
+      const rows = await pg.$$eval('#output .dl-row', (l) => l.map((r) => ({ name: (r.querySelector('a.dl') || {}).getAttribute?.('download'), href: (r.querySelector('a.dl') || {}).href, line: (r.querySelector('.wav-result') || {}).textContent || '' })));
+      assert.ok(rows.some((r) => r.name === 'repaired-wav.zip'), 'repair-wav: ZIP of all copies');
+      const copies = rows.filter((r) => r.name && r.name !== 'repaired-wav.zip');
+      assert.equal(copies.length, fix.length, 'repair-wav: one copy per broken file, none for correct or refused ones');
+      for (const n of fix) {
+        const r = copies.find((x) => x.name === n.replace(/\.wav$/, '-repaired.wav')); assert.ok(r, 'repair-wav: copy of ' + n);
+        assert.ok(r.line.startsWith(n + ': ') && r.line.includes('The copy has new sizes in its header and the same'), `repair-wav ${n}: line ${r.line}`);
+        const dst = path.join(tmp, n); fs.writeFileSync(dst, await blobOf(pg, r.href));
+        assert.equal(frames(dst), cases[n].frames, `repair-wav ${n}: ffprobe sample frames of the copy`);
+        assert.equal(audio(dst), cases[n].audio_sha256, `repair-wav ${n}: audio bytes of the copy (SHA-256 of what ffmpeg copies out)`);
+      }
+      assert.deepEqual(reqs.filter((u) => /^https?:/.test(u)), [], 'repair-wav: requests while working');
+      const axeSrc = fs.readFileSync(AXE, 'utf8');
+      for (const scheme of ['light', 'dark']) {
+        await pg.emulateMedia({ colorScheme: scheme }); await pg.evaluate(axeSrc);
+        const v = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
+        assert.deepEqual(v, [], `axe ${scheme} repair-wav with results: ${v.join(' | ')}`);
+      }
+      await ctx.close();
+      out.push(`batch of ${names.length}: a line per file before Start; ${fix.length} copies with the expected ffprobe sample count and the same audio SHA-256, ${fine.length} correct files no copy, ${bad.length} refusals in words, ZIP, 0 requests; axe 0 light/dark with results`);
+    }
+    for (const n of bad) { // alone: the run ends in that sentence and offers no file
+      const [ctx, pg] = await open();
+      await pg.setInputFiles('#file', [path.join(WAV_DIR, n)]); await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+      const [cls, msg] = await pg.$eval('#status', (e) => [e.className, e.textContent]);
+      assert.ok(/err/.test(cls) && msg.includes(n) && REFUSE[cases[n].expect.split(':')[1]].test(msg), `repair-wav ${n}: ${msg}`);
+      assert.equal(await pg.$$eval('#output a.dl', (l) => l.length), 0, n + ': no download');
+      await ctx.close();
+    }
+    { // a correct file alone: no copy, its line; the choice for files over 4 GiB redraws the lines
+      const [ctx, pg] = await open();
+      await pg.setInputFiles('#file', [path.join(WAV_DIR, 's16s-ok.wav'), path.join(WAV_DIR, 's16s-zero.wav')]);
+      const l1 = await planLines(pg, 2);
+      await pg.selectOption('#wav-big', 'split'); await pg.waitForTimeout(300);
+      assert.deepEqual(await planLines(pg, 2), l1, 'repair-wav: small files read the same with either 4 GiB choice');
+      await ctx.close();
+      const [c2, p2] = await open();
+      await p2.setInputFiles('#file', [path.join(WAV_DIR, 's16s-ok.wav')]); await p2.click('#run'); await p2.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+      assert.equal(await p2.$$eval('#output a.dl', (l) => l.length), 0, 'repair-wav: no copy of a correct file');
+      assert.ok((await p2.$eval('#output .wav-result', (e) => e.textContent)).startsWith('s16s-ok.wav: nothing to fix. The sizes in its header match the file ('), 'repair-wav: nothing-to-fix line');
+      assert.ok(/\bok\b/.test(await p2.$eval('#status', (e) => e.className)), 'repair-wav: nothing to fix is not an error');
+      await c2.close();
+      out.push(`${bad.length} refused files alone: error sentence with the name, no download; a correct file alone: its line, no copy`);
+    }
+    { // the file name is shown as text, never as markup
+      const [ctx, pg] = await open();
+      await pg.setInputFiles('#file', [{ name: '<img src=x onerror=alert(1)>.wav', mimeType: 'audio/wav', buffer: fs.readFileSync(path.join(WAV_DIR, 's16m-zero.wav')) }]);
+      await planLines(pg, 1);
+      await pg.click('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+      assert.equal(await pg.$$eval('#output img, #filelist img, #wav-plan img', (l) => l.length), 0, 'file name became markup');
+      assert.ok((await pg.$eval('#output .wav-result', (e) => e.textContent)).startsWith('<img src=x onerror=alert(1)>.wav: the data chunk says it holds 0 bytes'), 'file name as text');
+      await ctx.close();
+    }
+    { // keyboard only: Tab to the picker, Enter, choose; Tab to the 4 GiB choice and Start, Enter; then the download
+      const [ctx, pg] = await open(); const pk = pickers(pg);
+      let tabs = 0; while (tabs++ < 40 && !(await pg.evaluate(() => document.activeElement && document.activeElement.id === 'file'))) await pg.keyboard.press('Tab');
+      assert.ok(tabs < 40, 'keyboard: picker not reached');
+      const [fc] = await Promise.all([pk.next(), pg.keyboard.press('Enter')]);
+      await fc.setFiles([path.join(WAV_DIR, 'f32s-cut.wav')]);
+      const seen = [];
+      tabs = 0; while (tabs++ < 20 && !(await pg.evaluate(() => document.activeElement && document.activeElement.id === 'run'))) { await pg.keyboard.press('Tab'); seen.push(await pg.evaluate(() => document.activeElement.id)); }
+      assert.ok(tabs < 20 && seen.includes('wav-big'), 'keyboard: 4 GiB choice and Start reached ' + seen);
+      await pg.keyboard.press('Enter'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+      tabs = 0; while (tabs++ < 10 && !(await pg.evaluate(() => document.activeElement && document.activeElement.matches('#output a.dl')))) await pg.keyboard.press('Tab');
+      assert.ok(tabs < 10, 'keyboard: download not reached');
+      await ctx.close();
+      out.push('keyboard only: choose (Enter), the 4 GiB choice, Start (Enter), download reached by Tab');
+    }
+    for (const [w, h] of [[360, 740], [320, 640]]) { // phone widths: Start on screen after choosing, no sideways scroll with a long name
+      const [ctx, pg] = await open({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true });
+      const long = 'a-very-long-recording-name-without-spaces-from-a-field-recorder-' + 'x'.repeat(120) + '.wav';
+      await pg.setInputFiles('#file', [{ name: long, mimeType: 'audio/wav', buffer: fs.readFileSync(path.join(WAV_DIR, 's24s-tail.wav')) }, { name: 'b.wav', mimeType: 'audio/x-wav', buffer: fs.readFileSync(path.join(WAV_DIR, 'bad-no-fmt.wav')) }]);
+      await planLines(pg, 2);
+      const m1 = await pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth }));
+      assert.deepEqual(m1, { hscroll: 0 }, `repair-wav ${w} px after choosing: ${JSON.stringify(m1)}`);
+      await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+      const m2 = await pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth);
+      assert.equal(m2, 0, `repair-wav ${w} px after the run`);
+      await ctx.close();
+    }
+    out.push('360 and 320 px: no sideways scroll with a long name, before and after Start (audio/x-wav type accepted)');
+    { // page text: what it changes, the limits, the measured lines; no claims the tests do not back
+      const html = await (await fetch(`${base}/en/repair-wav/`)).text();
+      const text = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ');
+      assert.ok(html.includes('<p class="tool-limit">Rewrites sizes in the header only; it cannot bring back audio the recorder did not write, or a lost format chunk.</p>'), 'repair-wav: one-line limit above the tool');
+      for (const must of ['Choose files', 'Start', 'Audio over 4 GiB', 'One RF64 file', 'WAV files under 4 GiB each', '-repaired.wav', 'RF64', 'ds64', 'EBU Tech 3306', 'What it does not do', 'compressed', 'ffprobe 8.1.1', 'afinfo', 'Chromium 128', 'files we generated', 'not recordings from a recorder or a phone'])
+        assert.ok(text.includes(must), `repair-wav page: missing "${must}"`);
+      const banned = /\b(never|always|best|guarantee[sd]?|safe(ly)?|100 ?%|only tool|the only|the first (tool|site|browser|way)|unique|unlimited|no (file )?size limit|popular|most people|everyone)\b/i;
+      const art = html.match(/<article class="article">([\s\S]*?)<\/article>/), body = (art ? art[1] : '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+      assert.ok(body.startsWith(' Repair WAV rewrites') || body.startsWith('Repair WAV rewrites'), 'repair-wav: article found');
+      assert.ok(!banned.test(body), 'repair-wav page: claim not backed by the tests: ' + (body.match(banned) || [])[0]);
+      out.push('page: buttons, option names, limits and measured tools named; no banned words');
+    }
+    fs.rmSync(tmp, { recursive: true, force: true });
+    results.push('repair-wav: ' + out.join('; '));
   }
   // ---------- Compress PDF (2026-11-28, v2): the e2e set and its expected ranges ----------
   // improve/2026-11-28-compress-pdf-prereg-v2.md: resolution as declared (pdfimages ppi), page views at 96 dpi
@@ -2896,7 +3034,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     const PNG_NOT_DATED = ['src/png/rust/deflate.rs'];
     const rustFiles = fs.readdirSync(path.join(SRC, 'png/rust')).filter((f) => f.endsWith('.rs')).map((f) => `src/png/rust/${f}`).sort();
     assert.deepEqual(rustFiles, [...PNG_EXTRA.filter((u) => u.endsWith('.rs')), ...PNG_NOT_DATED].sort(), 'src/png/rust files = the dated ones in tools.mjs uses + PNG_NOT_DATED');
-    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/location-meta.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/ssim.js', 'src/crop-engine.js'], 'shared scripts declared in tools.mjs uses');
+    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/location-meta.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/ssim.js', 'src/crop-engine.js', 'src/wav-repair.js'], 'shared scripts declared in tools.mjs uses');
     const importsOf = (code) => {
       const q = `(?:'([^'\\n]+)'|"([^"\\n]+)"|\`([^\`$\\n]+)\`)`;
       const paths = [
@@ -2940,13 +3078,17 @@ PDFDocument.prototype.copyPages = function (...a) {
     const rl = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'location-meta.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26 });
     assert.equal(rl.status, 0, 'tests/location-meta.mjs:\n' + rl.stdout + rl.stderr);
     results.push(rl.stdout.trim().split('\n').pop());
+    // the Repair WAV engine in Node on its development files, read back with ffprobe, ffmpeg and (macOS) afinfo
+    const rw = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'wav-repair.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26 });
+    assert.equal(rw.status, 0, 'tests/wav-repair.mjs:\n' + rw.stdout + rw.stderr);
+    results.push(rw.stdout.trim().split('\n').pop());
   }
 
   // A file chosen while the page's scripts are still downloading (slow connection) must not be lost: the UX audit of
   // 2026-11-28 found the choice dropped and Start never available on all 7 tools of that day (scripts held 4 s). Here every
   // script is held until the file has been set, then the tool must list the file, offer Start and finish a run.
   async function earlyPickChecks() {
-    const EARLY = { 'remove-location': ['a.jpg'], 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'] };
+    const EARLY = { 'remove-location': ['a.jpg'], 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's16s-zero.wav'] };
     assert.deepEqual(Object.keys(EARLY).sort(), [...TOOL_IDS].sort(), 'early pick: every tool');
     const out = [];
     for (const [id, files] of Object.entries(EARLY)) {
@@ -3150,6 +3292,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     await require('./png-e2e.cjs').pngChecks({ browser, base, results, external, errors }); // Compress Image PNG formats
     await cropChecks();
     await locChecks();
+    await wavChecks();
     await siteChecks();
     await a11yChecks();
     assert.deepEqual(external, [], 'external requests: ' + external.join(', '));

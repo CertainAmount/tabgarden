@@ -12,6 +12,7 @@ a { color: var(--accent); }
 .tools-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; min-width: 0; font-size: 14px; } /* wraps at 320 px with wider letter and word spacing (WCAG 1.4.12) */
 .tools-nav summary, .nav-guides { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 3px 10px 0; border-bottom: 3px solid transparent; border-radius: 8px 8px 0 0; color: var(--fg); text-decoration: none; font-weight: 600; white-space: nowrap; cursor: pointer; list-style: none; -webkit-tap-highlight-color: transparent; }
 .tools-nav summary::-webkit-details-marker { display: none; }
+@media (max-width: 479px) { .nav-word { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } } /* PDF, Image, File and Guides in one row at 360 px */
 .tools-nav summary::after { content: ''; width: 6px; height: 6px; margin-top: -4px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .tools-nav details[open] > summary { background: var(--soft); }
 .tools-nav details[open] > summary::after { margin-top: 2px; transform: rotate(-135deg); }
@@ -72,6 +73,7 @@ h1 { font-size: 28px; margin: 16px 0 4px; }
 .notes { font-size: 14px; margin: 8px 0; padding-left: 20px; } .tech { font-size: 13px; color: var(--muted); margin: 8px 0; } .tech code { word-break: break-all; }
 summary { padding-block: 12px; cursor: pointer; }
 .output .dl-row { padding: 4px 0; } .output .sl-result { margin: 4px 0 8px; overflow-wrap: anywhere; } /* Remove Location: one line per file, long names wrap */
+.output .wav-result, .output .wav-part { margin: 4px 0 8px; overflow-wrap: anywhere; } .options .wav-plan { flex-basis: 100%; margin: 0; padding-left: 1.2em; overflow-wrap: anywhere; } .options .wav-plan:empty { display: none; } .options label.wav-big { flex-wrap: wrap; max-width: 100%; min-width: 0; } .options label.wav-big select { max-width: 100%; min-width: 0; } /* Repair WAV */
 .output .dl { width: 100%; justify-content: flex-start; text-align: left; overflow-wrap: anywhere; }
 .article { margin-top: 28px; }
 .article a, .lead a, main p a, main li a { overflow-wrap: anywhere; }
@@ -150,6 +152,8 @@ main:focus { outline: none; }
 [data-tool=watermark-pdf] { --o: 225px; }
 [data-tool=compress-image] { --o: 150px; }
 [data-tool=resize-image] { --o: 98px; }
+[data-tool=repair-wav] { --o: 48px; }
+@media (max-width: 355px) { [data-tool=repair-wav] { --o: 67px; } }
 /* Compress PDF with its size limit field and help (2026-11-30): heights drawn in Chromium 128 at every width */
 @media (max-width: 781px) { [data-tool=compress-pdf] { --o: 262px; } }
 @media (max-width: 647px) { [data-tool=compress-pdf] { --o: 285px; } }
