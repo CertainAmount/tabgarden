@@ -1797,7 +1797,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     const fmtView = (v) => v.map((x) => `${x.ssim.toFixed(3)}/${Number.isNaN(x.detail) ? '-' : x.detail.toFixed(3)}`).join(' ');
     // ppi as declared: above the setting it ends within 0.90 to 1.05 times it
     const ppiOk = (list, dpi) => list.length > 0 && list.every((i) => i.ppi <= dpi * 1.05 && i.ppi >= dpi * 0.9);
-    const runCp = async (file, level, { scheme = 'light', width } = {}) => {
+    const runCp = async (file, level, { scheme = 'light', width, setup } = {}) => {
       const ctx = await browser.newContext({ acceptDownloads: true, colorScheme: scheme, ...(width ? { viewport: { width, height: 740 } } : {}) });
       await watchCopyPages(ctx);
       const pg = await ctx.newPage();
@@ -1807,6 +1807,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const reqs = []; ctx.on('request', (q) => { if (/^https?:/.test(q.url())) reqs.push(q.url()); });
       await pg.setInputFiles('#file', [path.join(FIX, file)]);
       if (level) await pg.selectOption('#level', level);
+      if (setup) await setup(pg); // the size limit field (2026-11-30)
       await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 60000 });
       const [cls, status] = await pg.$eval('#status', (e) => [e.className, e.textContent]);
       assert.ok(/\bok\b/.test(cls), `compress-pdf ${file}: ${status}`);
@@ -2040,6 +2041,82 @@ PDFDocument.prototype.copyPages = function (...a) {
     }
     { const r = await runCp('cp-signed.pdf'); assert.ok(r.buf.length < r.size && /cp-signed\.pdf has a digital signature\. Saving the file again means that signature is no longer valid/.test(r.status), r.status); out.push('signed file: smaller, with the signature note'); await r.ctx.close(); }
     { const r = await runCp('cp-cmyk.pdf'); assert.ok(r.buf.length <= r.size && /that this tool does not re-encode, so they were left as they were: 1 of 1/.test(r.status), r.status); out.push('CMYK picture left as it was, with the note'); await r.ctx.close(); }
+    { // size limit (2026-11-30, improve/2026-11-30-pdf-target-prereg.md): the parts without a page in Node (tests/pdf-target.mjs),
+      // then the page: a result said to be within the limit is within it (bytes), text the same, no request; a limit under
+      // what the file needs without its pictures is said before and after, and the result is said to be over; a limit
+      // the file already keeps gives it back byte for byte; a field typed in and emptied again gives the bytes of a run
+      // without a limit; the help names the steps of src/compress-core.js
+      const u = spawnSync(process.execPath, [path.join(__dirname, 'pdf-target.mjs')], { encoding: 'utf8' });
+      assert.equal(u.status, 0, 'tests/pdf-target.mjs:\n' + u.stdout + u.stderr);
+      const lim = (text, unit) => async (pg) => { await pg.fill('#cp-target', text); await pg.selectOption('#cp-target-unit', unit); };
+      const photoIn = fs.readFileSync(path.join(FIX, 'cp-photo.pdf'));
+      { // within: about a third of the file, typed with a decimal comma in KB
+        const kb = Math.floor(photoIn.length * 0.3 / 100) / 10, bytes = Math.round(kb * 1000);
+        const r = await runCp('cp-photo.pdf', null, { setup: lim(String(kb).replace('.', ','), 'KB') });
+        assert.ok(r.buf.length <= bytes, `cp-photo limit ${kb} KB: ${r.buf.length} bytes`);
+        const said = `within your limit of ${String(kb).replace('.', ',')} KB (${bytes.toLocaleString('en-US')} bytes). Pictures saved again: `;
+        assert.ok(r.summary.includes(said) && /Pictures saved again: [12] of 2\. Step used: up to \d+ dpi, JPEG \d+; pairs tried: \d+\.$/.test(r.summary), r.summary);
+        assert.ok(r.buf.length >= bytes * 0.5, `cp-photo limit ${kb} KB: at least half of the limit used (${r.buf.length})`);
+        const i = await inspect(r.buf, 'cp-photo.pdf');
+        assert.ok(i.textSame && i.objs === 2 && i.shown === 2, 'cp-photo limit: text and pages the same');
+        assert.equal(await r.pg.$eval('#level', (e) => e.disabled), true, 'Compression off while a limit is typed');
+        assert.equal(await r.pg.$eval('#level-hint', (e) => e.textContent), 'Not used while a size limit is typed: the limit decides the resolution and JPEG quality.', 'the setting hint says it is not used');
+        out.push(`limit ${kb} KB: ${r.buf.length} bytes`); await r.ctx.close();
+      }
+      { // a typed unit wins over the select; a grey scan; text kept
+        const r = await runCp('cp-scan.pdf', null, { setup: lim(' 0.2 mb ', 'KB') });
+        assert.ok(r.buf.length <= 200000 && /within your limit of 0\.2 MB \(200,000 bytes\)/.test(r.summary), r.summary);
+        assert.ok((await inspect(r.buf, 'cp-scan.pdf')).textSame, 'cp-scan limit: text the same'); await r.ctx.close();
+      }
+      { // a limit below the size without pictures: said, the original back unchanged (not every picture made blurry and
+        // still over), never called within. cp-photo without its pictures is about 1.3 KB; cp-text has none at all
+        for (const [f, l] of [['cp-photo.pdf', ['0.5', 'KB']], ['cp-text.pdf', ['1', 'KB']]]) {
+          const r = await runCp(f, null, { setup: lim(...l) });
+          assert.ok(r.buf.equals(fs.readFileSync(path.join(FIX, f))), f + ': the original back');
+          assert.ok(r.status.includes(`Even with no pictures at all, ${f} would be about `) && r.status.includes('you get the original back unchanged'), r.status);
+          assert.ok(r.summary.includes(`over your limit of ${l[0]} KB`) && !/within your limit/.test(r.summary + r.status), r.summary + ' / ' + r.status);
+          await r.ctx.close();
+        }
+        out.push('limit under the size without pictures: said, original back');
+      }
+      { // already within: the original, byte for byte
+        const r = await runCp('cp-photo.pdf', null, { setup: lim(String(Math.ceil(photoIn.length / 1000) + 1), 'KB') });
+        assert.ok(r.buf.equals(photoIn) && /already within your limit/.test(r.status) && /, within your limit of \d+ KB \([\d,]+ bytes\); you get it back unchanged\.$/.test(r.summary), r.status + ' / ' + r.summary); await r.ctx.close();
+      }
+      { // typed and emptied: the run without a limit, the same bytes; Compression back on
+        const a = await runCp('cp-photo.pdf'), b = await runCp('cp-photo.pdf', null, { setup: async (pg) => { await pg.fill('#cp-target', '2'); await pg.fill('#cp-target', ''); assert.equal(await pg.$eval('#level', (e) => e.disabled), false, 'Compression on again'); } });
+        assert.ok(a.buf.equals(b.buf), 'emptied limit field: same bytes as without a limit');
+        assert.equal(await a.pg.$eval('#level', (e) => e.getAttribute('aria-describedby')), 'level-hint');
+        assert.ok((await b.pg.$eval('#level-hint', (e) => e.textContent)).startsWith('Balanced: pictures keep at most'), 'setting hint back');
+        await a.ctx.close(); await b.ctx.close();
+      }
+      { // files that cannot be read are refused with the sentence of the run without a limit, also when they are small
+        // enough for the limit (they came back as "already within your limit" before, review 2026-11-30)
+        fs.writeFileSync(path.join(FIX, 'cp-lim-broken.pdf'), Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(23, 7)])); // 32 bytes
+        fs.writeFileSync(path.join(FIX, 'cp-lim-text.pdf'), 'This is a text file with a .pdf name.\n');
+        const msgOf = async (f, setup) => {
+          const ctx = await browser.newContext(); const pg = await ctx.newPage();
+          pg.on('pageerror', (e) => errors.push(`compress-pdf limit ${f}: ${e}`));
+          await pg.goto(`${base}/en/compress-pdf/`, { waitUntil: 'networkidle' });
+          await pg.setInputFiles('#file', [path.join(FIX, f)]); if (setup) await setup(pg);
+          await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+          const r = await pg.$eval('#status', (e) => [e.className, e.textContent]); const links = await pg.$$eval('#output a.dl', (a) => a.length); await ctx.close(); return [...r, links];
+        };
+        for (const f of ['cp-zero.pdf', 'cp-lim-broken.pdf', 'enc.pdf', 'cp-lim-text.pdf']) {
+          const [c0, m0] = await msgOf(f);
+          assert.ok(/\berr\b/.test(c0) && /^The task did not finish\./.test(m0), `${f} without a limit: ${m0}`);
+          for (const l of [['100', 'MB'], ['4', 'MB'], ['500', 'KB'], ['1', 'KB']]) {
+            const [c, m, links] = await msgOf(f, lim(...l));
+            assert.ok(/\berr\b/.test(c) && m === m0 && links === 0, `${f} at ${l.join(' ')}: ${m} (without a limit: ${m0})`);
+          }
+        }
+        out.push('unreadable files (empty, 32 bytes, encrypted, text named .pdf) x 4 limits: refused as without a limit');
+      }
+      for (const bad of ['abc', '0', '-1', '4,5,6']) await toolErr('en', 'compress-pdf', ['cp-photo.pdf'], (pg) => pg.fill('#cp-target', bad), /^The task did not finish\. Did not compress cp-photo\.pdf: enter the size limit as a number above 0/);
+      const help = (await import(path.join(ROOT, 'tools.mjs'))).UI.en.cpTargetHelp, steps = CORE.LIMIT_STEPS;
+      assert.ok(help.includes(`from ${steps[0][0]} dpi, JPEG ${steps[0][1]} down to ${steps.at(-1)[0]} dpi, JPEG ${steps.at(-1)[1]} (up to ${CORE.LIMIT_TRIES} tries)`), 'help names the steps: ' + help);
+      out.push('limit: under the floor said, already within unchanged, emptied field = no limit, bad input refused');
+    }
     for (const [f, re] of [['enc.pdf', /^The task did not finish\. enc\.pdf is encrypted/], ['cp-zero.pdf', /^The task did not finish\. cp-zero\.pdf is empty \(0 bytes\)\.$/]]) await toolErr('en', 'compress-pdf', [f], null, re);
     results.push('compress-pdf: ' + out.join('; '));
   }

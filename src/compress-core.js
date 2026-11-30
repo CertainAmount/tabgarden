@@ -589,14 +589,98 @@ export async function processPicture(job) {
   } finally { for (const c of open.values()) { c.width = 0; c.height = 0; } refs.clear(); srcs.clear(); preps.clear(); }
 }
 
+// ---- size limit (Compress PDF with a limit typed in): one picture at one step, and the search over the steps ----
+// The steps a limit is searched over, from the highest picture quality to the lowest: [dpi, JPEG quality]. Each picture
+// gets at most dpi pixels per inch for the size it is drawn on its page (as the settings do) and is saved as JPEG at
+// that quality. Down the list neither number goes up, so no picture can get larger from one step to the next (JPEG
+// bytes grow with pixels and with quality), which is what lets the search halve the list. The top is the Better quality
+// setting's own resolution; 165 and 150 dpi are Balanced's, 133 and 120 dpi Smaller file's; below
+// 96 dpi (what a PDF viewer shows at 100% zoom) a picture has fewer pixels than the screen at 100%.
+export const LIMIT_STEPS = [[300, 95], [300, 90], [300, 85], [250, 85], [220, 85], [190, 85], [165, 85], [165, 75], [150, 70], [133, 65], [120, 60], [120, 55], [110, 50], [96, 50], [85, 45], [72, 40], [60, 35], [50, 30], [40, 30], [30, 25]];
+// The most steps one run encodes the pictures at: halving 20 steps needs at most 5, then up to 2 in between (see
+// betweenSteps); the rest is room for a step whose saved file came out above its estimate (see searchSteps).
+export const LIMIT_TRIES = 8;
+// Between a step that is over the limit (k - 1) and the next one, which is within (k), when both numbers differ: the
+// higher resolution with the lower quality, then the lower resolution with the higher quality. Each is at least as
+// high as step k in both numbers, so either one, when it fits too, keeps more of the pictures than step k. The first
+// is tried first: for the same bytes, more pixels at a lower JPEG quality looked closer to the original than fewer
+// pixels at a higher one on Compress Image's development pictures (src/tools/compress-image.js, "wider").
+export function betweenSteps(steps, k) {
+  if (!(k > 0)) return [];
+  const [d0, q0] = steps[k - 1], [d1, q1] = steps[k];
+  return d0 > d1 && q0 > q1 ? [[d0, q1], [d1, q0]] : [];
+}
+// The limit as typed: a number with an optional unit (KB or MB, any case, after the number); a comma is read as the
+// decimal point ("4,5" = 4.5) unless it separates groups of three digits ("1,500" = 1500). unit: the select's unit,
+// used when none is typed. MB is read as 1,000,000 bytes and KB as 1,000 bytes: upload forms count a megabyte either as
+// that or as 1,048,576 bytes, and a file within the smaller reading is within both. Returns { bytes, value, unit } or
+// null when the text is not such a number above 0 (empty text: { bytes: 0 }).
+export function parseLimit(text, unit) {
+  let t = String(text || '').trim().replace(/\s+/g, '');
+  if (t === '') return { bytes: 0 };
+  const m = t.match(/^(.*?)(kb|mb)$/i);
+  if (m) { t = m[1]; unit = m[2].toUpperCase(); }
+  if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, '');
+  else if (/^\d*,\d+$/.test(t)) t = t.replace(',', '.');
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(t)) return null;
+  const value = Number(t), bytes = Math.floor(Math.round(value * (unit === 'MB' ? 1e6 : 1e3) * 1000) / 1000); // 4.1 x 1e6 is 4099999.9999999995 in floating point: rounded to 1/1000 byte first
+  if (!Number.isFinite(value) || !(bytes >= 1)) return null;
+  return { bytes, value, unit: unit === 'MB' ? 'MB' : 'KB' };
+}
+// The search: the first step (lowest index, highest quality) whose file is within limit, on the assumption that sizes
+// only fall down the list. measure(k) -> Promise<bytes> (an estimate is fine); confirm(k) -> Promise<bytes> of the
+// file as it will be saved (only for the step that would be returned; a step whose saved file is above the limit
+// counts as over and the search goes on below it). maxTries: the most steps measured. Returns { fit, smallest, tries,
+// sizes }: fit, the index of the step returned within the limit (confirmed), or -1; smallest, the step measured
+// with the fewest bytes (the one to give back when nothing fits); sizes: index -> bytes measured (confirmed where confirmed).
+export async function searchSteps({ n, limit, measure, confirm, maxTries = LIMIT_TRIES, onlyLast = false }) {
+  const sizes = new Map(); let tries = 0, lo = -1, hi = n, fit = -1; // lo: over the limit (-1: the file as it is); hi: within (n: not seen)
+  const at = async (k) => { if (!sizes.has(k)) { tries++; sizes.set(k, await measure(k)); } return sizes.get(k); };
+  if (!onlyLast) {
+    while (hi - lo > 1 && tries < maxTries) {
+      const k = (lo + hi) >> 1;
+      if (await at(k) > limit) { lo = k; continue; }
+      const real = await confirm(k); sizes.set(k, real);
+      if (real <= limit) { hi = k; fit = k; } else lo = k;
+    }
+  }
+  if (fit < 0 && !sizes.has(n - 1) && (tries < maxTries || onlyLast)) { // nothing fits yet: the lowest step, the smallest file
+    const s = await at(n - 1);
+    if (s <= limit) { const real = await confirm(n - 1); sizes.set(n - 1, real); if (real <= limit) fit = n - 1; }
+  }
+  let smallest = -1; for (const [k, s] of sizes) if (smallest < 0 || s < sizes.get(smallest) || (s === sizes.get(smallest) && k < smallest)) smallest = k;
+  return { fit, smallest, tries, sizes };
+}
+// One picture at one step. job: { w, h, ch, jpeg or px (as for processPicture), tw, th (the size to save it at), q }.
+// Answer: { jpeg, w, h } or { skip: reason }. Resampled with Lanczos (as the settings' first step).
+export async function encodePicture(job) {
+  let { w, h } = job, px = job.px;
+  const ch = job.ch;
+  if (job.jpeg) {
+    const bmp = await createImageBitmap(new Blob([job.jpeg], { type: 'image/jpeg' }), { imageOrientation: 'none', colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+    if (bmp.width !== w || bmp.height !== h) { bmp.close(); return { skip: 'size' }; }
+    const rgba = readBack(bmp, w, h); bmp.close();
+    px = ch === 4 ? rgba : luma(rgba, 4, w * h);
+  }
+  const W = job.tw, H = job.th, src = W === w && H === h ? px : resample(px, w, h, ch, W, H);
+  const c = new OffscreenCanvas(W, H), x = c.getContext('2d', RB);
+  if (!x) throw new Error(`no ${W} x ${H} canvas`);
+  try {
+    x.putImageData(new ImageData(toRgba(src, W * H, ch), W, H), 0, 0);
+    const blob = await c.convertToBlob({ type: 'image/jpeg', quality: job.q / 100 });
+    if (blob.type !== 'image/jpeg') return { skip: 'encoder' };
+    return { jpeg: new Uint8Array(await blob.arrayBuffer()), w: W, h: H };
+  } finally { c.width = 0; c.height = 0; }
+}
+
 // ---- as a module worker: Compress PDF starts a few of these so that several pictures are worked on at once ----
-// messages { id, op: 'picture', a: job }; answers { id, r } or { id, err }; the first message is { ready: true }.
+// messages { id, op: 'picture' or 'encode', a: job }; answers { id, r } or { id, err }; the first message is { ready: true }.
 if (typeof WorkerGlobalScope !== 'undefined' && globalThis instanceof WorkerGlobalScope) {
   globalThis.onmessage = async (e) => {
     const { id, op, a } = e.data;
     try {
-      if (op !== 'picture') throw new Error('unknown op ' + op);
-      const r = await processPicture(a);
+      if (op !== 'picture' && op !== 'encode') throw new Error('unknown op ' + op);
+      const r = op === 'encode' ? await encodePicture(a) : await processPicture(a);
       globalThis.postMessage({ id, r }, r.jpeg ? [r.jpeg.buffer] : []);
     } catch (err) { globalThis.postMessage({ id, err: String((err && err.message) || err) }); }
   };

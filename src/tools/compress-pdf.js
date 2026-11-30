@@ -64,6 +64,19 @@ const hint = el('p', { id: 'level-hint', class: 'hint' });
 const showHint = () => { const v = LEVELS[level.value]; hint.textContent = fmt(T.cpHint, { name: NAMES[level.value], dpi: v.dpi, first: v.start < v.dpi ? fmt(T.cpHintFirst, { start: v.start }) : '', q: v.q[0], qmax: v.q.at(-1), then: level.value !== 'better' ? T.cpHintGentler : T.cpHintKeep }); };
 level.addEventListener('change', showHint); showHint();
 opts.append(el('label', { class: 'wide' }, T.cpLevel + ' ', level), hint); /* full width on narrow screens: the setting name, dpi and JPEG quality keep room to spare */
+// Size limit (optional): a number and its unit. Empty = the Compression setting, exactly as before (the run below
+// takes the same path and gives the same bytes). A text field, not type=number: "4,5" and "4 MB" are read too
+// (src/compress-core.js parseLimit), where a number field would refuse them without saying why.
+const tgt = el('input', { id: 'cp-target', type: 'text', inputmode: 'decimal', autocomplete: 'off', spellcheck: 'false', size: '8', 'aria-describedby': 'cp-target-help' });
+const unitSel = el('select', { id: 'cp-target-unit', 'aria-label': T.cpTargetUnit }, el('option', { value: 'MB' }, 'MB'), el('option', { value: 'KB' }, 'KB'));
+const syncLimit = () => {
+  const on = tgt.value.trim() !== '';
+  level.disabled = on; // with a limit the search picks the resolution and quality, so the setting does not apply
+  level.setAttribute('aria-describedby', on ? 'cp-target-help' : 'level-hint');
+  if (on) hint.textContent = T.cpHintLimit; else showHint(); // the setting's numbers do not apply while a limit is typed
+};
+tgt.addEventListener('input', syncLimit);
+opts.append(el('label', {}, T.cpTarget + ' ', tgt, ' ', unitSel), el('p', { id: 'cp-target-help', class: 'hint' }, T.cpTargetHelp)); // its numbers: LIMIT_STEPS and LIMIT_TRIES in src/compress-core.js (the e2e test compares them)
 
 const picker = filePicker({ accept: 'application/pdf', multiple: false, reorder: false, onChange: () => {} });
 
@@ -209,6 +222,7 @@ const ENCODING_KEYS = new Set(['Length', 'Filter', 'DecodeParms', 'Width', 'Heig
 document.getElementById('run').addEventListener('click', () => run(async (note) => {
   const [file] = picker.files;
   if (!file) throw new UserError(T.needFile);
+  if (tgt.value.trim() !== '') return toLimit(file, await loadCore(), note); // a size limit: its own path (below)
   const { processPicture, drawnSizes, drawnPpi, placement, VIEW_MAX } = await loadCore();
   const key = LEVELS[level.value] ? level.value : DEFAULT_LEVEL, L = LEVELS[key];
   // the chosen setting, then the gentler ones (see the top of this file)
@@ -493,3 +507,187 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   document.getElementById('output').append(el('p', { class: 'hint', id: 'cp-summary' }, fmt(T.cpSummary, { file: file.name, before: humanSize(file.size), after: humanSize(blob.size), pct, done: out.done, total: out.total })
     + (out.raised ? ' ' + fmt(T.cpRaised, { n: out.raised }) : '') + (out.gentler ? ' ' + fmt(T.cpGentler, { n: out.gentler }) : '') + (out.qualityKept ? ' ' + fmt(T.cpQualityKept, { n: out.qualityKept }) : '')));
 }));
+
+// ---------- size limit ----------
+// With a limit typed in, the pictures are saved at one step of LIMIT_STEPS (src/compress-core.js: a resolution and a
+// JPEG quality, from 300 dpi, JPEG 95 down to 30 dpi, JPEG 25), the same step for every picture, and the step is
+// searched by halving the list: the highest step whose file is within the limit is kept, then what lies between it and the step above (betweenSteps). There is no quality floor on
+// this path (the limit decides), so a note says so when the step is below the Smaller file setting's first try
+// (LEVELS.smaller: 120 dpi, JPEG 55), the lowest the settings go and whose page floor was measured
+// (research/compress-pdf). A picture is replaced only where its new JPEG is smaller than what the file holds now.
+// Only picture streams change (and streams stored without compression are compressed losslessly, as without a
+// limit), so text, fonts, drawings and links stay as they were.
+// Sizes during the search are estimates: the file saved with its pictures as they are, less those pictures' bytes,
+// plus their new bytes (pdf-lib writes a stream's bytes as they are, so the sum follows the saved size); the step that
+// would be returned is saved for real and its bytes compared with the limit, so "within the limit" is always the file
+// you get. Without any of the pictures it can save again the file would still be about FLOOR bytes: when that is
+// over the limit, no step can fit, so the tool does not search and gives the original back with that reason.
+const LOSS_DPI = LEVELS.smaller.start, LOSS_Q = LEVELS.smaller.q[0];
+const STREAM_SLACK = 64; // bytes a replaced picture's dictionary may add (new Width, Height, Filter, ColorSpace)
+const nf = (n) => n.toLocaleString('en-US');
+function bar(i, n) { // the progress bar only (the status line says which step is being tried)
+  const box = document.getElementById('progress');
+  if (!box || n < 1) return;
+  box.hidden = false; box.querySelector('progress').value = i / n; box.querySelector('span').textContent = `${i}/${n}`;
+}
+async function toLimit(file, C, note) {
+  const { parseLimit, searchSteps, betweenSteps, encodePicture, drawnSizes, drawnPpi, LIMIT_STEPS, LIMIT_TRIES } = C;
+  const lim = parseLimit(tgt.value, unitSel.value);
+  if (!lim || !lim.bytes) throw new UserError(fmt(T.cpErrTarget, { file: file.name }));
+  const limit = lim.bytes, limitText = `${tgt.value.trim().replace(/\s*(kb|mb)$/i, '')} ${lim.unit}`, limitFull = fmt(T.cpLimitBytes, { limit: limitText, bytes: nf(limit) });
+  const name = `${baseName(file.name)}-compressed.pdf`;
+  // read first, with the same sentences as without a limit: an empty, damaged, encrypted or non-PDF file is refused
+  // even when it is small enough (it would otherwise come back as "already within your limit")
+  const doc = await readPdf(PDFDocument, file, { updateMetadata: false });
+  if (file.size <= limit) { // already within: unchanged, as Compress Image does with a target
+    note(fmt(T.cpLimitAlready, { file: file.name, size: humanSize(file.size), bytes: nf(file.size), limit: limitFull }));
+    addDownload(file, name, `${T.before} ${humanSize(file.size)} → ${T.after}`);
+    document.getElementById('output').append(el('p', { class: 'hint', id: 'cp-summary' }, fmt(T.cpLimitSummaryAlready, { file: file.name, size: humanSize(file.size), bytes: nf(file.size), limit: limitFull })));
+    return;
+  }
+  const ctx = doc.context;
+  const out = await withFile(file, 'pdf', async () => {
+    dropUnreachable(PL, doc);
+    const { sizes } = await drawnSizes(PL, doc, streamBytes);
+    // lossless first (as the run without a limit ends): streams stored without compression
+    for (const [ref, o] of ctx.enumerateIndirectObjects()) {
+      if (!(o instanceof PDFRawStream) || o.dict.get(N('Filter')) || o.dict.get(N('DecodeParms')) || o.contents.length < 64) continue;
+      if (o.dict.lookup(N('Type')) === N('Metadata')) continue;
+      const z = await deflate(o.contents);
+      if (z.length >= o.contents.length) continue;
+      const nd = ctx.obj({});
+      for (const [key, v] of o.dict.entries()) if (key !== N('Length')) nd.set(key, v);
+      nd.set(N('Filter'), N('FlateDecode'));
+      ctx.assign(ref, PDFRawStream.of(nd, z));
+    }
+    const masks = new Set(), all = []; let signed = false;
+    for (const [ref, o] of ctx.enumerateIndirectObjects()) {
+      const dict = o instanceof PDFStream ? o.dict : o instanceof PDFDict ? o : null;
+      if (!dict) continue;
+      if (dict.lookup(N('FT')) === N('Sig') && dict.get(N('V'))) signed = true;
+      if (!(o instanceof PDFStream) || dict.lookup(N('Subtype')) !== N('Image')) continue;
+      all.push([ref, o]);
+      for (const k of ['SMask', 'Mask']) { const m = dict.get(N(k)); if (m instanceof PDFRef) masks.add(m.toString()); }
+    }
+    const images = all.filter(([ref]) => !masks.has(ref.toString()));
+    const pics = [];
+    let kindSkipped = 0;
+    for (const [ref, img] of images) {
+      const d = img.dict, comps = components(doc, d.get(N('ColorSpace'))), smask = ctx.lookup(d.get(N('SMask')));
+      const usable = img instanceof PDFRawStream && comps && d.lookup(N('BitsPerComponent'))?.asNumber?.() === 8
+        && !d.lookup(N('ImageMask'))?.asBoolean?.() && !d.get(N('Decode')) && !(d.get(N('Mask')) instanceof PDFArray)
+        && !(smask instanceof PDFStream && smask.dict.get(N('Matte')));
+      const w = d.lookup(N('Width'))?.asNumber?.(), h = d.lookup(N('Height'))?.asNumber?.();
+      if (!usable || !w || !h) { kindSkipped++; continue; }
+      pics.push({ ref, img, comps, w, h, ppi: drawnPpi(sizes.get(ref.toString()), w, h), cur: img.contents.length });
+    }
+    const asIsBytes = await doc.save({ useObjectStreams: true }), asIs = asIsBytes.length;
+    const base = asIs - pics.reduce((t, p) => t + p.cur, 0); // the file without the pictures' bytes
+    if (asIs <= limit) return { bytes: asIsBytes, done: 0, total: images.length, kindSkipped, signed, step: null, base, fit: true };
+    // over the limit even without these pictures: crushing them to the lowest step would give a file that is still over
+    // and of no use, so the original comes back unchanged and the reason is said
+    if (base > limit) return { floorOver: true, base, total: images.length, kindSkipped, done: 0 };
+    const P = await startPool();
+    let pageQueue = Promise.resolve();
+    const inPage = (f) => { const p = pageQueue.then(f); pageQueue = p.catch(() => {}); return p; };
+    const BUDGET = 36e6; let inUse = 0; const wake = [];
+    const take = async (n) => { n = Math.min(n, BUDGET); while (inUse + n > BUDGET) await new Promise((r) => wake.push(r)); inUse += n; return n; };
+    const give = (n) => { inUse -= n; wake.splice(0).forEach((r) => r()); };
+    const failed = new Set(), decoded = new Set();
+    const one = async (p, dpi, q, slot) => {
+      const tw = p.ppi > dpi ? Math.max(1, Math.round(p.w * dpi / p.ppi)) : p.w, th = p.ppi > dpi ? Math.max(1, Math.round(p.h * dpi / p.ppi)) : p.h;
+      const src = await source(doc, p.img, p.comps).catch(() => null);
+      if (!src) return null;
+      const job = { ...src, w: p.w, h: p.h, ch: p.comps === 3 ? 4 : 1, tw, th, q };
+      let r = null;
+      if (P) r = await P.call(slot, 'encode', job, WORKER_MS + p.w * p.h * WORKER_MS_PER_PX, [(job.jpeg || job.px).buffer]).catch((e) => { console.warn('compress-pdf: worker did not finish a picture, trying it in the page', e); return null; });
+      if (!r) { const again = P ? await source(doc, p.img, p.comps).catch(() => null) : { ...src }; if (again) r = await inPage(() => encodePicture({ ...again, w: p.w, h: p.h, ch: job.ch, tw, th, q })).catch((e) => { console.warn('compress-pdf: picture not encoded', e); return null; }); }
+      return r && r.jpeg ? r : null;
+    };
+    // the pictures at step k: index -> { jpeg, w, h } where smaller than now (others stay). steps: LIMIT_STEPS, then
+    // the steps tried in between (betweenSteps), so that every step tried has its own index
+    const steps = [...LIMIT_STEPS], made = new Map(); let shown = 0;
+    const measure = async (k) => {
+      const [dpi, q] = steps[k], res = new Map(); let started = 0, finished = 0, last = performance.now();
+      shown++;
+      const say = () => setStatus(fmt(T.cpLimitTrying, { dpi, q, k: shown, max: LIMIT_TRIES, done: finished, n: pics.length }));
+      say(); bar(0, pics.length);
+      const still = setInterval(() => { const s = (performance.now() - last) / 1000; if (s * 1000 >= STILL_MS) setStatus(fmt(T.cpStill, { done: finished, n: pics.length, s: Math.round(s) })); }, STILL_MS);
+      try { await Promise.all(Array.from({ length: P ? P.size : 1 }, async (_, slot) => {
+        while (started < pics.length) {
+          const i = started++, p = pics[i];
+          const n = await take(p.w * p.h);
+          try {
+            const r = await one(p, dpi, q, slot);
+            if (!r) failed.add(i); else { decoded.add(i); if (r.jpeg.length < p.cur) res.set(i, r); }
+          } finally { give(n); last = performance.now(); bar(++finished, pics.length); if (finished % Math.max(1, Math.ceil(pics.length / 10)) === 0) say(); }
+        }
+      })); } finally { clearInterval(still); }
+      const est = base + pics.reduce((t, p, i) => t + (res.has(i) ? res.get(i).jpeg.length + STREAM_SLACK : p.cur), 0);
+      made.set(k, res); estOf.set(k, est);
+      if (smallestKept < 0 || est < estOf.get(smallestKept)) smallestKept = k;
+      for (const key of [...made.keys()]) if (key !== k && key !== best && key !== smallestKept) made.delete(key); // memory: this step, the best fit and the smallest so far
+      return est;
+    };
+    // put step k's pictures into the file (and the others back as they were), then save
+    const apply = (k) => {
+      const res = made.get(k);
+      pics.forEach((p, i) => {
+        const r = res.get(i);
+        if (!r) { ctx.assign(p.ref, p.img); return; }
+        const d = p.img.dict, nd = ctx.obj({});
+        for (const [key, v] of d.entries()) if (!ENCODING_KEYS.has(key)) nd.set(key, v);
+        nd.set(N('Width'), PDFNumber.of(r.w)); nd.set(N('Height'), PDFNumber.of(r.h));
+        nd.set(N('BitsPerComponent'), PDFNumber.of(8)); nd.set(N('Filter'), N('DCTDecode'));
+        nd.set(N('ColorSpace'), p.comps === 3 ? d.get(N('ColorSpace')) : N('DeviceRGB'));
+        ctx.assign(p.ref, PDFRawStream.of(nd, r.jpeg));
+      });
+    };
+    let best = -1, smallestKept = -1, saved = null; const estOf = new Map();
+    const confirm = async (k) => { apply(k); const b = await doc.save({ useObjectStreams: true }); if (b.length <= limit) { best = k; saved = b; } return b.length; };
+    const found = await searchSteps({ n: LIMIT_STEPS.length, limit, measure, confirm });
+    let tries = found.tries;
+    // a step that fits right below one that does not: what lies between them, while tries are left
+    if (found.fit > 0) {
+      for (const st of betweenSteps(LIMIT_STEPS, found.fit)) {
+        if (tries >= LIMIT_TRIES) break;
+        steps.push(st); const j = steps.length - 1; tries++;
+        if (await measure(j) <= limit && await confirm(j) <= limit) break;
+      }
+    }
+    const k = best >= 0 ? best : smallestKept; let bytes;
+    if (best >= 0 && saved) bytes = saved;
+    else { apply(k); bytes = await doc.save({ useObjectStreams: true }); }
+    const [dpi, q] = steps[k];
+    return { bytes, done: made.get(k).size, total: images.length, kindSkipped, failed: [...failed].filter((i) => !decoded.has(i)).length, signed, step: { dpi, q }, tries, base, fit: bytes.length <= limit };
+  });
+  if (out.floorOver) {
+    if (out.kindSkipped) note(fmt(T.cpKindSkipped, { file: file.name, n: out.kindSkipped, total: out.total }));
+    note(fmt(T.cpLimitFloor, { file: file.name, floor: humanSize(out.base), fbytes: nf(out.base), limit: limitFull }));
+    addDownload(file, name, `${T.before} ${humanSize(file.size)} → ${T.after}`);
+    document.getElementById('output').append(el('p', { class: 'hint', id: 'cp-summary' }, fmt(T.cpLimitSummaryOver, { file: file.name, before: humanSize(file.size), after: humanSize(file.size), bytes: nf(file.size), pct: 0, done: 0, total: out.total, limit: limitFull })));
+    return;
+  }
+  let blob = new Blob([out.bytes], { type: 'application/pdf' });
+  if (out.kindSkipped) note(fmt(T.cpKindSkipped, { file: file.name, n: out.kindSkipped, total: out.total }));
+  if (out.failed) note(fmt(T.cpFailed, { file: file.name, n: out.failed, total: out.total }));
+  const st = out.step;
+  if (blob.size <= limit) {
+    if (st && out.done && (st.dpi < LOSS_DPI || st.q < LOSS_Q)) note(fmt(T.cpLimitLossy, { file: file.name, limit: limitFull, dpi: st.dpi, q: st.q, sdpi: LOSS_DPI, sq: LOSS_Q }));
+    if (out.done && out.signed) note(fmt(T.cpSigned, { file: file.name }));
+  } else {
+    // not within the limit: never said to be; the smallest result and why
+    if (blob.size >= file.size) { note(fmt(T.cpLimitMissedKept, { file: file.name, limit: limitFull, size: humanSize(file.size) })); blob = file; out.done = 0; }
+    else {
+      note(fmt(T.cpLimitMissed, { file: file.name, limit: limitFull, size: humanSize(blob.size), bytes: nf(blob.size), how: out.done ? fmt(T.cpLimitHow, { dpi: st.dpi, q: st.q }) : '' }));
+      note(fmt(T.cpLimitMissedWhy, { floor: humanSize(out.base), fbytes: nf(out.base), pics: humanSize(Math.max(0, blob.size - out.base)) }));
+      if (st && out.done && (st.dpi < LOSS_DPI || st.q < LOSS_Q)) note(fmt(T.cpLimitLossyOver, { file: file.name, dpi: st.dpi, q: st.q, sdpi: LOSS_DPI, sq: LOSS_Q }));
+      if (out.signed && out.done) note(fmt(T.cpSigned, { file: file.name }));
+    }
+  }
+  const fits = blob.size <= limit;
+  addDownload(blob, name, `${T.before} ${humanSize(file.size)} → ${T.after}`);
+  const pct = Math.round((1 - blob.size / file.size) * 1000) / 10;
+  document.getElementById('output').append(el('p', { class: 'hint', id: 'cp-summary' }, fmt(fits ? T.cpLimitSummary : T.cpLimitSummaryOver, { file: file.name, before: humanSize(file.size), after: humanSize(blob.size), bytes: nf(blob.size), pct, done: out.done, total: out.total, limit: limitFull })
+    + (st && out.done ? ' ' + fmt(T.cpLimitStep, { dpi: st.dpi, q: st.q, tries: out.tries }) : '')));
+}
