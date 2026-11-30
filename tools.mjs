@@ -181,6 +181,19 @@ export const TOOLS = [
       wavWhyHead: 'more than 16 MB or 10,000 chunks before the audio', wavWhyChunk: 'a chunk before the audio whose length is wrong, with no chunk header after it', wavWhyDs64: 'a missing or misplaced ds64 chunk', wavWhyTwoFmt: 'two format chunks',
     } },
   },
+  {
+    id: 'fix-zip-file-names', group: 'file', accept: 'application/zip,.zip', multiple: false,
+    name: { en: 'Fix ZIP File Names', ko: 'ZIP 파일 이름 고치기' },
+    short: { en: 'Fix garbled names in a ZIP without compressing it again.', ko: 'ZIP 안의 깨진 파일 이름을 다시 압축하지 않고 고칩니다.' },
+    title: { en: 'Fix Garbled File Names in a ZIP (Mac, Korean, Japanese)' },
+    description: { en: 'Fix garbled names in a ZIP: Mac names with split Korean letters or __MACOSX, or Korean, Japanese and Chinese names saved in an old code page. No upload.' },
+    guides: ['why-zip-file-names-break', 'online-file-converters-and-privacy'],
+    uses: ['src/zip-names.js'], // how names are read, guessed, fixed and written, what is refused
+    limit: { en: 'The encoding of old names is a guess; check the new names in the list before you press Start.' }, // one line above the tool
+    jsKeys: ['znSkipped', 'znReading', 'znSummary', 'znEncLabel', 'znAuto', 'znAutoBoth', 'znEncUtf8', 'znEncKo', 'znEncJa', 'znEncZh', 'znEncTw', 'znEncRu', 'znEncUs', 'znGuessNote', 'znJunk', 'znCaption', 'znColNow', 'znColAfter', 'znColWhy', 'znMore',
+      'znWhyEnc', 'znWhyNfc', 'znWhyUpath', 'znWhyJunk', 'znWhyDir', 'znWhyRenamed', 'znWhyUnsafe', 'znWhyBad', 'znNothing', 'znUnsafe', 'znUndecodable', 'znRenamed', 'znDirs', 'znDone', 'znPassword', 'znNotZip', 'znCut', 'znSplit', 'znBroken', 'znUnsupported', 'znVerify', 'znNothingLeft', 'znNoCopy', 'znGuessed', 'znWhyFalseFlag', 'znTooLong', 'znControl', 'znWhyC1', 'znC1'], // strings only this page's script reads
+    measured: 'toolMeasuredZip', // measured on a local copy before it was published (the other tools: live site)
+  },
 ];
 
 export const UI = {
@@ -331,6 +344,35 @@ export const UI = {
     slWarnPlaceField: 'Note: {file} has fields where a place or an address may be written in words ({fields}). This tool does not change them; check them before you share the file.',
     slWarnPlace: 'Note: the place name {places} from a removed field of {file} is also written in another field (a caption, keywords or a title, for example), which this tool did not change.',
     slUnknown: '{file} could not be read as a JPG, PNG, WebP, HEIC, MOV or MP4 file. It may be damaged, or its contents may not match its name. It was not changed.',
+    znSkipped: 'Skipped, not a ZIP file by its name or type: {files}. If it is one, rename it to end in .zip.',
+    znReading: 'Reading the list of names in {file}…',
+    znSummary: '{file}: {n} entries. Names to fix: {fix}. macOS extras: {junk}.',
+    znEncLabel: 'Read names without the UTF-8 mark as', znAuto: 'Automatic: {how}', znAutoBoth: 'UTF-8 where it fits, otherwise {enc}',
+    znEncUtf8: 'UTF-8', znEncKo: 'Korean (CP949, EUC-KR)', znEncJa: 'Japanese (Shift_JIS, CP932)', znEncZh: 'Chinese, simplified (GBK, GB18030)', znEncTw: 'Chinese, traditional (Big5)', znEncRu: 'Russian (CP866)', znEncUs: 'Western (CP437, the original ZIP code page)',
+    znGuessNote: 'Old names do not say which encoding they use, so it is guessed from their bytes. Check the new names below; if they look wrong, choose another encoding.',
+    znJunk: 'Leave out macOS extras (the __MACOSX folder, ._ files and .DS_Store)',
+    znCaption: 'Names that change ({n}): as stored now, and as they will be saved', znColNow: 'Now', znColAfter: 'After', znColWhy: 'Change', znMore: 'And {n} more changes not listed here.',
+    znWhyEnc: 'read as {enc}, saved as UTF-8', znWhyNfc: 'letters stored in parts are joined (NFC)', znWhyUpath: 'taken from the Unicode name field in the ZIP', znWhyJunk: 'left out (macOS extra)', znWhyDir: 'left out: the same folder is listed twice',
+    znWhyRenamed: 'number added: another entry has the same name', znWhyUnsafe: 'points outside the folder it is unpacked into', znWhyBad: 'cannot be read as {enc}',
+    znNothingLeft: '{file} holds only macOS extras (the __MACOSX folder, ._ files or .DS_Store), so with Leave out macOS extras ticked nothing would be left. No copy was made; untick the box to keep them.',
+    znNoCopy: 'No copy made. {what}', znGuessed: 'Guessed:', znWhyFalseFlag: 'it was marked as UTF-8 but is not',
+    znWhyC1: 'holds invisible control characters (U+0080 to U+009F): the encoding is probably wrong',
+    znC1: 'Names that hold invisible control characters (U+0080 to U+009F): {n}, such as {names}. That usually means they were read in the wrong encoding. Choose an encoding in the list (not Automatic) and check the names before you press Start.',
+    znTooLong: 'a name longer than 65,535 bytes in UTF-8, which a ZIP header cannot hold',
+    znControl: 'Names with control or direction characters: {n}. The list shows them as visible marks (such as ␊ for a line break and [U+202E] for a right-to-left switch); the new ZIP keeps them as they are.',
+    znNothing: '{file}: nothing to fix with these settings. The names are already UTF-8 in NFC form or plain ASCII, and no entry would be left out, so no copy was made.',
+    znUnsafe: 'Names in {file} that point outside the folder it would be unpacked into: {n}, such as {names}. This tool does not write such names, so no copy was made.',
+    znUndecodable: 'Names in {file} that cannot be read as {enc}: {n}. No copy was made; choose another encoding.',
+    znRenamed: 'Entries that got a number added to their name, because another entry had the same name after fixing: {n} (such as {name}). Nothing was overwritten.',
+    znDirs: 'Folder entries listed twice after fixing, of which one was kept: {n}. Folder entries hold no data.',
+    znDone: '{file}: names fixed: {fixed}; macOS extras left out: {junk}. The compressed data was copied without being unpacked. Read back from the new ZIP, entries with the same CRC-32 and sizes as in the original: {n} of {n}.',
+    znPassword: 'Entries with a password: {n}. Their data is copied as it is, so they still need the same password.',
+    znNotZip: '{file} is not a ZIP file (there is no ZIP directory at its end). It was not changed.',
+    znCut: '{file} looks cut off, or has other data after the end of the ZIP, so no copy was made. Try the complete file.',
+    znSplit: '{file} is one part of a ZIP split into several files. This tool does not handle split ZIPs, so no copy was made.',
+    znBroken: '{file} could not be read as a ZIP ({why}), so no copy was made.',
+    znUnsupported: '{file} has something this tool does not handle ({why}), so no copy was made.',
+    znVerify: 'The new ZIP for {file} did not read back as planned ({what}), so it is not offered. Your file was not changed.',
     // measured claims (improve/advantages.md; data in improve/data/round2-advantages = live site, round2-build = local
     // copy of this version). Offline, 0-request and page-weight figures: live site after the round 6 deploy
     // (improve/data/round6-live); re-measure everything when ads are added.
@@ -368,6 +410,7 @@ export const UI = {
     toolMeasured: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and starting a task made 0 network requests.',
     toolMeasuredOrganize: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and drawing the page previews and saving made 0 network requests. A PDF whose fonts are not stored inside it makes the previews download font data from this site; offline, that text is missing from the previews only, and the tool says so.',
     toolMeasuredLocation: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and removing the location and saving made 0 network requests.',
+    toolMeasuredZip: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and fixing the names and saving made 0 network requests.',
     toolMeasuredWav: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and repairing and saving made 0 network requests.',
     toolMeasuredCrop: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and cropping and saving made 0 network requests.',
     toolMeasuredCompress: 'Runs in this tab. In our automated test with sample files on November 28, 2026 (a copy of this site on a test computer, before ads), it kept working after the network was cut, and compressing made 0 network requests. It is newer than the live-site figures on the home page.',
@@ -386,9 +429,9 @@ export const UI = {
       ],
       note: 'Measured November 28, 2026, before any ads were added, with the same scripts on this site and the other sites.',
     },
-    guidesTitle: 'PDF, Image and Other File Guides, Measured', guidesDescription: '{n} guides on PDF page size, merging, splitting and scanning, JPG vs PNG vs WebP, compression, resizing, photo orientation and WAV files, with raw data.',
+    guidesTitle: 'PDF, Image and Other File Guides, Measured', guidesDescription: '{n} guides on PDF page size, merging, splitting, scanning, JPG vs PNG vs WebP, compression, resizing, photo orientation, WAV and ZIP files, with raw data.',
     homeTitle: 'TabGarden: Private PDF, Image and File Tools in Your Browser',
-    homeDescription: 'Free tools to merge, split and compress PDFs, resize images and repair WAV files. Everything runs in your browser, so your files are never uploaded.',
+    homeDescription: 'Free tools to merge, split and compress PDFs, resize images, repair WAV files and fix ZIP file names. All of it runs in your browser; nothing is uploaded.',
     siteMap: 'Site map', siteMapIntro: 'The pages of TabGarden we want you to find: the tools, the guides and the pages about the site, each with what it is for and the date it last changed.', siteMapSite: 'Start', siteMapTools: 'Tools', siteMapGuideList: 'All guides', siteMapAbout: 'About this site', siteMapXml: 'The same list for search engines:',
     notFoundTitle: 'Page not found', notFoundLead: 'There is no page at this address. It may have moved, or the link may have a typo.', notFoundTools: 'Try one of the tools or guides instead:',
     pageDescriptions: {

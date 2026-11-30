@@ -251,3 +251,12 @@ html:has(.crop:not([hidden])) .run-bar { border-top-color: var(--line); }
 .crop select { min-width: 0; max-width: 100%; }
 .crop label { min-width: 0; max-width: 100%; flex-wrap: wrap; }
 .crop-stage[hidden] { display: none; }
+/* Fix ZIP File Names: the summary, warnings and the before/after table take the whole options row; long names wrap */
+.options .zn-summary, .options .zn-err, .options .zn-table { flex-basis: 100%; min-width: 0; margin: 0; }
+.options .zn-err { color: var(--err); }
+#zn-junk { flex-shrink: 0; } /* the long label made the box shrink to 13 px at 360 px */
+.zn-table table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.zn-table caption { caption-side: top; text-align: left; font-weight: 600; padding: 4px 0; }
+.zn-table th, .zn-table td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.options .zn-list { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.options .zn-list > * { flex-basis: auto; margin: 0; } /* the shared .options .hint flex-basis: 100% would be a height in this column */

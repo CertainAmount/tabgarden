@@ -6,7 +6,7 @@ const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const FIX = path.join(ROOT, 'fixtures');
 const ADS = !!require('fs').existsSync(path.join(ROOT, 'dist', 'ads.txt'));
-const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'remove-location', 'compress-image', 'resize-image', 'crop-image', 'repair-wav'];
+const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'remove-location', 'compress-image', 'resize-image', 'crop-image', 'repair-wav', 'fix-zip-file-names'];
 const { serve } = require('./serve.cjs'); // Pages-like: _redirects, 404.html, directory index
 // A second ZIP reader that is not fflate (the site writes ZIPs with fflate; reading them back only with fflate
 // would not catch a fault both sides share): Python's zipfile checks every CRC and returns names and SHA-256s.
@@ -36,6 +36,8 @@ const LOC_DEV = '../../improve/data/round15-strip-location/dev/';
 const WAV_DIR = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tg-wav-e2e-'));
 require('child_process').execFileSync('python3', [path.join(ROOT, 'research/repair-wav/make_cases.py'), '1', WAV_DIR], { stdio: 'ignore' });
 const WAV_DEV = path.relative(FIX, WAV_DIR) + '/';
+// Fix ZIP File Names: the development test ZIPs of its test plan (research/fix-zip-file-names/make-zips.py), relative to FIX
+const ZN_DEV = '../../improve/data/2026-11-30-zip-names/dev/';
 // File pickers: Playwright turns on picker interception only when the first 'filechooser' listener is added, and it
 // sends that switch without waiting for it (playwright-core 1.46 channelOwner._updateSubscription). With
 // waitForEvent right before the key press, the key can reach Chromium first (read from the code, not observed): the event never
@@ -1022,7 +1024,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }); const pg = await ctx.newPage();
       for (const id of TOOL_IDS) {
         await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
-        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'compress-pdf': ['cp-photo.pdf'] , 'crop-image': ['a.jpg'], 'remove-location': [LOC_DEV + 'j01-basic.jpg', LOC_DEV + 'm01-hevc-keys-faststart.mov'], 'repair-wav': [WAV_DEV + 's16s-zero.wav', WAV_DEV + 'u8m-cut.wav'] }[id] || ['a.jpg', 'b.png'];
+        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'compress-pdf': ['cp-photo.pdf'] , 'crop-image': ['a.jpg'], 'remove-location': [LOC_DEV + 'j01-basic.jpg', LOC_DEV + 'm01-hevc-keys-faststart.mov'], 'fix-zip-file-names': [ZN_DEV + 'z01-mac-ditto-nfd.zip'], 'repair-wav': [WAV_DEV + 's16s-zero.wav', WAV_DEV + 'u8m-cut.wav'] }[id] || ['a.jpg', 'b.png'];
         await pg.setInputFiles('#file', f.map((x) => path.join(FIX, x)));
         if (id === 'split-pdf') await pg.check('#each');
         await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
@@ -1063,7 +1065,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       results.push(`organize-pdf Save before the grid is ready (PDF.js held ${held}): Save waits for the grid, link in view after (top ${m.top}, bottom ${m.bottom} of ${m.innerHeight})`);
     }
     { // offline: open the page online, cut the network, then run every tool (each of TOOL_IDS must finish, 0 requests tried)
-      const files = { 'remove-location': [LOC_DEV + 'h01-basic.heic'], 'organize-pdf': ['sizes.pdf'], 'watermark-pdf': ['sizes.pdf'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's24s-tail.wav'] };
+      const files = { 'remove-location': [LOC_DEV + 'h01-basic.heic'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'organize-pdf': ['sizes.pdf'], 'watermark-pdf': ['sizes.pdf'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's24s-tail.wav'] };
       const ok = []; let offlineThumbs = 0;
       for (const id of TOOL_IDS) {
         const ctx = await browser.newContext({ serviceWorkers: 'block' }); const pg = await ctx.newPage();
@@ -1117,7 +1119,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal(hr.h.get('cache-control'), 'public, max-age=31536000, immutable', a.url);
         assert.equal(pr.h.get('cache-control'), 'no-cache', plain);
       }
-      assert.equal(n, 29, 'src files in manifest'); // 29 with src/wav-repair.js and the Repair WAV script (2026-11-30); 27 with src/ssim.js, how close Compress Image's target-size results look (2026-11-30); 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
+      assert.equal(n, 31, 'src files in manifest'); // 31 with src/zip-names.js and the Fix ZIP File Names script (2026-11-30); 29 with src/wav-repair.js and the Repair WAV script (2026-11-30); 27 with src/ssim.js, how close Compress Image's target-size results look (2026-11-30); 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
       for (const [plain, d] of Object.entries(man.dirs)) {
         const r = await get(d.url + (plain.includes('cmaps') ? 'UniJIS-UCS2-H.bcmap' : 'FoxitSerif.pfb'));
         assert.equal(r.status, 200, d.url); assert.equal(r.h.get('cache-control'), 'public, max-age=31536000, immutable', d.url);
@@ -1222,7 +1224,7 @@ PDFDocument.prototype.copyPages = function (...a) {
   async function r3Checks() {
     const get = async (p) => { const r = await fetch(base + p); return { status: r.status, type: r.headers.get('content-type') || '', text: await r.text() }; };
     const guides = fs.readdirSync(path.join(DIST, 'en/guides'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
-    assert.equal(guides.length, 11, 'eleven guides'); // 11 with wav-files-over-4-gb (2026-11-30)
+    assert.equal(guides.length, 12, 'twelve guides'); // 12 with why-zip-file-names-break, 11 with wav-files-over-4-gb (2026-11-30)
     let links = 0, tables = 0;
     const PRIVATE = /\/home\/[a-z]|\/Users\/[A-Za-z]|[a-z0-9._%+-]+@[a-z0-9-]+\.[a-z]{2,}|research_notes|ledger|coordinator|scratchpad|spoof|our rules|(?<!user[- ])\bagents?\b|\bclaude\b|venture-lab|\b(builder|reviewer|strategist)\b/i;
     for (const g of guides) {
@@ -1901,6 +1903,139 @@ PDFDocument.prototype.copyPages = function (...a) {
     }
     fs.rmSync(tmp, { recursive: true, force: true });
     results.push('repair-wav: ' + out.join('; '));
+  }
+  // ---------- Fix ZIP File Names (2026-11-30): the development test ZIPs of the test plan through the page ----------
+  // (bets/webtools/improve/2026-11-30-zip-names-prereg.md; tests/zip-names.mjs checks the same files in Node). Here:
+  // every ZIP with the default settings, the copy read back with research/fix-zip-file-names/check.py (Python zipfile,
+  // unzip -t, bsdtar, ditto), refusals in words, the encoding choice and the macOS extras box, phone width, axe with
+  // the preview and the result shown, keyboard only, a hostile file name, the page text.
+  async function zipNameChecks() {
+    const DEV = path.join(ROOT, '../improve/data/2026-11-30-zip-names/dev'), EXP = path.join(DEV, 'expected.json');
+    const exp = JSON.parse(fs.readFileSync(EXP, 'utf8'));
+    const { execFileSync } = require('child_process'); const os = require('os');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-zn-e2e-'));
+    const check = (a, b) => JSON.parse(execFileSync('python3', [path.join(ROOT, 'research/fix-zip-file-names/check.py'), a, b, EXP], { encoding: 'utf8', timeout: UNZIP_MS, killSignal: 'SIGKILL' }));
+    const out = [];
+    const open = async (opts = {}) => { const ctx = await browser.newContext({ acceptDownloads: true, ...opts }); const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => errors.push(`fix-zip-file-names: ${e}`)); pg.on('console', (m) => { if (m.type() === 'error') errors.push(`fix-zip-file-names: ${m.text()}`); });
+      pg.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', ''].includes(u.hostname) && !/^(blob|data):/.test(r.url())) external.push(r.url()); });
+      await pg.goto(`${base}/en/fix-zip-file-names/`, { waitUntil: 'networkidle' }); return [ctx, pg]; };
+    const blobOf = (pg, href) => pg.evaluate(async (h) => { const buf = new Uint8Array(await (await fetch(h)).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s); }, href).then((b) => Buffer.from(b, 'base64'));
+    const choose = async (pg, file) => { await pg.setInputFiles('#file', file); await pg.waitForSelector('#options .zn-summary, #options .zn-err', { timeout: 30000 }); };
+    const start = async (pg) => { await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 60000 }); return pg.$eval('#status', (e) => [e.className, e.textContent]); };
+    const saved = async (pg, f) => { const href = await pg.$eval('#output a.dl', (a) => a.href); const p = path.join(tmp, f); fs.writeFileSync(p, await blobOf(pg, href)); return p; };
+    const WANT = { 'b01-truncated.zip': /looks cut off/, 'b02-empty.zip': /is empty \(0 bytes\)/, 'b03-not-a-zip.zip': /is not a ZIP file/, 'b04-bad-offset.zip': /could not be read as a ZIP \(the central directory runs past/,
+      'b05-overlap.zip': /could not be read as a ZIP \(two entries share/, 'b06-split.zip': /one part of a ZIP split/, 'b07-huge-count.zip': /could not be read as a ZIP \(more entries counted/, 'b08-bad-local.zip': /could not be read as a ZIP \(an entry runs into/,
+      'z13-traversal.zip': /Names in z13-traversal\.zip that point outside the folder it would be unpacked into: 3, such as "\.\.\/위로\.txt"/, 'z25-only-mac-extras.zip': /z25-only-mac-extras\.zip holds only macOS extras .* No copy was made; untick the box to keep them\./, 'z15-ascii-only.zip': /nothing to fix with these settings/, 'z16-utf8-flagged-nfc.zip': /nothing to fix with these settings/ };
+    { // every development ZIP alone, default settings; 0 requests from choosing to saving
+      const [ctx, pg] = await open(); const reqs = []; pg.on('request', (r) => reqs.push(r.url())); let copies = 0, refused = 0;
+      for (const [f, x] of Object.entries(exp)) {
+        await pg.goto(`${base}/en/fix-zip-file-names/`, { waitUntil: 'networkidle' }); reqs.length = 0;
+        await choose(pg, path.join(DEV, f));
+        if (x.guess_known_wrong) { // a known miss of the automatic guess (said on the page): the encoding is chosen by hand
+          assert.equal(await pg.$eval('#zn-enc', (e) => e.options[0].textContent), 'Automatic: UTF-8 where it fits, otherwise Japanese (Shift_JIS, CP932)', f + ': the known miss');
+          await pg.selectOption('#zn-enc', x.encoding); }
+        const [cls, st] = await start(pg);
+        const links = await pg.$$eval('#output a.dl', (l) => l.map((a) => a.getAttribute('download')));
+        assert.deepEqual(reqs, [], f + ': requests while working');
+        if (WANT[f]) {
+          assert.ok(WANT[f].test(st) && !RAW.test(st) && st.includes(f), `${f}: ${cls} ${st}`); assert.deepEqual(links, [], f + ': no copy');
+          assert.ok(x.nothing_to_fix ? /\bok\b/.test(cls) && st.startsWith('No copy made. ') : /\berr\b/.test(cls), f + ': ' + cls + ' ' + st); refused++; continue;
+        }
+        assert.ok(/\bok\b/.test(cls), `${f}: ${st}`); assert.deepEqual(links, [f.replace(/\.zip$/, '-names-fixed.zip')], f + ': one copy, named -names-fixed');
+        const line = await pg.$eval('#output .sl-result', (e) => e.textContent);
+        assert.match(line, new RegExp(`^${f.replace('.', '\\.')}: names fixed: \\d+; macOS extras left out: ${x.junk}\\. The compressed data was copied without being unpacked\\. Read back from the new ZIP, entries with the same CRC-32 and sizes as in the original: ${x.out_names.length} of ${x.out_names.length}\\.$`), f + ': ' + line);
+        const c = check(path.join(DEV, f), await saved(pg, f));
+        for (const k of ['names_as_expected', 'data_same', 'crc_same', 'unzip_t', 'zipfile_testzip', 'bsdtar']) assert.equal(c[k], true, `${f}: ${k} ${JSON.stringify(c)}`);
+        if (c.ditto !== 'not run') assert.ok(c.ditto === true && c.ditto_names === true, `${f}: ditto ${JSON.stringify(c)}`);
+        assert.ok(c.junk_out === 0 && c.nfc_flagged_out === c.non_ascii_out && c.entries_out === x.out_names.length, `${f}: ${JSON.stringify(c)}`);
+        copies++;
+      }
+      await ctx.close();
+      out.push(`${copies} copies: names as expected, stored data and CRC-32 the same, opened by zipfile, unzip -t, bsdtar and ditto, 0 macOS extras, every non-ASCII name NFC with bit 11; ${refused} refused or nothing to fix, in words; 0 requests`);
+    }
+    { // the preview: Korean guessed for z03; Japanese chosen -> names cannot be read -> Start refuses; extras kept when unticked
+      const [ctx, pg] = await open();
+      await choose(pg, path.join(DEV, 'z03-cp949.zip'));
+      assert.equal(await pg.$eval('#zn-enc', (s) => s.options[s.selectedIndex].textContent), 'Automatic: UTF-8 where it fits, otherwise Korean (CP949, EUC-KR)', 'z03: guess');
+      const rows = await pg.$$eval('.zn-table tbody tr', (r) => r.map((x) => [...x.cells].map((c) => c.textContent)));
+      assert.ok(rows.some(([, a, w]) => a === '결과 보고서/1분기 매출.xlsx' && w === 'Guessed: read as Korean (CP949, EUC-KR), saved as UTF-8'), 'z03 preview: ' + JSON.stringify(rows.slice(0, 3)));
+      assert.equal(await pg.$eval('#status', (e) => e.textContent), 'Files selected: 1', 'the preview does not touch the status line');
+      await pg.focus('#zn-enc'); await pg.$eval('#zn-enc', (e) => { e.dataset.mark = 'same'; }); await pg.selectOption('#zn-enc', 'utf-8');
+      assert.deepEqual(await pg.evaluate(() => [document.activeElement.id, document.activeElement.dataset.mark]), ['zn-enc', 'same'], 'the encoding choice is not drawn again (focus stays on it) when the list is');
+      assert.ok((await pg.$eval('#options .zn-err', (e) => e.textContent)).startsWith('Names in z03-cp949.zip that cannot be read as UTF-8: 6.'), 'utf-8 on CP949 names: warned');
+      let [cls, st] = await start(pg); assert.ok(/err/.test(cls) && /cannot be read as UTF-8: 6\. No copy was made; choose another encoding\./.test(st), st);
+      await pg.selectOption('#zn-enc', 'auto'); [cls, st] = await start(pg); assert.ok(/\bok\b/.test(cls), 'after choosing Automatic again: ' + st);
+      await choose(pg, path.join(DEV, 'z01-mac-ditto-nfd.zip'));
+      assert.equal(await pg.$eval('#zn-enc', (s) => s.value), 'auto', 'a new file starts from Automatic');
+      await pg.uncheck('#zn-junk'); [cls, st] = await start(pg);
+      const back = otherUnzip(fs.readFileSync(await saved(pg, 'z01-kept.zip')));
+      assert.ok(back.bad === null && back.names.filter((n) => n.startsWith('__MACOSX/')).length > 0 && back.names.length === 19, 'extras kept when unticked: ' + back.names.length);
+      // axe with the preview table and the result on screen, light and dark
+      const axeSrc = fs.readFileSync(AXE, 'utf8');
+      for (const scheme of ['light', 'dark']) {
+        await pg.emulateMedia({ colorScheme: scheme }); await pg.evaluate(axeSrc);
+        const v = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
+        assert.deepEqual(v, [], `axe ${scheme} fix-zip-file-names with the preview and a result: ${v.join(' | ')}`);
+      }
+      await ctx.close();
+      out.push('preview: Korean guessed, UTF-8 chosen -> 6 names cannot be read, Start refuses; focus kept on the choice; macOS extras kept when unticked (19 entries); axe 0 light/dark with the table and a result');
+    }
+    { // collisions: the second café.txt gets a number, the second folder entry goes, and the notes say so
+      const [ctx, pg] = await open();
+      await choose(pg, path.join(DEV, 'z14-nfc-collision.zip')); const [, st] = await start(pg);
+      assert.ok(st.includes('Entries that got a number added to their name, because another entry had the same name after fixing: 1 (such as "café (2).txt"). Nothing was overwritten.') && st.includes('Folder entries listed twice after fixing, of which one was kept: 1.'), 'collision notes: ' + st);
+      await ctx.close(); out.push('name collision: renamed with a number and said so');
+    }
+    { // a hostile file name and entry names are shown as text
+      const [ctx, pg] = await open();
+      await pg.setInputFiles('#file', [{ name: '<img src=x onerror=alert(1)>.zip', mimeType: 'application/zip', buffer: fs.readFileSync(path.join(DEV, 'z03-cp949.zip')) }]);
+      await pg.waitForSelector('#options .zn-summary'); await start(pg);
+      assert.ok((await pg.$eval('#output .sl-result', (e) => e.textContent)).startsWith('<img src=x onerror=alert(1)>.zip: names fixed: 6;'), 'file name as text');
+      assert.equal(await pg.$$eval('#options img, #output img', (l) => l.length), 0, 'no element from the name');
+      await ctx.close(); out.push('file name shown as text');
+    }
+    { // keyboard only: picker, choose, the encoding choice and the box are reachable, Start, then the download
+      const [ctx, pg] = await open(); const pk = pickers(pg);
+      let tabs = 0; while (tabs++ < 40 && !(await pg.evaluate(() => document.activeElement && document.activeElement.id === 'file'))) await pg.keyboard.press('Tab');
+      assert.ok(tabs < 40, 'keyboard: picker not reached');
+      const [fc] = await Promise.all([pk.next(), pg.keyboard.press('Enter')]);
+      await fc.setFiles([path.join(DEV, 'z04-shift-jis.zip')]); await pg.waitForSelector('#options .zn-summary');
+      const seen = []; tabs = 0;
+      while (tabs++ < 20 && !(await pg.evaluate(() => document.activeElement && document.activeElement.id === 'run'))) { await pg.keyboard.press('Tab'); seen.push(await pg.evaluate(() => document.activeElement.id)); }
+      assert.ok(tabs < 20 && seen.includes('zn-enc') && seen.includes('zn-junk'), 'keyboard: ' + seen.join(','));
+      await pg.keyboard.press('Enter'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+      tabs = 0; while (tabs++ < 10 && !(await pg.evaluate(() => document.activeElement && document.activeElement.matches('#output a.dl')))) await pg.keyboard.press('Tab');
+      assert.ok(tabs < 10, 'keyboard: download not reached');
+      await ctx.close(); out.push('keyboard only: choose, encoding and box, Start, download');
+    }
+    { // 360 and 320 px: no sideways scroll with the preview of long names and after the run; Start on screen
+      for (const [w, h] of [[360, 740], [320, 640]]) {
+        const [ctx, pg] = await open({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true });
+        await choose(pg, path.join(DEV, 'z01-mac-ditto-nfd.zip'));
+        const m = () => pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth }));
+        assert.equal((await m()).hscroll, 0, `${w} px with the preview`);
+        await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+        assert.equal((await m()).hscroll, 0, `${w} px after the run`);
+        await ctx.close();
+      }
+      out.push('360 and 320 px: no sideways scroll with the preview and the result');
+    }
+    { // page text: what it does, limits; no claims the tests do not back
+      const html = await (await fetch(`${base}/en/fix-zip-file-names/`)).text();
+      const text = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ');
+      assert.ok(html.includes('<p class="tool-limit">The encoding of old names is a guess; check the new names in the list before you press Start.</p>'), 'fix-zip-file-names: one-line limit above the tool');
+      for (const must of ['__MACOSX', 'NFC', 'bit 11', 'CP949', 'Shift_JIS', 'compressed data', 'What it does not do', 'split', 'Windows', 'files we generated', 'guess'])
+        assert.ok(text.includes(must), `fix-zip-file-names page: missing "${must}"`);
+      const banned = /\b(only tool|the only|unique|unlimited|no (file )?size limit|without (any )?limit|100 ?%|always|never|best|guarantee[ds]?|safe|any (OS|system|computer)|every (OS|system|computer)|other tools (can't|cannot|do not))\b/i;
+      // the words of this page (lead, limit line, article, the measured line), not the site-wide header and footer
+      const own = [/<p class="lead">([\s\S]*?)<\/p>/, /<p class="tool-limit">([\s\S]*?)<\/p>/, /<article class="article">([\s\S]*?)<\/article>/, /<p class="measured">([\s\S]*?)<\/p>/].map((re) => (html.match(re) || [, ''])[1].replace(/<[^>]+>/g, ' ')).join(' ');
+      assert.ok(own.length > 3000, 'fix-zip-file-names: page text found');
+      assert.ok(!banned.test(own), 'fix-zip-file-names page: claim not backed by the tests: ' + (own.match(banned) || [])[0]);
+      out.push('page: limits present, no banned words');
+    }
+    fs.rmSync(tmp, { recursive: true, force: true });
+    results.push('fix-zip-file-names: ' + out.join('; '));
   }
   // ---------- Compress PDF (2026-11-28, v2): the e2e set and its expected ranges ----------
   // improve/2026-11-28-compress-pdf-prereg-v2.md: resolution as declared (pdfimages ppi), page views at 96 dpi
@@ -3034,7 +3169,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     const PNG_NOT_DATED = ['src/png/rust/deflate.rs'];
     const rustFiles = fs.readdirSync(path.join(SRC, 'png/rust')).filter((f) => f.endsWith('.rs')).map((f) => `src/png/rust/${f}`).sort();
     assert.deepEqual(rustFiles, [...PNG_EXTRA.filter((u) => u.endsWith('.rs')), ...PNG_NOT_DATED].sort(), 'src/png/rust files = the dated ones in tools.mjs uses + PNG_NOT_DATED');
-    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/location-meta.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/ssim.js', 'src/crop-engine.js', 'src/wav-repair.js'], 'shared scripts declared in tools.mjs uses');
+    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/location-meta.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/ssim.js', 'src/crop-engine.js', 'src/wav-repair.js', 'src/zip-names.js'], 'shared scripts declared in tools.mjs uses');
     const importsOf = (code) => {
       const q = `(?:'([^'\\n]+)'|"([^"\\n]+)"|\`([^\`$\\n]+)\`)`;
       const paths = [
@@ -3082,13 +3217,17 @@ PDFDocument.prototype.copyPages = function (...a) {
     const rw = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'wav-repair.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26 });
     assert.equal(rw.status, 0, 'tests/wav-repair.mjs:\n' + rw.stdout + rw.stderr);
     results.push(rw.stdout.trim().split('\n').pop());
+    // the Fix ZIP File Names engine in Node on its development test ZIPs, each copy read with Python zipfile, unzip -t, bsdtar, ditto
+    const rz = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'zip-names.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 300000 });
+    assert.equal(rz.status, 0, 'tests/zip-names.mjs:\n' + rz.stdout + rz.stderr);
+    results.push(rz.stdout.trim().split('\n').pop());
   }
 
   // A file chosen while the page's scripts are still downloading (slow connection) must not be lost: the UX audit of
   // 2026-11-28 found the choice dropped and Start never available on all 7 tools of that day (scripts held 4 s). Here every
   // script is held until the file has been set, then the tool must list the file, offer Start and finish a run.
   async function earlyPickChecks() {
-    const EARLY = { 'remove-location': ['a.jpg'], 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's16s-zero.wav'] };
+    const EARLY = { 'remove-location': ['a.jpg'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's16s-zero.wav'] };
     assert.deepEqual(Object.keys(EARLY).sort(), [...TOOL_IDS].sort(), 'early pick: every tool');
     const out = [];
     for (const [id, files] of Object.entries(EARLY)) {
@@ -3135,7 +3274,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.ok(await arrived(), id + ': tool script never arrived');
       await pg.waitForTimeout(500);
       // Merge PDF and Remove Location draw no options (no space is kept for them), so there is nothing to wait for
-      assert.ok(/^(merge-pdf|remove-location)$/.test(id) || await pg.$eval('#options', (e) => e.children.length > 0), id + ': options not drawn yet (the test would prove nothing)');
+      assert.ok(/^(merge-pdf|remove-location|fix-zip-file-names)$/.test(id) || await pg.$eval('#options', (e) => e.children.length > 0), id + ': options not drawn yet (the test would prove nothing)');
       const cls = await pg.evaluate(() => window.__ls);
       assert.ok(cls <= 0.01, `${id} at ${w} px: layout shift ${cls.toFixed(4)} while the options were drawn (want <= 0.01)`);
       out.push(cls);
@@ -3343,6 +3482,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     await cropChecks();
     await locChecks();
     await wavChecks();
+    await zipNameChecks();
     await siteChecks();
     await a11yChecks();
     assert.deepEqual(external, [], 'external requests: ' + external.join(', '));
