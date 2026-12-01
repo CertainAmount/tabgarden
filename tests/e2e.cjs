@@ -408,10 +408,11 @@ async function fixtures(browser) {
   const browser = await chromium.launch({ executablePath: require('./paths.cjs').chromeBin, args: ['--no-sandbox'] });
   await fixtures(browser);
   const { PDFDocument } = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
-  const { MEASURED, TOOLS } = await import(path.join(ROOT, 'tools.mjs')); // page-weight figures live in one place
+  const { MEASURED, TOOLS, RESULTS } = await import(path.join(ROOT, 'tools.mjs')); // page-weight figures live in one place; RESULTS: what each tool gives back
   const results = [];
   const external = [], errors = [];
   let copyPagesWatched = 0;
+  let pageDebts = null, adModeDeadEnds = null; // page checklist: debts listed in the summary; item 13 from the site section
 
   // Run-time copy of the source check: pdf-lib is served through a wrapper module that records every copyPages call
   // whose stack has no frame from pdf-pages.js. Catches calls the text search cannot see (copyPages taken through a
@@ -666,9 +667,13 @@ PDFDocument.prototype.copyPages = function (...a) {
       // uncommitted sources); never before the last commit of the page's own files
       const { execFileSync: ex } = require('child_process');
       const W3C = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(Z|[+-]\d\d:\d\d)$/;
-      const gitT = (...args) => ex('git', args, { cwd: ROOT, encoding: 'utf8' }).split('\n').filter((l) => W3C.test(l));
+      // git answers are kept for the rest of this section: nothing commits or edits the sources while it runs, and many
+      // pages ask the same (the shared tools.mjs lines, the shared scripts in `uses`, the own files asked twice below)
+      const memo = new Map(), once = (k, f) => { if (!memo.has(k)) memo.set(k, f()); return memo.get(k); };
+      let gitAsked = 0;
+      const gitT = (...args) => { gitAsked++; return once('T' + JSON.stringify(args), () => ex('git', args, { cwd: ROOT, encoding: 'utf8' }).split('\n').filter((l) => W3C.test(l))).slice(); };
       const commits = new Set(gitT('log', '--format=%cI', '--', '.'));
-      const dirty = (f) => !!ex('git', ['status', '--porcelain', '--', f], { cwd: ROOT, encoding: 'utf8' }).trim();
+      const dirty = (f) => { gitAsked++; return once('D' + f, () => !!ex('git', ['status', '--porcelain', '--', f], { cwd: ROOT, encoding: 'utf8' }).trim()); };
       // a tool page's files include the shared scripts its tools.mjs entry declares in `uses` (checked against the
       // imports in sourceChecks), the same rule as build.mjs
       const usesOf = (id) => TOOLS.find((x) => x.id === id)?.uses || [];
@@ -694,7 +699,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       // lie between the newest commit with no commit left out (upper bound, max) and that rule (lower bound, rule):
       // a date earlier than the rule would show a page older than its last change.
       const { linesDate } = await import(require('url').pathToFileURL(path.join(ROOT, 'scripts/line-dates.mjs')).href);
-      const gitRun = (args) => ex('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 });
+      const gitRun = (args) => { gitAsked++; return once('R' + JSON.stringify(args), () => ex('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 })); };
       const latest = (ts) => ts.reduce((x, y) => (Date.parse(y) > Date.parse(x) ? y : x));
       const bound = (files, sets, ranges, fileRanges = []) => {
         let t = [], r = [], dirtyAny = false;
@@ -794,6 +799,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const { spawnSync } = require('child_process'); const os = require('os');
       const r = spawnSync('node', [path.join(ROOT, 'build.mjs'), '--release'], { env: { ...process.env, SITE_URL: 'https://tabgarden.com', CONTACT_EMAIL: 'contact@example.com', OUT_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-nogit-')), GIT_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-nogitdir-')), SITEMAP_ALLOW_UNCOMMITTED: '' }, encoding: 'utf8' });
       assert.ok(r.status !== 0 && /sitemap lastmod cannot be trusted/.test(r.stderr), 'release without git history must fail: ' + r.status + ' ' + r.stderr.slice(0, 200));
+      results.push(`sitemap dates: ${gitAsked} git questions, ${memo.size} asked of git (the rest answered from this section's own earlier answers)`);
       results.push(`sitemap: ${urls.length} URLs, indented, in menu order, all 200 / canonical / indexable / unique, no orphan pages, no hreflang (one language); lastmod W3C datetime on all, ${bounded} with committed sources = the date by the build's comment rule worked out here, between their own files' last commit and the newest commit of all their sources, ${exact} guides = git = dateModified = visible date, ${toolDated} tool pages lastmod = WebPage dateModified = visible date; site map page lists all with the same dates; robots.txt line; release without git history refused`);
     }
     const contact = (await get('/en/contact/')).text;
@@ -855,6 +861,8 @@ PDFDocument.prototype.copyPages = function (...a) {
     assert.ok(!/ad-slot/.test(adTool), 'ad mode: no manual ad slots during review');
     const adMap = fs.readFileSync(path.join(tmp, 'ads/en/sitemap/index.html'), 'utf8');
     assert.ok(!/adsbygoogle|google-adsense-account|googlesyndication/.test(adMap) && /http-equiv="Content-Security-Policy"/.test(adMap), 'ad mode: the site map page has no ad script and keeps its CSP');
+    // page checklist item 13, judged in the page-checklist section: no ad script on a dead-end screen in ad mode
+    adModeDeadEnds = /adsbygoogle|googlesyndication/.test(fs.readFileSync(path.join(tmp, 'ads/404.html'), 'utf8')) ? ['13-ads /404.html: the ad script is on the 404 page in ad mode'] : [];
     assert.equal(fs.readFileSync(path.join(tmp, 'ads/ads.txt'), 'utf8'), 'google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0\n');
     { // review (verify) mode from adsense.json: ads.txt + account meta for ownership, no ad script, CSP kept
       const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'adsense.json'), 'utf8'));
@@ -3974,6 +3982,16 @@ PDFDocument.prototype.copyPages = function (...a) {
       const reached = imports.includes('src/png-compress.js') ? [...imports, ...PNG_EXTRA] : imports;
       assert.deepEqual(declared.filter((u) => reached.includes(u)), x.uses || [], `${x.id}: tools.mjs uses = the declared shared scripts it imports`);
     }
+    { // tools.mjs RESULTS: build.mjs lets a tool without a result preview through only when it was on the 2026-12-01 list
+      // (bets/webtools/improve/2026-12-01-result-form-sweep.md) or says why; that list may only get shorter
+      const m = /^const PREVIEW_NONE_2026_12_01 = \[([^\]]*)\];$/m.exec(fs.readFileSync(path.join(ROOT, 'build.mjs'), 'utf8'));
+      assert.ok(m, 'build.mjs: no PREVIEW_NONE_2026_12_01 list');
+      const listed = [...m[1].matchAll(/'([a-z0-9-]+)'/g)].map((x) => x[1]);
+      const DAY = ['images-to-pdf', 'pdf-to-images', 'split-pdf', 'compress-pdf', 'watermark-pdf', 'unlock-pdf', 'protect-pdf', 'tiff-to-pdf', 'remove-location', 'heic-to-jpg', 'compress-image', 'resize-image', 'repair-wav'];
+      assert.deepEqual(listed.filter((id) => !DAY.includes(id)), [], 'build.mjs PREVIEW_NONE_2026_12_01 may only lose tools, never gain them');
+      assert.deepEqual(TOOLS.map((x) => x.id).filter((id) => !RESULTS[id]), [], 'every tool has a RESULTS line');
+      results.push(`source: RESULTS for ${TOOLS.length} tools, ${listed.length} tools still on the no-preview list of 2026-12-01`);
+    }
     results.push(`source: tools.mjs uses matches the imports (${TOOLS.filter((x) => x.uses).map((x) => x.id).join(', ')} use ${declared.join(', ')})`);
   }
   function pdfPagesNodeChecks() { // (split out of sourceChecks so each runs with its tool's sections)
@@ -4072,12 +4090,18 @@ PDFDocument.prototype.copyPages = function (...a) {
     const rd = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'photo-dates.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26 });
     assert.equal(rd.status, 0, 'tests/photo-dates.mjs:\n' + rd.stdout + rd.stderr);
     results.push(rd.stdout.trim().split('\n').pop());
+  }
+  // (out of datesNodeChecks 2026-12-01: there a change to the calculator or the notices ran them only with Shift Photo
+  // Dates' sections, tests/scope.mjs reads which section names a test)
+  function noticesNodeChecks() {
     // third-party notices (scripts/notices.mjs, also enforced by build.mjs): the drift cases, then the built files
     const nt = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'notices.test.mjs')], { encoding: 'utf8' });
     assert.equal(nt.status, 0, 'tests/notices.test.mjs:\n' + nt.stdout + nt.stderr);
     const decl = JSON.parse(fs.readFileSync(path.join(ROOT, 'third-party.json'), 'utf8'));
     for (const f of [...decl.components.map((c) => c.publish), 'NOTICES.txt']) assert.ok(fs.statSync(path.join(DIST, 'vendor', f)).size > 0, `dist/vendor/${f}`);
     results.push(`notices (node): ${nt.stdout.trim().split('\n').pop()}; ${decl.components.length} license files + NOTICES.txt in dist/vendor/`);
+  }
+  function carNodeChecks() {
     // Korea Car Depreciation Chart in Node: every cell against the directive's PDF and the Busan CSV, years, rows, amounts, CSV, #
     const rcd = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'car-residual.mjs')], { encoding: 'utf8' });
     assert.equal(rcd.status, 0, 'tests/car-residual.mjs:\n' + rcd.stdout + rcd.stderr);
@@ -4418,7 +4442,27 @@ PDFDocument.prototype.copyPages = function (...a) {
   async function earlyPickChecks() {
     const EARLY = { 'remove-location': ['a.jpg'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg'], 'heic-to-jpg': [HEIC_DEV + 'w-1000x750.webp'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'unlock-pdf': ['pw-open.pdf'], 'protect-pdf': ['three.pdf'], 'tiff-to-pdf': [TIFF_DEV + 'f01-g4-2pages.tif', TIFF_DEV + 'p01-rgb-lzw.tif'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's16s-zero.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd07-shift-jis.csv'], 'hwp-viewer': [HWP_DEV + 'tx-basic.hwpx'], 'vcf-to-excel': [VCF_DEV + 's02-v21-android-qp.vcf'], 'split-csv-for-excel': [SC_DEV + 's01-multiline.csv'], 'ics-to-csv': [ICS_DEV + 'g01-kinds.ics'] };
     assert.deepEqual(Object.keys(EARLY).sort(), [...TOOL_IDS].sort(), 'early pick: every tool');
-    const out = [];
+    // tools.mjs RESULTS preview: what must be on the screen in the tool box (section.tool) after one run; null for 'none'
+    // (pictures and pages: at least 24 x 24 px, the size the 2026-12-01 result sweep counted)
+    async function previewShown(pg, id) {
+      const want = RESULTS[id].preview;
+      if (want === 'none') return null;
+      const probe = () => pg.evaluate((want) => {
+        const box = document.querySelector('section.tool') || document.querySelector('main');
+        const big = (e) => { const r = e.getBoundingClientRect(); return r.width >= 24 && r.height >= 24; };
+        if (want === 'pages') return [...box.querySelectorAll('img, canvas, .hv-page')].filter(big).length;
+        if (want === 'image') return [...box.querySelectorAll('img, canvas')].filter(big).length;
+        if (want === 'table') return [...box.querySelectorAll('table')].filter((t) => t.rows.length >= 2 && big(t)).length;
+        if (want === 'audio') return [...box.querySelectorAll('audio')].filter((a) => a.src || a.querySelector('source')).length;
+        if (want === 'text') return [...box.querySelectorAll('#output pre, #output textarea')].filter((e) => (e.value || e.textContent).trim()).length;
+        return -1;
+      }, want);
+      let n = 0;
+      for (let t = Date.now(); Date.now() - t < 10000; await pg.waitForTimeout(100)) { n = await probe(); if (n !== 0) break; }
+      assert.ok(n > 0, `${id}: tools.mjs RESULTS says preview '${want}', but after a run the tool box shows none (${n})`);
+      return `${id} ${want} ${n}`;
+    }
+    const out = [], shown = [];
     for (const [id, files] of Object.entries(EARLY)) {
       const ctx = await browser.newContext({ acceptDownloads: true }); const pg = await ctx.newPage();
       pg.on('pageerror', (e) => errors.push(`${id} early pick: ${e}`));
@@ -4441,10 +4485,18 @@ PDFDocument.prototype.copyPages = function (...a) {
       await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
       const st = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent);
       assert.ok(/\bok\b/.test(st), `${id} early pick run: ${st}`);
+      const pv = await previewShown(pg, id); if (pv) shown.push(pv);
       out.push(`${id} ${held} held`);
       await ctx.close();
     }
     results.push(`early pick (scripts held until the file was set): file kept, Start available, run done on ${out.length} tools (${out.join(', ')})`);
+    for (const id of CALC_IDS) { // a calculator shows its result when the page opens
+      const ctx = await browser.newContext(); const pg = await ctx.newPage();
+      await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
+      const pv = await previewShown(pg, id); if (pv) shown.push(pv);
+      await ctx.close();
+    }
+    results.push(`result previews declared in tools.mjs RESULTS and on the screen after one run: ${shown.join(', ')}; none on ${TOOLS.filter((x) => RESULTS[x.id].preview === 'none').length} tools`);
   }
 
   // Layout shift when a tool's script draws its options after the first paint (live site 2026-11-30: Watermark PDF
@@ -4852,6 +4904,104 @@ PDFDocument.prototype.copyPages = function (...a) {
       results.push('en/merge-pdf: .pdf with odd reported type accepted');
     }
     }
+    async function pageChecklistChecks() {
+      // ---------- page checklist (bets/webtools/improve/2026-11-29-page-checklist.md, 25 items) ----------
+      // The items a machine can judge that no other section covers, on every sitemap page of the built site:
+      //   3  no empty page: <main> has text and a paragraph (word counts are recorded, not judged: no official minimum)
+      //   4  7-gram overlap between tool and guide pages, limits A <= 10% and B <= 20% (tests/page-checklist.py)
+      //   5  heading order similarity between pages of the same type <= 0.35 (tests/page-checklist.py)
+      //   9  a title and a meta description on every page, none the same as another page's; one non-empty h1
+      //  18  no person in the structured data (no Person, no author other than the site)
+      //  21  structured data = what the page shows: WebPage name / Article headline = the h1, Article description = the
+      //      meta description, each breadcrumb item a visible link with that name, the last one the h1
+      //  22  every internal link of every page answers 200 (after at most one redirect to a page that does)
+      //  13  no ad script on a dead-end screen (the 404 page) in ad mode (from the site section's ad-mode build)
+      // Covered elsewhere (not repeated): 1 tool runs (tool sections), 7 guide raw data links (research-guides), 15 offline
+      // and no other host (options-offline, the external list), 17 the made-by line (research-guides), 19 status,
+      // noindex, canonical, sitemap (site), 20 narrow screens and axe (wide-layout, a11y), 23 hreflang (site),
+      // 24 dates (site), Coming next names without link or date (research-guides), tool page title and description
+      // lengths (site). The rest is for people (2, 6, 8, 11, 25) or for when ads are on (10, 12, 14).
+      // A page that fails an item and cannot be fixed in the same change goes into PAGE_DEBTS with why; the run then
+      // passes and says "page checklist debts: N" in its summary. A debt that no longer fails must leave the list.
+      const PAGE_DEBTS = {
+        // Tool pages and the guide list carry BreadcrumbList "Home > <page>" but show no breadcrumb line: their only link
+        // to / is the brand "TabGarden" (guide pages show "Home > Guides"). Structured data guidelines: "Don't mark up
+        // content that is not visible to readers of the page." The 2026-12-01 checklist run (improve/2026-12-01-page-
+        // checklist-run.md) passed item 21; whether "Home" must be a visible link name is for the judging role.
+        '21-breadcrumb-name tool pages': 'BreadcrumbList names "Home"; the page links / only as "TabGarden" (no breadcrumb line shown)',
+        '21-breadcrumb-name other pages': 'the guide list: BreadcrumbList names "Home"; the page links / only as "TabGarden"',
+      };
+      const sm = fs.readFileSync(path.join(DIST, 'sitemap.xml'), 'utf8');
+      const paths = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]).pathname);
+      const read = (p) => fs.readFileSync(path.join(DIST, p, 'index.html'), 'utf8');
+      const unesc = (s) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+        .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, '\u00a0').replace(/&amp;/g, '&');
+      const text = (h) => unesc(h.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+      const fails = [], seen = { title: new Map(), desc: new Map() }, links = new Map(), crumbNames = {};
+      const types = Object.fromEntries(paths.map((p) => [p, PAGE_IDS.some((id) => p === `/en/${id}/`) ? 'tool' : /^\/en\/guides\/[^/]+\/$/.test(p) ? 'guide' : 'other']));
+      const check = (item, p, ok, value) => { if (!ok) fails.push(`${item} ${p}: ${value}`); };
+      let minWords = Infinity, minAt = '';
+      for (const p of paths) {
+        const html = read(p);
+        const title = unesc((html.match(/<title>([^<]*)<\/title>/) || [, ''])[1]), desc = unesc((html.match(/<meta name="description" content="([^"]*)"/) || [, ''])[1]);
+        check('9-title', p, title.length > 0, 'no title'); check('9-description', p, desc.length > 0, 'no meta description');
+        for (const [k, v] of [['title', title], ['desc', desc]]) { if (seen[k].has(v)) fails.push(`9-${k === 'title' ? 'title' : 'description'} ${p}: the same as ${seen[k].get(v)}`); else seen[k].set(v, p); }
+        const h1s = [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => text(m[1]));
+        check('9-h1', p, h1s.length === 1 && h1s[0].length > 0, `${h1s.length} h1 (${h1s.join(' | ')})`);
+        const main = (html.match(/<main\b[^>]*>([\s\S]*)<\/main>/) || [, ''])[1].replace(/<(script|style|noscript|template)\b[\s\S]*?<\/\1>/g, '');
+        const words = (text(main).match(/\w+/g) || []).length;
+        check('3-empty', p, words > 0 && /<p\b/.test(main), `${words} words in <main>`);
+        if (words < minWords) { minWords = words; minAt = p; }
+        const lds = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
+        const flat = JSON.stringify(lds);
+        check('18-person', p, !/"@type":"Person"/.test(flat) && lds.every((o) => !o.author || o.author['@type'] === 'Organization'), 'a person in the structured data');
+        const page = lds.find((o) => o['@type'] === 'WebPage'), art = lds.find((o) => o['@type'] === 'Article'), crumbs = lds.find((o) => o['@type'] === 'BreadcrumbList');
+        if (page) check('21-name', p, page.name === h1s[0], `WebPage name "${page.name}", h1 "${h1s[0]}"`);
+        if (art) { check('21-headline', p, art.headline === h1s[0], `Article headline "${art.headline}", h1 "${h1s[0]}"`); check('21-description', p, art.description === desc, 'Article description is not the meta description'); }
+        if (crumbs) {
+          const items = crumbs.itemListElement;
+          const visible = new Set([...html.replace(/<head>[\s\S]*?<\/head>/, '').matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => `${m[1]} ${text(m[2])}`));
+          const linked = new Set([...visible].map((v) => v.split(' ')[0]));
+          for (const it of items.slice(0, -1)) {
+            const u = new URL(it.item).pathname;
+            check('21-breadcrumb', p, linked.has(u), `${u} ("${it.name}") is not linked on the page`);
+            // the same name on a visible link: gathered per page type below (one entry for all the pages of a type)
+            if (linked.has(u) && !visible.has(`${u} ${it.name}`)) (crumbNames[types[p]] ||= []).push(`${p} "${it.name}"`);
+          }
+          check('21-breadcrumb', p, items.at(-1).name === h1s[0] && new URL(items.at(-1).item).pathname === p, `last breadcrumb "${items.at(-1).name}" ${new URL(items.at(-1).item).pathname}, h1 "${h1s[0]}"`);
+        }
+        for (const m of html.matchAll(/\shref="(\/(?!\/)[^"#?]*)(?:[?#][^"]*)?"/g)) if (!links.has(m[1])) links.set(m[1], p);
+      }
+      // 22: every internal address, as the server answers it (tests/serve.cjs: Pages rules, _redirects)
+      const bad = [];
+      for (const [u, from] of links) {
+        let r = await fetch(base + u, { redirect: 'manual' });
+        if (r.status >= 300 && r.status < 400) { const to = r.headers.get('location'); r = await fetch(new URL(to, base + u), { redirect: 'manual' }); }
+        if (r.status !== 200) bad.push(`${u} (on ${from}): ${r.status}`);
+        await r.arrayBuffer().catch(() => {});
+      }
+      for (const b of bad) fails.push('22-link ' + b);
+      for (const [ty, list] of Object.entries(crumbNames)) fails.push(`21-breadcrumb-name ${ty} pages: ${list.length} breadcrumb items whose name is on no visible link to that address (${list.join(', ')})`);
+      // 13: what the site section found in its ad-mode build (it runs first, both run in every scope)
+      assert.ok(adModeDeadEnds, 'page checklist item 13 needs the site section\'s ad-mode build (site runs before page-checklist)');
+      fails.push(...adModeDeadEnds);
+      // 4 and 5: the baseline scripts' measures (python3, as the other checks of this file)
+      const tj = path.join(require('os').tmpdir(), `tg-pc-${process.pid}.json`);
+      fs.writeFileSync(tj, JSON.stringify(TOOLS.map((t) => ({ id: t.id, name: t.name.en }))));
+      const pc = JSON.parse(require('child_process').execFileSync('python3', ['-I', path.join(__dirname, 'page-checklist.py'), DIST, tj], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 120000 }));
+      fs.rmSync(tj, { force: true });
+      assert.equal(Object.keys(pc.pages).length, paths.length, 'page-checklist.py read every sitemap page');
+      for (const [k, item] of [['A', '4-overlap-A'], ['B', '4-overlap-B'], ['H', '5-headings']]) for (const [a, b, v] of pc.over[k]) fails.push(`${item} ${a} x ${b}: ${(k === 'H' ? v : (v * 100).toFixed(1) + '%')}`);
+      // debts: a failure listed in PAGE_DEBTS passes with its reason; a listed debt that no longer fails is an error
+      const key = (f) => f.replace(/: .*$/, '');
+      const owed = fails.filter((f) => PAGE_DEBTS[key(f)]), fresh = fails.filter((f) => !PAGE_DEBTS[key(f)]);
+      const stale = Object.keys(PAGE_DEBTS).filter((k) => !fails.some((f) => key(f) === k));
+      assert.deepEqual(fresh, [], 'page checklist (bets/webtools/improve/2026-11-29-page-checklist.md): fix the page, or list it in PAGE_DEBTS with why. Failing: ' + fresh.slice(0, 20).join(' | '));
+      assert.deepEqual(stale, [], 'PAGE_DEBTS entries that no longer fail: take them out: ' + stale.join(' | '));
+      pageDebts = owed.map((f) => `${f} [${PAGE_DEBTS[key(f)]}]`);
+      const t = pc.top;
+      results.push(`page checklist on ${paths.length} pages: titles and descriptions present and unique, one h1 each, no empty <main> (fewest words ${minWords} on ${minAt}), no person in structured data, WebPage/Article/breadcrumbs = what the page shows, ${links.size} internal addresses all 200; 7-gram over ${pc.pairs} tool and guide pairs: A max ${(t.A[0] * 100).toFixed(1)}% (${t.A[1]} x ${t.A[2]}, limit 10%), B max ${(t.B[0] * 100).toFixed(1)}% (${t.B[1]} x ${t.B[2]}, limit 20%); headings max ${t.H[0]} (${t.H[1]} x ${t.H[2]}, limit 0.35); debts ${owed.length}`);
+    }
     // the rules that pick the sections (tests/scope.mjs), on this checkout's tools.mjs and e2e.cjs
     async function scopeRuleChecks() {
       const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'scope.test.mjs')], { encoding: 'utf8' });
@@ -4879,6 +5029,8 @@ PDFDocument.prototype.copyPages = function (...a) {
       { name: 'split-csv-node', tools: ['split-csv-for-excel'], run: splitCsvNodeChecks },
       { name: 'ics-node', tools: ['ics-to-csv'], run: icsNodeChecks },
       { name: 'dates-node', tools: ['shift-photo-dates'], run: datesNodeChecks },
+      { name: 'notices-node', tools: ['@pages'], run: noticesNodeChecks },
+      { name: 'car-node', tools: ['car-depreciation'], run: carNodeChecks },
       { name: 'pdf-password-node', tools: ['unlock-pdf', 'protect-pdf'], run: pdfPasswordNodeChecks },
       { name: 'tiff-node', tools: ['tiff-to-pdf'], run: tiffNodeChecks },
       { name: 'early-pick', tools: ['@smoke'], run: earlyPickChecks },
@@ -4912,6 +5064,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       { name: 'vcf', tools: ['vcf-to-excel'], run: () => require('./vcf-e2e.cjs').vcfChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // VCF to Excel (tests/vcf-e2e.cjs)
       { name: 'ics', tools: ['ics-to-csv'], run: () => require('./ics-e2e.cjs').icsChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // ICS to CSV & Excel (tests/ics-e2e.cjs)
       { name: 'site', tools: ['@pages'], run: siteChecks },
+      { name: 'page-checklist', tools: ['@pages'], run: pageChecklistChecks },
       { name: 'a11y', tools: ['@pages'], run: a11yChecks },
       { name: 'scope-rules', tools: ['@pages'], run: scopeRuleChecks },
     ]; // SECTIONS-END
@@ -4921,9 +5074,12 @@ PDFDocument.prototype.copyPages = function (...a) {
     assert.deepEqual(unknown, [], 'SECTIONS names tools that tools.mjs does not have');
     assert.equal(new Set(SECTIONS.map((s) => s.name)).size, SECTIONS.length, 'SECTIONS names are unique');
     const scope = process.env.E2E_SCOPE || 'full'; scopeSaid = scope;
-    const want = /^tools:/.test(scope) ? scope.slice(6).split(',') : [];
-    assert.ok(scope === 'full' || scope === 'pages' || (want.length && want.every((id) => ids.includes(id))), `E2E_SCOPE=${scope}: use full, pages or tools:<id>,<id> with ids from tools.mjs`);
-    const picked = (s) => scope === 'full' || s.tools.includes('@pages') || (scope !== 'pages' && s.tools.some((t) => t === '@smoke' || t === '@all' || want.includes(t)));
+    // full | pages | tools:<id>,<id>, the last two optionally with ;sections:<name>,<name> (sections asked for by name,
+    // e.g. the lists over every tool for a new tool: tests/scope.mjs NEW_TOOL_SECTIONS)
+    const sm = /^(full|pages|tools:([a-z0-9-]+(?:,[a-z0-9-]+)*))(?:;sections:([a-z0-9-]+(?:,[a-z0-9-]+)*))?$/.exec(scope);
+    const want = sm && sm[2] ? sm[2].split(',') : [], wantSections = sm && sm[3] ? sm[3].split(',') : [];
+    assert.ok(sm && !(sm[1] === 'full' && sm[3]) && want.every((id) => ids.includes(id)) && wantSections.every((n) => SECTIONS.some((s) => s.name === n)), `E2E_SCOPE=${scope}: use full, pages or tools:<id>,<id> with ids from tools.mjs, optionally ;sections:<name>,<name> with names from SECTIONS`);
+    const picked = (s) => scope === 'full' || s.tools.includes('@pages') || wantSections.includes(s.name) || (want.length > 0 && s.tools.some((t) => t === '@smoke' || t === '@all' || want.includes(t)));
     console.log(`setup (server, browser, test files): ${process.uptime().toFixed(1)} s`);
     for (const s of SECTIONS) {
       if (!picked(s)) { skipped.push(s.name); continue; }
@@ -4940,6 +5096,10 @@ PDFDocument.prototype.copyPages = function (...a) {
     for (const id of ['merge-pdf', 'split-pdf', 'organize-pdf']) if (tested(id)) assert.ok(copyPagesRuns[id] > 0, `copyPages watch: no checked run of ${id}`);
     console.log(`copyPages at run time: ${copyPagesWatched} calls in checked runs (${Object.entries(copyPagesRuns).map(([k, v]) => `${k} ${v}`).join(', ')}), each merge/split/organize run with at least one, all from src/pdf-pages.js`);
     console.log('external requests: 0 · page errors: 0');
+    // tools.mjs RESULTS: tools whose page shows no result before or after saving (a known gap, not a failure)
+    const noPreview = TOOLS.filter((x) => RESULTS[x.id].preview === 'none').map((x) => x.id);
+    console.log(`no result preview (결과 미리보기 없음): ${noPreview.length}${noPreview.length ? ' — ' + noPreview.join(', ') : ''}`);
+    if (pageDebts) console.log(`page checklist debts (빚): ${pageDebts.length}${pageDebts.length ? ' — ' + pageDebts.join(' | ') : ''}`);
     console.log('E2E OK');
   } catch (e) {
     console.log(results.join('\n'));

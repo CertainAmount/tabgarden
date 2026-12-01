@@ -621,6 +621,47 @@ export const TOOLS = [
   },
 ];
 
+// What each tool gives back and how its page shows it (2026-12-01; operator direction of that day: the expected result
+// comes first, docs/FLOW.md). One line per tool, written as the tool is now, not as it should be (measured in
+// bets/webtools/improve/2026-12-01-result-form-sweep.md and read from the code):
+//   kind     what the result is: pdf | image | table | text | document | audio | archive | chart
+//   preview  how the page lets you check the result before or after saving: pages (page pictures) | image | table |
+//            text | audio | none
+//   deliver  several results: single (always one file) | links+zip (a link per file and a ZIP of all, the ZIP saved
+//            at once: src/common.js run()) | zip (only a ZIP)
+//   previewWhyNone  why a tool has no preview; required for preview 'none' on a tool released after 2026-12-01
+// build.mjs stops on a tool without a line here, an unknown value, or a new 'none' without its reason; tests/e2e.cjs
+// runs each tool once and checks that the declared preview is on the screen, and lists the tools with none.
+// Kept outside the TOOLS entries so adding or changing a line does not move a tool page's Last updated date (the
+// page shows nothing of it).
+export const RESULTS = {
+  'images-to-pdf': { kind: 'pdf', preview: 'none', deliver: 'single' },
+  'pdf-to-images': { kind: 'image', preview: 'none', deliver: 'links+zip' },
+  'merge-pdf': { kind: 'pdf', preview: 'pages', deliver: 'single' },
+  'split-pdf': { kind: 'pdf', preview: 'none', deliver: 'links+zip' },
+  'organize-pdf': { kind: 'pdf', preview: 'pages', deliver: 'single' },
+  'compress-pdf': { kind: 'pdf', preview: 'none', deliver: 'single' },
+  'watermark-pdf': { kind: 'pdf', preview: 'none', deliver: 'single' },
+  'split-long-pdf-page': { kind: 'pdf', preview: 'pages', deliver: 'single' },
+  'unlock-pdf': { kind: 'pdf', preview: 'none', deliver: 'links+zip' },
+  'protect-pdf': { kind: 'pdf', preview: 'none', deliver: 'links+zip' },
+  'tiff-to-pdf': { kind: 'pdf', preview: 'none', deliver: 'links+zip' },
+  'remove-location': { kind: 'image', preview: 'none', deliver: 'links+zip' },
+  'shift-photo-dates': { kind: 'image', preview: 'table', deliver: 'links+zip' },
+  'heic-to-jpg': { kind: 'image', preview: 'none', deliver: 'links+zip' },
+  'compress-image': { kind: 'image', preview: 'none', deliver: 'links+zip' },
+  'resize-image': { kind: 'image', preview: 'none', deliver: 'links+zip' },
+  'crop-image': { kind: 'image', preview: 'image', deliver: 'single' },
+  'repair-wav': { kind: 'audio', preview: 'none', deliver: 'links+zip' },
+  'fix-zip-file-names': { kind: 'archive', preview: 'table', deliver: 'single' },
+  'fix-csv-for-excel': { kind: 'table', preview: 'table', deliver: 'single' },
+  'hwp-viewer': { kind: 'document', preview: 'pages', deliver: 'links+zip' },
+  'vcf-to-excel': { kind: 'table', preview: 'table', deliver: 'single' },
+  'split-csv-for-excel': { kind: 'table', preview: 'table', deliver: 'links+zip' },
+  'ics-to-csv': { kind: 'table', preview: 'table', deliver: 'single' },
+  'car-depreciation': { kind: 'chart', preview: 'table', deliver: 'single' },
+};
+
 export const UI = {
   en: {
     siteName: 'TabGarden', tagline: 'Free file tools that run in your browser. Your files never leave your device.',

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
-import { LANGS as PUBLIC_LANGS, ALL_LANGS, TOOLS, GROUPS, UI, MEASURED } from './tools.mjs';
+import { LANGS as PUBLIC_LANGS, ALL_LANGS, TOOLS, GROUPS, UI, MEASURED, RESULTS } from './tools.mjs';
 import * as notices from './scripts/notices.mjs';
 import { linesDate } from './scripts/line-dates.mjs';
 import * as CALC from './src/car-residual.js'; // the calculator's first view is drawn here with the same code the page runs
@@ -295,6 +295,28 @@ const longDate = (d, lang) => new Date(d.slice(0, 10) + 'T00:00:00Z').toLocaleDa
   }
   for (const lang of ALL_LANGS) for (const g of ids) if (!UI[lang].navGroups?.[g]) { console.error(`tools.mjs: UI.${lang}.navGroups has no name for the tool group '${g}'`); process.exit(1); }
 }
+// What each tool gives back and how its page shows it (tools.mjs RESULTS, 2026-12-01): every tool has one line with
+// known values; preview 'none' needs its reason (previewWhyNone) on a tool that was not on the site on 2026-12-01.
+// PREVIEW_NONE_2026_12_01 is the list of that day (bets/webtools/improve/2026-12-01-result-form-sweep.md): it may only
+// get shorter, as tools gain a preview (tests/e2e.cjs checks it against the same list).
+const PREVIEW_NONE_2026_12_01 = ['images-to-pdf', 'pdf-to-images', 'split-pdf', 'compress-pdf', 'watermark-pdf', 'unlock-pdf', 'protect-pdf', 'tiff-to-pdf', 'remove-location', 'heic-to-jpg', 'compress-image', 'resize-image', 'repair-wav'];
+{
+  const KINDS = ['pdf', 'image', 'table', 'text', 'document', 'audio', 'archive', 'chart'], PREVIEWS = ['pages', 'image', 'table', 'text', 'audio', 'none'], DELIVERS = ['single', 'links+zip', 'zip'];
+  const stop = (m) => { console.error('tools.mjs RESULTS: ' + m); process.exit(1); };
+  if (!RESULTS || typeof RESULTS !== 'object') stop('missing (export const RESULTS = { <tool id>: { kind, preview, deliver } })');
+  for (const id of Object.keys(RESULTS)) if (!TOOLS.some((x) => x.id === id)) stop(`'${id}' is not a tool`);
+  for (const x of TOOLS) {
+    const r = RESULTS[x.id];
+    if (!r) stop(`no line for ${x.id}: say what it gives back (kind), how its page shows the result (preview) and how several results are handed over (deliver)`);
+    const extra = Object.keys(r).filter((k) => !['kind', 'preview', 'deliver', 'previewWhyNone'].includes(k));
+    if (extra.length) stop(`${x.id}: unknown ${extra.join(', ')}`);
+    if (!KINDS.includes(r.kind)) stop(`${x.id}: kind '${r.kind}' is not one of ${KINDS.join(', ')}`);
+    if (!PREVIEWS.includes(r.preview)) stop(`${x.id}: preview '${r.preview}' is not one of ${PREVIEWS.join(', ')}`);
+    if (!DELIVERS.includes(r.deliver)) stop(`${x.id}: deliver '${r.deliver}' is not one of ${DELIVERS.join(', ')}`);
+    if (r.previewWhyNone !== undefined && (r.preview !== 'none' || typeof r.previewWhyNone !== 'string' || r.previewWhyNone.trim().length < 20)) stop(`${x.id}: previewWhyNone only with preview 'none', a sentence of at least 20 characters`);
+    if (r.preview === 'none' && !PREVIEW_NONE_2026_12_01.includes(x.id) && !r.previewWhyNone) stop(`${x.id}: preview 'none' on a new tool needs previewWhyNone (why the result cannot be shown on the page); people searching for the tool expect to see the result first (docs/FLOW.md, the expected result comes first)`);
+  }
+}
 // [group, its tools in TOOLS order]: the order of the header menu, the home page sections and the list above the footer
 const GROUPED = GROUPS.map((g) => [g, TOOLS.filter((x) => x.group === g.id)]);
 const toolLink = (lang, slug) => (x) => `<li><a href="/${lang}/${x.id}/"${x.id === slug ? ' aria-current="page"' : ''}>${esc(x.name[lang])}</a></li>`;
@@ -325,10 +347,11 @@ function toolIndex(lang, slug) {
 }
 
 // AD_FREE: pages that never carry the ad script, even in ad mode: the site map is a list of links for finding pages,
-// and an ad there would sit among them. Such a page keeps its CSP in ad mode.
+// and an ad there would sit among them. Such a page keeps its CSP in ad mode. A page marked noindex (the 404 page) never
+// carries ads either: AdSense does not allow ads on error pages or on pages without content of their own.
 const AD_FREE = new Set(['sitemap']);
 function page({ lang, slug = '', title, description, body, script, type = 'website', jsonld = [], noindex = false }) {
-  const ads = ADSENSE && !AD_FREE.has(slug);
+  const ads = ADSENSE && !AD_FREE.has(slug) && !noindex;
   const t = UI[lang];
   const adHead = ads ? `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${esc(ADSENSE)}" crossorigin="anonymous"></script>\n<meta name="google-adsense-account" content="${esc(ADSENSE)}">` : '';
   const verifyHead = !ADSENSE && AD_PUB ? `<meta name="google-adsense-account" content="ca-${esc(AD_PUB)}">` : '';
