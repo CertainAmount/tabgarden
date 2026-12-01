@@ -103,6 +103,9 @@ for (const dir of SAMPLE_DIRS) {
   }
 }
 
+// CSV guard: formula-like cells get an apostrophe; plain numbers and a lone - or + do not
+{ const r = H.toCsv([['-', '+', '-1,234', '+0.5', '-.5', '1.5e3', '- item', '=SUM(A1)', '@x', '+82 10', '\tq', '', '-e5', '+e5', '-1,', '-1,,2', '-1e5']]);
+  ok(r.text === "\uFEFF-,+,\"-1,234\",+0.5,-.5,1.5e3,'- item,'=SUM(A1),'@x,'+82 10,'\tq,,'-e5,'+e5,\"'-1,\",\"'-1,,2\",-1e5\r\n" && r.guarded === 9, 'CSV guard: ' + JSON.stringify(r)); }
 // damaged copies: cut at many places, and single bytes changed at random (fixed seed)
 let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32);
 let damaged = 0, opened = 0;

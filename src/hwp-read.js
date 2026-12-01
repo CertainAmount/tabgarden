@@ -666,10 +666,11 @@ export function grid(t) {
 }
 // CSV for spreadsheets: UTF-8 with a byte order mark (so Excel reads Korean text as UTF-8), CRLF line ends, fields
 // quoted when needed (RFC 4180). A cell starting with = + - @, a tab or a carriage return could be read as a formula by a spreadsheet,
-// so it gets a leading apostrophe; the count of such cells is returned.
+// so it gets a leading apostrophe; the count of such cells is returned. A plain number (-1,234 or +0.5) and a lone "-" or "+"
+// are left as they are, by the same rule as csv-excel.js formulaLike: tables in documents are full of them.
 export function toCsv(g) {
   let guarded = 0;
-  const cell = (v) => { let s = String(v); if (/^[=+\-@\t\r]/.test(s)) { s = "'" + s; guarded++; } return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const cell = (v) => { let s = String(v); if (/^[\t\r]/.test(s) || (/^[=+\-@]/.test(s) && !/^(?:[-+]|[-+]?(?:\d+(?:,\d+)*(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?)$/.test(s))) { s = "'" + s; guarded++; } return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const body = g.map((row) => row.map(cell).join(',')).join('\r\n') + '\r\n';
   return { text: '﻿' + body, guarded };
 }
