@@ -160,3 +160,31 @@ fflate (in @cantoo/pdf-lib)
   project: https://github.com/101arrowz/fflate
   served in: npm @cantoo/pdf-lib/dist/pdf-lib.esm.min.js
   license text: LICENSE-fflate-cantoo.txt
+
+xslt-polyfill
+  version: 1.0.38
+  license: BSD-3-Clause
+  project: https://github.com/mfreed7/xslt_polyfill
+  served in: npm xslt-polyfill
+  license text: LICENSE-xslt-polyfill.txt
+
+libxml2
+  version: commit c34742f3 (2025-06-30), the src/libxml2 submodule of the xslt_polyfill repository's main branch on 2026-12-01; npm xslt-polyfill 1.0.38 does not name the commit it was built from [CHECK]
+  license: MIT
+  project: https://gitlab.gnome.org/GNOME/libxml2
+  served in: npm xslt-polyfill/dist/xslt-wasm.js
+  license text: LICENSE-libxml2.txt
+
+libxslt and libexslt
+  version: commit 923903c5 (2025-06-18), the src/libxslt submodule of the xslt_polyfill repository's main branch on 2026-12-01; npm xslt-polyfill 1.0.38 does not name the commit it was built from [CHECK]
+  license: MIT
+  project: https://gitlab.gnome.org/GNOME/libxslt
+  served in: npm xslt-polyfill/dist/xslt-wasm.js
+  license text: LICENSE-libxslt.txt
+
+Emscripten runtime and C library
+  version: the Emscripten release that built npm xslt-polyfill 1.0.38 (not named in the package) [CHECK]; license texts from the emscripten main branch on 2026-12-01
+  license: MIT OR NCSA (Emscripten); MIT (musl)
+  project: https://github.com/emscripten-core/emscripten
+  served in: npm xslt-polyfill/dist/xslt-wasm.js
+  license text: LICENSE-emscripten.txt

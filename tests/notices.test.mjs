@@ -18,7 +18,7 @@ const t = (name, f) => { f(); n++; console.log(`ok ${n} ${name}`); };
 const has = (errs, re, what) => assert.ok(errs.some((e) => re.test(e)), `${what}: expected a problem matching ${re}, got:\n  ${errs.join('\n  ')}`);
 
 t('build.mjs serves the packages the declaration knows, and the site\'s own WebAssembly modules', () => {
-  assert.deepEqual([...new Set(served.files.filter(([s]) => s.startsWith('node_modules/')).map(([s]) => s.split('/')[1]))].sort(), ['@cantoo', 'fflate', 'pdf-lib', 'pdfjs-dist']); // @cantoo/pdf-lib: Unlock PDF and Protect PDF (2026-11-30)
+  assert.deepEqual([...new Set(served.files.filter(([s]) => s.startsWith('node_modules/')).map(([s]) => s.split('/')[1]))].sort(), ['@cantoo', 'fflate', 'pdf-lib', 'pdfjs-dist', 'xslt-polyfill']); // @cantoo/pdf-lib: Unlock PDF and Protect PDF (2026-11-30); xslt-polyfill: XML + XSLT Viewer (2026-12-02)
   assert.deepEqual(served.files.map(([s]) => s).filter((s) => s.endsWith('.wasm')).sort(), ['src/jpegtran/jpegtran.wasm', 'src/png/png-fewer.wasm', 'src/png/png-same.wasm']);
   assert.ok(served.files.some(([s]) => s === 'src/tools/merge-pdf.js'), 'tool scripts listed from src/tools/');
   assert.deepEqual(served.dirs.map(([s]) => s), ['node_modules/pdfjs-dist/cmaps', 'node_modules/pdfjs-dist/standard_fonts']);

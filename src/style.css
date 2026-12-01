@@ -647,3 +647,17 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 @media (max-width: 436px) { [data-tool=add-page-numbers] { --o: 562px; } }
 @media (max-width: 399px) { [data-tool=add-page-numbers] { --o: 585px; } }
 @media (max-width: 322px) { [data-tool=add-page-numbers] { --o: 637px; } }
+/* XML + XSLT Viewer: the result frame (white like the browser page it stands for, its own scroll) and the tree */
+.xv-views .xv-frame { margin: 12px 0; }
+.xv-frame[hidden] { display: none; }
+.xv-views { position: relative; }
+.xv-views .xv-frame.xv-measure { position: absolute; top: 0; left: 0; height: 1px; margin: 0; visibility: hidden; }
+.xv-frame { display: block; width: 100%; height: min(75vh, 900px); border: 1px solid var(--line); background: #fff; color-scheme: light; }
+.xv-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.xv-text { max-height: 75vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.xv-tree { max-height: 75vh; overflow: auto; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.xv-tree ul { list-style: none; margin: 0; padding-left: 16px; }
+.xv-tree > ul { padding-left: 0; }
+.xv-tree summary { cursor: pointer; }
+.xv-tree .xv-an { font-weight: 600; }
+.xv-tree .xv-c, .xv-tree .xv-p, .xv-tree .xv-more { color: var(--muted); }

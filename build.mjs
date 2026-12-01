@@ -63,6 +63,9 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ['src/tiff-pdf.js', '/assets/tiff-pdf.js'], // TIFF to PDF: writing the PDF and the pictures for PNG and JPG
   ['src/csv-split.js', '/assets/csv-split.js'], // Split CSV for Excel: where rows end and how parts are made (reads with src/csv-excel.js)
   ['src/result-preview.js', '/assets/result-preview.js'], // the result preview under the download links (pictures, PDF pages, sound), loaded when a file is chosen
+  ['src/xslt-read.js', '/assets/xslt-read.js'], // XML + XSLT Viewer: reading the chosen files (prolog, stylesheet references) without a parser
+  ['src/xslt-worker.js', '/assets/xslt-worker.js'], ['src/xslt-frame.js', '/assets/xslt-frame.js'], // XML + XSLT Viewer: the worker that runs libxslt, and the one script of the result frame
+  ['src/mail/safe-html.js', '/assets/mail/safe-html.js'], ['src/mail/html.js', '/assets/mail/html.js'], // XML + XSLT Viewer: safeHtml, copied unchanged from engines/mail/src (tests/xslt-read.mjs compares them)
   // Sign PDF: the pdf-append engine (engines/pdf-append/src, copied unchanged), fetched when a file is chosen
   ...fs.readdirSync(path.join(ROOT, 'src/pdf-append')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/pdf-append/${f}`, `/assets/pdf-append/${f}`]),
   ...fs.readdirSync(path.join(ROOT, 'src/tools')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/tools/${f}`, `/assets/tools/${f}`]),
@@ -77,6 +80,8 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ['node_modules/pdfjs-dist/build/pdf.min.mjs', '/vendor/pdfjs/pdf.min.mjs', `npm pdfjs-dist@${pkgVer('pdfjs-dist')} build/pdf.min.mjs`],
   ['node_modules/pdfjs-dist/build/pdf.worker.min.mjs', '/vendor/pdfjs/pdf.worker.min.mjs', `npm pdfjs-dist@${pkgVer('pdfjs-dist')} build/pdf.worker.min.mjs`],
   ['node_modules/fflate/esm/browser.js', '/vendor/fflate.mjs', `npm fflate@${pkgVer('fflate')} esm/browser.js`],
+  // XML + XSLT Viewer: libxslt and libxml2 built to WebAssembly by xslt-polyfill (the module is inside this script)
+  ['node_modules/xslt-polyfill/dist/xslt-wasm.js', '/vendor/xslt-wasm.js', `npm xslt-polyfill@${pkgVer('xslt-polyfill')} dist/xslt-wasm.js`],
   // a pdf-lib fork that can decrypt and encrypt, loaded by Unlock PDF and Protect PDF only (the other PDF pages keep pdf-lib)
   ['node_modules/@cantoo/pdf-lib/dist/pdf-lib.esm.min.js', '/vendor/cantoo-pdf-lib.esm.min.js', `npm @cantoo/pdf-lib@${pkgVer('@cantoo/pdf-lib')} dist/pdf-lib.esm.min.js`],
 ];
@@ -308,7 +313,7 @@ const longDate = (d, lang) => new Date(d.slice(0, 10) + 'T00:00:00Z').toLocaleDa
 // get shorter, as tools gain a preview (tests/e2e.cjs checks it against the same list).
 const PREVIEW_NONE_2026_12_01 = ['compress-pdf', 'unlock-pdf', 'protect-pdf', 'tiff-to-pdf', 'remove-location', 'resize-image', 'repair-wav'];
 {
-  const KINDS = ['pdf', 'image', 'table', 'text', 'document', 'audio', 'archive', 'chart'], PREVIEWS = ['pages', 'image', 'table', 'text', 'audio', 'none'], DELIVERS = ['single', 'links+zip', 'zip'];
+  const KINDS = ['pdf', 'image', 'table', 'text', 'document', 'audio', 'archive', 'chart'], PREVIEWS = ['pages', 'image', 'table', 'text', 'audio', 'frame', 'none'], DELIVERS = ['single', 'links+zip', 'zip'];
   const stop = (m) => { console.error('tools.mjs RESULTS: ' + m); process.exit(1); };
   if (!RESULTS || typeof RESULTS !== 'object') stop('missing (export const RESULTS = { <tool id>: { kind, preview, deliver } })');
   for (const id of Object.keys(RESULTS)) if (!TOOLS.some((x) => x.id === id)) stop(`'${id}' is not a tool`);
