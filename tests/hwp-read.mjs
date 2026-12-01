@@ -49,8 +49,14 @@ function checkDoc(name, doc, exp, py) {
   if (exp.layout) checkLayout(name, doc, exp.layout);
   if (exp.ink) { // a table's own fill, and fills the page does not draw (a picture over the colour)
     const tb = doc.tables.map((t) => [t.bf, t.cells[0].bf].map((id) => doc.styles.border.get(id)));
-    ok(JSON.stringify(tb.map((x) => x.map((b) => [b.fill, b.unpainted]))) === JSON.stringify([[[[31, 56, 100], false], [null, false]], [[[255, 231, 102], true], [null, false]], [[null, false], [[255, 231, 102], true]], [[null, false], [[31, 56, 100], false]]]), `${name}: table and cell fills ${JSON.stringify(tb)}`);
+    ok(JSON.stringify(tb.slice(0, 4).map((x) => x.map((b) => [b.fill, b.unpainted]))) === JSON.stringify([[[[31, 56, 100], false], [null, false]], [[[255, 231, 102], true], [null, false]], [[null, false], [[255, 231, 102], true]], [[null, false], [[31, 56, 100], false]]]), `${name}: table and cell fills ${JSON.stringify(tb)}`);
+    const pics = [tb[1][0].pic, tb[2][1].pic];
+    ok(pics[0] && pics[0].mode === 'stretch' && pics[0].ext === 'png' && pics[0].bytes && pics[0].bytes.length > 50 && pics[1] && pics[1].ext === 'wmf' && !pics[1].bytes, `${name}: picture fills ${JSON.stringify(pics.map((p) => p && [p.mode, p.ext, p.bytes && p.bytes.length]))}`);
+    ok(doc.tables.slice(4).every((t) => t.rel === 'paper' && t.dx === 0) && doc.tables[5].w === 61228, `${name}: tables measured from the paper`);
+    ok(doc.stats.pictures === 0, `${name}: picture fills are not counted as the document's pictures`);
   }
+  if (exp.fill) { const b = doc.styles.border.get(exp.fill.bf); ok(b && b.pic && b.pic.mode === exp.fill.mode && b.pic.ext === exp.fill.ext && b.pic.bytes && b.pic.bytes.length > 50, `${name}: picture fill ${JSON.stringify(b)}`); }
+  if (exp.paperTable) { const t = doc.tables[1]; ok(t.rel === 'paper' && t.dx === 0 && t.w === 61228, `${name}: table measured from the paper ${JSON.stringify([t.rel, t.dx, t.w])}`); }
 }
 // The look the reader found (research/hwp-viewer/make-files.mjs LAYOUT): every value listed must be there; a list of
 // font names must hold the ones listed. Both styled documents (HWP 5 and HWPX) are checked against the same values.

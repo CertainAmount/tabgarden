@@ -202,7 +202,22 @@ function sheetOf(p) {
 // fill, else the white paper) is light, such text would vanish, so it is shown in black and counted (ctx.inked).
 const luma = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
 const PALE = 0.7, DARK = 0.25; // relative luminance: text at 0.7 or more is "nearly white" (#DBDBDB and lighter); a ground under 0.25 is dark (#898989 and darker)
-const lost = (ctx, cs) => { const c = ctx.styles.char.get(cs); return !!(c && c.color && luma(c.color) >= PALE && luma(ctx.back || [255, 255, 255]) >= DARK); };
+// (ctx.back 'picture': a picture fill the page did draw; whether it is light or dark is not known, so the colour stays)
+const lost = (ctx, cs) => { const c = ctx.styles.char.get(cs); return ctx.back !== 'picture' && !!(c && c.color && luma(c.color) >= PALE && luma(ctx.back || [255, 255, 255]) >= DARK); };
+// A picture fill (a cell's or table's background) stored in the document as JPG, PNG, GIF or BMP: drawn as the box's CSS
+// background from the same kind of object URL the pictures use (the CSP allows blob: images), stretched, tiled or
+// placed as the file says. Returns whether it was drawn.
+function fillPicture(node, b, ctx) {
+  const p = b && b.pic;
+  if (!p || !p.bytes || !MIME[p.ext]) return false;
+  let u = picUrl.get(p);
+  if (!u) { u = URL.createObjectURL(new Blob([p.bytes], { type: MIME[p.ext] })); urls.push(u); picUrl.set(p, u); }
+  node.style.backgroundImage = `url("${u}")`; // an object URL this page made: blob:, the page's origin and a UUID
+  if (p.mode === 'tile') node.style.backgroundRepeat = 'repeat';
+  else { node.style.backgroundRepeat = 'no-repeat'; if (p.mode === 'stretch') node.style.backgroundSize = '100% 100%'; else node.style.backgroundPosition = p.mode; }
+  ctx.fills++;
+  return true;
+}
 const ink = (node, ctx, text) => { node.classList.add('hv-ink'); ctx.inked += String(text).replace(/\s/g, '').length; };
 function paperPara(x, ctx) {
   const st = ctx.styles, cls = ['hv-p'];
@@ -237,11 +252,28 @@ async function paperTable(t, ctx) {
   const border = (id) => (id != null && ctx.styles.border.has(id) ? ctx.styles.border.get(id) : null);
   const tb = border(t.bf);
   if (tb) table.classList.add(`hv-b${t.bf}`); // the table's own lines and fill (behind cells without a fill)
-  const back = ctx.back, tableBack = (tb && tb.fill) || back;
+  const back = ctx.back, tableBack = fillPicture(table, tb, ctx) ? 'picture' : (tb && tb.fill) || back;
+  let spot = null; // a table at the top of the sheet: where across the sheet, and drawn smaller when wider than it may be
   if (sized) {
     const total = cw.reduce((s, w) => s + w, 0);
     table.style.width = len(total, 0, 20000); table.style.tableLayout = 'fixed';
     const cg = el('colgroup'); for (const w of cw) { const col = el('col'); col.style.width = len(w, 0, 20000); cg.append(col); } table.append(cg);
+    if (!ctx.depth && ctx.sheet) {
+      // measured from the paper's edge (or from the page's margins) by the file, a table keeps that place; one measured
+      // from the column or paragraph sits left, centred or right in the text area. A table wider than its room (the
+      // paper for one measured from the paper, else the text area) is drawn smaller (zoom) so that all of it shows.
+      const sh = ctx.sheet, bodyL = sh.left + sh.gutter, bw = Math.max(1, sh.w - bodyL - sh.right);
+      const fromPaper = !t.inline && t.rel === 'paper', fromPage = !t.inline && t.rel === 'page';
+      // (150 HWPUNIT, 2 px, for the outer lines: with collapsed borders half of each is drawn outside the columns)
+      const room = (fromPaper ? sh.w : bw) - 150, z = Math.min(1, room / total), w = total * z;
+      const align = t.inline ? ctx.styles.para.get(t.ps)?.align : t.halign;
+      const origin = fromPaper ? -bodyL : 0, dx = fromPaper || fromPage ? t.dx || 0 : 0;
+      let x = align === 'center' ? origin + (room - w) / 2 + dx : align === 'right' ? origin + room - w - dx : origin + dx;
+      x = Math.min(Math.max(x, -bodyL + 75), sh.w - bodyL - w - 75); // on the paper (with the 1 px of its outer line)
+      spot = { x, w, z };
+      if (z < 0.999) table.style.zoom = String(Math.round(z * 10000) / 10000);
+      if (z < 0.99) ctx.shrunk++; // smaller by 1 % or more: said in the note
+    }
   }
   if (t.inline ? ctx.styles.para.get(t.ps)?.align === 'center' : t.halign === 'center') table.classList.add('hv-mid');
   else if (t.inline ? ctx.styles.para.get(t.ps)?.align === 'right' : t.halign === 'right') table.classList.add('hv-end');
@@ -257,21 +289,83 @@ async function paperTable(t, ctx) {
       if (a.cs > 1) td.colSpan = a.cs;
       if (a.rs > 1) td.rowSpan = a.rs;
       if (c.bf != null && ctx.styles.border.has(c.bf)) td.className = `hv-b${c.bf}`;
+      const picCell = fillPicture(td, border(c.bf), ctx);
       if (c.va) td.style.verticalAlign = c.va;
       if (a.rs === 1 && c.h > 0) td.style.height = len(c.h, 0, 9000);
       if (c.pad) { const [l, r, tp, b] = c.pad; td.style.padding = `${len(tp, 0, 200)} ${len(r, 0, 200)} ${len(b, 0, 200)} ${len(l, 0, 200)}`; }
       const cb = border(c.bf);
-      ctx.back = (cb && cb.fill) || tableBack; // the ground drawn behind this cell's text
+      ctx.back = picCell ? 'picture' : (cb && cb.fill) || tableBack; // the ground drawn behind this cell's text
+      ctx.depth++;
       for (const x of [c, ...a.more]) await paperBlocks(x.blocks, ctx, td);
-      ctx.back = back;
+      ctx.depth--; ctx.back = back;
       tr.append(td);
     }
     tbody.append(tr);
   }
   table.append(tbody);
   const wrap = el('div', { class: 'hv-wrap', role: 'region', 'aria-label': fmt(T.hvTableName, { n: t.n }) }, table);
-  wide.observe(wrap);
+  if (spot) { wrap.classList.add('hv-placed'); wrap.style.width = len(spot.w, 0, 20000); wrap.style.marginLeft = len(spot.x, -6000, 6000); }
+  else wide.observe(wrap);
+  if (!ctx.depth && rows > 1) {
+    // where the table may be split between sheets: after row r unless a cell merged down over rows r and r + 1 (that
+    // block of rows stays together); its title rows (the leading rows whose cells the file marks as header cells), drawn
+    // again on each sheet it goes on to when the file asks for that (HWPX repeatHeader)
+    const okAfter = new Array(rows).fill(true);
+    for (const a of at) for (let r = a.r; r < a.r + a.rs - 1; r++) okAfter[r] = false;
+    let head = 0;
+    if (t.repeat) while (head < rows - 1 && byRow[head].length && byRow[head].every((a) => a.cell.head)) head++;
+    splits.set(wrap, { okAfter, head });
+  }
   return wrap;
+}
+const splits = new WeakMap(); // a sheet table -> { okAfter, head }
+// A copy of a drawn node made with the DOM and CSSOM only (no style attribute is copied as text: the CSP refuses it)
+function copyNode(n) {
+  if (n.nodeType !== 1) return n.cloneNode(false);
+  const c = document.createElement(n.tagName);
+  for (const a of n.attributes) if (a.name !== 'style') c.setAttribute(a.name, a.value);
+  if (n.style.cssText) c.style.cssText = n.style.cssText;
+  for (const k of n.childNodes) c.append(copyNode(k));
+  return c;
+}
+// Splits a sheet table (wrap) at row boundaries into parts: the rows' heights are read once (after one layout), and
+// the parts are made from them: the first fits in `first` px, every next one in `full` px with the title rows drawn
+// again (aria-hidden copies: their text is in the first part). Returns the parts' wraps, the first being `wrap` itself;
+// null when the table cannot be split.
+function splitTable(wrap, first, full, scale) {
+  const info = splits.get(wrap), table = wrap.querySelector('table'), tbody = table && table.tBodies[0];
+  if (!info || !tbody) return null;
+  const trs = [...tbody.rows], top = table.getBoundingClientRect().top;
+  const bottom = trs.map((tr) => (tr.getBoundingClientRect().bottom - top) / scale);
+  const at = (i) => (i < 0 ? 0 : bottom[i]);
+  const headH = info.head ? at(info.head - 1) : 0;
+  const cuts = []; let from = 0, room = first;
+  while (from < trs.length) {
+    let end = -1;
+    for (let i = from; i < trs.length; i++) { if (at(i) - at(from - 1) + (from ? headH : 0) > room) break; if (info.okAfter[i] || i === trs.length - 1) end = i; }
+    if (end < 0) {
+      if (!cuts.length && from === 0 && room < full) { cuts.push(-1); room = full; continue; } // nothing fits here: all of it starts on the next sheet
+      end = from; while (end < trs.length - 1 && !info.okAfter[end]) end++; // a block of rows taller than a sheet: it stays together
+    }
+    cuts.push(end); from = end + 1; room = full;
+  }
+  if (cuts.length < 2) return null;
+  const parts = [];
+  let start = 0;
+  cuts.forEach((end, k) => {
+    if (end < start) { parts.push(null); return; }
+    if (k === 0 || (k === 1 && cuts[0] < 0)) { start = end + 1; parts.push(wrap); return; } // the table's own box holds its first rows
+    const t2 = document.createElement('table'); t2.className = table.className; t2.style.cssText = table.style.cssText;
+    const cg = table.querySelector('colgroup'); if (cg) t2.append(copyNode(cg));
+    const b2 = document.createElement('tbody');
+    for (let h = 0; h < info.head; h++) { const c = copyNode(trs[h]); c.setAttribute('aria-hidden', 'true'); c.classList.add('hv-repeat'); b2.append(c); }
+    for (let i = start; i <= end; i++) b2.append(trs[i]); // the rows themselves move: their text is on the page once
+    t2.append(b2);
+    const w2 = document.createElement('div'); w2.className = wrap.className + ' hv-cont'; w2.style.cssText = wrap.style.cssText;
+    w2.append(t2); parts.push(w2);
+    start = end + 1;
+  });
+  return parts;
 }
 async function paperBlocks(blocks, ctx, into) {
   for (const x of blocks) { await ctx.pace(); into.append(x.t === 'table' ? await paperTable(x, ctx) : paperPara(x, ctx)); }
@@ -316,9 +410,27 @@ async function drawPages(doc, box, ctx) {
   const settle = (si) => {
     while (pending.length) {
       const scale = page.getBoundingClientRect().width / wpx || 1, top = body.getBoundingClientRect().top;
-      const j = pending.findIndex((n, k) => used + k > 0 && (n.getBoundingClientRect().bottom - top) / scale > room + 0.5);
+      // (the first block on a sheet stays even if it does not fit, unless it is a table that can be split)
+      const j = pending.findIndex((n, k) => (used + k > 0 || splits.has(n)) && (n.getBoundingClientRect().bottom - top) / scale > room + 0.5);
       if (j < 0) { used += pending.length; pending = []; return; }
       const move = pending.slice(j);
+      // a table that does not fit: split between rows, as much as fits staying on this sheet
+      const parts = splits.has(move[0]) && splitTable(move[0], room - (move[0].getBoundingClientRect().top - top) / scale, room, scale);
+      if (!parts && used + j === 0) { used = 1; pending = pending.slice(1); continue; } // a table first on its sheet that cannot be split: the sheet grows
+      if (parts) {
+        const rest = move.slice(1);
+        for (const n of rest) n.remove();
+        let first = true;
+        for (const part of parts) {
+          if (!part) { move[0].remove(); newPage(papers[si], si, 'flow'); first = false; continue; } // all of it on the next sheet
+          if (part === move[0]) { if (!first) body.append(part); first = false; continue; }
+          newPage(papers[si], si, 'flow'); body.append(part); first = false;
+        }
+        used = 1; // the last part, on this sheet; what came after it follows
+        for (const n of rest) body.append(n);
+        pending = rest;
+        continue;
+      }
       // only empty lines left over: they would start a sheet with nothing on it (4 such sheets in the public samples),
       // so they are left out; they hold no text
       if (move.every((n) => n.classList.contains('hv-blank'))) { for (const n of move) n.remove(); used += j; pending = []; return; }
@@ -332,6 +444,7 @@ async function drawPages(doc, box, ctx) {
     const from = doc.sections[si].from, to = si + 1 < doc.sections.length ? doc.sections[si + 1].from : doc.blocks.length;
     if (si) settle(si - 1);
     newPage(papers[si], si, 'section');
+    ctx.sheet = papers[si];
     for (let i = from; i < to; i++) {
       await ctx.pace();
       const x = doc.blocks[i];
@@ -456,11 +569,12 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   out.append(box);
   // the sheets give the browser a turn every 25 ms, not 10: each turn restyles and lays out the growing document (a
   // 400-table document took 7.7 s with 10 ms between turns)
-  const ctx = { pic: 0, pace: pacer(25), paper: true, styles: doc.styles, back: null, inked: 0 };
+  const ctx = { pic: 0, pace: pacer(25), paper: true, styles: doc.styles, back: null, inked: 0, depth: 0, sheet: null, fills: 0, shrunk: 0 };
   shown.stop = () => ctx.stop && ctx.stop();
   shown.textView = () => drawText(doc, article('hv-flow'), out); // before the pages are drawn: Text only can be chosen while they are
   await drawPages(doc, box, ctx);
   if (ctx.inked) note(fmt(T.hvNoteInk, { n: num(ctx.inked) }));
+  if (ctx.shrunk) note(fmt(ctx.shrunk === 1 ? T.hvNoteShrunkOne : T.hvNoteShrunk, { n: num(ctx.shrunk) }));
   if (!s.chars && !s.tables) note(fmt(s.pictures ? T.hvNoText : T.hvEmpty, { file: name, n: s.pictures }));
   const hidden = s.pictures - s.picturesShown;
   if (hidden) note(fmt(hidden === 1 ? T.hvNoteNoPicOne : T.hvNoteNoPics, { n: hidden }));

@@ -114,7 +114,7 @@ h3 { font-size: 18px; line-height: 1.25; margin: 24px 0 8px; }
 .options input[type=number], .options input[type=text] { width: 7em; }
 .status { min-height: 1.6em; font-size: 14px; white-space: pre-line; overflow-wrap: anywhere; }
 .status.ok { color: var(--ok); } .status.err { color: var(--err); } .status.ok.notes { color: var(--fg); }
-.notes { font-size: 14px; margin: 8px 0; padding-left: 24px; } .tech { font-size: 14px; color: var(--muted); margin: 8px 0; } .tech code { word-break: break-all; }
+.notes { font-size: 14px; margin: 8px 0; padding-left: 24px; } .status.notes { margin: 1em 0; } /* the status line takes the class too: keep its paragraph margin, or it moves up 6 px when a run ends with a note (layout shift 0.033 at 360 px after a 4 s HWP Viewer run, 2026-12-01) */ .tech { font-size: 14px; color: var(--muted); margin: 8px 0; } .tech code { word-break: break-all; }
 summary { padding-block: 12px; cursor: pointer; }
 .output .dl-row { padding: 4px 0; } .output .sl-result { margin: 4px 0 8px; overflow-wrap: anywhere; } /* Remove Location: one line per file, long names wrap */
 .output .wav-result, .output .wav-part { margin: 4px 0 8px; overflow-wrap: anywhere; } .options .wav-plan { flex-basis: 100%; margin: 0; padding-left: 1.2em; overflow-wrap: anywhere; } .options .wav-plan:empty { display: none; } .options label.wav-big { flex-wrap: wrap; max-width: 100%; min-width: 0; } .options label.wav-big select { max-width: 100%; min-width: 0; } /* Repair WAV */
@@ -433,12 +433,13 @@ html:has(.crop:not([hidden])) .run-bar { border-top-color: var(--line); }
 .hv-page.hv-done { content-visibility: auto; contain-intrinsic-height: auto 0px; } /* a drawn sheet off screen is not laid out again; its min-height keeps its place */
 .hv-paper .hv-p { margin: 0; white-space: pre-wrap; } .hv-paper .hv-wrap { max-width: none; }
 .hv-paper .hv-table { font-size: inherit; } .hv-paper .hv-table td { min-width: 0; padding: 1px 2px; border: 0 none; vertical-align: top; overflow-wrap: anywhere; }
+.hv-paper .hv-wrap.hv-placed { overflow: visible; } /* placed and sized by the script to stay on the paper */
 .hv-paper .hv-table.hv-mid { margin-inline: auto; } .hv-paper .hv-table.hv-end { margin-left: auto; }
 .hv-paper .hv-ink, .hv-paper .hv-ink * { color: #000 !important; } /* white text whose dark ground is not drawn (src/tools/hwp-viewer.js lost) */
 .hv-paper .hv-eq { background: #eef0f3; } .hv-paper .hv-gap { border-color: #6b7280; color: #374151; } .hv-paper .hv-notes { font-size: inherit; }
 /* from the press of Open document the tool box is at least a screen tall: the text below it is pushed out of view at
    once, not moved later while the sheets are drawn */
-.tool.hv-open { min-height: 100vh; }
+.tool.hv-open { min-height: 100vh; } .tool.hv-open .status { min-height: 3.2em; } /* and two lines for the status line, so an ending of up to two lines ("Done. Please note: …") moves nothing below it */
 /* a wide screen: the file, buttons and summary in a narrow column on the left, the pages on the right in a box that
    scrolls by itself (as in a PDF viewer), so the buttons stay in view */
 @media (min-width: 1000px) {

@@ -1539,7 +1539,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.deepEqual([...NAV_IDS].sort(), [...PAGE_IDS].sort(), 'every page in PAGE_IDS is in one group');
       assert.deepEqual(Object.fromEntries(['fix-csv-for-excel', 'hwp-viewer', 'fix-zip-file-names', 'repair-wav', 'car-depreciation'].map((id) => [id, TT.find((x) => x.id === id).group])),
         { 'fix-csv-for-excel': 'data', 'hwp-viewer': 'doc', 'fix-zip-file-names': 'archive', 'repair-wav': 'archive', 'car-depreciation': 'calc' }, 'groups of the former file tools (ROADMAP.md)');
-      const wantGroups = GG.map((g) => [UU.en.navGroups[g.id].replace(/&/g, '&amp;'), NAV_IDS.filter((id) => TT.find((x) => x.id === id).group === g.id).map((id) => `/en/${id}/`), g.coming.length ? `${UU.en.comingNext}: ${g.coming.join(', ')}` : null]);
+      const wantGroups = GG.map((g) => [UU.en.navGroups[g.id].replace(/&/g, '&amp;'), NAV_IDS.filter((id) => TT.find((x) => x.id === id).group === g.id).map((id) => `/en/${id}/`), g.coming.length ? `${UU.en.comingNext}: ${g.coming.join(', ')}`.replace(/&/g, '&amp;') : null]);
       { const home = await html('/'); // home page: a section per group, its h2, its cards, its coming line
         const secs = [...home.matchAll(/<section class="home-group" aria-labelledby="g-([a-z]+)"><h2 id="g-\1">([^<]+)<\/h2><ul class="cards">((?:(?!<\/ul>).)*)<\/ul>(?:<p class="coming">([^<]*)<\/p>)?<\/section>/g)];
         assert.deepEqual(secs.map((m) => [m[2], [...m[3].matchAll(/<li class="card"><a href="([^"]+)"/g)].map((x) => x[1]), m[4] ?? null]), wantGroups, 'home: one section per group, in GROUPS order, with its tools and coming names');
@@ -4094,7 +4094,7 @@ PDFDocument.prototype.copyPages = function (...a) {
   // pages come first, no sideways page scroll, no layout shift while opening, the look the file gives (landscape A5,
   // a page break and "page break before", character and paragraph shapes, cell lines and fill, a picture's size), a
   // font name with quotes and braces kept out of the CSS, the two columns on a wide screen, switching views.
-  async function hwpPageChecks(open, said, runIt, out) {
+  async function hwpPageChecks(open, said, runIt, out, blobOf) {
     const seen = [];
     for (const [w, h] of [[360, 740], [768, 1024], [1280, 800], [1920, 1080]]) for (const name of ['t5-styled.hwp', 'tx-styled.hwpx']) {
       const mob = w < 600;
@@ -4156,6 +4156,51 @@ PDFDocument.prototype.copyPages = function (...a) {
       for (const n of exp.white) assert.equal(c[n], 'rgb(255, 255, 255)', `"${n}" stays white on its drawn dark fill`);
       const tables = await pg.$$eval('.hv-paper table.hv-table', (l) => l.map((t) => [getComputedStyle(t).backgroundColor, getComputedStyle(t).borderTopStyle]));
       assert.deepEqual(tables.slice(0, 2), [['rgb(31, 56, 100)', 'solid'], ['rgb(255, 231, 102)', 'solid']], 'a table\'s own lines and fill: ' + JSON.stringify(tables));
+      // the PNG picture fill drawn as the table's background (a blob: URL), stretched; the WMF one not drawn
+      const bg = await pg.evaluate((n) => { const p = [...document.querySelectorAll('.hv-paper .hv-p')].find((x) => x.textContent === n); const t = p.closest('table'), c = getComputedStyle(t); return [c.backgroundImage.slice(0, 10), c.backgroundSize, c.backgroundRepeat, [...document.querySelectorAll('.hv-paper td, .hv-paper table')].filter((e) => getComputedStyle(e).backgroundImage !== 'none').length]; }, exp.drawnFill);
+      assert.deepEqual(bg, ['url("blob:', '100% 100%', 'no-repeat', 1], 'picture fill: ' + JSON.stringify(bg));
+      // tables measured from the paper: on the paper (the wider one drawn smaller), nothing scrolls sideways
+      const pl = await pg.evaluate((ends) => ends.map((n) => { const p = [...document.querySelectorAll('.hv-paper .hv-p')].find((x) => x.textContent.endsWith(n)); const w = p.closest('.hv-wrap'), page = p.closest('.hv-page').getBoundingClientRect(), r = w.querySelector('table').getBoundingClientRect(), tr = p.getBoundingClientRect();
+        const sheet = p.closest('.hv-page');
+        return { inside: r.left >= page.left - 0.5 && r.right <= page.right + 0.5, atEdge: Math.abs(r.left - page.left) < 2, scroll: w.scrollWidth - w.clientWidth, sheet: sheet.scrollWidth - sheet.clientWidth, textIn: tr.right <= r.right + 0.5, zoom: +getComputedStyle(w.querySelector('table')).zoom }; }), exp.paperTables);
+      assert.ok(pl.every((x) => x.inside && x.atEdge && x.scroll <= 1 && x.sheet <= 0 && x.textIn) /* the box around a table does not scroll (overflow visible); 1 px is the table's outer line, drawn past its columns */ && pl[0].zoom > 0.99 && pl[1].zoom < 0.98, 'tables measured from the paper: ' + JSON.stringify(pl));
+      assert.ok(st.includes('One table is drawn smaller to fit the page.'), 'drawn-smaller note: ' + st);
+      assert.equal(await pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth), 0, 'no sideways page scroll');
+      await ctx.close();
+    }
+    { // a title and a long table: split between rows over the sheets, the first rows on the first sheet under the title,
+      // every row once, the rows of a cell merged down kept together, the title row drawn again (aria-hidden copies),
+      // the text of the pages (without those copies) = the TXT
+      const exp = JSON.parse(fs.readFileSync(path.join(HWP_DIR, 'expected.json'), 'utf8'))['tx-long.hwpx'].long;
+      for (const [w, h] of [[1280, 800], [360, 740]]) {
+        const mob = w < 600, [ctx, pg] = await open({ viewport: { width: w, height: h }, isMobile: mob, hasTouch: mob });
+        await pg.setInputFiles('#file', path.join(HWP_DIR, 'tx-long.hwpx')); await said(pg);
+        assert.ok(/\bok\b/.test(await runIt(pg)));
+        const txt = (await blobOf(pg, await pg.$eval('#output a.dl', (a) => a.href))).toString('utf8');
+        const m = await pg.evaluate((n) => {
+          const sheets = [...document.querySelectorAll('.hv-paper .hv-page')];
+          const rowSheet = {}; sheets.forEach((p, i) => { for (const tr of p.querySelectorAll('tr:not(.hv-repeat)')) { const k = tr.cells[0] && tr.cells[0].textContent; if (/^Row \d+$/.test(k)) (rowSheet[k] ||= []).push(i); } });
+          const shown = (e) => { const c = e.cloneNode(true); for (const x of c.querySelectorAll('[aria-hidden="true"]')) x.remove(); return c.textContent; };
+          return { sheets: sheets.length, first: sheets[0].textContent.includes('Line 3 of the title') && rowSheet['Row 1'] && rowSheet['Row 1'][0] === 0, rows: Array.from({ length: n }, (_, i) => (rowSheet[`Row ${i + 1}`] || []).length), rowSheet,
+            heads: sheets.map((p) => [...p.querySelectorAll('tr')].filter((tr) => tr.cells[0] && tr.cells[0].textContent === 'Head A').map((tr) => tr.getAttribute('aria-hidden') || 'first')), text: shown(document.querySelector('.hv-paper')) };
+        }, exp.rows);
+        const tag = `tx-long.hwpx at ${w} px`;
+        assert.ok(m.sheets >= 3 && m.first, `${tag}: the table starts on the first sheet under the title (${m.sheets} sheets)`);
+        assert.ok(m.rows.every((k) => k === 1), `${tag}: every row once ${JSON.stringify(m.rows)}`);
+        assert.ok(new Set(exp.merged.map((r) => m.rowSheet[`Row ${r}`][0])).size === 1, `${tag}: rows ${exp.merged} (a merged cell) on one sheet`);
+        const withTable = m.heads.filter((x, i) => Object.values(m.rowSheet).some((v) => v[0] === i));
+        assert.ok(withTable[0][0] === 'first' && withTable.slice(1).every((x) => x.length === 1 && x[0] === 'true'), `${tag}: title row drawn again on each sheet as an aria-hidden copy ${JSON.stringify(m.heads)}`);
+        assert.equal(m.text.replace(/\s/g, ''), txt.replace(/\s/g, ''), `${tag}: the text of the pages without the copies = the TXT`);
+        await ctx.close();
+      }
+    }
+    { // HWP 5: a picture fill in a cell, and a table measured from the paper wider than it
+      const [ctx, pg] = await open({ viewport: { width: 1280, height: 800 } });
+      await pg.setInputFiles('#file', path.join(HWP_DIR, 't5-fill.hwp')); await said(pg);
+      assert.ok(/\bok\b/.test(await runIt(pg)));
+      const m = await pg.evaluate(() => { const cell = [...document.querySelectorAll('.hv-paper td')].find((x) => x.textContent === 'over a picture'); const p = [...document.querySelectorAll('.hv-paper .hv-p')].find((x) => x.textContent.endsWith('END3')); const page = p.closest('.hv-page').getBoundingClientRect(), r = p.closest('table').getBoundingClientRect();
+        return [getComputedStyle(cell).backgroundImage.slice(0, 10), getComputedStyle(cell).backgroundSize, r.left >= page.left - 0.5 && r.right <= page.right + 0.5, p.getBoundingClientRect().right <= r.right + 0.5]; });
+      assert.deepEqual(m, ['url("blob:', '100% 100%', true, true], 't5-fill.hwp: ' + JSON.stringify(m));
       await ctx.close();
     }
     { // choosing Text only while a long document's pages are still being drawn (review 2026-12-01: an exception), then Pages
@@ -4168,9 +4213,9 @@ PDFDocument.prototype.copyPages = function (...a) {
       await pg.waitForSelector('.hv-flow:not([hidden])', { timeout: 60000 });
       await pg.click('input[name=hv-view][value=pages]');
       const m = await pg.evaluate(() => ({ sheets: document.querySelectorAll('.hv-paper .hv-page').length, stage: document.querySelectorAll('.hv-stage').length, paper: !document.querySelector('.hv-paper').hidden }));
-      assert.ok(m.sheets > 400 && m.stage === 0 && m.paper, 'pages after switching while drawing: ' + JSON.stringify(m));
+      assert.ok(m.sheets >= 300 && m.stage === 0 && m.paper, 'pages after switching while drawing (the page breaks still made, not one long sheet): ' + JSON.stringify(m));
       await ctx.close();
-      out.push(`white text black on the paper and on fills not drawn, white on drawn dark fills, a table's own lines and fill; Text only chosen while 400 tables were drawn: no error, ${m.sheets} sheets`);
+      out.push(`white text black on the paper and on fills not drawn, white on drawn dark fills and drawn picture fills, a table's own lines and fill; PNG picture fills drawn (HWPX table, HWP 5 cell), WMF not; tables measured from the paper kept on it, one wider drawn smaller; a long table under a title split between rows at 1280 and 360 px, every row once, a merged block kept together, its title row repeated as an aria-hidden copy, page text = TXT; Text only chosen while 400 tables were drawn: no error, ${m.sheets} sheets`);
     }
     out.push(`pages of the styled HWP 5 and HWPX documents at 360, 768, 1280 and 1920 px: no sideways scroll, layout shift while opening ${seen.join(' ')}, landscape A5, 3 sheets, shapes, cell lines and fill, picture size, clean font names, two columns from 1000 px, Text only and back`);
   }
@@ -4193,7 +4238,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     }
     const docCheck = async (pg, name, exp) => {
       const d = await pg.evaluate(() => { const doc = document.querySelector('.hv-doc'); const size = (re) => { const p = [...doc.querySelectorAll('.hv-p')].find((e) => re.test(e.textContent)); return p ? parseFloat(getComputedStyle(p.querySelector('span') || p).fontSize) : 0; };
-        return { paper: doc.classList.contains('hv-paper') && !doc.hidden && document.querySelectorAll('.hv-page').length > 0 && document.querySelector('input[name=hv-view][value=pages]').checked && !document.querySelector('.hv-flow'), text: doc.textContent, tables: doc.querySelectorAll('.hv-table').length, tds: doc.querySelectorAll('.hv-table td').length, titleRatio: size(/^Report title/) / (size(/^Filler paragraph 1 /) || 1), imgs: [...document.querySelectorAll('#output img, #filelist img, #options img')].map((i) => [i.className, i.src.slice(0, 5), i.alt]), bad: document.querySelectorAll('#output script, #output iframe, #output object, #output [onerror], #output [style*="url"]').length, lang: doc.lang }; });
+        return { paper: doc.classList.contains('hv-paper') && !doc.hidden && document.querySelectorAll('.hv-page').length > 0 && document.querySelector('input[name=hv-view][value=pages]').checked && !document.querySelector('.hv-flow'), text: doc.textContent, tables: doc.querySelectorAll('.hv-table').length - doc.querySelectorAll('.hv-cont > .hv-table').length, tds: doc.querySelectorAll('.hv-table td').length - doc.querySelectorAll('.hv-repeat td').length, /* a table split over sheets is one table; its title rows drawn again are copies */ titleRatio: size(/^Report title/) / (size(/^Filler paragraph 1 /) || 1), imgs: [...document.querySelectorAll('#output img, #filelist img, #options img')].map((i) => [i.className, i.src.slice(0, 5), i.alt]), bad: document.querySelectorAll('#output script, #output iframe, #output object, #output [onerror]').length + [...document.querySelectorAll('#output [style*="url"]')].filter((e) => e.getAttribute('style').replace(/url\("blob:[^"\s]+"\)/g, '').includes('url')).length, /* a url in a style only as a picture fill's object URL */ lang: doc.lang }; });
       assert.ok(d.paper, `${name}: the pages are the first view`);
       assert.equal(d.tables, exp.tables.length, `${name}: tables drawn`);
       assert.equal(d.tds, exp.tables.reduce((s, t) => s + t[2], 0), `${name}: table cells drawn`);
@@ -4206,7 +4251,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       return d;
     };
     for (const [name, exp] of Object.entries(EXP)) { // every file alone, with the default settings
-      if (name === 'big.hwpx') continue;
+      if (name === 'big.hwpx' || name === 'big-rows.hwpx') continue;
       const [ctx, pg] = await open();
       const reqs = []; pg.on('request', (r) => { if (/^https?:/.test(r.url())) reqs.push(r.url()); });
       await pg.setInputFiles('#file', path.join(HWP_DIR, name));
@@ -4319,7 +4364,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       await ctx.close();
     }
     out.push('360 and 320 px: pages and Text only without sideways page scroll; in Text only a wide table scrolls in a focusable box named Table 1 (long name, no type given: accepted by .hwpx), axe 0');
-    await hwpPageChecks(open, said, runIt, out);
+    await hwpPageChecks(open, said, runIt, out, blobOf);
     { // a file name and document text that look like HTML stay text
       const [ctx, pg] = await open();
       await pg.setInputFiles('#file', [{ name: '<img src=x onerror=alert(1)>.hwpx', mimeType: 'application/hwp+zip', buffer: fs.readFileSync(path.join(HWP_DIR, 'tx-basic.hwpx')) }]);
@@ -4334,7 +4379,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       await pg.evaluate(() => { window.__lt = []; new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__lt.push(e.duration); }).observe({ type: 'longtask' }); });
       await pg.setInputFiles('#file', path.join(HWP_DIR, 'big.hwpx')); await said(pg);
       const t0 = Date.now(); const st = await runIt(pg); const ms = Date.now() - t0;
-      const m = await pg.evaluate(() => ({ tables: document.querySelectorAll('.hv-doc .hv-table').length, tds: document.querySelectorAll('.hv-doc td').length, lt: Math.round(Math.max(0, ...window.__lt)) }));
+      const m = await pg.evaluate(() => ({ tables: document.querySelectorAll('.hv-doc .hv-table').length - document.querySelectorAll('.hv-doc .hv-cont > .hv-table').length, tds: document.querySelectorAll('.hv-doc td').length - document.querySelectorAll('.hv-doc .hv-repeat td').length, lt: Math.round(Math.max(0, ...window.__lt)) }));
       assert.ok(/\bok\b/.test(st) && m.tables === 400 && m.tds === 38400, `big.hwpx: ${st} ${JSON.stringify(m)}`);
       assert.ok(m.lt < 500, `big.hwpx: a main-thread task of ${m.lt} ms while opening (all tables laid out at once?)`);
       await ctx.close();

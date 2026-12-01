@@ -383,7 +383,7 @@ export async function readHwp5(bytes) {
     const t = { t: 'table', rows: tr && tr.data.length >= 8 ? u16(tr.data, 4) : 0, cols: tr && tr.data.length >= 8 ? u16(tr.data, 6) : 0, cells: [], caption: [] };
     // the object's common properties (table 69): attributes at 4 (bit 0: laid out like a character; bits 10-12: across
     // the line, 0 left, 1 centre, 2 right), width at 16; the table's inner cell margins (table 77) at 10 of TABLE
-    if (ctrl.data.length >= 24) { const a = u32(ctrl.data, 4); t.w = u32(ctrl.data, 16); t.inline = a & 1; t.halign = ['left', 'center', 'right'][(a >>> 10) & 7] || 'left'; }
+    if (ctrl.data.length >= 24) { const a = u32(ctrl.data, 4); t.w = u32(ctrl.data, 16); t.inline = a & 1; t.halign = ['left', 'center', 'right'][(a >>> 10) & 7] || 'left'; t.rel = ['paper', 'page', null, null][(a >>> 8) & 3]; t.dx = i32(ctrl.data, 12); } // across the line: bits 8-9 measured from (0 paper, 1 page, 2 column, 3 paragraph), offset at 12
     // the table's own border and fill (table 75: after the row sizes, 2 bytes each from offset 18)
     if (tr && tr.data.length >= 20 + 2 * t.rows) t.bf = u16(tr.data, 18 + 2 * t.rows);
     stats.tables++;
@@ -452,6 +452,14 @@ export async function readHwp5(bytes) {
     }
     // section and column definitions, fields, page numbers, bookmarks and the like carry no text of their own
   }
+  for (const bf of styles.border.values()) if (bf.pic) { // picture fills of cells and tables: stored items, as pictures are
+    const bin = bins[bf.pic.bin - 1]; delete bf.pic.bin;
+    bf.pic.ext = bin ? bin.ext : ''; bf.pic.bytes = null;
+    if (!bin || bin.type !== 'embed' || !SHOWN.has(bin.ext)) continue;
+    const name = `BinData/BIN${bin.id.toString(16).toUpperCase().padStart(4, '0')}.${bin.ext}`;
+    const key = [...streams.keys()].find((k) => k.toLowerCase() === name.toLowerCase());
+    if (key) bf.pic.bytes = await pics.get(key, streams.get(key).size, async () => { try { return await get(key, bin.packed); } catch { return streams.get(key).get(); } }, false);
+  }
   const blocks = [];
   for (const name of sectionNames) {
     const recs = records(await get(name), count);
@@ -481,25 +489,41 @@ function paraShape5(d, ver) {
 function borderFill5(d) {
   const sides = [0, 1, 2, 3].map((k) => { const o = 2 + 6 * k; return { type: BORDER5[d[o]] || 'solid', mm: BORDER_MM[d[o + 1]] ?? 0.1, color: colorRef(u32(d, o + 2)) }; });
   const kind = d.length >= 36 ? u32(d, 32) : 0, fill = d.length >= 40 && kind & 1 ? colorRef(u32(d, 36)) : null;
-  return { sides, fill, unpainted: !!(kind & 6) }; // a picture (2) or gradation (4) fill: the page does not draw it
+  const out = { sides, fill, unpainted: !!(kind & 6) }; // a picture (2) or gradation (4) fill, until the page draws it
+  // table 28 in order: a single colour (12 bytes), a gradation (5 x 2 bytes, a count n, n positions when n > 2, n
+  // colours), then a picture: how it fills (table 31, 1 byte) and the picture information (table 32: brightness,
+  // contrast, effect, then the binary item id, 2 bytes)
+  if (kind & 2) {
+    let o = 36 + (kind & 1 ? 12 : 0);
+    if (kind & 4) { o += 10; const n = o + 2 <= d.length ? d[o] | (d[o + 1] << 8) : 0; o += 2 + (n > 2 ? 4 * n : 0) + 4 * n; }
+    if (o + 6 <= d.length) out.pic = { mode: FILL5[d[o]] || 'stretch', bin: u16(d, o + 4) };
+  }
+  return out;
 }
 const SHOWN = new Set(['jpg', 'jpeg', 'png', 'gif', 'bmp']); // picture formats browsers draw
 const newStats = () => ({ chars: 0, paragraphs: 0, tables: 0, cells: 0, pictures: 0, picturesShown: 0, picturesOver: 0, equations: 0, objects: 0, notes: 0, headersFooters: 0, hidden: 0, dutmal: 0, overlap: 0, tracked: 0, overlaps: 0, reduced: 0, unknown: {} });
 // Pictures are read once per stored item (200 references to one 40 MB picture are one 40 MB picture) and up to
 // LIMITS.pictures in all; the rest are counted (picturesOver) and get a box.
+// count: false for a picture used as a fill (a cell's or table's background), which is not one of the document's
+// pictures in stats; it shares the same total.
 function pictureStore(stats) {
   const got = new Map(); let total = 0;
   return {
-    async get(key, size, read) {
-      if (got.has(key)) { const v = got.get(key); if (v) stats.picturesShown++; else if (v === false) stats.picturesOver++; return v || null; }
-      if (total + size > LIMITS.pictures) { got.set(key, false); stats.picturesOver++; return null; }
+    async get(key, size, read, count = true) {
+      const c = count ? stats : { picturesShown: 0, picturesOver: 0 };
+      if (got.has(key)) { const v = got.get(key); if (v) c.picturesShown++; else if (v === false) c.picturesOver++; return v || null; }
+      if (total + size > LIMITS.pictures) { got.set(key, false); c.picturesOver++; return null; }
       let v = null; try { v = await read(); } catch { v = null; }
-      if (v && total + v.length > LIMITS.pictures) { got.set(key, false); stats.picturesOver++; return null; }
-      got.set(key, v); if (v) { total += v.length; stats.picturesShown++; }
+      if (v && total + v.length > LIMITS.pictures) { got.set(key, false); c.picturesOver++; return null; }
+      got.set(key, v); if (v) { total += v.length; c.picturesShown++; }
       return v;
     },
   };
 }
+// how a picture fill covers its box: stretched to it, repeated (tiled), or once at a place; table 31 (HWP 5) and the
+// mode names of HWPX hc:imgBrush
+const FILL5 = ['tile', 'tile', 'tile', 'tile', 'tile', 'stretch', 'center', 'top', 'bottom', 'left', 'left top', 'left bottom', 'right', 'right top', 'right bottom'];
+const FILLX = { TILE: 'tile', TILE_HORZ_TOP: 'tile', TILE_HORZ_BOTTOM: 'tile', TILE_VERT_LEFT: 'tile', TILE_VERT_RIGHT: 'tile', TOTAL: 'stretch', CENTER: 'center', CENTER_TOP: 'top', CENTER_BOTTOM: 'bottom', LEFT_CENTER: 'left', LEFT_TOP: 'left top', LEFT_BOTTOM: 'left bottom', RIGHT_CENTER: 'right', RIGHT_TOP: 'right top', RIGHT_BOTTOM: 'right bottom' };
 
 // ---------- HWPX (OWPML: ZIP + XML) ----------
 const ENT = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
@@ -642,7 +666,8 @@ async function headerX(xml, charSize, pace) {
     } else if (kind === 'borderFill') {
       if (name in SIDES) cur.sides[SIDES[name]] = { type: BORDERX[a.type] || (a.type ? 'solid' : 'none'), mm: num(a.width) ?? 0.1, color: hexColor(a.color) };
       else if (name === 'winBrush') cur.fill = hexColor(a.faceColor);
-      else if (name === 'imgBrush' || name === 'gradation') cur.unpainted = true; // a picture or gradation fill: not drawn
+      else if (name === 'imgBrush' || name === 'gradation') { cur.unpainted = true; if (name === 'imgBrush') cur.pic = { mode: FILLX[a.mode] || 'stretch', ref: null }; } // a picture or gradation fill, until the page draws it
+      else if (name === 'img' && cur.pic && !cur.pic.ref) cur.pic.ref = a.binaryItemIDRef || null;
     }
   }, pace);
   return styles;
@@ -711,15 +736,15 @@ export async function readHwpx(bytes) {
           case 'tbl':
             stats.tables++;
             if (tbls.length >= LIMITS.depth || conts.length > 2 * LIMITS.depth) throw new HwpError('too-deep', { limit: LIMITS.depth });
-            tbls.push({ t: 'table', rows: +a.rowCnt || 0, cols: +a.colCnt || 0, cells: [], depth: conts.length, bf: num(a.borderFillIDRef) }); break;
+            tbls.push({ t: 'table', rows: +a.rowCnt || 0, cols: +a.colCnt || 0, cells: [], depth: conts.length, bf: num(a.borderFillIDRef), repeat: a.repeatHeader === '1' }); break; // repeatHeader: its title rows (cells with header="1") again on each page
           case 'sz': case 'pos': { // a table's own size and place (before its first cell); a picture's size
             if (pic) { if (name === 'sz') pic.sz = a; break; }
             const t = tbls[tbls.length - 1];
-            if (t && conts.length === t.depth) { if (name === 'sz') t.w = num(a.width); else { t.inline = a.treatAsChar === '1' ? 1 : 0; t.halign = HA[a.horzAlign] || 'left'; } }
+            if (t && conts.length === t.depth) { if (name === 'sz') t.w = num(a.width); else { t.inline = a.treatAsChar === '1' ? 1 : 0; t.halign = HA[a.horzAlign] || 'left'; t.rel = { PAPER: 'paper', PAGE: 'page' }[a.horzRelTo] || null; t.dx = num(a.horzOffset) || 0; } }
             break;
           }
           case 'orgSz': case 'curSz': if (pic) pic[name] = a; break;
-          case 'tc': { if (++stats.cells > LIMITS.cells) throw new HwpError('too-many', { what: 'cells', limit: LIMITS.cells }); const cell = { r: null, c: null, rs: 1, cs: 1, blocks: [], bf: num(a.borderFillIDRef) }; tbls[tbls.length - 1]?.cells.push(cell); conts.push({ blocks: cell.blocks, paras: [], cell }); break; }
+          case 'tc': { if (++stats.cells > LIMITS.cells) throw new HwpError('too-many', { what: 'cells', limit: LIMITS.cells }); const cell = { r: null, c: null, rs: 1, cs: 1, blocks: [], bf: num(a.borderFillIDRef), head: a.header === '1' }; tbls[tbls.length - 1]?.cells.push(cell); conts.push({ blocks: cell.blocks, paras: [], cell }); break; }
           case 'subList': { const c = cont().cell; if (c && !c.va) c.va = VA[a.vertAlign] || 'top'; break; }
           case 'cellSz': { const c = cont().cell; if (c) { c.w = num(a.width); c.h = num(a.height); } break; }
           case 'cellMargin': { const c = cont().cell; if (c) c.pad = [num(a.left), num(a.right), num(a.top), num(a.bottom)]; break; }
@@ -787,6 +812,13 @@ export async function readHwpx(bytes) {
     const e = href && z.byName.get(href);
     if (e && SHOWN.has(part.ext)) part.bytes = await pics.get(href, e.usize, () => z.read(e, LIMITS.part));
     delete part.ref;
+  }
+  for (const bf of styles.border.values()) if (bf.pic) { // picture fills of cells and tables
+    const href = bf.pic.ref && (binHref.get(bf.pic.ref) || [...z.byName.keys()].find((n) => n.startsWith('BinData/') && n.slice(8).replace(/\.[^.]+$/, '') === bf.pic.ref));
+    bf.pic.ext = href ? (href.match(/\.([a-z0-9]+)$/i) || ['', ''])[1].toLowerCase() : '';
+    const e = href && z.byName.get(href);
+    bf.pic.bytes = e && SHOWN.has(bf.pic.ext) ? await pics.get(href, e.usize, () => z.read(e, LIMITS.part), false) : null;
+    delete bf.pic.ref;
   }
   return finish({ kind: 'hwpx', version, compressed: true, blocks, notes, stats, sizes: b.sizes, styles, sections: secs });
 }

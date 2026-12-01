@@ -22,15 +22,15 @@ export const MEASURED = {
 // stops on any other value (the old 'file' group was split into data, doc and archive, and calculators got their own).
 // near: the groups a tool page's "Related tools" fills from, in order, when its own group has fewer than 3 other tools
 // (none for calculators: a file tool is not related to a chart).
-// coming: names of tools being built or next on the roadmap, shown as plain text (no link, no page, no date) at the
+// coming: names of the tools on the roadmap that passed the 2026-12-01 candidate review (ROADMAP.md; at most 4 a group), shown as plain text (no link, no page, no date) at the
 // end of the group on the home page and in the list above the footer. The build stops when a name here is already a
 // tool's name or address, so a released tool has to leave this list. Not in the sitemap or structured data.
 export const GROUPS = [
-  { id: 'pdf', near: ['image'], coming: [] },
-  { id: 'image', near: ['pdf'], coming: [] },
-  { id: 'data', near: ['archive', 'doc'], coming: [] },
-  { id: 'doc', near: ['data', 'archive'], coming: [] },
-  { id: 'archive', near: ['data', 'doc'], coming: [] },
+  { id: 'pdf', near: ['image'], coming: ['Sign PDF', 'Crop PDF', 'Add Page Numbers', 'Remove PDF Metadata'] },
+  { id: 'image', near: ['pdf'], coming: ['WebP to JPG & PNG', 'SVG to PNG'] },
+  { id: 'data', near: ['archive', 'doc'], coming: ['Bookmarks to CSV & Excel', 'Excel to VCF', 'Split VCF Contacts', 'XLS to XLSX'] },
+  { id: 'doc', near: ['data', 'archive'], coming: ['Email File Viewer', 'EPUB Reader', 'ENEX to Markdown'] },
+  { id: 'archive', near: ['data', 'doc'], coming: ['Fix MP3 Tag Encoding', 'Split FLAC by CUE'] },
   { id: 'calc', near: [], coming: [] },
 ];
 
@@ -418,6 +418,7 @@ export const TOOLS = [
       hvTooDeep: '{file} has tables, boxes or notes nested deeper than this tool reads, so it was not opened.',
       hvCfbOther: '{file} is a compound file of another program (such as an old .doc or .xls file), not an HWP document, so it was not opened.',
       hvNoteInk: 'Characters in white or near-white shown in black on the pages, because the dark ground behind them (such as a picture) is not drawn: {n}.',
+      hvNoteShrunk: 'Tables drawn smaller to fit the page: {n}.', hvNoteShrunkOne: 'One table is drawn smaller to fit the page.',
       hvNoteHidden: 'Hidden comments left out: {n}.', hvNotePicsBig: 'Pictures not shown because the pictures shown already take 256 MiB: {n}.',
       hvNoteGrid: 'Tables whose cells overlapped or reached past the table: their cells were placed as far as they fit ({n} cells kept their text inside the cell they overlapped; {k} tables were laid out without their merged cells).',
     } },
@@ -1000,7 +1001,7 @@ export const UI = {
     toolMeasuredLocation: 'Runs in this tab. Tested first on a local copy of this site, then, on November 30, 2026, on the live site with the same 24 sample files: the results matched in every column we compare, it kept working after the network was cut, and removing the location and saving made 0 network requests.',
     toolMeasuredZip: 'Runs in this tab. On the live site on November 30, 2026, our 34 test ZIPs (not the two large ones) gave the same results as on the local copy we measured before publishing, in every column, and it kept working offline: fixing the names and saving made 0 network requests. This was measured on the version published earlier that day; the guessing rules for half-width katakana and cut-off UTF-8 names were added after it and have not been run on the live site.',
     toolMeasuredCsv: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and reading the file and saving the copy made 0 network requests.',
-    toolMeasuredHwp: 'Runs in this tab. In our test with sample files on a local copy of this site (December 1, 2026, before this version was published), it kept working after the network was cut, and opening a document and saving its text and tables made 0 network requests. The page and its scripts are 8 files, about 110 KB with gzip compression (357 KB uncompressed).',
+    toolMeasuredHwp: 'Runs in this tab. In our test with sample files on a local copy of this site (December 1, 2026, before this version was published), it kept working after the network was cut, and opening a document and saving its text and tables made 0 network requests. The page and its scripts are 8 files, about 114 KB with gzip compression (371 KB uncompressed).',
     toolMeasuredDates: 'Runs in this tab. We ran 8 of the test photos again after publishing (November 30, 2026), with two shifts each and 3 runs offline: all 19 results matched our earlier run on a local copy, it kept working after the network was cut, and shifting the dates and saving made 0 network requests.',
     toolMeasuredHeic: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and converting and saving made 0 network requests.',
     toolMeasuredWav: 'Runs in this tab. The same 92 test runs as on our local copy, repeated on the published site on November 30, 2026 (3 of them offline), matched it in every column except the timings; the repairs kept the sound data byte for byte, it kept working after the network was cut, and repairing and saving made 0 network requests.',
