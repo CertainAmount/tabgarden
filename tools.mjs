@@ -164,7 +164,7 @@ export const TOOLS = [
     strings: { en: {
       ttOut: 'Save as', ttOutPdf: 'One PDF of all pages', ttOutPdfEach: 'A PDF for each TIFF file', ttOutPng: 'PNG, one per page', ttOutJpg: 'JPG, one per page',
       ttPaperOrig: 'From the file\'s resolution',
-      ttSkipped: 'Skipped, not a TIFF file by its name or type: {files}. If it is one, rename it to end in .tif or .tiff.',
+      ttSkipped: 'Skipped, not a TIFF file by its name or type: {files}. If it is one, rename it to end in .tif or .tiff. For JPG, PNG and other pictures, use Images to PDF.',
       ttWorking: 'Converting {file}, page {page} of {n}…',
       ttAndMore: ' and {n} more',
       ttDone: '{file}: {pages} in the PDF ({how}).', ttPages: '{n} pages', ttPage: '1 page',
