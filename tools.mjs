@@ -26,11 +26,11 @@ export const MEASURED = {
 // end of the group on the home page and in the list above the footer. The build stops when a name here is already a
 // tool's name or address, so a released tool has to leave this list. Not in the sitemap or structured data.
 export const GROUPS = [
-  { id: 'pdf', near: ['image'], coming: ['Sign PDF', 'Crop PDF', 'Add Page Numbers', 'Remove PDF Metadata'] },
-  { id: 'image', near: ['pdf'], coming: ['WebP to JPG & PNG', 'SVG to PNG'] },
-  { id: 'data', near: ['archive', 'doc'], coming: ['Bookmarks to CSV & Excel', 'Excel to VCF', 'Split VCF Contacts', 'XLS to XLSX'] },
-  { id: 'doc', near: ['data', 'archive'], coming: ['Email File Viewer', 'EPUB Reader', 'ENEX to Markdown'] },
-  { id: 'archive', near: ['data', 'doc'], coming: ['Fix MP3 Tag Encoding', 'Split FLAC by CUE'] },
+  { id: 'pdf', near: ['image'], coming: ['Sign PDF', 'Remove PDF Metadata'] },
+  { id: 'image', near: ['pdf'], coming: [] },
+  { id: 'data', near: ['archive', 'doc'], coming: ['Bookmarks to CSV & Excel', 'Excel to VCF'] },
+  { id: 'doc', near: ['data', 'archive'], coming: ['Email File Viewer'] },
+  { id: 'archive', near: ['data', 'doc'], coming: ['Fix MP3 Tag Encoding'] },
   { id: 'calc', near: [], coming: [] },
 ];
 
@@ -694,7 +694,7 @@ export const UI = {
     skip: 'Skip to main content', relatedGuides: 'Guides for this tool', updated: 'Last updated', home: 'Home', selected: 'Files selected:',
     navGroups: { pdf: 'PDF tools', image: 'Image tools', data: 'Spreadsheets', doc: 'Documents', archive: 'Audio & archives', calc: 'Calculators' }, // the names of GROUPS: header menu, home page sections, list above the footer
     navTools: 'Tools', // the header menu button that opens every tool by group
-    comingNext: 'Coming next', // before the GROUPS coming names at the end of a group (home page, list above the footer)
+    comingNext: 'Planned, no dates', // before the GROUPS coming names at the end of a group, on the home page only
     toolIndex: 'All tools by type', // heading of the list above the footer; not "All tools", the header menu's landmark name
     onThisPage: 'On this page', // heading of the list of this page's sections beside the text on a wide screen
     doneNotes: 'Done. Please note:', doneNotesAgain: 'Done again (run {n}). Please note:', notChanged: 'Not changed.', notChangedAgain: 'Not changed (run {n}).', notChangedNotes: 'Not changed. Please note:', notChangedNotesAgain: 'Not changed (run {n}). Please note:', moreNotes: '(+{n} more, listed below)', details: 'Technical details',

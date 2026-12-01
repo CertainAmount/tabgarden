@@ -1561,7 +1561,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         const hrefs = [...m[2].matchAll(/<a href="([^"]+)"/g)].map((x) => x[1]);
         assert.deepEqual(hrefs, NAV_IDS.map((id) => `/en/${id}/`), u + `: tool list links = the ${PAGE_IDS.length} tools once each, in group order`);
         const groups = [...m[2].matchAll(/<section><h3>([^<]+)<\/h3><ul>((?:(?!<\/ul>).)*)<\/ul>(?:<p class="coming">([^<]*)<\/p>)?<\/section>/g)].map((g) => [g[1], [...g[2].matchAll(/href="([^"]+)"/g)].map((x) => x[1]), g[3] ?? null]);
-        assert.deepEqual(groups, wantGroups, u + ': tool list groups = GROUPS, with their coming names as text');
+        assert.deepEqual(groups, wantGroups.map((g) => [g[0], g[1], null]), u + ': tool list groups = GROUPS; planned names are on the home page only');
         assert.deepEqual(groups.map((g) => g.slice(0, 2)), headerGroups(h), u + ': tool list groups = header menu groups');
         const own = [...m[2].matchAll(/<a href="([^"]+)" aria-current="page">/g)].map((x) => x[1]);
         assert.deepEqual(own, PAGE_IDS.some((id) => u === `/en/${id}/`) ? [u] : [], u + ': aria-current in the tool list only on its own link');

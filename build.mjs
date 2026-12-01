@@ -342,14 +342,15 @@ function siteNav(lang, slug) {
 // Its landmark name (t.toolIndex) differs from the header menu's (t.allTools): two navigation landmarks, two names.
 function toolIndex(lang, slug) {
   const t = UI[lang];
-  const groups = GROUPED.map(([g, tools]) => `<section><h3>${esc(t.navGroups[g.id])}</h3><ul>${tools.map(toolLink(lang, slug)).join('')}</ul>${comingLine(lang, g)}</section>`).join('');
+  const groups = GROUPED.map(([g, tools]) => `<section><h3>${esc(t.navGroups[g.id])}</h3><ul>${tools.map(toolLink(lang, slug)).join('')}</ul></section>`).join('');
   return `<nav class="tool-index" aria-labelledby="tool-index-h"><h2 id="tool-index-h">${esc(t.toolIndex)}</h2>${groups}</nav>`;
 }
 
 // AD_FREE: pages that never carry the ad script, even in ad mode: the site map is a list of links for finding pages,
 // and an ad there would sit among them. Such a page keeps its CSP in ad mode. A page marked noindex (the 404 page) never
 // carries ads either: AdSense does not allow ads on error pages or on pages without content of their own.
-const AD_FREE = new Set(['sitemap']);
+// The guide list is a list of links and the contact page holds only how to reach us: neither is a page of content.
+const AD_FREE = new Set(['sitemap', 'guides', 'contact']);
 function page({ lang, slug = '', title, description, body, script, type = 'website', jsonld = [], noindex = false }) {
   const ads = ADSENSE && !AD_FREE.has(slug) && !noindex;
   const t = UI[lang];
