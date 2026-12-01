@@ -45,7 +45,13 @@ body:has(main :focus, .tool-index :focus, footer :focus) .tools-nav:not(.js) .na
   .nav-panel { left: max(var(--pad), calc((100% - var(--wrap)) / 2)); right: max(var(--pad), calc((100% - var(--wrap)) / 2)); top: calc(100% + 4px); padding: 4px 12px 12px; border-radius: var(--r-lg); }
   .nav-cols { columns: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 }
-@media (min-width: 1024px) { .nav-cols { grid-template-columns: repeat(6, minmax(0, 1fr)); } } /* every group a column: all tools at once */
+/* every group a column: all tools at once. A group with more than 10 tools (.nav-wide, set in build.mjs) takes two
+   columns' width and lists its tools in two columns, so the panel still fits a 1280 x 800 window */
+@media (min-width: 1024px) {
+  .nav-cols { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .nav-wide { grid-column: span 2; }
+  .nav-wide ul { columns: 2; column-gap: 8px; }
+}
 @media (prefers-color-scheme: dark) { .nav-panel { border-color: var(--control); box-shadow: 0 10px 24px rgba(0, 0, 0, .55); } } /* a lighter edge, 4.2:1 on --bg (--line is 1.5:1) */
 @media print { .tools-nav { display: none; } }
 /* the page's own link in the footer (About, Privacy, …): shown as text, not as a link to itself */
@@ -119,6 +125,7 @@ summary { padding-block: 12px; cursor: pointer; }
 .output .dl-row { padding: 4px 0; } .output .sl-result { margin: 4px 0 8px; overflow-wrap: anywhere; } /* Remove Location: one line per file, long names wrap */
 .output .wav-result, .output .wav-part { margin: 4px 0 8px; overflow-wrap: anywhere; } .options .wav-plan { flex-basis: 100%; margin: 0; padding-left: 1.2em; overflow-wrap: anywhere; } .options .wav-plan:empty { display: none; } .options label.wav-big { flex-wrap: wrap; max-width: 100%; min-width: 0; } .options label.wav-big select { max-width: 100%; min-width: 0; } /* Repair WAV */
 .output .pd-result { margin: 4px 0 8px; overflow-wrap: anywhere; } /* Shift Photo Dates: one line per file */
+.pd-preview.pm-table th:first-child { min-width: 6.5em; } .pm-table td.v { min-width: 9em; } .pd-preview.pm-table th:last-child, .pm-table td.c { min-width: 4.5em; } .pm-table thead th { overflow-wrap: normal; } .pm-table tr.g th { background: var(--soft); } /* Remove PDF Metadata: words are not cut one letter a line at 360 px; the table scrolls sideways instead */
 .tool .pd-preview { max-width: 100%; margin: 12px 0 0; } .pd-preview th, .pd-preview td { overflow-wrap: anywhere; } .pd-preview td.d { white-space: nowrap; } .pd-preview th:first-child { min-width: 9em; } .pd-preview th:last-child, .pd-preview td.n { min-width: 6em; } /* a narrow screen scrolls the table sideways instead of folding a file name one letter per line (360 px, 2026-11-30) */ .tool .pd-note { margin: 6px 0 0; font-size: 14px; } /* its preview table, below the button */
 .output .dl { width: 100%; justify-content: flex-start; text-align: left; overflow-wrap: anywhere; }
 /* the result preview under the links (src/result-preview.js): every frame has its size before its picture is drawn, so
@@ -336,6 +343,7 @@ html:has(.organizer:not([hidden])) .run-bar { border-top-color: var(--line); }
 .crop-box { position: absolute; box-sizing: border-box; border: 2px solid #fff; outline: 2px solid #000; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .45); cursor: move; }
 .crop-box:focus-visible { outline: 3px solid var(--focus); outline-offset: 0; }
 .crop-box.whole { cursor: crosshair; } /* the whole picture is selected: a drag draws a new selection */
+.crop-box.off { box-shadow: none; border-style: dashed; } /* Crop PDF: a page outside the pages chosen, kept whole */
 .crop-snap { position: absolute; box-sizing: border-box; border: 2px dashed #ffd400; pointer-events: none; }
 .crop-snap[hidden] { display: none; }
 .crop-h { position: absolute; width: 26px; height: 26px; background: #fff; border: 2px solid #000; box-sizing: border-box; }
@@ -360,6 +368,69 @@ html:has(.crop:not([hidden])) .run-bar { border-top-color: var(--line); }
 .lp-scroll { max-height: 420px; overflow: auto; border: 1px solid var(--line); flex-shrink: 0; }
 .lp-scroll canvas { display: block; }
 .lp-page figcaption { min-width: 0; overflow-wrap: anywhere; }
+/* Sign PDF: a row of add buttons, the signature maker, then the pages, each with its items on a layer of the same size */
+.options #sg-info, .options .sg-warn { flex-basis: 100%; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.sg-warn { padding: 8px 12px; border-left: 4px solid var(--note-edge); background: var(--note-bg); }
+.sg-warn[hidden] { display: none; }
+.sg-warn p { margin: 0 0 6px; }
+.sign { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.sign[hidden] { display: none; }
+.sign .hint { flex-basis: auto; margin: 0; }
+.sg-tools { display: flex; flex-direction: column; gap: 8px; padding: 6px 0; background: var(--soft); }
+@media (min-width: 720px) and (min-height: 600px) {
+  .sg-tools { position: sticky; top: 0; z-index: 3; border-bottom: 1px solid var(--line); }
+  html:has(.sign:not([hidden])) { scroll-padding-top: calc(var(--sg-tools, 0px) + 8px); }
+}
+.sg-page.cur .sg-sheet { box-shadow: 0 0 0 3px var(--accent); }
+.sg-bar { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.sg-pair { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 100%; }
+.sg-bar .btn.small, .sg-maker .btn.small { min-height: 48px; padding: 6px 14px; font-size: 14px; }
+.sign label { max-width: 100%; flex-wrap: wrap; }
+.sign select { max-width: 100%; }
+#sg-text { width: 12em; max-width: 100%; }
+.sg-maker { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); }
+.sg-maker[hidden], .sg-pane[hidden], .sg-made[hidden], .sg-picview[hidden], .sg-note[hidden] { display: none; }
+.sg-how { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; padding: 0; border: 0; }
+.sg-how legend { padding: 0; font-weight: 600; }
+.sg-pane { display: flex; flex-direction: column; gap: 6px; }
+.sg-row { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+.sg-pad { display: block; width: 100%; max-width: 560px; height: 160px; border: 1px solid var(--control); border-radius: var(--r-sm); background: #fff; touch-action: none; cursor: crosshair; }
+.sg-typed { display: block; width: 100%; max-width: 560px; height: 90px; border: 1px solid var(--line); border-radius: var(--r-sm); background: #fff; }
+#sg-name { width: 16em; max-width: 100%; }
+.sg-picview { max-width: min(100%, 320px); max-height: 120px; object-fit: contain; align-self: flex-start; background: #fff; border: 1px solid var(--line); }
+.sg-made { display: flex; flex-wrap: wrap; gap: 6px; }
+.sg-made-btn.btn.small { min-width: 48px; min-height: 48px; padding: 4px 8px; background: #fff; }
+.sg-made-btn img { display: block; max-height: 38px; max-width: 140px; }
+.sg-pages { display: flex; flex-direction: column; align-items: center; gap: 16px; margin-top: 4px; }
+.sg-page { margin: 0; width: 100%; display: flex; flex-direction: column; gap: 4px; }
+.sg-sheet { position: relative; width: 100%; background: #fff; box-shadow: 0 0 0 1px var(--line); }
+.sg-sheet > canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+.sg-sheet.failed { background: repeating-linear-gradient(45deg, #fff 0 8px, #eee 8px 9px); }
+.sg-layer { position: absolute; inset: 0; }
+.sg-page.blocked .sg-layer { background: rgba(127, 127, 127, .18); }
+.sg-page figcaption { font-size: 13px; color: var(--muted); text-align: center; }
+.sg-note { margin: 0; font-size: 13px; color: var(--err); text-align: center; overflow-wrap: anywhere; }
+/* an item: --x --y --w --h are its place and size in % of the page (sign-pdf.js). The button is the box to press, at least
+   24 x 24 px, centred on the visible box (WCAG 2.5.8); the picture inside keeps the exact visible size and place (cqw/cqh:
+   % of the page layer). The outline frames the button. */
+.sg-layer { container-type: size; }
+.sg-item { --vw: calc(var(--w) * 1cqw); --vh: calc(var(--h) * 1cqh); position: absolute; box-sizing: border-box; margin: 0; padding: 0; border: 0;
+  left: calc(var(--x) * 1cqw - (max(24px, var(--vw)) - var(--vw)) / 2); top: calc(var(--y) * 1cqh - (max(24px, var(--vh)) - var(--vh)) / 2);
+  width: max(24px, var(--vw)); height: max(24px, var(--vh));
+  outline: 1px dashed rgba(37, 99, 235, .8); outline-offset: 0; background: transparent; cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; line-height: 0; }
+.sg-item img, .sg-item svg { display: block; position: absolute; left: 50%; top: 50%; width: var(--vw); height: var(--vh); transform: translate(-50%, -50%); pointer-events: none; }
+.sg-item.sel { outline: 2px solid #2563eb; } /* outlines, not borders: the picture fills the item's box exactly, as it fills its box in the saved file */
+.sg-item:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.sg-grip { position: absolute; right: -9px; bottom: -9px; width: 18px; height: 18px; box-sizing: border-box; border: 2px solid #fff; border-radius: 50%; background: #2563eb; cursor: nwse-resize; }
+.sg-item:not(.sel) .sg-grip { display: none; }
+@media (pointer: coarse) { .sg-grip { right: -24px; bottom: -24px; width: 26px; height: 26px; } } /* larger for a finger, outside the corner so a small item stays visible */
+.sg-result { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.sg-result > p { flex-basis: 100%; }
+.sg-out { margin: 0; display: flex; flex-direction: column; gap: 4px; width: min(100%, 360px); }
+.sg-out canvas { display: block; width: 100%; height: auto; box-shadow: 0 0 0 1px var(--line); }
+.sg-out figcaption { font-size: 13px; color: var(--muted); }
+html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
+@media (min-height: 480px) { html:has(.sign:not([hidden])) { scroll-padding-bottom: calc(var(--run-bar, 80px) + 8px); } }
 /* Fix ZIP File Names: the summary, warnings and the before/after table take the whole options row; long names wrap */
 .options .zn-summary, .options .zn-err, .options .zn-table { flex-basis: 100%; min-width: 0; margin: 0; }
 .options .zn-err { color: var(--err); }
@@ -557,3 +628,22 @@ html:has(.crop:not([hidden])) .run-bar { border-top-color: var(--line); }
 @media (max-width: 307px) { [data-tool=protect-pdf] { --o: 578.47px; } }
 @media (max-width: 297px) { [data-tool=protect-pdf] { --o: 600.86px; } }
 @media (max-width: 280px) { [data-tool=protect-pdf] { --o: 623.25px; } }
+/* Add Page Numbers: the page before saving, under Save PDF, in a box of fixed size (no shift when it is drawn) */
+.pn-preview { margin-top: 16px; } .pn-preview[hidden], .pn-bar[hidden], .pn-view[hidden] { display: none; }
+.pn-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; } .pn-nav { min-height: 48px; }
+.pn-view { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
+.pn-frame, .pn-zoom { display: flex; align-items: center; justify-content: center; background: var(--soft); border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; }
+.pn-frame { width: min(100%, 600px); aspect-ratio: 1; } /* the page fits a square up to 600 px; its size is kept before it is drawn */
+.pn-zoom { width: min(100%, 360px); height: 180px; } .pn-bare { margin: 0; padding: 0 12px; color: var(--muted); }
+.pn-frame canvas, .pn-zoom canvas { box-shadow: 0 0 0 1px var(--control); }
+[data-tool=add-page-numbers] { --o: 176px; } /* its options, 2 px under the heights drawn in Chromium 128 at every width from 300 to 1300 px */
+@media (max-width: 1213px) { [data-tool=add-page-numbers] { --o: 228px; } }
+@media (max-width: 905px) { [data-tool=add-page-numbers] { --o: 280px; } }
+@media (max-width: 748px) { [data-tool=add-page-numbers] { --o: 302px; } }
+@media (max-width: 630px) { [data-tool=add-page-numbers] { --o: 354px; } }
+@media (max-width: 616px) { [data-tool=add-page-numbers] { --o: 406px; } }
+@media (max-width: 475px) { [data-tool=add-page-numbers] { --o: 458px; } }
+@media (max-width: 474px) { [data-tool=add-page-numbers] { --o: 510px; } }
+@media (max-width: 436px) { [data-tool=add-page-numbers] { --o: 562px; } }
+@media (max-width: 399px) { [data-tool=add-page-numbers] { --o: 585px; } }
+@media (max-width: 322px) { [data-tool=add-page-numbers] { --o: 637px; } }

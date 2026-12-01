@@ -49,16 +49,22 @@ const HASH_LEN = 10;
 const HASH_MARK = '.h'; // between the hash and the extension of hashed file names (not folder names): see cacheRules
 const pkgVer = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', name, 'package.json'), 'utf8')).version;
 const ASSET_FILES = [ // [file in this folder, published plain path, how the manifest names the source]
-  ['src/common.js', '/assets/common.js'], ['src/nav.js', '/assets/nav.js'], ['src/zip-names.js', '/assets/zip-names.js'], ['src/csv-excel.js', '/assets/csv-excel.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/pdf-preview.js', '/assets/pdf-preview.js'], ['src/reorder.js', '/assets/reorder.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/long-page.js', '/assets/long-page.js'], ['src/pdf-stamp.js', '/assets/pdf-stamp.js'], ['src/compress-core.js', '/assets/compress-core.js'], ['src/location-meta.js', '/assets/location-meta.js'], ['src/photo-dates.js', '/assets/photo-dates.js'], ['src/heic-decode.js', '/assets/heic-decode.js'], ['src/wav-repair.js', '/assets/wav-repair.js'], ['src/ssim.js', '/assets/ssim.js'], ['src/style.css', '/assets/style.css'],
+  ['src/common.js', '/assets/common.js'], ['src/nav.js', '/assets/nav.js'], ['src/zip-names.js', '/assets/zip-names.js'], ['src/csv-excel.js', '/assets/csv-excel.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/pdf-preview.js', '/assets/pdf-preview.js'], ['src/reorder.js', '/assets/reorder.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/long-page.js', '/assets/long-page.js'], ['src/pdf-stamp.js', '/assets/pdf-stamp.js'], ['src/page-numbers.js', '/assets/page-numbers.js'], ['src/pdf-crop.js', '/assets/pdf-crop.js'], ['src/compress-core.js', '/assets/compress-core.js'], ['src/location-meta.js', '/assets/location-meta.js'], ['src/photo-dates.js', '/assets/photo-dates.js'], ['src/heic-decode.js', '/assets/heic-decode.js'], ['src/wav-repair.js', '/assets/wav-repair.js'], ['src/ssim.js', '/assets/ssim.js'], ['src/style.css', '/assets/style.css'],
   ['src/hwp-read.js', '/assets/hwp-read.js'], // HWP Viewer's reader of HWP 5 and HWPX files
   ['src/vcard.js', '/assets/vcard.js'], // VCF to Excel's reader of vCard files
   ['src/icalendar-read.js', '/assets/icalendar-read.js'], // ICS to CSV & Excel: the iCalendar reader, repeats, time zones, its .xlsx writer
+  ['src/bookmarks-sheet.js', '/assets/bookmarks-sheet.js'], // Bookmarks to CSV & Excel: the table, its .xlsx and CSV
+  // the bookmarks reader: a copy of bets/webtools/engines/bookmarks/src, file names and contents unchanged (tests/bookmarks.mjs compares them)
+  ['src/bookmarks/index.js', '/assets/bookmarks/index.js'], ['src/bookmarks/guess.js', '/assets/bookmarks/guess.js'], ['src/bookmarks/entities.js', '/assets/bookmarks/entities.js'],
   ['src/car-residual.js', '/assets/car-residual.js'], // Korea Car Depreciation Chart: the residual-rate table and its chart, also drawn here at build time (calcBox)
+  ['src/pdf-meta.js', '/assets/pdf-meta.js'], // Remove PDF Metadata: what a PDF holds about itself and taking it out
   ['src/pdf-password.js', '/assets/pdf-password.js'], // Unlock PDF and Protect PDF: reading a PDF's encryption, the owner-password check, one file's unlock or protect
   ['src/tiff-read.js', '/assets/tiff-read.js'], // TIFF to PDF: reading TIFF files (fields, strips and tiles, unpacking, fax codes)
   ['src/tiff-pdf.js', '/assets/tiff-pdf.js'], // TIFF to PDF: writing the PDF and the pictures for PNG and JPG
   ['src/csv-split.js', '/assets/csv-split.js'], // Split CSV for Excel: where rows end and how parts are made (reads with src/csv-excel.js)
   ['src/result-preview.js', '/assets/result-preview.js'], // the result preview under the download links (pictures, PDF pages, sound), loaded when a file is chosen
+  // Sign PDF: the pdf-append engine (engines/pdf-append/src, copied unchanged), fetched when a file is chosen
+  ...fs.readdirSync(path.join(ROOT, 'src/pdf-append')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/pdf-append/${f}`, `/assets/pdf-append/${f}`]),
   ...fs.readdirSync(path.join(ROOT, 'src/tools')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/tools/${f}`, `/assets/tools/${f}`]),
   // Crop & Rotate Image: the engine (also imported by the page), its worker, and the WebAssembly build of IJG
   // libjpeg's lossless transform, built by src/jpegtran/build.sh and committed (src/jpegtran/README.md)
@@ -333,7 +339,7 @@ const comingLine = (lang, g) => (g.coming.length ? `<p class="coming">${esc(UI[l
 // panel sits before the page's h1).
 function siteNav(lang, slug) {
   const t = UI[lang], link = toolLink(lang, slug), here = TOOLS.some((x) => x.id === slug);
-  const all = `<details class="nav-all${here ? ' here' : ''}" name="site-nav"><summary>${esc(t.navTools)}</summary><div class="nav-panel"><div class="nav-cols">${GROUPED.map(([g, tools]) => `<div class="nav-sec"><p class="nav-h" id="nh-${g.id}">${esc(t.navGroups[g.id])}</p><ul aria-labelledby="nh-${g.id}">${tools.map(link).join('')}</ul></div>`).join('')}</div></div></details>`;
+  const all = `<details class="nav-all${here ? ' here' : ''}" name="site-nav"><summary>${esc(t.navTools)}</summary><div class="nav-panel"><div class="nav-cols">${GROUPED.map(([g, tools]) => `<div class="nav-sec${tools.length > 10 ? ' nav-wide' : ''}"><p class="nav-h" id="nh-${g.id}">${esc(t.navGroups[g.id])}</p><ul aria-labelledby="nh-${g.id}">${tools.map(link).join('')}</ul></div>`).join('')}</div></div></details>`;
   const inGuides = slug === 'guides' || String(slug).startsWith('guides/');
   return `${all}<a class="nav-guides${inGuides ? ' here' : ''}" href="/${lang}/guides/"${slug === 'guides' ? ' aria-current="page"' : inGuides ? ' aria-current="true"' : ''}>${esc(t.guides)}</a>`;
 }
@@ -465,7 +471,7 @@ function loadGuides(lang) {
 }
 // only the strings the browser code reads (src/common.js, src/tools/*.js) go into each tool page
 // tools whose Start button sits in a band kept at the bottom of the screen (a tall grid or preview above it)
-const RUN_BAR = new Set(['organize-pdf', 'crop-image']);
+const RUN_BAR = new Set(['organize-pdf', 'crop-image', 'sign-pdf']);
 const JS_KEYS = ['a4', 'letter', 'orientation', 'portrait', 'landscape', 'orientAuto', 'margin', 'marginNone', 'marginNarrow', 'marginWide', 'noEnlarge', 'warnNotEnlarged', 'warnAnimated', 'needFiles', 'needFile', 'needTwo', 'errWidth', 'errPercent', 'errRange', 'errRangeOut', 'errFirstPage', 'errFirstPageLow', 'errEngine', 'startDisabled', 'warnFontData', 'after', 'before', 'choose', 'chooseOne', 'done', 'download', 'downloadAll', 'eachPage', 'error', 'fit', 'format', 'height', 'keepRatio', 'moveDown', 'moveUp', 'pageSize', 'pages', 'percent', 'quality', 'remove', 'scale', 'selected', 'unit', 'width', 'working',
   'doneNotes', 'moreNotes', 'details', 'skippedPdf', 'skippedImage', 'warnTruncated', 'warnKeptOriginal', 'warnKeptFormat', 'errEmpty', 'errEncrypted', 'errPassword', 'errBadPdf', 'errBadImage', 'errMemory', 'errUnknownFile', 'errUnknown', 'errCanvas', 'hintCanvasImage', 'errCanvasTarget', 'errPageTooBig', 'tryDpi', 'noDpiFits', 'errTooMuch', 'errStopped', 'zipTooBig', 'zipNotLoaded', 'pagesHint', 'autoSaved', 'errNoPages', 'autoSavedZip', 'zipFailed', 'errNoPagesInPdf', 'errMemoryAll', 'runAgain', 'doneAgain', 'doneNotesAgain',
   'targetSize', 'targetUnit', 'targetUsed', 'targetHelp', 'errTarget', 'namesMore', 'targetAlready', 'targetJpg', 'targetMissed', 'targetMissedKept', 'targetLossy',
@@ -554,9 +560,14 @@ for (const lang of LANGS) {
     // a tool article links its own measurement files with {{RESEARCH:slug}} (guides use {{RESEARCH}})
     const article = readContent(lang, tool.id)?.replace(/\{\{RESEARCH:([a-z0-9-]+)\}\}/g, (m, slug) => researchLinks(slug, `/${lang}/${tool.id}/`));
     const others = TOOLS.filter((x) => x.id !== tool.id);
-    // Related tools: every other tool of its group; a group with fewer than 3 others fills up to 3 from its GROUPS near
-    // groups, in that order, never from an unrelated one (a calculator among file tools); none at all leaves it out
-    const same = others.filter((x) => x.group === tool.group), near = GROUPS.find((g) => g.id === tool.group).near.flatMap((n) => others.filter((x) => x.group === n));
+    // Related tools: at most 4 tools of its group, the ones next to it in the group's order (2 after, 2 before, going
+    // round), so every tool is still linked from its neighbours while a growing group does not put the same long list
+    // of lines on each of its pages (the list of all tools is above the footer of every page). A group with fewer than
+    // 3 others fills up to 3 from its GROUPS near groups, in that order, never from an unrelated one (a calculator
+    // among file tools); none at all leaves it out
+    const group = TOOLS.filter((x) => x.group === tool.group), gi = group.indexOf(tool);
+    const ring = [1, -1, 2, -2].map((d) => group[(gi + d + group.length * 2) % group.length]).filter((x, i, arr) => x !== tool && arr.indexOf(x) === i);
+    const same = group.length - 1 <= 4 ? others.filter((x) => x.group === tool.group) : ring, near = GROUPS.find((g) => g.id === tool.group).near.flatMap((n) => others.filter((x) => x.group === n));
     const related = [...same, ...near].slice(0, Math.max(3, same.length)).map((x) => `<li><a href="/${lang}/${x.id}/">${esc(x.name[lang])}</a> — ${esc(x.short[lang])}</li>`).join('');
     const tg = (tool.guides || []).map((s) => { if (guides.length && !guideBySlug[s]) { console.error(`tools.mjs: ${tool.id} links missing guide ${s}`); process.exit(1); } return guideBySlug[s]; }).filter(Boolean);
     const relatedGuides = tg.length ? `<aside class="related" aria-labelledby="related-guides"><h2 id="related-guides">${esc(t.relatedGuides)}</h2><ul>${tg.map((g) => `<li><a href="/${lang}/guides/${g.slug}/">${esc(g.title)}</a> — ${esc(g.description)}</li>`).join('')}</ul></aside>` : '';

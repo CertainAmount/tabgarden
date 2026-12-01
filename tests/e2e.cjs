@@ -16,7 +16,7 @@ const INTERNAL_WORDS = (() => {
 const DIST = path.join(ROOT, 'dist');
 const FIX = path.join(ROOT, 'fixtures');
 const ADS = !!require('fs').existsSync(path.join(ROOT, 'dist', 'ads.txt'));
-const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'split-long-pdf-page', 'unlock-pdf', 'protect-pdf', 'tiff-to-pdf', 'remove-location', 'shift-photo-dates', 'heic-to-jpg', 'compress-image', 'resize-image', 'crop-image', 'repair-wav', 'fix-zip-file-names', 'fix-csv-for-excel', 'hwp-viewer', 'vcf-to-excel', 'split-csv-for-excel', 'ics-to-csv'];
+const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'sign-pdf', 'add-page-numbers', 'split-long-pdf-page', 'crop-pdf', 'unlock-pdf', 'protect-pdf', 'tiff-to-pdf', 'remove-pdf-metadata', 'remove-location', 'shift-photo-dates', 'heic-to-jpg', 'compress-image', 'resize-image', 'crop-image', 'repair-wav', 'fix-zip-file-names', 'fix-csv-for-excel', 'hwp-viewer', 'vcf-to-excel', 'split-csv-for-excel', 'ics-to-csv', 'bookmarks-to-csv'];
 // Calculators (tools.mjs kind 'calc'): tool pages without a file input. They are in every page-level check (sitemap,
 // dates, header menu, tool list, measured line, layout shift) through PAGE_IDS, in TOOLS order after the file tools,
 // and have their own checks (calcChecks) instead of the file runs that loop over TOOL_IDS.
@@ -49,7 +49,9 @@ const LOC_DEV = '../../improve/data/round15-strip-location/dev/';
 // Shift Photo Dates: its generated test photos (research/shift-photo-dates/make_photos.py); a run also needs a shift (DATES_HOURS)
 const DATES_DEV = '../../improve/data/2026-11-30-photo-dates/dev/';
 const DATES_HOURS = async (pg, id) => { if (id === 'shift-photo-dates') await pg.fill('#pd-hours', '9'); if (id === 'unlock-pdf') await pg.fill('#pw', 'open-me'); if (id === 'protect-pdf') { await pg.fill('#pw1', 'Prot3ct-me!'); await pg.fill('#pw2', 'Prot3ct-me!'); } // Unlock and Protect PDF need their passwords
-  if (id === 'split-csv-for-excel') { await pg.waitForSelector('#sc-per'); await pg.fill('#sc-per', '4'); } }; // Split CSV for Excel: small parts, so its small test file is split
+  if (id === 'split-csv-for-excel') { await pg.waitForSelector('#sc-per'); await pg.fill('#sc-per', '4'); } // Split CSV for Excel: small parts, so its small test file is split
+  if (id === 'crop-pdf') await pg.fill('#cp-top', '10'); // Crop PDF: something to cut (all margins 0 is refused)
+  if (id === 'sign-pdf') { await pg.waitForSelector('#sg-add-check', { state: 'visible', timeout: 30000 }); await pg.click('#sg-add-check'); await pg.waitForSelector('.sg-item'); } }; // Sign PDF saves only with something on a page
 // HEIC to JPG: its generated test files (research/heic-to-jpg/make_dev.sh); the Chromium of these tests has no HEVC decoder, so the
 // runs over every tool give it AVIF and WebP, which it converts (HEIC itself: heicChecks, and tests/heic-chrome.cjs in Google Chrome)
 const HEIC_DEV = '../../improve/data/2026-11-30-heic/dev/';
@@ -78,6 +80,8 @@ require('child_process').execFileSync('python3', [path.join(ROOT, 'research/tiff
 const TIFF_DEV = path.relative(FIX, TIFF_DIR) + '/';
 // ICS to CSV & Excel: the made-up calendar files of research/ics-to-csv/make_samples.py, in a temporary folder
 const ICS_DEV = path.relative(FIX, require('./ics-e2e.cjs').samples()) + '/';
+// Bookmarks to CSV & Excel: the made-up bookmark files of research/bookmarks-to-csv/make_samples.py, in a temporary folder
+const BM_DEV = path.relative(FIX, require('./bookmarks-e2e.cjs').samples()) + '/';
 // File pickers: Playwright turns on picker interception only when the first 'filechooser' listener is added, and it
 // sends that switch without waiting for it (playwright-core 1.46 channelOwner._updateSubscription). With
 // waitForEvent right before the key press, the key can reach Chromium first (read from the code, not observed): the event never
@@ -1106,7 +1110,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }); const pg = await ctx.newPage();
       for (const id of TOOL_IDS) {
         await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
-        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'unlock-pdf': ['pw-open.pdf'], 'protect-pdf': ['three.pdf'], 'tiff-to-pdf': [TIFF_DEV + 'f01-g4-2pages.tif', TIFF_DEV + 'p01-rgb-lzw.tif'], 'compress-pdf': ['cp-photo.pdf'] , 'crop-image': ['a.jpg'], 'remove-location': [LOC_DEV + 'j01-basic.jpg', LOC_DEV + 'm01-hevc-keys-faststart.mov'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg', DATES_DEV + 'j09-xmp.jpg'], 'heic-to-jpg': [HEIC_DEV + 'a-1000x750.avif', HEIC_DEV + 'w-1000x750.webp'], 'fix-zip-file-names': [ZN_DEV + 'z01-mac-ditto-nfd.zip'], 'repair-wav': [WAV_DEV + 's16s-zero.wav', WAV_DEV + 'u8m-cut.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd05-cp949.csv'], 'hwp-viewer': [HWP_DEV + 'tx-basic.hwpx'], 'vcf-to-excel': [VCF_DEV + 's01-v30-utf8.vcf'], 'split-csv-for-excel': [SC_DEV + 's01-multiline.csv'] , 'ics-to-csv': [ICS_DEV + 'g01-kinds.ics'] }[id] || ['a.jpg', 'b.png'];
+        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'sign-pdf': ['three.pdf'], 'add-page-numbers': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'crop-pdf': ['three.pdf'], 'remove-pdf-metadata': ['three.pdf', 'two.pdf'], 'unlock-pdf': ['pw-open.pdf'], 'protect-pdf': ['three.pdf'], 'tiff-to-pdf': [TIFF_DEV + 'f01-g4-2pages.tif', TIFF_DEV + 'p01-rgb-lzw.tif'], 'compress-pdf': ['cp-photo.pdf'] , 'crop-image': ['a.jpg'], 'remove-location': [LOC_DEV + 'j01-basic.jpg', LOC_DEV + 'm01-hevc-keys-faststart.mov'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg', DATES_DEV + 'j09-xmp.jpg'], 'heic-to-jpg': [HEIC_DEV + 'a-1000x750.avif', HEIC_DEV + 'w-1000x750.webp'], 'fix-zip-file-names': [ZN_DEV + 'z01-mac-ditto-nfd.zip'], 'repair-wav': [WAV_DEV + 's16s-zero.wav', WAV_DEV + 'u8m-cut.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd05-cp949.csv'], 'hwp-viewer': [HWP_DEV + 'tx-basic.hwpx'], 'vcf-to-excel': [VCF_DEV + 's01-v30-utf8.vcf'], 'split-csv-for-excel': [SC_DEV + 's01-multiline.csv'] , 'ics-to-csv': [ICS_DEV + 'g01-kinds.ics'], 'bookmarks-to-csv': [BM_DEV + 'c01-dates-folders.html'] }[id] || ['a.jpg', 'b.png'];
         await pg.setInputFiles('#file', f.map((x) => path.join(FIX, x)));
         if (id === 'split-pdf') await pg.check('#each');
         await DATES_HOURS(pg, id);
@@ -1151,7 +1155,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       results.push(`organize-pdf Save before the grid is ready (PDF.js held ${held}): Save waits for the grid, link in view after (top ${m.top}, bottom ${m.bottom} of ${m.innerHeight})`);
     }
     { // offline: open the page online, cut the network, then run every tool (each of TOOL_IDS must finish, 0 requests tried)
-      const files = { 'remove-location': [LOC_DEV + 'h01-basic.heic'], 'shift-photo-dates': [DATES_DEV + 'h01-from-j07.heic'], 'heic-to-jpg': [HEIC_DEV + 'a-1000x750.avif'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'organize-pdf': ['sizes.pdf'], 'watermark-pdf': ['sizes.pdf'], 'split-long-pdf-page': ['long.pdf'], 'unlock-pdf': ['pw-open.pdf'], 'protect-pdf': ['three.pdf'], 'tiff-to-pdf': [TIFF_DEV + 'f01-g4-2pages.tif', TIFF_DEV + 'p01-rgb-lzw.tif'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's24s-tail.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd05-cp949.csv'], 'hwp-viewer': [HWP_DEV + 't5-junk.hwp'], 'vcf-to-excel': [VCF_DEV + 's03-v21-cp949.vcf'], 'split-csv-for-excel': [SC_DEV + 's01-multiline.csv'], 'ics-to-csv': [ICS_DEV + 'g02-repeating.ics'] };
+      const files = { 'remove-location': [LOC_DEV + 'h01-basic.heic'], 'shift-photo-dates': [DATES_DEV + 'h01-from-j07.heic'], 'heic-to-jpg': [HEIC_DEV + 'a-1000x750.avif'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'organize-pdf': ['sizes.pdf'], 'watermark-pdf': ['sizes.pdf'], 'sign-pdf': ['sizes.pdf'], 'add-page-numbers': ['sizes.pdf'], 'split-long-pdf-page': ['long.pdf'], 'crop-pdf': ['sizes.pdf'], 'remove-pdf-metadata': ['three.pdf'], 'unlock-pdf': ['pw-open.pdf'], 'protect-pdf': ['three.pdf'], 'tiff-to-pdf': [TIFF_DEV + 'f01-g4-2pages.tif', TIFF_DEV + 'p01-rgb-lzw.tif'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's24s-tail.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd05-cp949.csv'], 'hwp-viewer': [HWP_DEV + 't5-junk.hwp'], 'vcf-to-excel': [VCF_DEV + 's03-v21-cp949.vcf'], 'split-csv-for-excel': [SC_DEV + 's01-multiline.csv'], 'ics-to-csv': [ICS_DEV + 'g02-repeating.ics'], 'bookmarks-to-csv': [BM_DEV + 'c05-firefox-shape.html'] };
       const ok = []; let offlineThumbs = 0;
       for (const id of TOOL_IDS) {
         const ctx = await browser.newContext({ serviceWorkers: 'block' }); const pg = await ctx.newPage();
@@ -1159,9 +1163,13 @@ PDFDocument.prototype.copyPages = function (...a) {
         await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
         await pg.waitForTimeout(1500); // the idle-time preload (pdf-to-images) has a 4 s upper bound; networkidle usually covers it
         const tried = [];
+        // Sign PDF fetches its two engines when a file is chosen (not when the page opens): its file is chosen online and
+        // its pages drawn, then the network is cut (offline before choosing: tests/sign-e2e.cjs, a sentence and no pages)
+        const early = id === 'sign-pdf';
+        if (early) { await pg.setInputFiles('#file', files[id].map((x) => path.join(FIX, x))); await pg.waitForSelector('.sg-sheet.drawn', { timeout: 30000 }); }
         await ctx.setOffline(true);
         await ctx.route('**/*', (r) => { if (/^https?:/.test(r.request().url())) tried.push(r.request().url()); r.abort('internetdisconnected'); });
-        await pg.setInputFiles('#file', files[id].map((x) => path.join(FIX, x)));
+        if (!early) await pg.setInputFiles('#file', files[id].map((x) => path.join(FIX, x)));
         if (id === 'merge-pdf') { // the PDF engine for the pictures was never fetched: the rows say so, the merge works the same
           await pg.waitForTimeout(500);
           assert.deepEqual(await pg.$$eval('#filelist .fmeta', (l) => l.map((e) => e.textContent)), ['No preview while offline', 'No preview while offline'], 'offline merge-pdf: rows without pictures say why');
@@ -1210,7 +1218,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal(hr.h.get('cache-control'), 'public, max-age=31536000, immutable', a.url);
         assert.equal(pr.h.get('cache-control'), 'no-cache', plain);
       }
-      assert.equal(n, 58, 'src files in manifest'); // 58 = 1 with src/result-preview.js, the result preview under the download links (2026-12-01); 57 = 2 with src/icalendar-read.js and the ICS to CSV & Excel script (2026-12-01) and 3 with src/tiff-read.js, src/tiff-pdf.js and the TIFF to PDF script (2026-12-01); 52 with src/pdf-password.js and the Unlock PDF and Protect PDF scripts (2026-11-30); 49 with src/csv-split.js and the Split CSV for Excel script (2026-12-01); 47 with src/vcard.js and the VCF to Excel script (2026-11-30); 45 with src/car-residual.js and the Korea Car Depreciation Chart script (2026-11-30); 43 with src/hwp-read.js and the HWP Viewer script (2026-11-30); 41 with src/heic-decode.js and the HEIC to JPG script (2026-11-30); 39 with src/csv-excel.js and the Fix CSV for Excel script (2026-11-30); 37 with src/photo-dates.js and the Shift Photo Dates script (2026-11-30); 35 with src/long-page.js and src/tools/split-long-pdf-page.js, Split Long PDF Page (2026-11-30); 33 with src/pdf-preview.js and src/reorder.js, Merge PDF's file pictures and dragging shared with Organize PDF Pages (2026-11-30); 31 with src/zip-names.js and the Fix ZIP File Names script (2026-11-30); 29 with src/wav-repair.js and the Repair WAV script (2026-11-30); 27 with src/ssim.js, how close Compress Image's target-size results look (2026-11-30); 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
+      assert.equal(n, 79, 'src files in manifest'); // 79 = 10 with the 9 modules of src/pdf-append/ and the Sign PDF script (2026-12-02); 69 = 2 with src/pdf-meta.js and the Remove PDF Metadata script (2026-12-02); 67 = 5 with src/bookmarks-sheet.js, the three files of src/bookmarks/ (a copy of the bookmarks engine) and the Bookmarks to CSV & Excel script (2026-12-02); 62 = 2 with src/page-numbers.js and the Add Page Numbers script (2026-12-02); 60 = 2 with src/pdf-crop.js and the Crop PDF script (2026-12-02); 58 = 1 with src/result-preview.js, the result preview under the download links (2026-12-01); 57 = 2 with src/icalendar-read.js and the ICS to CSV & Excel script (2026-12-01) and 3 with src/tiff-read.js, src/tiff-pdf.js and the TIFF to PDF script (2026-12-01); 52 with src/pdf-password.js and the Unlock PDF and Protect PDF scripts (2026-11-30); 49 with src/csv-split.js and the Split CSV for Excel script (2026-12-01); 47 with src/vcard.js and the VCF to Excel script (2026-11-30); 45 with src/car-residual.js and the Korea Car Depreciation Chart script (2026-11-30); 43 with src/hwp-read.js and the HWP Viewer script (2026-11-30); 41 with src/heic-decode.js and the HEIC to JPG script (2026-11-30); 39 with src/csv-excel.js and the Fix CSV for Excel script (2026-11-30); 37 with src/photo-dates.js and the Shift Photo Dates script (2026-11-30); 35 with src/long-page.js and src/tools/split-long-pdf-page.js, Split Long PDF Page (2026-11-30); 33 with src/pdf-preview.js and src/reorder.js, Merge PDF's file pictures and dragging shared with Organize PDF Pages (2026-11-30); 31 with src/zip-names.js and the Fix ZIP File Names script (2026-11-30); 29 with src/wav-repair.js and the Repair WAV script (2026-11-30); 27 with src/ssim.js, how close Compress Image's target-size results look (2026-11-30); 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
       for (const [plain, d] of Object.entries(man.dirs)) {
         const r = await get(d.url + (plain.includes('cmaps') ? 'UniJIS-UCS2-H.bcmap' : 'FoxitSerif.pfb'));
         assert.equal(r.status, 200, d.url); assert.equal(r.h.get('cache-control'), 'public, max-age=31536000, immutable', d.url);
@@ -1444,7 +1452,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const seen = [];
       for (const [id, files, setup, want, zipOf] of [
         ['merge-pdf', ['three.pdf', 'two.pdf'], null, 'three-merged.pdf'], ['split-pdf', ['three.pdf'], (p) => p.fill('#ranges', '2'), 'three-extract.pdf'], ['compress-image', ['a.jpg'], null, 'a-small.jpg'],
-        ['organize-pdf', ['three.pdf'], null, 'three-organized.pdf'], ['watermark-pdf', ['three.pdf'], null, 'three-watermarked.pdf'],
+        ['organize-pdf', ['three.pdf'], null, 'three-organized.pdf'], ['watermark-pdf', ['three.pdf'], null, 'three-watermarked.pdf'], ['add-page-numbers', ['three.pdf'], null, 'three-numbered.pdf'],
         ['pdf-to-images', ['three.pdf'], null, 'three-images.zip', ['three-001.png', 'three-002.png', 'three-003.png']],
         ['split-pdf', ['three.pdf'], null, 'three-pages.zip', ['three-p001.pdf', 'three-p002.pdf', 'three-p003.pdf']],
         ['compress-image', ['a.jpg', 'c.webp'], null, 'compressed-images.zip', ['a-small.jpg', 'c-small.webp']],
@@ -1475,7 +1483,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         const prim = await pg.$$eval('#run.primary, label.picker.primary, #output a.dl.primary', (l) => l.map((e) => e.id || e.className));
         assert.deepEqual(prim, zipOf ? ['dl btn primary'] : [], id + ': main buttons after the run');
         // ...and its label says it runs again (a plain "Start" did not read as "run once more")
-        assert.equal(await pg.$eval('#run', (e) => e.textContent), /^(organize|watermark)-pdf$/.test(id) ? 'Save PDF again' : 'Start again', id + ': label after the run');
+        assert.equal(await pg.$eval('#run', (e) => e.textContent), /^((organize|watermark)-pdf|add-page-numbers)$/.test(id) ? 'Save PDF again' : 'Start again', id + ': label after the run');
         if (id === 'organize-pdf') assert.equal(await pg.$eval('.pg-bar [data-act=save]', (e) => e.textContent), 'Save PDF again', 'the Save PDF copy in the page row follows');
         if (id === 'compress-image' && zipOf) { await pg.locator('#quality').fill('50'); assert.equal(await pg.$eval('#run', (e) => e.classList.contains('primary')), true, 'option changed: Start is the main button again'); assert.equal(await pg.$eval('#run', (e) => e.textContent), 'Start', 'option changed: label back to Start'); }
         seen.push(`${id}${zipOf ? ' x' + zipOf.length : ''}:${dls.length} (${dls[0].suggestedFilename()})`);
@@ -1653,7 +1661,10 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.deepEqual([await openList(), await pg.evaluate(() => document.activeElement.textContent)], [[false], 'Tools'], 'Esc closes and returns focus to the button');
       await pg.keyboard.press('Enter'); for (let i = 0; i <= PAGE_IDS.length; i++) await pg.keyboard.press('Tab'); // past every tool link
       assert.deepEqual([await openList(), await pg.evaluate(() => document.activeElement.textContent)], [[false], 'Guides'], 'Tab past the list closes it');
-      await pg.focus('.tools-nav summary'); await pg.keyboard.press('Enter'); await pg.mouse.click(640, 700);
+      // a point outside the open list: with 27 tools the list reached y 700 at 1280 x 800 (the fixed point 640, 700 landed on it)
+      await pg.focus('.tools-nav summary'); await pg.keyboard.press('Enter');
+      const away = await pg.$eval('.tools-nav details', (d) => { const r = [...d.querySelectorAll('*')].reduce((a, e) => { const b = e.getBoundingClientRect(); return b.width ? { l: Math.min(a.l, b.left), r: Math.max(a.r, b.right), b: Math.max(a.b, b.bottom) } : a; }, { l: 1e9, r: 0, b: 0 }); return r.r + 20 < innerWidth ? [r.r + 10, Math.min(innerHeight - 5, 400)] : r.l > 20 ? [r.l - 10, 400] : [innerWidth / 2, Math.min(innerHeight - 5, r.b + 10)]; });
+      await pg.mouse.click(away[0], away[1]);
       assert.deepEqual(await openList(), [false], 'a click elsewhere closes Tools');
       assert.ok(await pg.$eval('.tools-nav details.here > summary', (e) => e.textContent === 'Tools' && getComputedStyle(e).borderBottomColor !== 'rgba(0, 0, 0, 0)'), 'on a tool page the Tools button is underlined');
       await ctx.close();
@@ -1723,7 +1734,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     { // phone: after choosing files, Start is on screen without scrolling
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }); const pg = await ctx.newPage(); const pk = pickers(pg);
       const out = [];
-      for (const [id, f] of [['images-to-pdf', ['a.jpg', 'b.png', 'c.webp']], ['compress-image', ['a.jpg', 'b.png', 'c.webp']], ['resize-image', ['a.jpg']], ['watermark-pdf', ['three.pdf']], ['crop-image', ['a.jpg']]]) {
+      for (const [id, f] of [['images-to-pdf', ['a.jpg', 'b.png', 'c.webp']], ['compress-image', ['a.jpg', 'b.png', 'c.webp']], ['resize-image', ['a.jpg']], ['watermark-pdf', ['three.pdf']], ['add-page-numbers', ['three.pdf']], ['crop-image', ['a.jpg']]]) {
         await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
         const [fc] = await Promise.all([pk.next(), pg.tap('label.picker')]);
         await fc.setFiles(f.map((x) => path.join(FIX, x)));
@@ -3953,7 +3964,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     const PNG_NOT_DATED = ['src/png/rust/deflate.rs'];
     const rustFiles = fs.readdirSync(path.join(SRC, 'png/rust')).filter((f) => f.endsWith('.rs')).map((f) => `src/png/rust/${f}`).sort();
     assert.deepEqual(rustFiles, [...PNG_EXTRA.filter((u) => u.endsWith('.rs')), ...PNG_NOT_DATED].sort(), 'src/png/rust files = the dated ones in tools.mjs uses + PNG_NOT_DATED');
-    assert.deepEqual(declared, ['src/pdf-preview.js', 'src/reorder.js', 'src/result-preview.js', 'src/pdf-pages.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/long-page.js', 'src/pdf-password.js', 'src/tiff-read.js', 'src/tiff-pdf.js', 'src/location-meta.js', 'src/photo-dates.js', 'src/heic-decode.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/ssim.js', 'src/crop-engine.js', 'src/wav-repair.js', 'src/zip-names.js', 'src/csv-excel.js', 'src/hwp-read.js', 'src/vcard.js', 'src/csv-split.js', 'src/icalendar-read.js', 'src/car-residual.js'], 'shared scripts declared in tools.mjs uses');
+    assert.deepEqual(declared, ['src/pdf-preview.js', 'src/reorder.js', 'src/result-preview.js', 'src/pdf-pages.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', ...['index', 'parse', 'doc', 'flate', 'filters', 'write', 'image', 'text', 'content'].map((f) => `src/pdf-append/${f}.js`), 'src/page-numbers.js', 'src/long-page.js', 'src/pdf-crop.js', 'src/pdf-password.js', 'src/tiff-read.js', 'src/tiff-pdf.js', 'src/pdf-meta.js', 'src/location-meta.js', 'src/photo-dates.js', 'src/heic-decode.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/ssim.js', 'src/crop-engine.js', 'src/wav-repair.js', 'src/zip-names.js', 'src/csv-excel.js', 'src/hwp-read.js', 'src/vcard.js', 'src/csv-split.js', 'src/icalendar-read.js', 'src/bookmarks-sheet.js', 'src/bookmarks/index.js', 'src/bookmarks/guess.js', 'src/bookmarks/entities.js', 'src/car-residual.js'], 'shared scripts declared in tools.mjs uses');
     const importsOf = (code) => {
       const q = `(?:'([^'\\n]+)'|"([^"\\n]+)"|\`([^\`$\\n]+)\`)`;
       const paths = [
@@ -3976,7 +3987,8 @@ PDFDocument.prototype.copyPages = function (...a) {
       // shared scripts that a shared script imports count too (src/long-page.js uses src/page-size.js and src/pdf-pages.js)
       for (let i = 0; i < imports.length; i++) {
         const f = imports[i];
-        if (!/^src\/[^/]+\.js$/.test(f) || f === 'src/common.js' || !fs.existsSync(path.join(ROOT, f))) continue;
+        // (also below src/, except the tool scripts: src/bookmarks/ holds the bookmarks engine's files under their own names)
+        if (!/^src\/(pdf-append\/)?(?!tools\/).+\.js$/.test(f) || f === 'src/common.js' || !fs.existsSync(path.join(ROOT, f))) continue; // (src/pdf-append/: Sign PDF's engine, imported by src/pdf-append/index.js)
         for (const m of importsOf(fs.readFileSync(path.join(ROOT, f), 'utf8')).paths) { const r = path.relative(ROOT, path.resolve(ROOT, path.dirname(f), m)); if (!imports.includes(r)) imports.push(r); }
       }
       const reached = imports.includes('src/png-compress.js') ? [...imports, ...PNG_EXTRA] : imports;
@@ -4002,6 +4014,11 @@ PDFDocument.prototype.copyPages = function (...a) {
     const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'pdf-pages-leftout.mjs')], { encoding: 'utf8', env: { ...process.env, PDF_LIB: path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js') } });
     assert.equal(r.status, 0, 'tests/pdf-pages-leftout.mjs:\n' + r.stdout + r.stderr);
     results.push('pdf-pages (node): ' + r.stdout.trim().split('\n').pop());
+  }
+  function pageNumbersNodeChecks() { // Add Page Numbers: the engine in Node, judged by Poppler (tests/page-numbers.mjs)
+    const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'page-numbers.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 900000, env: { ...process.env, PDF_LIB: path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js') } });
+    assert.equal(r.status, 0, 'tests/page-numbers.mjs:\n' + r.stdout + r.stderr);
+    results.push(r.stdout.trim().split('\n').pop());
   }
   function watermarkNodeChecks() { // (split out of sourceChecks so each runs with its tool's sections)
     // the watermark engine in Node, read back with Poppler (tests/watermark.mjs)
@@ -4064,6 +4081,12 @@ PDFDocument.prototype.copyPages = function (...a) {
       results.push(rt.stdout.trim().split('\n').pop());
     } else results.push('pdf-password: edited-file check not here (test data outside the published engine)');
   }
+  function cropPdfNodeChecks() {
+    // the Crop PDF engine in Node, read back with Poppler (tests/crop-pdf.mjs)
+    const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'crop-pdf.mjs')], { encoding: 'utf8', env: { ...process.env, PDF_LIB: path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js') } });
+    assert.equal(r.status, 0, 'tests/crop-pdf.mjs:\n' + r.stdout + r.stderr);
+    results.push(r.stdout.trim().split('\n').pop());
+  }
   function tiffNodeChecks() {
     // the TIFF to PDF engine in Node on research/tiff-to-pdf/make_samples.py's files, judged by research/tiff-to-pdf/check.py (Poppler and Pillow)
     const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'tiff.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 900000 });
@@ -4076,11 +4099,23 @@ PDFDocument.prototype.copyPages = function (...a) {
     assert.equal(rv.status, 0, 'tests/vcard.mjs:\n' + rv.stdout + rv.stderr);
     results.push(rv.stdout.trim().split('\n').pop());
   }
+  function pdfMetaNodeChecks() { // Remove PDF Metadata
+    // its engine in Node on the test files of research/remove-pdf-metadata/make-samples.mjs: removed values found nowhere in the copies
+    const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'pdf-meta.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 300000 });
+    assert.equal(r.status, 0, 'tests/pdf-meta.mjs:\n' + r.stdout + r.stderr);
+    results.push(r.stdout.trim().split('\n').pop());
+  }
   function icsNodeChecks() { // ICS to CSV & Excel
     // the ICS to CSV & Excel engine in Node on its made-up calendar files and the public samples, several settings, each copy judged by research/ics-to-csv/check.py
     const ri = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'icalendar.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 900000 });
     assert.equal(ri.status, 0, 'tests/icalendar.mjs:\n' + ri.stdout + ri.stderr);
     results.push(ri.stdout.trim().split('\n').pop());
+  }
+  function bookmarksNodeChecks() { // Bookmarks to CSV & Excel
+    // the reader copy = the engine's files; the table, .xlsx and CSV in Node on the made-up files and the engine's samples, four choices each, judged by research/bookmarks-to-csv/check.py
+    const rb = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'bookmarks.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 900000 });
+    assert.equal(rb.status, 0, 'tests/bookmarks.mjs:\n' + rb.stdout + rb.stderr);
+    results.push(rb.stdout.trim().split('\n').pop());
   }
   function splitCsvNodeChecks() { // Split CSV for Excel
     // the Split CSV for Excel engine in Node, with 1,200,000 rows, each set of parts judged by research/split-csv-for-excel/check.py
@@ -4443,7 +4478,7 @@ PDFDocument.prototype.copyPages = function (...a) {
   // found the choice dropped and Start never available on all 7 tools (scripts held 4 s). Here every
   // script is held until the file has been set, then the tool must list the file, offer Start and finish a run.
   async function earlyPickChecks() {
-    const EARLY = { 'remove-location': ['a.jpg'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg'], 'heic-to-jpg': [HEIC_DEV + 'w-1000x750.webp'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'unlock-pdf': ['pw-open.pdf'], 'protect-pdf': ['three.pdf'], 'tiff-to-pdf': [TIFF_DEV + 'f01-g4-2pages.tif', TIFF_DEV + 'p01-rgb-lzw.tif'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's16s-zero.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd07-shift-jis.csv'], 'hwp-viewer': [HWP_DEV + 'tx-basic.hwpx'], 'vcf-to-excel': [VCF_DEV + 's02-v21-android-qp.vcf'], 'split-csv-for-excel': [SC_DEV + 's01-multiline.csv'], 'ics-to-csv': [ICS_DEV + 'g01-kinds.ics'] };
+    const EARLY = { 'remove-location': ['a.jpg'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg'], 'heic-to-jpg': [HEIC_DEV + 'w-1000x750.webp'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'sign-pdf': ['three.pdf'], 'add-page-numbers': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'crop-pdf': ['three.pdf'], 'remove-pdf-metadata': ['three.pdf'], 'unlock-pdf': ['pw-open.pdf'], 'protect-pdf': ['three.pdf'], 'tiff-to-pdf': [TIFF_DEV + 'f01-g4-2pages.tif', TIFF_DEV + 'p01-rgb-lzw.tif'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's16s-zero.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd07-shift-jis.csv'], 'hwp-viewer': [HWP_DEV + 'tx-basic.hwpx'], 'vcf-to-excel': [VCF_DEV + 's02-v21-android-qp.vcf'], 'split-csv-for-excel': [SC_DEV + 's01-multiline.csv'], 'ics-to-csv': [ICS_DEV + 'g01-kinds.ics'], 'bookmarks-to-csv': [BM_DEV + 'c02-kinds.html'] };
     assert.deepEqual(Object.keys(EARLY).sort(), [...TOOL_IDS].sort(), 'early pick: every tool');
     // tools.mjs RESULTS preview: what must be on the screen in the tool box (section.tool) after one run; null for 'none'
     // (pictures and pages: at least 24 x 24 px, the size the 2026-12-01 result sweep counted). Counted inside an element
@@ -4526,10 +4561,10 @@ PDFDocument.prototype.copyPages = function (...a) {
       for (let t = Date.now(); Date.now() - t < 10000 && !(await arrived()); await pg.waitForTimeout(100));
       assert.ok(await arrived(), id + ': tool script never arrived');
       await pg.waitForTimeout(500);
-      // Merge PDF and Remove Location draw no options, and the ZIP and CSV tools draw theirs only once a file is chosen (no space is kept for them), so there is nothing to wait for
+      // Merge PDF, Remove Location and Remove PDF Metadata draw no options, and the ZIP and CSV tools and Sign PDF draw theirs only once a file is chosen (no space is kept for them), so there is nothing to wait for
       // a calculator's form and chart are in the page from the start: its script must have taken over (chart redrawn)
       if (CALC_IDS.includes(id)) assert.equal(await pg.$eval('#cd-chart', (e) => e.dataset.ready), '1', id + ': script not run yet (the test would prove nothing)');
-      else assert.ok(/^(merge-pdf|remove-location|fix-zip-file-names|fix-csv-for-excel|hwp-viewer|vcf-to-excel|split-csv-for-excel|ics-to-csv)$/.test(id) || await pg.$eval('#options', (e) => e.children.length > 0), id + ': options not drawn yet (the test would prove nothing)');
+      else assert.ok(/^(merge-pdf|remove-location|remove-pdf-metadata|fix-zip-file-names|fix-csv-for-excel|hwp-viewer|vcf-to-excel|split-csv-for-excel|ics-to-csv|bookmarks-to-csv|sign-pdf)$/.test(id) || await pg.$eval('#options', (e) => e.children.length > 0), id + ': options not drawn yet (the test would prove nothing)');
       const cls = await pg.evaluate(() => window.__ls);
       assert.ok(cls <= 0.01, `${id} at ${w} px: layout shift ${cls.toFixed(4)} while the options were drawn (want <= 0.01)`);
       out.push(cls);
@@ -4821,6 +4856,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     await toolErr('en', 'split-pdf', ['enc.pdf'], null, /enc\.pdf is encrypted/);
     await toolErr('en', 'organize-pdf', ['enc.pdf'], null, /enc\.pdf is encrypted/);
     await toolErr('en', 'watermark-pdf', ['enc.pdf'], null, /enc\.pdf is encrypted/);
+    await toolErr('en', 'add-page-numbers', ['enc.pdf'], null, /enc\.pdf is encrypted/);
     await toolErr('en', 'merge-pdf', ['two.pdf', 'trunc.jpg'], null, /^The task did not finish\. Merging needs at least two PDF files\. Add another file, then press Start\.$/); // the .jpg is skipped at pick time
     await toolErr('en', 'split-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', 'abc'), /^The task did not finish\. The page range "abc" is not valid\. Use page numbers and ranges such as 1-3, 5, with ; between files: 1-3; 4-10\.$/);
     await toolErr('en', 'split-pdf', ['three.pdf'], (pg) => pg.fill('#ranges', '2-9'), /The page range "2-9" is outside this PDF, which has pages 1 to 3\./);
@@ -4840,8 +4876,8 @@ PDFDocument.prototype.copyPages = function (...a) {
       for (const [f, text] of Object.entries(want)) {
         const re = new RegExp(`^The task did not finish\\. ${esc(text)}$`);
         // Watermark PDF says what it could not do with a page-less PDF in its own words (review 2026-11-30)
-        const own = { 'watermark-pdf': { 'nopages.pdf': 'nopages.pdf has no pages, so there is nothing to put a watermark on.' } };
-        for (const [id, files, setup] of [['split-pdf', [f]], ['split-pdf', [f], (pg) => pg.fill('#ranges', '1')], ['merge-pdf', ['two.pdf', f]], ['pdf-to-images', [f]], ['organize-pdf', [f]], ['watermark-pdf', [f]], ['compress-pdf', [f]]]) {
+        const own = { 'watermark-pdf': { 'nopages.pdf': 'nopages.pdf has no pages, so there is nothing to put a watermark on.' }, 'add-page-numbers': { 'nopages.pdf': 'nopages.pdf has no pages, so there is nothing to number.' } };
+        for (const [id, files, setup] of [['split-pdf', [f]], ['split-pdf', [f], (pg) => pg.fill('#ranges', '1')], ['merge-pdf', ['two.pdf', f]], ['pdf-to-images', [f]], ['organize-pdf', [f]], ['watermark-pdf', [f]], ['add-page-numbers', [f]], ['compress-pdf', [f]]]) {
           await toolErr('en', id, files, setup, own[id]?.[f] ? new RegExp(`^The task did not finish\\. ${esc(own[id][f])}$`) : re);
           table.push(`${id}${setup ? '(1)' : ''}×${f}`);
         }
@@ -5028,6 +5064,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       { name: 'source', tools: ['@pages'], run: sourceChecks },
       { name: 'pdf-pages-node', tools: ['merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'split-long-pdf-page'], run: pdfPagesNodeChecks },
       { name: 'watermark-node', tools: ['watermark-pdf'], run: watermarkNodeChecks },
+      { name: 'page-numbers-node', tools: ['add-page-numbers'], run: pageNumbersNodeChecks },
       { name: 'page-size-node', tools: ['organize-pdf', 'split-long-pdf-page'], run: pageSizeNodeChecks },
       { name: 'long-page-node', tools: ['split-long-pdf-page'], run: longPageNodeChecks },
       { name: 'ssim-node', tools: ['compress-image'], run: ssimNodeChecks },
@@ -5038,11 +5075,15 @@ PDFDocument.prototype.copyPages = function (...a) {
       { name: 'vcf-node', tools: ['vcf-to-excel'], run: vcardNodeChecks },
       { name: 'split-csv-node', tools: ['split-csv-for-excel'], run: splitCsvNodeChecks },
       { name: 'ics-node', tools: ['ics-to-csv'], run: icsNodeChecks },
+      { name: 'bookmarks-node', tools: ['bookmarks-to-csv'], run: bookmarksNodeChecks },
       { name: 'dates-node', tools: ['shift-photo-dates'], run: datesNodeChecks },
       { name: 'notices-node', tools: ['@pages'], run: noticesNodeChecks },
       { name: 'car-node', tools: ['car-depreciation'], run: carNodeChecks },
       { name: 'pdf-password-node', tools: ['unlock-pdf', 'protect-pdf'], run: pdfPasswordNodeChecks },
       { name: 'tiff-node', tools: ['tiff-to-pdf'], run: tiffNodeChecks },
+      { name: 'crop-pdf-node', tools: ['crop-pdf'], run: cropPdfNodeChecks },
+      { name: 'sign-node', tools: ['sign-pdf'], run: () => require('./sign-e2e.cjs').signNodeChecks({ results }) }, // Sign PDF: the engine copy is the engine; no storage
+      { name: 'pdf-meta-node', tools: ['remove-pdf-metadata'], run: pdfMetaNodeChecks },
       { name: 'early-pick', tools: ['@smoke'], run: earlyPickChecks },
       { name: 'cls', tools: ['@pages'], run: clsChecks },
       { name: 'wide-layout', tools: ['@pages'], run: wideLayoutChecks },
@@ -5053,12 +5094,14 @@ PDFDocument.prototype.copyPages = function (...a) {
       { name: 'options-offline', tools: ['@all'], run: optionsOfflineChecks },
       { name: 'research-guides', tools: ['@pages', '@all'], run: researchGuideChecks },
       { name: 'isolation-assets', tools: ['@pages', 'images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'compress-image'], run: isolationAssetChecks },
-      { name: 'errors-and-lists', tools: ['merge-pdf', 'split-pdf', 'organize-pdf', 'watermark-pdf', 'compress-pdf', 'pdf-to-images', 'images-to-pdf', 'compress-image', 'resize-image', 'crop-image', 'remove-location', 'shift-photo-dates'], run: errorAndListChecks },
+      { name: 'errors-and-lists', tools: ['merge-pdf', 'split-pdf', 'organize-pdf', 'watermark-pdf', 'add-page-numbers', 'compress-pdf', 'pdf-to-images', 'images-to-pdf', 'compress-image', 'resize-image', 'crop-image', 'remove-location', 'shift-photo-dates'], run: errorAndListChecks },
       { name: 'merge-list', tools: ['merge-pdf'], run: mergeListChecks },
       { name: 'organize', tools: ['organize-pdf', 'split-pdf', 'merge-pdf'], run: orgChecks },
       { name: 'compress-pdf', tools: ['compress-pdf'], run: compressChecks },
       { name: 'watermark', tools: ['watermark-pdf'], run: wmChecks },
+      { name: 'page-numbers', tools: ['add-page-numbers'], run: () => require('./page-numbers-e2e.cjs').pageNumbersChecks({ browser, base, results, external, errors, axeJs: AXE, FIX }) }, // Add Page Numbers (tests/page-numbers-e2e.cjs)
       { name: 'long-page', tools: ['split-long-pdf-page'], run: lpChecks },
+      { name: 'crop-pdf', tools: ['crop-pdf'], run: () => require('./crop-pdf-e2e.cjs').cropPdfChecks({ browser, base, results, external, errors, axeJs: AXE, fix: FIX }) }, // Crop PDF (tests/crop-pdf-e2e.cjs)
       { name: 'png', tools: ['compress-image'], run: () => require('./png-e2e.cjs').pngChecks({ browser, base, results, external, errors }) }, // Compress Image PNG formats
       { name: 'crop', tools: ['crop-image'], run: cropChecks },
       { name: 'location', tools: ['remove-location', 'compress-image', 'resize-image'], run: locChecks },
@@ -5071,9 +5114,12 @@ PDFDocument.prototype.copyPages = function (...a) {
       { name: 'heic', tools: ['heic-to-jpg', 'compress-image', 'resize-image', 'crop-image', 'images-to-pdf'], run: heicChecks }, // also: those tools' pages link HEIC to JPG
       { name: 'hwp', tools: ['hwp-viewer'], run: hwpChecks },
       { name: 'tiff', tools: ['tiff-to-pdf', 'compress-image', 'resize-image', 'crop-image', 'images-to-pdf'], run: () => require('./tiff-e2e.cjs').tiffChecks({ browser, base, results, external, errors, axeJs: AXE, dir: TIFF_DIR }) }, // TIFF to PDF (tests/tiff-e2e.cjs); also those tools' pages link TIFF to PDF
+      { name: 'pdf-meta', tools: ['remove-pdf-metadata'], run: () => require('./pdf-meta-e2e.cjs').pdfMetaChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // Remove PDF Metadata (tests/pdf-meta-e2e.cjs)
       { name: 'vcf', tools: ['vcf-to-excel'], run: () => require('./vcf-e2e.cjs').vcfChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // VCF to Excel (tests/vcf-e2e.cjs)
       { name: 'ics', tools: ['ics-to-csv'], run: () => require('./ics-e2e.cjs').icsChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // ICS to CSV & Excel (tests/ics-e2e.cjs)
+      { name: 'bookmarks', tools: ['bookmarks-to-csv'], run: () => require('./bookmarks-e2e.cjs').bookmarksChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // Bookmarks to CSV & Excel (tests/bookmarks-e2e.cjs)
       { name: 'result-preview', tools: ['pdf-to-images', 'heic-to-jpg', 'compress-image', 'images-to-pdf', 'watermark-pdf', 'split-pdf'], run: () => require('./result-preview-e2e.cjs').resultPreviewChecks({ browser, base, results, external, errors, FIX, HEIC_DIR: path.join(FIX, HEIC_DEV), ROOT, axeJs: AXE }) }, // the result preview (tests/result-preview-e2e.cjs)
+      { name: 'sign', tools: ['sign-pdf'], run: () => require('./sign-e2e.cjs').signChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // Sign PDF (tests/sign-e2e.cjs)
       { name: 'site', tools: ['@pages'], run: siteChecks },
       { name: 'page-checklist', tools: ['@pages'], run: pageChecklistChecks },
       { name: 'a11y', tools: ['@pages'], run: a11yChecks },

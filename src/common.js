@@ -128,6 +128,7 @@ Object.assign(EXT_TYPE, { hwp: 'application/x-hwp', hwpx: 'application/hwp+zip' 
 Object.assign(EXT_TYPE, { vcf: 'text/vcard', vcard: 'text/vcard' }); // VCF to Excel only
 Object.assign(EXT_TYPE, { tif: 'image/tiff', tiff: 'image/tiff' }); // TIFF to PDF only
 Object.assign(EXT_TYPE, { ics: 'text/calendar', ical: 'text/calendar', ifb: 'text/calendar' }); // ICS to CSV & Excel only (it also takes .zip)
+Object.assign(EXT_TYPE, { html: 'text/html', htm: 'text/html', json: 'application/json', jsonlz4: 'application/x-jsonlz4', plist: 'application/x-plist', sqlite: 'application/vnd.sqlite3' }); // Bookmarks to CSV & Excel only (the last four so it can say what such a file is)
 // MIME type from the browser, or from the file name when the browser gives none
 export function mimeOf(f) {
   // Some systems report unusual types for ordinary files (application/x-pdf, application/octet-stream),
