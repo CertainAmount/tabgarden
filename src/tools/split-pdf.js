@@ -1,4 +1,4 @@
-import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, baseName, withFile, readPdf, progress, UserError } from '../common.js';
+import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, importAgain, baseName, withFile, readPdf, progress, UserError } from '../common.js';
 import { copyPagesClean, dropUnreachable } from '../pdf-pages.js';
 import * as PL from '../../vendor/pdf-lib.esm.min.js';
 const { PDFDocument } = PL;
@@ -13,7 +13,6 @@ ranges.setAttribute('aria-describedby', 'pages-hint');
 const perRange = el('button', { id: 'per-range', type: 'button', class: 'btn small', 'aria-describedby': 'pages-hint' }, T.spPerRange);
 opts.append(el('label', {}, T.pages + ' ', ranges), perRange, el('label', {}, each, ' ' + T.eachPage), el('p', { id: 'pages-hint', class: 'hint' }, T.pagesHint));
 
-const picker = filePicker({ accept: 'application/pdf', multiple: false, reorder: false, onChange: () => {} });
 
 export function suggest(n) {
   if (!(n >= 1)) return '1-3; 4-10; 11-';
@@ -32,6 +31,7 @@ perRange.addEventListener('click', async () => {
   }
   ranges.value = suggest(n);
   each.checked = false; // with the box ticked every page would be its own file again
+  showPlan();
   ranges.focus();
   ranges.setSelectionRange(ranges.value.length, ranges.value.length);
 });
@@ -78,6 +78,199 @@ function overlap(groups) {
   return out.join(', ');
 }
 
+// ---------- the pages, with a mark to press between two of them ----------
+// Once a file is chosen its pages are listed in order (the count read with pdf-lib, as Start reads it). Between two
+// pages sits a ✂ button: pressing it splits there, and the Pages field is rewritten as the parts ("1-3; 4-10; 11-12").
+// Typing in the field (or ticking the box) moves the marks and the "File k" line under each page, so the field and
+// the pages always say the same; Start reads the field as before. The small pictures are drawn with PDF.js from this
+// site (src/result-preview.js, fetched when a file is chosen), only near the screen, and given back far from it, so a
+// file of hundreds of pages stays light; offline before they were fetched, the pages show their numbers only.
+const help = el('p', { id: 'sp-cut-help', class: 'hint' }, T.spCutHelp);
+const planLine = el('p', { class: 'sp-plan', 'aria-live': 'polite' });
+const cutNote = el('p', { class: 'hint sp-note', 'aria-live': 'polite' }); // why a ✂ cannot change anything, before or when it is pressed
+const grid = el('ol', { class: 'sp-grid' });
+const gridBox = el('div', { class: 'sp-pages', hidden: '' }, help, planLine, cutNote, grid);
+// under Start (not among the options), so a long file's pages do not push the button down the page
+(document.getElementById('run-hint') || document.getElementById('run')).after(gridBox);
+let cards = [], gridFile = null, gridToken = 0, doc = null, lazy = null, focusAt = 0;
+let rp = null, rpTries = 0, rpLoading = null;
+const loadPreview = () => (rp ? Promise.resolve(rp) : navigator.onLine === false ? Promise.resolve(null)
+  : (rpLoading ||= importAgain('../result-preview.js', import.meta, rpTries++).then((m) => (rp = m), (e) => { console.warn(e); return null; }).finally(() => { rpLoading = null; })));
+async function pageCount(file) {
+  let n = counts.get(file) || 0;
+  if (!n) { try { n = (await PDFDocument.load(await file.arrayBuffer(), { updateMetadata: false })).getPageCount(); counts.set(file, n); } catch { n = 0; } }
+  return n;
+}
+// "1-3", "5", "8-9, 12" for a sorted or unsorted list of 0-based pages, in the order given
+export function rangesText(idx) {
+  const out = [];
+  for (let k = 0; k < idx.length; k++) { let e = k; while (e + 1 < idx.length && idx[e + 1] === idx[e] + 1) e++; out.push(e > k ? `${idx[k] + 1}-${idx[e] + 1}` : `${idx[k] + 1}`); k = e; }
+  return out.join(', ');
+}
+// What Start makes of the field and the box, as lists of 0-based pages per file (the same rules as the run below), or
+// { error } with the sentence Start would give
+export function planOf(text, n, eachOne) {
+  const t = text.trim();
+  if (!t) return { files: [...Array(n).keys()].map((i) => [i]), every: true };
+  let groups;
+  try { groups = parseGroups(t, n); } catch (e) { return { error: e.message }; }
+  const idx = groups.flat();
+  if (!idx.length) return { error: fmt(T.errNoPages, { text: t }) };
+  if (eachOne) return { files: idx.map((i) => [i]), every: true };
+  return { files: groups.length > 1 ? groups : [idx] };
+}
+// The plan as files of pages in order when the ✂ marks can stand for it: every page at most once, rising from the first
+// file to the last (pages may be left out between and inside files: "2-3; 7-"). null when they cannot (a page twice,
+// pages out of order, an error): the marks are then off and a line says why, and pressing one changes nothing.
+export function groupsOf(plan) {
+  if (!plan.files) return null;
+  const flat = plan.files.flat();
+  for (let k = 1; k < flat.length; k++) if (flat[k] <= flat[k - 1]) return null;
+  return plan.files.map((f) => [...f]);
+}
+// the pages (1-based) after which a file ends, but for the last file: where the marks show as pressed
+export const cutsOf = (groups) => groups.slice(0, -1).map((g) => g[g.length - 1] + 1);
+// the field's text for cuts after these pages (1-based) of an n-page file, all pages kept
+export function cutsText(cuts, n) {
+  const ends = [...new Set(cuts)].filter((c) => c >= 1 && c < n).sort((a, b) => a - b).concat(n);
+  let a = 1;
+  return ends.map((e) => { const t = e > a ? `${a}-${e}` : `${a}`; a = e + 1; return t; }).join('; ');
+}
+// Pressing ✂ after page p (1-based): the files keep the pages they had (a left-out page stays out); only the split
+// between the last kept page up to p and the first kept page after it is added or taken away. Returns the new field
+// text, or { why } when nothing can change there. An empty field (every page its own file) becomes two files at p.
+export function cutAt(text, n, eachOne, p) {
+  if (!text.trim()) return cutsText([p], n);
+  const groups = groupsOf(planOf(text, n, eachOne));
+  if (!groups) return { why: 'off' };
+  const left = groups.flat().filter((i) => i < p), right = groups.flat().filter((i) => i >= p);
+  if (!left.length || !right.length) return { why: 'none' };
+  const a = left[left.length - 1], b = right[0];
+  const gi = groups.findIndex((g) => g.includes(a)), gj = groups.findIndex((g) => g.includes(b));
+  if (gi === gj) { const g = groups[gi], k = g.indexOf(b); groups.splice(gi, 1, g.slice(0, k), g.slice(k)); } // split there
+  else groups.splice(gi, 2, groups[gi].concat(groups[gj])); // join the two files
+  return groups.map(rangesText).join('; ');
+}
+function showPlan() {
+  const n = cards.length;
+  if (!n) return;
+  const plan = planOf(ranges.value, n, each.checked);
+  const groups = ranges.value.trim() ? groupsOf(plan) : null;
+  const cuts = new Set(groups ? cutsOf(groups) : []);
+  cutNote.textContent = ranges.value.trim() && plan.files && !groups ? T.spCutOff : '';
+  for (const c of cards) if (c.cut) { if (groups || !ranges.value.trim()) c.cut.removeAttribute('aria-disabled'); else c.cut.setAttribute('aria-disabled', 'true'); }
+  const fileOf = new Map(); // page -> file numbers
+  (plan.files || []).forEach((f, k) => { for (const i of f) { const l = fileOf.get(i) || []; if (!l.includes(k + 1)) l.push(k + 1); fileOf.set(i, l); } });
+  for (const c of cards) {
+    const l = fileOf.get(c.i) || [];
+    c.file.textContent = !plan.files ? '' : !l.length ? T.spOut : l.length === 1 ? fmt(T.spFile, { k: l[0] }) : fmt(T.spFiles, { list: l.slice(0, 3).join(', ') + (l.length > 3 ? '…' : '') });
+    c.li.classList.toggle('out', !!plan.files && !l.length);
+    c.li.dataset.files = l.join(',');
+    if (c.cut) { const on = cuts.has(c.i + 1); c.cut.setAttribute('aria-pressed', String(on)); c.li.classList.toggle('cut', on); }
+  }
+  if (plan.error) { planLine.textContent = plan.error; planLine.classList.add('warn'); return; }
+  planLine.classList.remove('warn');
+  const fs = plan.files;
+  planLine.textContent = fs.length === 1 && fs[0].length === 1 ? fmt(T.spPlanPage, { page: fs[0][0] + 1 })
+    : plan.every ? fmt(T.spPlanEach, { n: fs.length })
+    : fs.length === 1 ? fmt(T.spPlanOne, { pages: rangesText(fs[0]) })
+    : fmt(T.spPlan, { n: fs.length, list: fs.slice(0, 8).map(rangesText).join('; ') + (fs.length > 8 ? '; …' : '') });
+}
+function toggleCut(page) {
+  const r = cutAt(ranges.value, cards.length, each.checked, page);
+  if (typeof r !== 'string') { cutNote.textContent = r.why === 'off' ? T.spCutOff : fmt(T.spCutNone, { page }); return; } // nothing changed: say why
+  ranges.value = r;
+  each.checked = false; // the files are now written out in the field; with the box ticked every page would be its own file again
+  showPlan();
+  opts.dispatchEvent(new Event('change')); // the shown results are from the old settings (src/common.js listens on #options)
+}
+function clearGrid() {
+  gridToken++;
+  if (lazy) lazy.reset();
+  for (const c of cards) if (c.canvas) { c.canvas.width = 0; c.canvas.height = 0; }
+  cards = []; grid.replaceChildren(); gridBox.hidden = true; planLine.textContent = ''; cutNote.textContent = '';
+  if (doc) { doc.task.destroy().catch(() => {}); doc = null; }
+  gridFile = null;
+}
+const THUMB = 88;
+async function openGrid(file) {
+  clearGrid();
+  const my = gridToken;
+  gridFile = file;
+  gridBox.hidden = false;
+  planLine.textContent = fmt(T.pagesLoading, { file: file.name });
+  const n = await pageCount(file);
+  if (my !== gridToken) return;
+  if (!n) { gridBox.hidden = true; return; } // Start says what is wrong with the file
+  grid.setAttribute('aria-label', fmt(T.spGrid, { file: file.name }));
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < n; i++) {
+    const box = el('span', { class: 'sp-box', 'aria-hidden': 'true' });
+    const lab = el('span', { class: 'sp-file' });
+    const li = el('li', { class: 'sp-page' }, box, el('span', { class: 'sp-num' }, String(i + 1)), lab);
+    li.dataset.page = String(i + 1);
+    const c = { i, li, box, file: lab, cut: null, canvas: null };
+    if (i < n - 1) {
+      c.cut = el('button', { type: 'button', class: 'sp-cut', 'aria-pressed': 'false', 'aria-label': fmt(T.spCut, { page: i + 1 }), 'aria-describedby': 'sp-cut-help', tabindex: i === 0 ? '0' : '-1' }, '✂');
+      li.append(c.cut);
+    }
+    cards.push(c); frag.append(li);
+  }
+  grid.append(frag);
+  focusAt = 0;
+  showPlan();
+  const m = await loadPreview();
+  if (my !== gridToken || !m) return;
+  lazy = m.lazyDraw({
+    ready: () => !!doc, need: (c) => !c.canvas && !c.failed, order: (a, b) => a.i - b.i,
+    release: (c) => { if (!c.canvas) return; c.canvas.width = 0; c.canvas.height = 0; c.canvas.remove(); c.canvas = null; c.box.classList.remove('drawn'); },
+    async draw(c, alive) {
+      try {
+        const page = await doc.doc.getPage(c.i + 1);
+        if (!alive()) return;
+        const cv = await m.drawPage(page, THUMB);
+        if (!alive()) { cv.width = 0; cv.height = 0; return; }
+        c.canvas = cv; c.box.append(cv); c.box.classList.add('drawn');
+      } catch (e) { if (alive()) { c.failed = true; c.box.classList.add('none'); console.warn(e); } }
+    },
+  });
+  for (const c of cards) lazy.observe(c.li, c);
+  if (!m.pdfjsLoaded() && navigator.onLine === false) return;
+  try {
+    const { pdfjs, worker } = await m.loadPdfjs();
+    if (my !== gridToken) return;
+    const task = m.openByRanges(pdfjs, worker, file, false);
+    const d = await task.promise;
+    if (my !== gridToken) { task.destroy().catch(() => {}); return; }
+    doc = { doc: d, task };
+    lazy.pump();
+  } catch (e) { if (my === gridToken) { console.warn(e); for (const c of cards) c.box.classList.add('none'); } }
+}
+grid.addEventListener('click', (e) => {
+  const b = e.target.closest('.sp-cut'); if (!b) return;
+  const c = cards.find((x) => x.cut === b); if (!c) return;
+  rove(c.i);
+  toggleCut(c.i + 1);
+});
+// one ✂ in the Tab order; arrow keys, Home and End move between them (a file of 300 pages is not 299 Tab stops)
+function rove(i, focus = false) {
+  const last = cards.length - 2;
+  if (last < 0) return;
+  i = Math.max(0, Math.min(last, i));
+  if (cards[focusAt] && cards[focusAt].cut) cards[focusAt].cut.tabIndex = -1;
+  focusAt = i; cards[i].cut.tabIndex = 0;
+  if (focus) cards[i].cut.focus();
+}
+grid.addEventListener('keydown', (e) => {
+  const c = cards.find((x) => x.cut === e.target); if (!c || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key, to = k === 'ArrowLeft' || k === 'ArrowUp' ? c.i - 1 : k === 'ArrowRight' || k === 'ArrowDown' ? c.i + 1 : k === 'Home' ? 0 : k === 'End' ? cards.length - 2 : null;
+  if (to === null) return;
+  e.preventDefault(); rove(to, true);
+});
+ranges.addEventListener('input', showPlan);
+each.addEventListener('change', showPlan);
+const picker = filePicker({ accept: 'application/pdf', multiple: false, reorder: false, onChange: (files) => { if (files[0] && files[0] !== gridFile) openGrid(files[0]); else if (!files[0]) clearGrid(); } });
+
 document.getElementById('run').addEventListener('click', () => run(async (note) => {
   const [file] = picker.files;
   if (!file) throw new UserError(T.needFile);
@@ -108,6 +301,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
     const twice = overlap(groups);
     if (twice) note(fmt(T.spOverlap, { pages: twice }));
     await zipAndDownload(out, `${stem}-parts.zip`, note);
+    await previewFiles(out);
   } else if (all || each.checked) {
     const out = [];
     for (const [k, i] of idx.entries()) {
@@ -125,11 +319,20 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       addDownload(blob, name);
     }
     if (out.length > 1) await zipAndDownload(out, `${stem}-pages.zip`, note);
+    await previewFiles(out);
   } else {
     const d = await PDFDocument.create();
     (await withFile(file, 'pdfRead', () => copyPagesClean(PL, src, d, idx))).forEach((p) => d.addPage(p));
     dropUnreachable(PL, d);
     const blob = new Blob([await d.save()], { type: 'application/pdf' });
     addDownload(blob, `${stem}-extract.pdf`);
+    const show = await loadPreview();
+    if (show) show.pdf(blob, `${stem}-extract.pdf`, idx.length);
   }
 }));
+// the first page and page count of each file made, under the links (one file: its pages)
+async function previewFiles(out) {
+  const show = await loadPreview();
+  if (!show) return;
+  if (out.length === 1) show.pdf(out[0].blob, out[0].name, 1); else show.pdfFiles(out);
+}

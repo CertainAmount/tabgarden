@@ -1210,7 +1210,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal(hr.h.get('cache-control'), 'public, max-age=31536000, immutable', a.url);
         assert.equal(pr.h.get('cache-control'), 'no-cache', plain);
       }
-      assert.equal(n, 57, 'src files in manifest'); // 57 = 2 with src/icalendar-read.js and the ICS to CSV & Excel script (2026-12-01) and 3 with src/tiff-read.js, src/tiff-pdf.js and the TIFF to PDF script (2026-12-01); 52 with src/pdf-password.js and the Unlock PDF and Protect PDF scripts (2026-11-30); 49 with src/csv-split.js and the Split CSV for Excel script (2026-12-01); 47 with src/vcard.js and the VCF to Excel script (2026-11-30); 45 with src/car-residual.js and the Korea Car Depreciation Chart script (2026-11-30); 43 with src/hwp-read.js and the HWP Viewer script (2026-11-30); 41 with src/heic-decode.js and the HEIC to JPG script (2026-11-30); 39 with src/csv-excel.js and the Fix CSV for Excel script (2026-11-30); 37 with src/photo-dates.js and the Shift Photo Dates script (2026-11-30); 35 with src/long-page.js and src/tools/split-long-pdf-page.js, Split Long PDF Page (2026-11-30); 33 with src/pdf-preview.js and src/reorder.js, Merge PDF's file pictures and dragging shared with Organize PDF Pages (2026-11-30); 31 with src/zip-names.js and the Fix ZIP File Names script (2026-11-30); 29 with src/wav-repair.js and the Repair WAV script (2026-11-30); 27 with src/ssim.js, how close Compress Image's target-size results look (2026-11-30); 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
+      assert.equal(n, 58, 'src files in manifest'); // 58 = 1 with src/result-preview.js, the result preview under the download links (2026-12-01); 57 = 2 with src/icalendar-read.js and the ICS to CSV & Excel script (2026-12-01) and 3 with src/tiff-read.js, src/tiff-pdf.js and the TIFF to PDF script (2026-12-01); 52 with src/pdf-password.js and the Unlock PDF and Protect PDF scripts (2026-11-30); 49 with src/csv-split.js and the Split CSV for Excel script (2026-12-01); 47 with src/vcard.js and the VCF to Excel script (2026-11-30); 45 with src/car-residual.js and the Korea Car Depreciation Chart script (2026-11-30); 43 with src/hwp-read.js and the HWP Viewer script (2026-11-30); 41 with src/heic-decode.js and the HEIC to JPG script (2026-11-30); 39 with src/csv-excel.js and the Fix CSV for Excel script (2026-11-30); 37 with src/photo-dates.js and the Shift Photo Dates script (2026-11-30); 35 with src/long-page.js and src/tools/split-long-pdf-page.js, Split Long PDF Page (2026-11-30); 33 with src/pdf-preview.js and src/reorder.js, Merge PDF's file pictures and dragging shared with Organize PDF Pages (2026-11-30); 31 with src/zip-names.js and the Fix ZIP File Names script (2026-11-30); 29 with src/wav-repair.js and the Repair WAV script (2026-11-30); 27 with src/ssim.js, how close Compress Image's target-size results look (2026-11-30); 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
       for (const [plain, d] of Object.entries(man.dirs)) {
         const r = await get(d.url + (plain.includes('cmaps') ? 'UniJIS-UCS2-H.bcmap' : 'FoxitSerif.pfb'));
         assert.equal(r.status, 200, d.url); assert.equal(r.h.get('cache-control'), 'public, max-age=31536000, immutable', d.url);
@@ -3953,7 +3953,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     const PNG_NOT_DATED = ['src/png/rust/deflate.rs'];
     const rustFiles = fs.readdirSync(path.join(SRC, 'png/rust')).filter((f) => f.endsWith('.rs')).map((f) => `src/png/rust/${f}`).sort();
     assert.deepEqual(rustFiles, [...PNG_EXTRA.filter((u) => u.endsWith('.rs')), ...PNG_NOT_DATED].sort(), 'src/png/rust files = the dated ones in tools.mjs uses + PNG_NOT_DATED');
-    assert.deepEqual(declared, ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/long-page.js', 'src/pdf-password.js', 'src/tiff-read.js', 'src/tiff-pdf.js', 'src/location-meta.js', 'src/photo-dates.js', 'src/heic-decode.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/ssim.js', 'src/crop-engine.js', 'src/wav-repair.js', 'src/zip-names.js', 'src/csv-excel.js', 'src/hwp-read.js', 'src/vcard.js', 'src/csv-split.js', 'src/icalendar-read.js', 'src/car-residual.js'], 'shared scripts declared in tools.mjs uses');
+    assert.deepEqual(declared, ['src/pdf-preview.js', 'src/reorder.js', 'src/result-preview.js', 'src/pdf-pages.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', 'src/long-page.js', 'src/pdf-password.js', 'src/tiff-read.js', 'src/tiff-pdf.js', 'src/location-meta.js', 'src/photo-dates.js', 'src/heic-decode.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/ssim.js', 'src/crop-engine.js', 'src/wav-repair.js', 'src/zip-names.js', 'src/csv-excel.js', 'src/hwp-read.js', 'src/vcard.js', 'src/csv-split.js', 'src/icalendar-read.js', 'src/car-residual.js'], 'shared scripts declared in tools.mjs uses');
     const importsOf = (code) => {
       const q = `(?:'([^'\\n]+)'|"([^"\\n]+)"|\`([^\`$\\n]+)\`)`;
       const paths = [
@@ -3980,7 +3980,10 @@ PDFDocument.prototype.copyPages = function (...a) {
         for (const m of importsOf(fs.readFileSync(path.join(ROOT, f), 'utf8')).paths) { const r = path.relative(ROOT, path.resolve(ROOT, path.dirname(f), m)); if (!imports.includes(r)) imports.push(r); }
       }
       const reached = imports.includes('src/png-compress.js') ? [...imports, ...PNG_EXTRA] : imports;
-      assert.deepEqual(declared.filter((u) => reached.includes(u)), x.uses || [], `${x.id}: tools.mjs uses = the declared shared scripts it imports`);
+      // compared as sets: the order of `declared` is the order of first use across TOOLS, so a tool early in the list that
+      // starts using a script (Images to PDF and the result preview, 2026-12-01) would otherwise force other tools' entries
+      // to be reordered, which moves their pages' dates for nothing
+      assert.deepEqual(declared.filter((u) => reached.includes(u)).sort(), [...(x.uses || [])].sort(), `${x.id}: tools.mjs uses = the declared shared scripts it imports`);
     }
     { // tools.mjs RESULTS: build.mjs lets a tool without a result preview through only when it was on the 2026-12-01 list
       // (bets/webtools/improve/2026-12-01-result-form-sweep.md) or says why; that list may only get shorter
@@ -4443,20 +4446,27 @@ PDFDocument.prototype.copyPages = function (...a) {
     const EARLY = { 'remove-location': ['a.jpg'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg'], 'heic-to-jpg': [HEIC_DEV + 'w-1000x750.webp'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'unlock-pdf': ['pw-open.pdf'], 'protect-pdf': ['three.pdf'], 'tiff-to-pdf': [TIFF_DEV + 'f01-g4-2pages.tif', TIFF_DEV + 'p01-rgb-lzw.tif'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's16s-zero.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd07-shift-jis.csv'], 'hwp-viewer': [HWP_DEV + 'tx-basic.hwpx'], 'vcf-to-excel': [VCF_DEV + 's02-v21-android-qp.vcf'], 'split-csv-for-excel': [SC_DEV + 's01-multiline.csv'], 'ics-to-csv': [ICS_DEV + 'g01-kinds.ics'] };
     assert.deepEqual(Object.keys(EARLY).sort(), [...TOOL_IDS].sort(), 'early pick: every tool');
     // tools.mjs RESULTS preview: what must be on the screen in the tool box (section.tool) after one run; null for 'none'
-    // (pictures and pages: at least 24 x 24 px, the size the 2026-12-01 result sweep counted)
+    // (pictures and pages: at least 24 x 24 px, the size the 2026-12-01 result sweep counted). Counted inside an element
+    // marked data-result-preview (src/result-preview.js and the tools' own previews of the result), so pictures of the
+    // input (a file list's thumbnails) do not count. OLD_WAY: tools whose preview has no mark yet, still counted over the
+    // whole tool box (review of 2026-12-01, item 5); this list may only get shorter.
+    const OLD_WAY = ['merge-pdf', 'organize-pdf', 'split-long-pdf-page', 'crop-image', 'hwp-viewer'];
     async function previewShown(pg, id) {
       const want = RESULTS[id].preview;
       if (want === 'none') return null;
-      const probe = () => pg.evaluate((want) => {
-        const box = document.querySelector('section.tool') || document.querySelector('main');
+      const probe = () => pg.evaluate(([want, old]) => {
+        const tool = document.querySelector('section.tool') || document.querySelector('main');
+        const marked = [...tool.querySelectorAll('[data-result-preview]')].filter((e) => e.dataset.resultPreview === want);
+        if (!old && want !== 'table') { if (!marked.length) return 0; }
+        const box = old || want === 'table' ? tool : { querySelectorAll: (q) => marked.flatMap((m) => [...m.querySelectorAll(q)]) };
         const big = (e) => { const r = e.getBoundingClientRect(); return r.width >= 24 && r.height >= 24; };
         if (want === 'pages') return [...box.querySelectorAll('img, canvas, .hv-page')].filter(big).length;
         if (want === 'image') return [...box.querySelectorAll('img, canvas')].filter(big).length;
         if (want === 'table') return [...box.querySelectorAll('table')].filter((t) => t.rows.length >= 2 && big(t)).length;
-        if (want === 'audio') return [...box.querySelectorAll('audio')].filter((a) => a.src || a.querySelector('source')).length;
+        if (want === 'audio') return [...box.querySelectorAll('audio')].filter((a) => a.src || a.querySelector('source')).length + box.querySelectorAll('button.rp-play').length; // src/result-preview.js plays with Web Audio (the CSP has no blob: media)
         if (want === 'text') return [...box.querySelectorAll('#output pre, #output textarea')].filter((e) => (e.value || e.textContent).trim()).length;
         return -1;
-      }, want);
+      }, [want, OLD_WAY.includes(id)]);
       let n = 0;
       for (let t = Date.now(); Date.now() - t < 10000; await pg.waitForTimeout(100)) { n = await probe(); if (n !== 0) break; }
       assert.ok(n > 0, `${id}: tools.mjs RESULTS says preview '${want}', but after a run the tool box shows none (${n})`);
@@ -4496,7 +4506,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const pv = await previewShown(pg, id); if (pv) shown.push(pv);
       await ctx.close();
     }
-    results.push(`result previews declared in tools.mjs RESULTS and on the screen after one run: ${shown.join(', ')}; none on ${TOOLS.filter((x) => RESULTS[x.id].preview === 'none').length} tools`);
+    results.push(`result previews declared in tools.mjs RESULTS and on the screen after one run: ${shown.join(', ')}; none on ${TOOLS.filter((x) => RESULTS[x.id].preview === 'none').length} tools; counted without a data-result-preview mark: ${OLD_WAY.join(', ')}`);
   }
 
   // Layout shift when a tool's script draws its options after the first paint (live site 2026-11-30: Watermark PDF
@@ -5063,6 +5073,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       { name: 'tiff', tools: ['tiff-to-pdf', 'compress-image', 'resize-image', 'crop-image', 'images-to-pdf'], run: () => require('./tiff-e2e.cjs').tiffChecks({ browser, base, results, external, errors, axeJs: AXE, dir: TIFF_DIR }) }, // TIFF to PDF (tests/tiff-e2e.cjs); also those tools' pages link TIFF to PDF
       { name: 'vcf', tools: ['vcf-to-excel'], run: () => require('./vcf-e2e.cjs').vcfChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // VCF to Excel (tests/vcf-e2e.cjs)
       { name: 'ics', tools: ['ics-to-csv'], run: () => require('./ics-e2e.cjs').icsChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // ICS to CSV & Excel (tests/ics-e2e.cjs)
+      { name: 'result-preview', tools: ['pdf-to-images', 'heic-to-jpg', 'compress-image', 'images-to-pdf', 'watermark-pdf', 'split-pdf'], run: () => require('./result-preview-e2e.cjs').resultPreviewChecks({ browser, base, results, external, errors, FIX, HEIC_DIR: path.join(FIX, HEIC_DEV), ROOT, axeJs: AXE }) }, // the result preview (tests/result-preview-e2e.cjs)
       { name: 'site', tools: ['@pages'], run: siteChecks },
       { name: 'page-checklist', tools: ['@pages'], run: pageChecklistChecks },
       { name: 'a11y', tools: ['@pages'], run: a11yChecks },

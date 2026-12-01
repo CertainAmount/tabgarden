@@ -1,4 +1,4 @@
-import { T, el, fmt, filePicker, run, addDownload, baseName, loadImage, canvasToBlob, makeCanvas, freeCanvas, sniff, isCutOff, isAnimated, withFile, progress, UserError } from '../common.js';
+import { T, el, fmt, filePicker, run, addDownload, importAgain, baseName, loadImage, canvasToBlob, makeCanvas, freeCanvas, sniff, isCutOff, isAnimated, withFile, progress, UserError } from '../common.js';
 import { PDFDocument } from '../../vendor/pdf-lib.esm.min.js';
 
 // Page sizes in PDF points (1/72 inch), portrait. A4 = 210 × 297 mm, US Letter = 8.5 × 11 in.
@@ -33,7 +33,37 @@ export function layout(iw, ih, { size, orient, margin }) {
   return { W, H, x: (W - w) / 2, y: (H - h) / 2, w, h };
 }
 
-const picker = filePicker({ accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true, reorder: true, onChange: () => {} });
+// src/result-preview.js, fetched when the first file is added (not with the page): a small picture and the size in pixels
+// of each image in the list, so the page order can be checked by eye, dragging a row (as in Merge PDF), and after Start
+// pictures of the PDF's pages. Offline before it was fetched, the list says so and the PDF is made the same way.
+let rp = null, rpTries = 0, rpLoading = null;
+let rpWhy = ''; // why there is no preview script: offline before it was fetched, or it could not be loaded
+const loadPreview = () => (rp ? Promise.resolve(rp) : navigator.onLine === false ? (rpWhy = T.mgOffline, Promise.resolve(null))
+  : (rpLoading ||= importAgain('../result-preview.js', import.meta, rpTries++).then((m) => (rp = m), (e) => { console.warn(e); rpWhy = T.rpNoScript; return null; }).finally(() => { rpLoading = null; })));
+const entries = new Map(); // File -> { thumb, meta }, kept while the file is in the list (the rows are drawn again on every change)
+let thumbs = null;
+function entry(f) {
+  let e = entries.get(f);
+  if (!e) {
+    e = { thumb: el('span', { class: 'fthumb', 'aria-hidden': 'true' }), meta: el('span', { class: 'fmeta' }) };
+    entries.set(f, e);
+    if (thumbs) thumbs.observe(e.thumb, f, e.meta);
+  }
+  return e;
+}
+function listChanged(files) {
+  const keep = new Set(files);
+  for (const [f, e] of entries) if (!keep.has(f)) { if (thumbs) thumbs.forget(e.thumb); entries.delete(f); }
+  if (!files.length) return;
+  loadPreview().then((m) => {
+    if (!m) { for (const e of entries.values()) if (!e.meta.textContent) { e.meta.textContent = rpWhy; e.thumb.classList.add('none'); } return; }
+    if (thumbs) return;
+    thumbs = m.fileThumbs();
+    m.dragFiles(picker);
+    for (const [f, e] of entries) thumbs.observe(e.thumb, f, e.meta);
+  });
+}
+const picker = filePicker({ accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true, reorder: true, decorate: entry, onChange: (files) => listChanged(files) });
 
 // EXIF orientation of a JPEG (1 = upright). Phones often store rotated pixels plus this tag.
 // A damaged EXIF block (offsets past the end, odd values) counts as upright: browsers still show such files.
@@ -105,6 +135,9 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   }
   const bytes = await doc.save();
   // named after the first image: one image gives photo.pdf, several give photo-images.pdf
-  const stem = baseName(files[0].name);
-  addDownload(new Blob([bytes], { type: 'application/pdf' }), files.length === 1 ? `${stem}.pdf` : `${stem}-images.pdf`);
+  const stem = baseName(files[0].name), name = files.length === 1 ? `${stem}.pdf` : `${stem}-images.pdf`;
+  const blob = new Blob([bytes], { type: 'application/pdf' });
+  addDownload(blob, name);
+  const show = await loadPreview();
+  if (show) show.pdf(blob, name, files.length, { unload: true }); // nothing else on this page uses the PDF engine
 }));

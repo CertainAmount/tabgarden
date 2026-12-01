@@ -58,6 +58,7 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ['src/tiff-read.js', '/assets/tiff-read.js'], // TIFF to PDF: reading TIFF files (fields, strips and tiles, unpacking, fax codes)
   ['src/tiff-pdf.js', '/assets/tiff-pdf.js'], // TIFF to PDF: writing the PDF and the pictures for PNG and JPG
   ['src/csv-split.js', '/assets/csv-split.js'], // Split CSV for Excel: where rows end and how parts are made (reads with src/csv-excel.js)
+  ['src/result-preview.js', '/assets/result-preview.js'], // the result preview under the download links (pictures, PDF pages, sound), loaded when a file is chosen
   ...fs.readdirSync(path.join(ROOT, 'src/tools')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/tools/${f}`, `/assets/tools/${f}`]),
   // Crop & Rotate Image: the engine (also imported by the page), its worker, and the WebAssembly build of IJG
   // libjpeg's lossless transform, built by src/jpegtran/build.sh and committed (src/jpegtran/README.md)
@@ -299,7 +300,7 @@ const longDate = (d, lang) => new Date(d.slice(0, 10) + 'T00:00:00Z').toLocaleDa
 // known values; preview 'none' needs its reason (previewWhyNone) on a tool that was not on the site on 2026-12-01.
 // PREVIEW_NONE_2026_12_01 is the list of that day (bets/webtools/improve/2026-12-01-result-form-sweep.md): it may only
 // get shorter, as tools gain a preview (tests/e2e.cjs checks it against the same list).
-const PREVIEW_NONE_2026_12_01 = ['images-to-pdf', 'pdf-to-images', 'split-pdf', 'compress-pdf', 'watermark-pdf', 'unlock-pdf', 'protect-pdf', 'tiff-to-pdf', 'remove-location', 'heic-to-jpg', 'compress-image', 'resize-image', 'repair-wav'];
+const PREVIEW_NONE_2026_12_01 = ['compress-pdf', 'unlock-pdf', 'protect-pdf', 'tiff-to-pdf', 'remove-location', 'resize-image', 'repair-wav'];
 {
   const KINDS = ['pdf', 'image', 'table', 'text', 'document', 'audio', 'archive', 'chart'], PREVIEWS = ['pages', 'image', 'table', 'text', 'audio', 'none'], DELIVERS = ['single', 'links+zip', 'zip'];
   const stop = (m) => { console.error('tools.mjs RESULTS: ' + m); process.exit(1); };

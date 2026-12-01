@@ -65,7 +65,12 @@ const DPI = { 1: '72 dpi', 2: '144 dpi', 3: '216 dpi' };
 const scale = el('select', { id: 'scale' }, el('option', { value: '1' }, DPI[1]), el('option', { value: '2', selected: 'selected' }, DPI[2]), el('option', { value: '3' }, DPI[3]));
 opts.append(el('label', {}, T.format + ' ', fmtSel), el('label', {}, T.scale + ' ', scale));
 
-const picker = filePicker({ accept: 'application/pdf', multiple: false, reorder: false, onChange: () => {} });
+// The pictures themselves, under the links (src/result-preview.js): that module is fetched when a file is chosen, not
+// with the page; offline before then, the run gives its files without the pictures.
+let rp = null, rpTries = 0, rpLoading = null;
+const loadPreview = () => (rp ? Promise.resolve(rp) : navigator.onLine === false ? Promise.resolve(null)
+  : (rpLoading ||= importAgain('../result-preview.js', import.meta, rpTries++).then((m) => (rp = m), (e) => { console.warn(e); return null; }).finally(() => { rpLoading = null; })));
+const picker = filePicker({ accept: 'application/pdf', multiple: false, reorder: false, onChange: (files) => { if (files.length) loadPreview(); } });
 
 // How many bytes of finished images we keep in the tab before stopping with a message instead of letting
 // the browser kill the tab. All results stay in memory until the tab is closed or the tool is run again.
@@ -89,6 +94,10 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   const s = Number(scale.value), n = pdf.numPages, budget = outputBudget();
   const out = [];
   let total = 0, canvas = null;
+  // the preview box goes up now, one cell per page with its name; each picture arrives as its page is done
+  const show = await loadPreview(), ready = [];
+  const nameOf = (i) => `${baseName(file.name)}-${String(i).padStart(3, '0')}.${ext}`;
+  const pv = show ? show.images(Array.from({ length: n }, (_, k) => ({ name: nameOf(k + 1), ready: new Promise((r) => ready.push(r)) }))) : null;
   try {
     for (let i = 1; i <= n; i++) {
       progress(i, n);
@@ -133,11 +142,12 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
         if (out.length > 1) await zipAndDownload(out, `${baseName(file.name)}-images.zip`, (m) => stopped.push(m));
         throw new UserError([fmt(T.errStopped, { i, n, size: humanSize(total), limit: humanSize(budget) }), ...stopped].join(' '));
       }
-      const name = `${baseName(file.name)}-${String(i).padStart(3, '0')}.${ext}`;
+      const name = nameOf(i);
       out.push({ name, blob });
       addDownload(blob, name);
+      if (ready[i - 1]) ready[i - 1](blob);
     }
-  } finally {
+  } catch (e) { if (pv) pv.remove(); throw e; } finally {
     freeCanvas(canvas);
     await pdf.destroy();
   }

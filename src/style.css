@@ -121,6 +121,36 @@ summary { padding-block: 12px; cursor: pointer; }
 .output .pd-result { margin: 4px 0 8px; overflow-wrap: anywhere; } /* Shift Photo Dates: one line per file */
 .tool .pd-preview { max-width: 100%; margin: 12px 0 0; } .pd-preview th, .pd-preview td { overflow-wrap: anywhere; } .pd-preview td.d { white-space: nowrap; } .pd-preview th:first-child { min-width: 9em; } .pd-preview th:last-child, .pd-preview td.n { min-width: 6em; } /* a narrow screen scrolls the table sideways instead of folding a file name one letter per line (360 px, 2026-11-30) */ .tool .pd-note { margin: 6px 0 0; font-size: 14px; } /* its preview table, below the button */
 .output .dl { width: 100%; justify-content: flex-start; text-align: left; overflow-wrap: anywhere; }
+/* the result preview under the links (src/result-preview.js): every frame has its size before its picture is drawn, so
+   nothing moves when it arrives; a picture is centred in its frame and never enlarged; transparent parts show a grid */
+.rp { margin: 8px 0 12px; } .rp-head { margin: 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.rp-grid { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+.rp-one .rp-grid { grid-template-columns: minmax(0, 1fr); }
+.rp-cell, .rp-pair { min-width: 0; font-size: 13px; }
+.rp-frame { display: flex; align-items: center; justify-content: center; height: 160px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); }
+.rp-one .rp-frame { height: clamp(220px, 50vw, 420px); }
+.rp-frame canvas { display: block; max-width: 100%; max-height: 100%; background: #fff conic-gradient(#e3e6ec 25%, #fff 0 50%, #e3e6ec 0 75%, #fff 0) 0 0 / 16px 16px; }
+.rp-frame.none { padding: 8px; color: var(--muted); text-align: center; }
+.rp-name, .rp-meta, .rp-side { display: block; overflow-wrap: anywhere; } .rp-meta { min-height: 3.2em; line-height: 1.6; color: var(--muted); } .rp-page .rp-meta { min-height: 1.6em; } .rp-side { font-weight: 600; } /* two lines kept for size and pixels, so a line that wraps when its numbers arrive moves nothing */
+.rp-halves { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-top: 4px; }
+.rp-pair .rp-frame { height: 180px; } .rp-one .rp-pair .rp-frame { height: clamp(150px, 36vw, 380px); }
+.rp-more { margin-top: 12px; } .rp-more[hidden] { display: none; }
+.rp-pairs .rp-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+.rp-audio .rp-play { margin: 8px 12px 0 0; } .rp-audio .rp-meta { display: inline; }
+/* Watermark PDF: the chosen page with the watermark, under Save PDF */
+.tool .wm-preview { margin: 12px 0 0; } .wm-preview .rp-frame { height: clamp(280px, 70vw, 560px); }
+/* Split PDF: the pages in order, a ✂ in the gap after each page (a pressed one is a line between the two pages) */
+.tool .sp-pages { margin: 12px 0 0; font-size: 14px; } .sp-plan { margin: 8px 0 0; font-weight: 600; overflow-wrap: anywhere; } .sp-plan.warn { color: var(--err); } .sp-note:empty { display: none; } .sp-cut[aria-disabled=true] { opacity: .45; cursor: not-allowed; }
+.sp-grid { list-style: none; padding: 0 28px 0 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 12px 28px; }
+.sp-page { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; font-size: 13px; }
+.sp-box { display: flex; align-items: center; justify-content: center; width: 96px; height: 96px; max-width: 100%; }
+.sp-box:not(.drawn)::before { content: ''; width: 60%; height: 80%; border: 1px dashed var(--line); border-radius: 2px; }
+.sp-box.none::before { border-style: solid; background: repeating-linear-gradient(45deg, transparent 0 6px, var(--line) 6px 7px); }
+.sp-box canvas { display: block; max-width: 88px; max-height: 88px; box-shadow: 0 0 0 1px var(--line); }
+.sp-num { font-weight: 600; } .sp-file { min-height: 1.6em; color: var(--muted); } .sp-page.out .sp-box { opacity: .35; } .sp-page.out .sp-file { color: var(--err); }
+.sp-cut { position: absolute; top: 24px; right: -26px; z-index: 1; width: 24px; height: 48px; padding: 0; border: 1px dashed var(--control); border-radius: var(--r-sm); background: var(--raised); color: var(--muted); font: inherit; font-size: 15px; cursor: pointer; }
+.sp-cut[aria-pressed=true] { border: 2px solid var(--accent); background: var(--accent); color: var(--on-accent); }
+@media (hover: hover) { .sp-cut:hover { border-color: var(--fg); color: var(--fg); } .sp-cut[aria-pressed=true]:hover { color: var(--on-accent); } }
 .article { margin-top: 32px; }
 .article a, .lead a, main p a, main li a { overflow-wrap: anywhere; }
 .related { margin-top: 32px; border-top: 1px solid var(--line); }

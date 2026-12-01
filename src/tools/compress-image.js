@@ -32,7 +32,12 @@ const onFormat = () => { syncQuality(); fmtNote.textContent = ''; if (isPng()) p
 fmtSel.addEventListener('change', onFormat);
 onFormat();
 
-const picker = filePicker({ accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true, reorder: false, onChange: () => {} });
+// Each original next to its result, under the links (src/result-preview.js): that module is fetched when a file is
+// chosen, not with the page; offline before then, the run gives its files without the pictures.
+let rp = null, rpTries = 0, rpLoading = null;
+const loadPreview = () => (rp ? Promise.resolve(rp) : navigator.onLine === false ? Promise.resolve(null)
+  : (rpLoading ||= importAgain('../result-preview.js', import.meta, rpTries++).then((m) => (rp = m), (e) => { console.warn(e); return null; }).finally(() => { rpLoading = null; })));
+const picker = filePicker({ accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true, reorder: false, onChange: (files) => { if (files.length) loadPreview(); } });
 const EXT = { 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/png': 'png', 'image/gif': 'gif', 'image/bmp': 'bmp', 'image/avif': 'avif' };
 
 // ---------- target size ----------
@@ -230,9 +235,10 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   if (!files.length) throw new UserError(T.needFiles);
   const limit = isPng() ? 0 : targetBytes(files);
   const target = limit ? `${tgt.value.trim()} ${unitSel.value}` : '';
-  const out = [];
+  const out = [], pairs = [];
   for (const [k, f] of files.entries()) {
     progress(k + 1, files.length);
+    const had = out.length;
     await withFile(f, 'image', async () => {
       if (fmtSel.value.startsWith('png')) return (await png()).one(f, fmtSel.value, note, out);
       if (await isCutOff(f)) note(fmt(T.warnTruncated, { file: f.name }));
@@ -241,8 +247,11 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       const img = await loadImage(f);
       try { await compressOne(f, img, src, limit, target, note, out); } finally { freeImage(img); }
     }, T.hintCanvasImage);
+    for (const o of out.slice(had)) pairs.push({ before: f, after: o.blob, name: o.name }); // the file each result came from
   }
   if (out.length > 1) await zipAndDownload(out, 'compressed-images.zip', note);
+  const show = await loadPreview();
+  if (show) show.compare(pairs);
 }));
 
 async function compressOne(f, img, src, limit, target, note, out) {

@@ -42,6 +42,8 @@ export const TOOLS = [
     title: { en: 'Images to PDF: Combine JPG, PNG and WebP Without Uploading' },
     description: { en: 'Turn JPG, PNG, WebP, GIF, BMP or AVIF images into one PDF, one image per page, on image-sized, A4 or US Letter pages. Files stay on your device.' },
     guides: ['scan-documents-to-pdf-with-phone-photos', 'phone-photos-sideways-exif-orientation', 'pdf-page-size-and-dpi'],
+    uses: ['src/pdf-preview.js', 'src/reorder.js', 'src/result-preview.js'], // the result preview under the links (pictures, PDF pages), with the PDF engine and lazy drawing it uses; the pictures in the list, dragging
+    jsKeys: ['rpTitle', 'rpSome', 'rpFirst', 'rpMore', 'rpPx', 'rpOf', 'rpPageOf', 'rpPlay', 'rpStop', 'rpLength', 'rpNoScript', 'mgPages', 'mgPagesOne', 'mgNoPreview', 'mgOffline', 'mgNoEngine', 'fileMoved'], // the result preview and the pictures in the list (src/result-preview.js)
   },
   {
     id: 'pdf-to-images', group: 'pdf', accept: 'application/pdf', multiple: false,
@@ -50,7 +52,8 @@ export const TOOLS = [
     title: { en: 'PDF to PNG or JPG: Convert Pages to Images in Your Browser' },
     description: { en: 'Save every page of a PDF as a PNG or JPG image at 72, 144 or 216 dpi, with a ZIP of all pages. The PDF is rendered on your device, not uploaded.' },
     guides: ['pdf-page-size-and-dpi', 'jpg-png-webp', 'image-quality-vs-file-size'],
-    jsKeys: ['unlockLink'], // the link under an encrypted-file message
+    uses: ['src/pdf-preview.js', 'src/reorder.js', 'src/result-preview.js'], // the result preview under the links (pictures, PDF pages), with the PDF engine and lazy drawing it uses
+    jsKeys: ['unlockLink', 'rpTitle', 'rpSome', 'rpFirst', 'rpMore', 'rpPx', 'rpOf', 'rpPageOf', 'rpPlay', 'rpStop', 'rpLength', 'rpNoScript', 'mgPages', 'mgPagesOne', 'mgNoPreview', 'mgOffline', 'mgNoEngine'], // the link under an encrypted-file message; the result preview
   },
   {
     id: 'merge-pdf', group: 'pdf', accept: 'application/pdf', multiple: true,
@@ -70,8 +73,10 @@ export const TOOLS = [
     title: { en: 'Split PDF: Separate Pages or Ranges Into Files, No Upload' },
     description: { en: 'Separate PDF pages into files, one per page or one per range (such as 1-3; 4-10), or extract chosen pages into one PDF. All in your browser, no upload.' },
     guides: ['extract-pages-from-pdf', 'what-merging-pdfs-keeps-and-loses', 'online-file-converters-and-privacy'],
-    uses: ['src/pdf-pages.js'], // what is copied with the pages and what is left out
-    jsKeys: ['unlockLink', 'spOverlap', 'spPerRange', 'spErrRange'], // strings only this page's script reads
+    uses: ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/result-preview.js'], // what is copied with the pages and what is left out; the page pictures to split by and the result preview
+    measured: 'toolMeasuredSplit', // live site November 28 (round6-live); the page pictures (2026-12-01) only on a local copy so far
+    jsKeys: ['unlockLink', 'spOverlap', 'spPerRange', 'spErrRange', 'spCutHelp', 'spCut', 'spPlanOne', 'spPlan', 'spPlanEach', 'spFile', 'spFiles', 'spOut', 'spGrid', 'spPlanPage', 'spCutOff', 'spCutNone', 'pagesLoading', // strings only this page's script reads
+      'rpTitle', 'rpSome', 'rpFirst', 'rpMore', 'rpPx', 'rpOf', 'rpPageOf', 'rpPlay', 'rpStop', 'rpLength', 'rpNoScript', 'mgPages', 'mgPagesOne', 'mgNoPreview', 'mgOffline', 'mgNoEngine'], // the page pictures and the result preview (src/result-preview.js)
   },
   {
     id: 'organize-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,
@@ -105,8 +110,8 @@ export const TOOLS = [
     title: { en: 'Add a Text Watermark to a PDF in Your Browser, No Upload' },
     description: { en: 'Put DRAFT, CONFIDENTIAL or your own words on all or some pages of a PDF, diagonal or level, once or repeated. Written as text. Nothing is uploaded.' },
     guides: ['online-file-converters-and-privacy', 'what-merging-pdfs-keeps-and-loses', 'extract-pages-from-pdf'],
-    uses: ['src/pdf-stamp.js'], // how the watermark is written into the file
-    jsKeys: ['unlockLink', 'wmText', 'wmTextHint', 'wmBadChars', 'wmSize', 'sizeSmall', 'sizeMedium', 'sizeLarge', 'wmOpacity', 'wmAngle', 'angleDiagonal', 'angleLevel', 'wmLayout', 'layoutCenter', 'layoutTile', 'wmColor', 'colorGray', 'colorRed', 'colorBlue', 'colorBlack', 'wmPagesHint', 'errWmText', 'errWmChars', 'errWmNoPages', 'warnSigned'], // strings only this page's script reads
+    uses: ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/pdf-stamp.js', 'src/result-preview.js'], // the page copied for the preview; drawing it; how the watermark is written into the file
+    jsKeys: ['unlockLink', 'wmText', 'wmTextHint', 'wmBadChars', 'wmSize', 'sizeSmall', 'sizeMedium', 'sizeLarge', 'wmOpacity', 'wmAngle', 'angleDiagonal', 'angleLevel', 'wmLayout', 'layoutCenter', 'layoutTile', 'wmColor', 'colorGray', 'colorRed', 'colorBlue', 'colorBlack', 'wmPagesHint', 'wmPreview', 'wmPreviewOf', 'wmPreviewWait', 'wmPreviewText', 'rpTitle', 'rpSome', 'rpFirst', 'rpMore', 'rpPx', 'rpOf', 'rpPageOf', 'rpPlay', 'rpStop', 'rpLength', 'rpNoScript', 'mgPages', 'mgPagesOne', 'mgNoPreview', 'mgOffline', 'mgNoEngine', 'errWmText', 'errWmChars', 'errWmNoPages', 'warnSigned'], // strings only this page's script reads
     measured: 'toolMeasuredWatermark', // local copy before it was published, then the live site (improve/data/2026-11-30-watermark-live)
     run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
   },
@@ -256,11 +261,11 @@ export const TOOLS = [
     title: { en: 'HEIC to JPG: Convert iPhone Photos Without Uploading Them' },
     description: { en: 'Convert iPhone HEIC photos, or AVIF, WebP and PNG pictures, to JPG or PNG with the decoders of your browser and device. GPS left out by default.' },
     guides: ['phone-photos-sideways-exif-orientation', 'online-file-converters-and-privacy', 'jpg-png-webp'],
-    uses: ['src/location-meta.js', 'src/heic-decode.js'], // how the location is taken out of the copied Exif; how pictures are decoded, put together and what is kept
+    uses: ['src/pdf-preview.js', 'src/reorder.js', 'src/location-meta.js', 'src/heic-decode.js', 'src/result-preview.js'], // the result preview's helpers; how the location is taken out of the copied Exif; how pictures are decoded, put together and what is kept; the result preview
     limit: { en: 'Needs a browser that can decode HEIC: Safari, or a browser that can use the HEVC video decoder of your device. Others get a message instead.' }, // one line above the tool
     run: { en: 'Convert', ko: '바꾸기' }, runAgain: { en: 'Convert again', ko: '다시 바꾸기' }, startDisabled: { en: 'Convert is available once you have chosen a file.', ko: '파일을 고르면 바꾸기 버튼을 누를 수 있습니다.' },
     jsKeys: ['hjNoLocation', 'hjKeepAll', 'hjMeta', 'hjMetaHint', 'hjSkipped', 'hjWorking', 'hjDoneDevice', 'hjDoneBrowser', 'hjMetaNoLoc', 'hjMetaRemoved', 'hjMetaAll', 'hjMetaNone', 'hjIcc',
-      'hjExtra', 'hjAlpha', 'hjExifBig', 'hjExifDropped', 'hjNoDecoder', 'hjIsJpeg', 'hjCut', 'hjNoStill', 'hjCodec', 'hjUnsupported', 'hjBroken', 'hjDecodeFailed', 'hjColour', 'hjUndecodable', 'hjUnknown'], // strings only this page's script reads
+      'hjExtra', 'hjAlpha', 'hjExifBig', 'hjExifDropped', 'hjNoDecoder', 'hjIsJpeg', 'hjCut', 'hjNoStill', 'hjCodec', 'hjUnsupported', 'hjBroken', 'hjDecodeFailed', 'hjColour', 'hjUndecodable', 'hjUnknown', 'rpTitle', 'rpSome', 'rpFirst', 'rpMore', 'rpPx', 'rpOf', 'rpPageOf', 'rpPlay', 'rpStop', 'rpLength', 'rpNoScript', 'mgPages', 'mgPagesOne', 'mgNoPreview', 'mgOffline', 'mgNoEngine'], // strings only this page's script reads
     measured: 'toolMeasuredHeic', // measured on a local copy before it was published (the other tools: live site)
   },
   {
@@ -270,12 +275,13 @@ export const TOOLS = [
     title: { en: 'Compress JPG, PNG and WebP Images Without Uploading' },
     description: { en: 'Shrink JPG, PNG, WebP, GIF, BMP and AVIF images by saving them as JPG or WebP at a quality from 30 to 95 or under a target size in KB or MB. No upload.' },
     guides: ['image-quality-vs-file-size', 'shrink-photos-for-upload-limits', 'jpg-png-webp'],
-    uses: ['src/png-compress.js', 'src/png-worker.js', 'src/png/rust/lib.rs', 'src/png/rust/png.rs', 'src/png/rust/enc.rs', 'src/png/rust/quant.rs', 'src/ssim.js'], // what the two PNG formats keep, drop and refuse; how a target-size result is chosen
+    uses: ['src/pdf-preview.js', 'src/reorder.js', 'src/png-compress.js', 'src/png-worker.js', 'src/png/rust/lib.rs', 'src/png/rust/png.rs', 'src/png/rust/enc.rs', 'src/png/rust/quant.rs', 'src/ssim.js', 'src/result-preview.js'], // the result preview's helpers; what the two PNG formats keep, drop and refuse; how a target-size result is chosen
     // the two PNG formats' labels and load error; their other sentences live in src/png-compress.js (loaded on choice)
     strings: { en: {
       pngSameLabel: 'PNG, same pixels', pngFewerLabel: 'PNG, fewer colours',
       errPngEngine: 'The PNG compressor could not be loaded, so nothing was changed. Check your connection, then try again.',
     } },
+    jsKeys: ['rpTitle', 'rpSome', 'rpFirst', 'rpMore', 'rpPx', 'rpOf', 'rpPageOf', 'rpPlay', 'rpStop', 'rpLength', 'rpNoScript', 'mgPages', 'mgPagesOne', 'mgNoPreview', 'mgOffline', 'mgNoEngine'], // the result preview (src/result-preview.js)
   },
   {
     id: 'resize-image', group: 'image', accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true,
@@ -635,21 +641,21 @@ export const TOOLS = [
 // Kept outside the TOOLS entries so adding or changing a line does not move a tool page's Last updated date (the
 // page shows nothing of it).
 export const RESULTS = {
-  'images-to-pdf': { kind: 'pdf', preview: 'none', deliver: 'single' },
-  'pdf-to-images': { kind: 'image', preview: 'none', deliver: 'links+zip' },
+  'images-to-pdf': { kind: 'pdf', preview: 'pages', deliver: 'single' },
+  'pdf-to-images': { kind: 'image', preview: 'image', deliver: 'links+zip' },
   'merge-pdf': { kind: 'pdf', preview: 'pages', deliver: 'single' },
-  'split-pdf': { kind: 'pdf', preview: 'none', deliver: 'links+zip' },
+  'split-pdf': { kind: 'pdf', preview: 'pages', deliver: 'links+zip' },
   'organize-pdf': { kind: 'pdf', preview: 'pages', deliver: 'single' },
   'compress-pdf': { kind: 'pdf', preview: 'none', deliver: 'single' },
-  'watermark-pdf': { kind: 'pdf', preview: 'none', deliver: 'single' },
+  'watermark-pdf': { kind: 'pdf', preview: 'pages', deliver: 'single' },
   'split-long-pdf-page': { kind: 'pdf', preview: 'pages', deliver: 'single' },
   'unlock-pdf': { kind: 'pdf', preview: 'none', deliver: 'links+zip' },
   'protect-pdf': { kind: 'pdf', preview: 'none', deliver: 'links+zip' },
   'tiff-to-pdf': { kind: 'pdf', preview: 'none', deliver: 'links+zip' },
   'remove-location': { kind: 'image', preview: 'none', deliver: 'links+zip' },
   'shift-photo-dates': { kind: 'image', preview: 'table', deliver: 'links+zip' },
-  'heic-to-jpg': { kind: 'image', preview: 'none', deliver: 'links+zip' },
-  'compress-image': { kind: 'image', preview: 'none', deliver: 'links+zip' },
+  'heic-to-jpg': { kind: 'image', preview: 'image', deliver: 'links+zip' },
+  'compress-image': { kind: 'image', preview: 'image', deliver: 'links+zip' },
   'resize-image': { kind: 'image', preview: 'none', deliver: 'links+zip' },
   'crop-image': { kind: 'image', preview: 'image', deliver: 'single' },
   'repair-wav': { kind: 'audio', preview: 'none', deliver: 'links+zip' },
@@ -733,6 +739,10 @@ export const UI = {
     errPreviewEngine: 'The PDF engine that draws the page previews could not be loaded (check your internet connection, then choose the file again). Save PDF still saves every page unchanged.',
     mgPages: '{n} pages', mgPagesOne: '1 page', mgEncrypted: 'Encrypted: cannot be merged', mgNoPreview: 'No preview for this file',
     mgOffline: 'No preview while offline', mgNoEngine: 'No preview: PDF engine not loaded', fileMoved: '{file} moved to position {pos} of {n}.', mgTouchHint: 'On a touch screen, drag a file by its picture.',
+    // the result preview under the download links (src/result-preview.js); its "no preview" reasons are the mg ones above
+    rpTitle: 'Preview of the result', rpSome: 'Preview of the result: the first {k} of {n}.', rpFirst: '(the first {k} shown)', rpMore: 'Show {k} more',
+    rpPx: '{w} × {h} px', rpOf: 'Preview of {file}', rpPageOf: 'Page {page} of {n}', rpPlay: 'Play {file}', rpStop: 'Stop', rpLength: '{s} s long',
+    rpNoScript: 'No preview: its script could not be loaded from this site', // not offline (that is mgOffline)
     cpLevel: 'Compression', cpSmaller: 'Smaller file', cpBalanced: 'Balanced', cpBetter: 'Better quality', cpOption: '{name}: {dpi} dpi, JPEG {q}',
     cpHint: '{name}: pictures keep at most {dpi} dpi{first} and are saved as JPEG at quality {q} (0 to 100), or higher, up to {qmax}, where that would lose too much detail in the picture or on its page at 100% zoom; if even that would, {then}.',
     cpHintFirst: ' (first tried at {start} dpi)',
@@ -779,6 +789,13 @@ export const UI = {
     wmSize: 'Size', sizeSmall: 'Small', sizeMedium: 'Medium', sizeLarge: 'Large', wmOpacity: 'Opacity', wmAngle: 'Angle', angleDiagonal: 'Diagonal', angleLevel: 'Level',
     wmLayout: 'Place', layoutCenter: 'Once, in the middle', layoutTile: 'Repeated across the page', wmColor: 'Colour', colorGray: 'Gray', colorRed: 'Red', colorBlue: 'Blue', colorBlack: 'Black',
     wmPagesHint: 'Leave Pages empty to put the watermark on every page.',
+    spCutHelp: 'Or press ✂ between two pages to split the file there: the Pages field changes with it, and what you type there moves the marks.',
+    spCut: 'Split after page {page}', spPlanOne: 'Start gives 1 file: pages {pages}.', spPlan: 'Start gives {n} files: pages {list}.', spPlanEach: 'Start gives {n} files, one per page.',
+    spFile: 'File {k}', spFiles: 'Files {list}', spOut: 'Left out', spGrid: 'Pages of {file}', spPlanPage: 'Start gives 1 file: page {page}.',
+    spCutOff: 'The ✂ marks are off while Pages lists a page twice or out of order; type the pages in order, or clear Pages, to use them.',
+    spCutNone: 'Pages leaves out every page on one side of the mark after page {page}, so there is nothing to split there.',
+    wmPreview: 'Page {page} of {n}, as Save PDF will write it. It is drawn again when you change a setting.', wmPreviewOf: 'Preview of page {page} with the watermark',
+    wmPreviewWait: 'Drawing page {page}…', wmPreviewText: 'Type the watermark text to see it on the page.',
     errWmText: 'Type the watermark text, then press Save PDF.',
     errWmChars: 'The watermark text has characters this tool cannot write as text yet: {chars}. Use Western European letters, digits and punctuation, then press Save PDF again.',
     errWmNoPages: '{file} has no pages, so there is nothing to put a watermark on.',
@@ -1049,6 +1066,7 @@ export const UI = {
     toolMeasuredCrop: 'Runs in this tab. Our test pictures, cropped on the public site on November 30, 2026 after a first round on a local copy, were saved with 0 network requests, and 4 of 4 runs finished with the network switched off.',
     toolMeasuredCompress: 'Runs in this tab. In our automated test with sample files on November 28, 2026 (a copy of this site on a test computer, before ads), it kept working after the network was cut, and compressing made 0 network requests. Two days later, on the live site, no run made a request while it worked, and all 3 runs without a network finished.',
     toolMeasuredMerge: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and starting a task made 0 network requests. The small picture of each file (added November 30) needs a PDF engine that this page downloads from this site when you add the first file. On the live site on November 30, 2026, adding 6 test PDFs made 2 requests, for the engine and its worker script, and no others; all 6 pictures were drawn, and after dragging, by mouse and by touch, the merged pages came out in the order shown. Drawing the pictures requests nothing else, except the worker script again after a file of 32 MB or more (restarting it frees its memory; tested on a local copy). Offline before that download, the list has no pictures and merging works the same, as it did on the live site.',
+    toolMeasuredSplit: 'Runs in this tab. Our live-site test of November 28, 2026 (before ads) cut the network after the page had loaded: the split still finished, with 0 network requests once Start was pressed. Since December 1 the pictures of the pages need the PDF engine, which this page downloads from this site when you choose a file; that was checked on a local copy, not yet on the live site.',
     toolMeasuredWatermark: 'Runs in this tab. After testing it on a local copy before publishing, we stamped generated PDFs on the live address on November 30, 2026: saving made 0 network requests, and 3 of 3 runs offline still saved the file.',
     toolMeasuredLongPage: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and finding the cuts and saving made 0 network requests.',
     toolMeasuredVcf: 'Runs in this tab. Tested on a local copy of this site on November 30, 2026, before publishing: with made-up contact files and the network cut after the page loaded, reading a file and saving each kind of copy made 0 network requests.',
@@ -1064,7 +1082,7 @@ export const UI = {
       title: 'What we measured',
       items: [
         ['Works offline.', 'Open a tool, then disconnect: the 7 tools that were on the site then still finished the job in our test with sample files on the live site (tools added after that date were tested on a local copy first, and most of them on the live site later; each of their pages says where).'],
-        ['No network requests while your files are processed.', 'In the same test, starting a task made 0 requests on each of those 7 tools. (PDF to Images, and Organize PDF Pages for its page previews, may download font data from this site for PDFs that do not include their fonts. Since November 30, Merge PDF downloads its PDF engine from this site when the first file is added, for the small picture of each file.)'],
+        ['No network requests while your files are processed.', 'In the same test, starting a task made 0 requests on each of those 7 tools. (PDF to Images, and Organize PDF Pages for its page previews, may download font data from this site for PDFs that do not include their fonts. Since November 30, Merge PDF downloads its PDF engine from this site when the first file is added, for the small picture of each file. Since December 1, PDF to Images, HEIC to JPG, Compress Image, Images to PDF, Split PDF and Watermark PDF fetch a small preview script from this site when a file is chosen, to show the result next to its download link; Split PDF and Watermark PDF also fetch the PDF engine then, and Images to PDF after Start.)'],
         ['Accessible.', 'Lighthouse accessibility score 100 and 0 axe-core issues on the pages we tested, in light and dark mode.'],
         ['Light pages.', `Five of the seven tool pages we measured on November 28 (tools added later are not part of this count) loaded with ${MEASURED.toolRequests} requests and ${MEASURED.toolKb} on the live site. PDF to Images and Organize PDF Pages also download their PDF engine in the background so that they work offline: ${MEASURED.pdfToImagesRequests} requests and ${MEASURED.pdfToImagesKb} for PDF to Images, ${MEASURED.organizeRequests} requests and ${MEASURED.organizeKb} for Organize PDF Pages. The 4 other PDF and image sites we compared loaded 43 to 259 requests and 745 to 1,841 KB.`],
         ['No cookies, one outside service.', 'Our only third-party request is Cloudflare Web Analytics, which sets no cookies.'],

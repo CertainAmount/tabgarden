@@ -1,5 +1,5 @@
 // HEIC to JPG: the page (options, the list of results, sentences). The decoding is src/heic-decode.js.
-import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, baseName, progress, setStatus, CanvasLimitError, UserError, explain } from '../common.js';
+import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, importAgain, baseName, progress, setStatus, CanvasLimitError, UserError, explain } from '../common.js';
 import { convert, HeicError } from '../heic-decode.js';
 
 preloadZip(); // the ZIP writer, fetched when idle after load and used only for "Download all"
@@ -15,7 +15,12 @@ const syncQ = () => { qLabel.hidden = fmtSel.value !== 'image/jpeg'; };
 fmtSel.addEventListener('change', syncQ); syncQ();
 
 const ACCEPT = 'image/heic,image/heif,image/avif,image/webp,image/png';
-const picker = filePicker({ accept: ACCEPT, multiple: true, reorder: false, skipped: T.hjSkipped, onChange: () => {} });
+// The converted photos themselves, under the links (src/result-preview.js): that module is fetched when a file is chosen,
+// not with the page; offline before then, the run gives its files without the pictures.
+let rp = null, rpTries = 0, rpLoading = null;
+const loadPreview = () => (rp ? Promise.resolve(rp) : navigator.onLine === false ? Promise.resolve(null)
+  : (rpLoading ||= importAgain('../result-preview.js', import.meta, rpTries++).then((m) => (rp = m), (e) => { console.warn(e); return null; }).finally(() => { rpLoading = null; })));
+const picker = filePicker({ accept: ACCEPT, multiple: true, reorder: false, skipped: T.hjSkipped, onChange: (files) => { if (files.length) loadPreview(); } });
 
 const sentence = (e, f) => {
   const v = { file: f.name };
@@ -66,4 +71,6 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   if (!out.length && failed.length) throw new UserError(failed.join(' '));
   for (const s of failed) note(s);
   if (out.length > 1) await zipAndDownload(out, ext === 'png' ? 'heic-to-png.zip' : 'heic-to-jpg.zip', note);
+  const show = await loadPreview();
+  if (show) show.images(out);
 }));
