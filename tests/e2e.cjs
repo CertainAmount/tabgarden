@@ -4090,6 +4090,90 @@ PDFDocument.prototype.copyPages = function (...a) {
   // HTML stays text, the TXT, the CSV of a table and the ZIP of all tables (read back with Python zipfile), refusals in
   // words, a ZIP of documents, Copy text, printing, 0 requests, axe, keyboard only, phone widths, a document of 400
   // tables, the page text and the sentence Hancom's terms ask for.
+  // HWP Viewer pages (2026-12-01): the styled test documents (one HWP 5, one HWPX, the same look) at four widths: the
+  // pages come first, no sideways page scroll, no layout shift while opening, the look the file gives (landscape A5,
+  // a page break and "page break before", character and paragraph shapes, cell lines and fill, a picture's size), a
+  // font name with quotes and braces kept out of the CSS, the two columns on a wide screen, switching views.
+  async function hwpPageChecks(open, said, runIt, out) {
+    const seen = [];
+    for (const [w, h] of [[360, 740], [768, 1024], [1280, 800], [1920, 1080]]) for (const name of ['t5-styled.hwp', 'tx-styled.hwpx']) {
+      const mob = w < 600;
+      const [ctx, pg] = await open({ viewport: { width: w, height: h }, isMobile: mob, hasTouch: mob });
+      await pg.evaluate(() => { window.__ls = 0; new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__ls += e.value; }).observe({ type: 'layout-shift', buffered: true }); });
+      await pg.setInputFiles('#file', path.join(HWP_DIR, name)); await said(pg);
+      const ls0 = await pg.evaluate(() => window.__ls);
+      assert.ok(/\bok\b/.test(await runIt(pg)), `${name} ${w} px`); await pg.waitForTimeout(700);
+      const m = await pg.evaluate(() => {
+        const q = (sel) => document.querySelector(sel), cs = (e) => getComputedStyle(e);
+        const pages = [...document.querySelectorAll('.hv-paper .hv-page')], r0 = pages[0].getBoundingClientRect();
+        const span = (t) => [...document.querySelectorAll('.hv-paper span')].find((e) => e.textContent === t);
+        const it = cs(span('italic red')), st = cs(span(' struck')), sup = cs(span('2'));
+        const td = (t) => [...document.querySelectorAll('.hv-paper td')].find((e) => e.textContent === t);
+        const filled = cs(td('filled')), wideCell = cs(td('wide cell')), table = q('.hv-paper .hv-table').getBoundingClientRect(), body = pages[0].querySelector('.hv-body').getBoundingClientRect();
+        const img = q('.hv-paper img.hv-pic').getBoundingClientRect(), title = [...document.querySelectorAll('.hv-paper .hv-p')].find((e) => e.textContent === 'Styled title');
+        const right = [...document.querySelectorAll('.hv-paper .hv-p')].find((e) => e.textContent === 'Right side');
+        const hang = [...document.querySelectorAll('.hv-paper .hv-p')].find((e) => e.textContent.startsWith('Third page'));
+        return { hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, ls: window.__ls, pages: pages.length, firsts: pages.map((p) => p.querySelector('.hv-p:not(:empty)').textContent.slice(0, 11)),
+          landscape: Math.round(r0.width / r0.height * 1000) / 1000, fits: r0.right <= q('.hv-paper').getBoundingClientRect().right + 0.5,
+          italic: [it.fontStyle, it.color, it.textDecorationLine], struck: st.textDecorationLine, sup: [sup.verticalAlign, sup.fontFamily], title: [cs(title).textAlign, cs(title).fontWeight], right: cs(right).textAlign,
+          hang: ((c) => [c.textIndent, c.paddingLeft, c.lineHeight].map((v) => Math.round(parseFloat(v) / parseFloat(c.fontSize) * 100) / 100))(cs(hang)), /* lengths over the font size: the same with the sheet drawn smaller (zoom) */ filled: [filled.borderTopStyle, filled.borderTopColor, filled.backgroundColor, filled.verticalAlign, filled.borderBottomStyle], wide: [wideCell.verticalAlign, wideCell.borderLeftStyle, Math.round(parseFloat(wideCell.paddingLeft) / parseFloat(wideCell.fontSize) * 100) / 100],
+          centred: Math.abs((table.left - body.left) - (body.right - table.right)) < 2, picture: Math.round(img.width / img.height * 100) / 100,
+          wideLayout: q('.hv-doc').getBoundingClientRect().left > q('#run').getBoundingClientRect().right, rules: [...document.adoptedStyleSheets].flatMap((x) => [...x.cssRules]).map((r) => r.cssText).join('\n') };
+      });
+      const tag = `${name} at ${w} px`;
+      assert.equal(m.hscroll, 0, `${tag}: sideways page scroll`);
+      assert.ok(m.ls - ls0 < 0.001, `${tag}: layout shift ${m.ls - ls0} while opening`);
+      assert.deepEqual(m.firsts, ['Styled titl', 'Second page', 'Third page,'], `${tag}: a sheet for the title page, the page break and the "page break before"`);
+      assert.ok(Math.abs(m.landscape - 210 / 148) < 0.01 && m.fits, `${tag}: a landscape A5 sheet within the box (${m.landscape})`);
+      assert.deepEqual(m.italic, ['italic', 'rgb(192, 0, 0)', 'underline'], tag); assert.equal(m.struck, 'line-through', tag);
+      assert.equal(m.sup[0], 'super', tag);
+      assert.ok(m.sup[1].startsWith('"Times New Roman", ') && m.sup[1].includes('BadFont/stylex') && !/[<>{};]/.test(m.sup[1].replace(/, /g, ' ')), `${tag}: font names, cleaned: ${m.sup[1]}`);
+      assert.ok(!/<\/style|\{x/.test(m.rules) && !m.rules.includes('BadFont;'), `${tag}: the file's font name added nothing to the CSS`);
+      assert.deepEqual(m.title, ['center', '700'], tag); assert.equal(m.right, 'right', tag);
+      assert.deepEqual(m.hang, [-1, 3, 2], `${tag}: hanging indent 10 pt, left 20 pt + 10 pt, 200 % line spacing, at 10 pt type: ${JSON.stringify(m.hang)}`);
+      assert.deepEqual(m.filled, ['double', 'rgb(255, 0, 0)', 'rgb(255, 242, 204)', 'top', 'solid'], `${tag}: cell lines and fill`);
+      assert.deepEqual(m.wide, ['bottom', 'solid', 0.51], `${tag}: cell alignment, line, margin 510 HWPUNIT at 10 pt type: ${JSON.stringify(m.wide)}`);
+      assert.ok(m.centred, `${tag}: table centred`); assert.equal(m.picture, 2, `${tag}: the picture at the document's 2:1`);
+      assert.equal(m.wideLayout, w >= 1000, `${tag}: two columns from 1000 px`);
+      if (w === 1280) { // Text only and back
+        await pg.click('input[name=hv-view][value=text]'); await pg.waitForSelector('.hv-flow:not([hidden])');
+        assert.ok(await pg.evaluate(() => document.querySelector('.hv-paper').hidden && document.querySelector('.hv-flow').textContent.includes('plain italic red struck x2')), `${tag}: Text only`);
+        await pg.click('input[name=hv-view][value=pages]');
+        assert.ok(await pg.evaluate(() => !document.querySelector('.hv-paper').hidden && document.querySelector('.hv-flow').hidden), `${tag}: back to the pages`);
+      }
+      seen.push(`${w}:${(m.ls - ls0).toFixed(4)}`);
+      await ctx.close();
+    }
+    { // white text: kept white on a dark fill the page draws (a table's own fill, a cell's); shown black where the ground
+      // drawn is the paper or a light colour under a picture fill the page does not draw; the count in the status line
+      const exp = JSON.parse(fs.readFileSync(path.join(HWP_DIR, 'expected.json'), 'utf8'))['tx-ink.hwpx'].ink;
+      const [ctx, pg] = await open({ viewport: { width: 1280, height: 800 } });
+      await pg.setInputFiles('#file', path.join(HWP_DIR, 'tx-ink.hwpx')); await said(pg);
+      const st = await runIt(pg);
+      assert.ok(st.includes(`shown in black on the pages, because the dark ground behind them (such as a picture) is not drawn: ${exp.count}.`), 'white text note: ' + st);
+      const c = await pg.evaluate((names) => Object.fromEntries(names.map((n) => { const e = [...document.querySelectorAll('.hv-paper .hv-p')].find((x) => x.textContent === n); return [n, getComputedStyle(e).color]; })), [...exp.black, ...exp.white]);
+      for (const n of exp.black) assert.equal(c[n], 'rgb(0, 0, 0)', `"${n}" shown in black`);
+      for (const n of exp.white) assert.equal(c[n], 'rgb(255, 255, 255)', `"${n}" stays white on its drawn dark fill`);
+      const tables = await pg.$$eval('.hv-paper table.hv-table', (l) => l.map((t) => [getComputedStyle(t).backgroundColor, getComputedStyle(t).borderTopStyle]));
+      assert.deepEqual(tables.slice(0, 2), [['rgb(31, 56, 100)', 'solid'], ['rgb(255, 231, 102)', 'solid']], 'a table\'s own lines and fill: ' + JSON.stringify(tables));
+      await ctx.close();
+    }
+    { // choosing Text only while a long document's pages are still being drawn (review 2026-12-01: an exception), then Pages
+      const [ctx, pg] = await open({ viewport: { width: 1280, height: 800 } });
+      await pg.setInputFiles('#file', path.join(HWP_DIR, 'big.hwpx')); await said(pg);
+      await pg.click('#run'); await pg.waitForSelector('input[name=hv-view][value=text]', { timeout: 60000 });
+      await pg.click('input[name=hv-view][value=text]');
+      await pg.waitForSelector('#status.ok, #status.err', { timeout: 120000 });
+      assert.ok(await pg.$eval('#status', (e) => e.className.includes('ok')), 'big.hwpx with Text only chosen while drawing');
+      await pg.waitForSelector('.hv-flow:not([hidden])', { timeout: 60000 });
+      await pg.click('input[name=hv-view][value=pages]');
+      const m = await pg.evaluate(() => ({ sheets: document.querySelectorAll('.hv-paper .hv-page').length, stage: document.querySelectorAll('.hv-stage').length, paper: !document.querySelector('.hv-paper').hidden }));
+      assert.ok(m.sheets > 400 && m.stage === 0 && m.paper, 'pages after switching while drawing: ' + JSON.stringify(m));
+      await ctx.close();
+      out.push(`white text black on the paper and on fills not drawn, white on drawn dark fills, a table's own lines and fill; Text only chosen while 400 tables were drawn: no error, ${m.sheets} sheets`);
+    }
+    out.push(`pages of the styled HWP 5 and HWPX documents at 360, 768, 1280 and 1920 px: no sideways scroll, layout shift while opening ${seen.join(' ')}, landscape A5, 3 sheets, shapes, cell lines and fill, picture size, clean font names, two columns from 1000 px, Text only and back`);
+  }
   async function hwpChecks() {
     const { spawnSync, execFileSync } = require('child_process'); const os = require('os');
     const EXP = JSON.parse(fs.readFileSync(path.join(HWP_DIR, 'expected.json'), 'utf8'));
@@ -4108,7 +4192,9 @@ PDFDocument.prototype.copyPages = function (...a) {
       out.push(r.stdout.trim().split('\n').pop());
     }
     const docCheck = async (pg, name, exp) => {
-      const d = await pg.evaluate(() => { const doc = document.querySelector('.hv-doc'); return { text: doc.textContent, tables: doc.querySelectorAll('.hv-table').length, tds: doc.querySelectorAll('.hv-table td').length, h1: [...doc.querySelectorAll('.hv-h1')].map((e) => e.textContent), imgs: [...document.querySelectorAll('#output img, #filelist img, #options img')].map((i) => [i.className, i.src.slice(0, 5), i.alt]), bad: document.querySelectorAll('#output script, #output iframe, #output object, #output [onerror]').length, lang: doc.lang }; });
+      const d = await pg.evaluate(() => { const doc = document.querySelector('.hv-doc'); const size = (re) => { const p = [...doc.querySelectorAll('.hv-p')].find((e) => re.test(e.textContent)); return p ? parseFloat(getComputedStyle(p.querySelector('span') || p).fontSize) : 0; };
+        return { paper: doc.classList.contains('hv-paper') && !doc.hidden && document.querySelectorAll('.hv-page').length > 0 && document.querySelector('input[name=hv-view][value=pages]').checked && !document.querySelector('.hv-flow'), text: doc.textContent, tables: doc.querySelectorAll('.hv-table').length, tds: doc.querySelectorAll('.hv-table td').length, titleRatio: size(/^Report title/) / (size(/^Filler paragraph 1 /) || 1), imgs: [...document.querySelectorAll('#output img, #filelist img, #options img')].map((i) => [i.className, i.src.slice(0, 5), i.alt]), bad: document.querySelectorAll('#output script, #output iframe, #output object, #output [onerror], #output [style*="url"]').length, lang: doc.lang }; });
+      assert.ok(d.paper, `${name}: the pages are the first view`);
       assert.equal(d.tables, exp.tables.length, `${name}: tables drawn`);
       assert.equal(d.tds, exp.tables.reduce((s, t) => s + t[2], 0), `${name}: table cells drawn`);
       for (const x of exp.has) assert.ok(d.text.includes(x), `${name}: page lacks ${JSON.stringify(x)}`);
@@ -4116,7 +4202,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.equal(d.imgs.length, exp.picturesShown, `${name}: pictures ${JSON.stringify(d.imgs)}`);
       assert.ok(d.imgs.every(([c, src, alt]) => c === 'hv-pic' && src === 'blob:' && /^Picture \d+ from the document$/.test(alt)), `${name}: only the document's pictures are images ${JSON.stringify(d.imgs)}`);
       assert.equal(d.bad, 0, `${name}: markup from the document`);
-      if (exp.heading) assert.deepEqual(d.h1, [exp.heading], `${name}: the large title only is marked`);
+      if (exp.heading) assert.ok(d.titleRatio > 1.9, `${name}: the 20 pt title is drawn twice the 10 pt body size on the pages (${d.titleRatio})`);
       return d;
     };
     for (const [name, exp] of Object.entries(EXP)) { // every file alone, with the default settings
@@ -4162,6 +4248,9 @@ PDFDocument.prototype.copyPages = function (...a) {
         const z = otherUnzip(await blobOf(pg, links[1][1]));
         assert.ok(!z.bad && z.names.length === exp.tables.length, `${name}: ZIP ${JSON.stringify(z.names)}`);
         exp.csv.forEach((c, i) => assert.equal(z.sha[`${stem}-table-${i + 1}.csv`], sha256(Buffer.from(c, 'utf8')), `${name}: table ${i + 1} in the ZIP`));
+        await pg.check('input[name=hv-view][value=text]'); await pg.waitForSelector('.hv-flow:not([hidden]) .hv-csv[data-table="1"]');
+        assert.ok(await pg.$eval('.hv-paper', (e) => e.hidden), `${name}: Text only hides the pages`);
+        if (exp.heading) assert.deepEqual(await pg.$$eval('.hv-flow .hv-h1', (l) => l.map((e) => e.textContent)), [exp.heading], `${name}: Text only marks the large title only`);
         const [dl] = await Promise.all([pg.waitForEvent('download'), pg.click('.hv-csv[data-table="1"]')]);
         const f = path.join(tmp, dl.suggestedFilename()); await dl.saveAs(f);
         assert.equal(dl.suggestedFilename(), `${stem}-table-1.csv`);
@@ -4193,8 +4282,11 @@ PDFDocument.prototype.copyPages = function (...a) {
       const printed = execFileSync('pdftotext', ['-enc', 'UTF-8', pdf, '-'], { encoding: 'utf8' });
       for (const x of ['Report title', 'Before the table', 'Tall A', 'Wide B+C', 'n1', 'The note text']) assert.ok(printed.includes(x), 'print lacks ' + x);
       for (const x of ['Open document', 'Save as CSV', 'Copy text', 'Choose a file', 'All tools by type', 'HWP Viewer']) assert.ok(!printed.includes(x), 'print has ' + x);
+      const pr = await pg.evaluate(() => { const p = document.querySelector('.hv-page'), cs = getComputedStyle(p); return { page: [...document.adoptedStyleSheets].flatMap((x) => [...x.cssRules]).filter((r) => r instanceof CSSPageRule).map((r) => r.cssText), zoom: cs.zoom, shadow: cs.boxShadow, pad: cs.paddingTop, minH: cs.minHeight }; });
+      assert.ok(pr.page.some((t) => /^@page \{ size: 210mm 297mm; margin: 35mm 30mm 30mm; \}$/.test(t)), 'print: @page of the default A4 paper (top margin + header 35 mm, bottom + footer 30 mm) ' + JSON.stringify(pr.page));
+      assert.deepEqual([pr.zoom, pr.shadow, pr.pad, pr.minH], ['1', 'none', '0px', '0px'], 'print: sheets lose their screen size, zoom and shadow');
       await ctx.close();
-      out.push('Copy text = TXT; axe 0 light/dark with a document; printed PDF holds the document only');
+      out.push('Copy text = TXT; axe 0 light/dark with a document; printed PDF holds the document only, on an @page of the paper, sheets without screen zoom or shadow');
     }
     { // keyboard only: Tab to the picker, Enter, choose; Tab to Open document, Enter; Tab reaches the TXT download
       const [ctx, pg] = await open(); const pk = pickers(pg);
@@ -4217,14 +4309,17 @@ PDFDocument.prototype.copyPages = function (...a) {
       await pg.setInputFiles('#file', [{ name: long, mimeType: '', buffer: fs.readFileSync(path.join(HWP_DIR, 'tx-wide.hwpx')) }]); await said(pg);
       assert.equal(await pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth), 0, `hwp-viewer ${w} px after choosing`);
       await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 }); await pg.waitForTimeout(300);
-      const m = await pg.evaluate(() => { const wr = document.querySelector('.hv-wrap'); return { hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, wide: wr.scrollWidth > wr.clientWidth, tab: wr.getAttribute('tabindex'), name: wr.getAttribute('aria-label') }; });
+      assert.equal(await pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth), 0, `hwp-viewer ${w} px, pages`);
+      await pg.tap('input[name=hv-view][value=text]'); await pg.waitForSelector('.hv-flow:not([hidden]) .hv-wrap'); await pg.waitForTimeout(300);
+      const m = await pg.evaluate(() => { const wr = document.querySelector('.hv-flow .hv-wrap'); return { hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, wide: wr.scrollWidth > wr.clientWidth, tab: wr.getAttribute('tabindex'), name: wr.getAttribute('aria-label') }; });
       assert.deepEqual(m, { hscroll: 0, wide: true, tab: '0', name: 'Table 1' }, `hwp-viewer ${w} px after opening: ${JSON.stringify(m)}`);
       await pg.evaluate(fs.readFileSync(AXE, 'utf8'));
       const v = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
       assert.deepEqual(v, [], `axe hwp-viewer ${w} px with a wide table: ${v.join(' | ')}`);
       await ctx.close();
     }
-    out.push('360 and 320 px: a wide table scrolls in a focusable box named Table 1, no sideways page scroll with a long name (no type given: accepted by .hwpx), axe 0');
+    out.push('360 and 320 px: pages and Text only without sideways page scroll; in Text only a wide table scrolls in a focusable box named Table 1 (long name, no type given: accepted by .hwpx), axe 0');
+    await hwpPageChecks(open, said, runIt, out);
     { // a file name and document text that look like HTML stay text
       const [ctx, pg] = await open();
       await pg.setInputFiles('#file', [{ name: '<img src=x onerror=alert(1)>.hwpx', mimeType: 'application/hwp+zip', buffer: fs.readFileSync(path.join(HWP_DIR, 'tx-basic.hwpx')) }]);
@@ -4248,7 +4343,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     { // page text: the limit line, the sentence Hancom's terms ask for (in Korean, marked as Korean), buttons named as on the page
       const html = await (await fetch(`${base}/en/hwp-viewer/`)).text();
       const text = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ');
-      assert.ok(html.includes('<p class="tool-limit">Shows the text, tables and pictures, not the page layout: lines and pages break differently, and equations show as their script.</p>'), 'hwp-viewer: one-line limit above the tool');
+      assert.ok(html.includes('<p class="tool-limit">Shows pages with the paper size, margins, fonts and table lines the file gives, but lines and pages can break in other places than in Hangul, and equations show as their script.</p>'), 'hwp-viewer: one-line limit above the tool');
       const HANCOM = '본 제품은 한컴의 HWP 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.';
       assert.ok(html.includes(`<p class="credit"><span lang="ko">${HANCOM}</span>`), 'hwp-viewer: the Hancom sentence under the tool, marked lang="ko"');
       assert.ok(html.includes(`<span lang="ko">${HANCOM}</span>`) && html.split(HANCOM).length === 3, 'hwp-viewer: the Hancom sentence in the help text too');
@@ -4258,7 +4353,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.ok(text.includes(must), `hwp-viewer page: missing "${must}"`);
       const { UI: UU } = await import(path.join(ROOT, 'tools.mjs'));
       const me = TOOLS.find((x) => x.id === 'hwp-viewer');
-      for (const k of ['hvTxt', 'hvAllCsv', 'hvCopy', 'hvPrint', 'hvCsv', 'hvDocLabel']) assert.ok(text.includes(me.strings.en[k]), `page text names the button ${me.strings.en[k]}`);
+      for (const k of ['hvTxt', 'hvAllCsv', 'hvCopy', 'hvPrint', 'hvCsv', 'hvDocLabel', 'hvViewPages', 'hvViewText']) assert.ok(text.includes(me.strings.en[k]), `page text names the button ${me.strings.en[k]}`);
       assert.ok(text.includes(me.run.en), 'page names Open document');
       const banned = /\b(never|always|best|guarantee[sd]?|safe(ly)?|100 ?%|only tool|the only|the first (tool|site|browser|way)|unique|unlimited|no (file )?size limit|popular|most people|everyone|official|partner)\b/i;
       const own = [/<p class="lead">([\s\S]*?)<\/p>/, /<p class="tool-limit">([\s\S]*?)<\/p>/, /<p class="credit">([\s\S]*?)<\/p>/, /<article class="article">([\s\S]*?)<\/article>/, /<p class="measured">([\s\S]*?)<\/p>/].map((re) => (html.match(re) || [, ''])[1].replace(/<[^>]+>/g, ' ')).join(' ');

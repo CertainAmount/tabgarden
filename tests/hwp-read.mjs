@@ -46,6 +46,31 @@ function checkDoc(name, doc, exp, py) {
   ok(doc.stats.chars === py.chars, `${name}: ${doc.stats.chars} characters, count.py ${py.chars}`);
   // CSV shape: one line per row, one field per column (the grid is rows x columns of the table)
   for (const t of doc.tables) { const g = H.grid(t); ok(g.length === Math.max(1, t.rows) && g.every((r) => r.length === Math.max(1, t.cols)), `${name}: grid of table ${t.n} is ${g.length} x ${g[0] && g[0].length}`); }
+  if (exp.layout) checkLayout(name, doc, exp.layout);
+  if (exp.ink) { // a table's own fill, and fills the page does not draw (a picture over the colour)
+    const tb = doc.tables.map((t) => [t.bf, t.cells[0].bf].map((id) => doc.styles.border.get(id)));
+    ok(JSON.stringify(tb.map((x) => x.map((b) => [b.fill, b.unpainted]))) === JSON.stringify([[[[31, 56, 100], false], [null, false]], [[[255, 231, 102], true], [null, false]], [[null, false], [[255, 231, 102], true]], [[null, false], [[31, 56, 100], false]]]), `${name}: table and cell fills ${JSON.stringify(tb)}`);
+  }
+}
+// The look the reader found (research/hwp-viewer/make-files.mjs LAYOUT): every value listed must be there; a list of
+// font names must hold the ones listed. Both styled documents (HWP 5 and HWPX) are checked against the same values.
+const like = (got, want) => (Array.isArray(want) && want.every((x) => typeof x === 'string') && Array.isArray(got) && !want.some((x) => typeof x !== 'string') && want.length && got.length >= want.length && typeof got[0] === 'string'
+  ? want.every((x) => got.includes(x))
+  : want && typeof want === 'object' ? got != null && Object.entries(want).every(([k, v]) => like(got[k], v)) : got === want);
+function checkLayout(name, doc, L) {
+  ok(like(doc.sections, L.sections), `${name}: sections ${JSON.stringify(doc.sections)}`);
+  for (const kind of ['char', 'para', 'border']) for (const [id, want] of Object.entries(L[kind])) ok(like(doc.styles[kind].get(+id), want), `${name}: ${kind} ${id} ${JSON.stringify(doc.styles[kind].get(+id))} lacks ${JSON.stringify(want)}`);
+  const paras = doc.blocks.filter((b) => b.t === 'p');
+  for (const [str, cs] of Object.entries(L.runs)) { const p = paras.find((b) => b.parts.includes(str)); ok(p && p.ss[p.parts.indexOf(str)] === cs, `${name}: "${str}" in character shape ${p && p.ss[p.parts.indexOf(str)]}, want ${cs}`); }
+  for (const [str, ps] of Object.entries(L.paras)) { const p = paras.find((b) => H.paraText(b).startsWith(str)); ok(p && p.ps === ps, `${name}: "${str}" in paragraph shape ${p && p.ps}, want ${ps}`); }
+  const brk = doc.blocks.filter((b) => b.brk).map((b) => (b.t === 'p' ? H.paraText(b) : 'table'));
+  ok(brk.length === L.breaks.length && L.breaks.every((s, i) => brk[i].startsWith(s)), `${name}: new pages before ${JSON.stringify(brk)}`);
+  ok(doc.blocks.filter((b) => b.empty).length === L.empty, `${name}: empty paragraphs ${doc.blocks.filter((b) => b.empty).length}`);
+  const t = doc.tables[0];
+  ok(t.halign === L.table.halign && !t.inline && t.bf === L.table.bf, `${name}: table placed ${t.halign} inline ${t.inline}, its own border and fill ${t.bf}`);
+  L.table.cells.forEach(([w, h, bf, va, pad], i) => { const c = t.cells[i]; ok(c.w === w && c.h === h && c.bf === bf && c.va === va && (!pad || JSON.stringify(c.pad) === JSON.stringify(pad)), `${name}: cell ${i} ${JSON.stringify(c)}`); });
+  const pic = doc.blocks.flatMap((b) => (b.parts || []).filter((x) => x.t === 'pic'))[0];
+  ok(pic && pic.w === L.picture[0] && pic.h === L.picture[1], `${name}: picture size ${pic && [pic.w, pic.h]}`);
 }
 
 for (const [name, exp] of Object.entries(EXP)) {
@@ -71,6 +96,15 @@ for (const [name, exp] of Object.entries(EXP)) {
   const py = counted(path.join(DIR, name))[0];
   checkDoc(name, r.doc, exp, py);
   lines.push(`${name}: ${r.doc.kind}, ${r.doc.tables.length} tables, ${r.doc.stats.chars} characters = count.py`);
+}
+
+// the two styled documents (one HWP 5, one HWPX) give the same look, value for value
+{ const [d5, dx] = await Promise.all(['t5-styled.hwp', 'tx-styled.hwpx'].map((f) => H.openBytes(new Uint8Array(fs.readFileSync(path.join(DIR, f))))));
+  const look = (d) => JSON.stringify({ sections: d.sections, ...Object.fromEntries(['char', 'para', 'border'].map((k) => [k, [...d.styles[k]].map(([id, v]) => [id, Object.fromEntries(Object.entries(v).sort())])])), blocks: d.blocks.map((b) => [b.t, b.ps, b.brk, b.empty, b.ss, b.halign, b.cells && b.cells.map((c) => [c.w, c.h, c.bf, c.va])]) });
+  const a5 = look(d5), ax = look(dx);
+  // the fonts differ on purpose in one way only: none; the Latin face of every shape is Times New Roman in both
+  ok(a5 === ax, 'styled twins differ:\n' + a5 + '\n' + ax);
+  lines.push('t5-styled.hwp = tx-styled.hwpx: paper, character, paragraph and border shapes, breaks, cells');
 }
 
 // public samples (outside the repository): every document read, tables and characters equal to count.py

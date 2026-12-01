@@ -420,11 +420,43 @@ html:has(.crop:not([hidden])) .run-bar { border-top-color: var(--line); }
 .hv-wrap { max-width: 100%; overflow-x: auto; } .hv-table { border-collapse: collapse; font-size: 14px; } .hv-table td { min-width: 2em; padding: 4px 6px; border: 1px solid var(--control); vertical-align: top; overflow-wrap: break-word; } /* not anywhere: a long word widens the table, which then scrolls in .hv-wrap */ .hv-table td .hv-p:last-child { margin: 0; }
 .hv-pic { max-width: 100%; height: auto; vertical-align: middle; } .hv-gap { display: inline-block; padding: 0 6px; border: 1px dashed var(--control); color: var(--muted); font-size: 14px; }
 .hv-eq { padding: 0 4px; border-radius: 4px; background: var(--soft); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; } .hv-ref { font-size: .75em; } .hv-notes { font-size: 14px; }
+.output .hv-view { margin: 8px 0; padding: 0; border: 0; min-width: 0; } .hv-view legend { padding: 0; } .hv-view label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-right: 16px; }
+/* the pages: white sheets on a grey desk. Each sheet's width, height and margins come from the file (set by the script,
+   in px); a sheet wider than the room there is is drawn smaller with zoom. Paragraph, character and border rules come
+   from a style sheet the script makes for the document (classes .hv-q<id>, .hv-c<id>, td.hv-b<id>). */
+.hv-paper { position: relative; padding: 16px 8px; background: #e3e6ea; overflow-wrap: normal; }
+.hv-stage { position: absolute; top: 0; left: 0; width: 100%; padding: 0; overflow: hidden; visibility: hidden; contain: layout style; pointer-events: none; } /* where a sheet is filled and measured, out of sight */
+@media (prefers-color-scheme: dark) { .hv-paper { background: #2a2f38; } }
+@media (max-width: 599px) { .hv-paper { padding: 8px 4px; } } /* a phone: every px of width goes to the sheet */
+.hv-pages { display: flow-root; } /* block, not flex: adding a sheet lays out that sheet only (a flex column re-measured all 800 sheets of a long document at every block) */
+.hv-page { margin: 0 auto 16px; color: #000; background: #fff; color-scheme: light; box-shadow: 0 1px 4px rgba(0, 0, 0, .35); font: 13.33px/1.6 "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; text-align: justify; overflow-wrap: anywhere; }
+.hv-page.hv-done { content-visibility: auto; contain-intrinsic-height: auto 0px; } /* a drawn sheet off screen is not laid out again; its min-height keeps its place */
+.hv-paper .hv-p { margin: 0; white-space: pre-wrap; } .hv-paper .hv-wrap { max-width: none; }
+.hv-paper .hv-table { font-size: inherit; } .hv-paper .hv-table td { min-width: 0; padding: 1px 2px; border: 0 none; vertical-align: top; overflow-wrap: anywhere; }
+.hv-paper .hv-table.hv-mid { margin-inline: auto; } .hv-paper .hv-table.hv-end { margin-left: auto; }
+.hv-paper .hv-ink, .hv-paper .hv-ink * { color: #000 !important; } /* white text whose dark ground is not drawn (src/tools/hwp-viewer.js lost) */
+.hv-paper .hv-eq { background: #eef0f3; } .hv-paper .hv-gap { border-color: #6b7280; color: #374151; } .hv-paper .hv-notes { font-size: inherit; }
+/* from the press of Open document the tool box is at least a screen tall: the text below it is pushed out of view at
+   once, not moved later while the sheets are drawn */
+.tool.hv-open { min-height: 100vh; }
+/* a wide screen: the file, buttons and summary in a narrow column on the left, the pages on the right in a box that
+   scrolls by itself (as in a PDF viewer), so the buttons stay in view */
+@media (min-width: 1000px) {
+  .tool.hv-open { display: grid; grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); grid-template-rows: repeat(16, auto) 1fr; column-gap: 20px; align-items: start; }
+  .tool.hv-open > *, .tool.hv-open #output > * { grid-column: 1; min-width: 0; }
+  .tool.hv-open #output { display: contents; }
+  .tool.hv-open #output > .hv-doc { grid-column: 2; grid-row: 1 / -1; margin: 0; height: max(480px, calc(100vh - 32px)); overflow: auto; position: sticky; top: 16px; }
+}
 .credit { font-size: 14px; color: var(--muted); }
 @media print {
   body:has(#output .hv-doc) :is(.top, .skip, .tool-index, footer, main > :not(.tool), .tool > :not(#output), #output > :not(.hv-doc)) { display: none !important; }
   body:has(#output .hv-doc) .tool { padding: 0; border: 0; background: none; }
-  .hv-doc { padding: 0; border: 0; color: #000; background: #fff; } .hv-tbar { display: none; } .hv-table td { border-color: #000; } .hv-table tr, .hv-pic { break-inside: avoid; } .hv-wrap { overflow: visible; }
+  .hv-doc { padding: 0; border: 0; color: #000; background: #fff; } .hv-tbar { display: none; } .hv-flow .hv-table td { border-color: #000; } .hv-table tr, .hv-pic { break-inside: avoid; } .hv-wrap { overflow: visible; }
+  /* the pages print on paper of the file's size (an @page rule the script adds), with its margins as the printed page's
+     margins: the sheets lose their screen size, padding, zoom and shadow */
+  body:has(#output .hv-doc) .tool { display: block !important; } body:has(#output .hv-doc) #output { display: block !important; }
+  .hv-paper { height: auto !important; overflow: visible !important; position: static !important; }
+  .hv-page { zoom: 1 !important; width: auto !important; min-height: 0 !important; padding: 0 !important; box-shadow: none; margin: 0; content-visibility: visible !important; break-after: page; } .hv-page:last-child { break-after: auto; }
 }
 /* Korea Car Depreciation Chart (a calculator: form, summary, chart, table; drawn at build time, so nothing moves when
    its script runs). The chart is a fixed 240 px tall and redrawn at its own width; bars, line and "now" use the tokens */

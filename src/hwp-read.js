@@ -141,7 +141,7 @@ function readCfb(b) {
 }
 
 // ---------- HWP 5 records ----------
-const T = { BIN_DATA: 18, CHAR_SHAPE: 21, PARA_HEADER: 66, PARA_TEXT: 67, PARA_CHAR_SHAPE: 68, CTRL_HEADER: 71, LIST_HEADER: 72, TABLE: 77, SHAPE_COMPONENT: 76, OLE: 84, PICTURE: 85, EQEDIT: 88 };
+const T = { ID_MAPPINGS: 17, BIN_DATA: 18, FACE_NAME: 19, BORDER_FILL: 20, CHAR_SHAPE: 21, PARA_SHAPE: 25, PARA_HEADER: 66, PARA_TEXT: 67, PARA_CHAR_SHAPE: 68, CTRL_HEADER: 71, LIST_HEADER: 72, PAGE_DEF: 73, TABLE: 77, SHAPE_COMPONENT: 76, OLE: 84, PICTURE: 85, EQEDIT: 88 };
 function records(d, count) {
   const out = [];
   let zeros = 0;
@@ -180,35 +180,85 @@ function lists(kids) {
 const EXTENDED = new Set([1, 2, 3, 11, 12, 14, 15, 16, 17, 18, 21, 22, 23]);
 const INLINE = new Set([4, 5, 6, 7, 8, 9, 19, 20]);
 
+// ---------- how the document looks: character shapes, paragraph shapes, borders and fills, paper ----------
+// Both formats are read into the same plain values (doc.styles), which the page turns into CSS by number only:
+//   char:   { size (1/100 pt), bold, italic, under (0 none, 1 under, 2 over), strike, sup, sub, color [r,g,b]|null,
+//             fonts [names], serif, spacing (% of the size) }
+//   para:   { align ('justify'|'left'|'right'|'center'|'distribute'), left, right, indent, top, bottom (HWPUNIT,
+//             1/7200 inch), line: { type ('percent'|'fixed'|'space'|'least'), v }, pageBefore }
+//   border: { sides: [left, right, top, bottom] each { type ('none'|'solid'|'dashed'|'dotted'|'double'), mm, color },
+//             fill [r,g,b]|null, unpainted (a picture or gradation fill the page does not draw) }; a table's own
+//             border and fill is table.bf, a cell's cell.bf
+//   paper (doc.sections[i].page): { w, h, left, right, top, bottom, header, footer, gutter } in HWPUNIT, w and h as
+//             the page is turned (a landscape page is wider than tall)
+// Paragraph margins, indents and spacing are stored at twice their size in HWP 5 files and in the hp:default branch of
+// HWPX (the hp:case branch for the 2016 "HwpUnitChar" namespace holds them at their size); both public twin samples
+// (one document saved as .hwp and as .hwpx) and Hancom's 10 pt outline steps (1000 in hp:case, 2000 elsewhere) agree.
+const KEEP = 1e6; // style ids above this are not kept (a damaged file could name any number)
+const okId = (v) => Number.isInteger(v) && v >= 0 && v < KEEP;
+const BORDER_MM = [0.1, 0.12, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0]; // table 26
+// table 25 lists line kinds from 0 (solid); the files store them one higher, 0 being "no line" (a SOLID 0.12 mm border
+// of an HWPX twin is stored as kind 1, width 1 in its .hwp file)
+const BORDER5 = ['none', 'solid', 'dashed', 'dotted', 'dashed', 'dashed', 'dashed', 'dotted', 'double', 'double', 'double', 'double', 'solid', 'double', 'solid', 'solid', 'solid', 'solid'];
+const BORDERX = { NONE: 'none', SOLID: 'solid', DASH: 'dashed', LONG_DASH: 'dashed', DASH_DOT: 'dashed', DASH_DOT_DOT: 'dashed', DOT: 'dotted', CIRCLE: 'dotted', DOUBLE_SLIM: 'double', SLIM_THICK: 'double', THICK_SLIM: 'double', SLIM_THICK_SLIM: 'double', DOUBLE_WAVE: 'double' };
+const ALIGN5 = ['justify', 'left', 'right', 'center', 'distribute', 'distribute'];
+const ALIGNX = { JUSTIFY: 'justify', LEFT: 'left', RIGHT: 'right', CENTER: 'center', DISTRIBUTE: 'distribute', DISTRIBUTE_SPACE: 'distribute' };
+const LINE5 = ['percent', 'fixed', 'space', 'least'];
+const LINEX = { PERCENT: 'percent', FIXED: 'fixed', BETWEEN_LINES: 'space', AT_LEAST: 'least' };
+const colorRef = (v) => (v >>> 24 ? null : [v & 255, (v >>> 8) & 255, (v >>> 16) & 255]); // COLORREF 0x00BBGGRR; a high byte = none
+const hexColor = (s) => { const m = /^#([0-9a-f]{6})$/i.exec(s || ''); if (!m) return null; const v = parseInt(m[1], 16); return [v >>> 16, (v >>> 8) & 255, v & 255]; };
+const SERIF = /바탕|명조|궁서|신명|batang|gungsuh|myeongjo|myungjo|mincho|serif|times|song/i;
+// What the page will do with a value is decided there; here a number that is no number becomes null
+const num = (v) => { const n = typeof v === 'number' ? v : parseFloat(v); return Number.isFinite(n) ? n : null; };
+// default paper when a file says none: A4 with the margins Hangul writes in new documents (as in the public samples:
+// 30 mm left and right, 20 mm top, 15 mm bottom, header and footer)
+export const PAPER = { w: 59528, h: 84188, left: 8504, right: 8504, top: 5668, bottom: 4252, header: 4252, footer: 4252, gutter: 0 };
+function paper(w, h, landscape, m) {
+  w = num(w); h = num(h);
+  if (!(w > 0 && h > 0)) return null;
+  if (landscape && w < h) [w, h] = [h, w]; // stored as the sheet stands upright; turned, it is wider than tall
+  const out = { w, h };
+  for (const k of ['left', 'right', 'top', 'bottom', 'header', 'footer', 'gutter']) out[k] = Math.max(0, num(m[k]) || 0);
+  return out;
+}
+
 // One builder for both formats: paragraphs gather parts (text with a size, inline pictures, equations, note marks);
 // a table, or the paragraphs of a text box, ends the text before it and comes as its own block.
+// A paragraph block also says its paragraph shape (ps), the character shape of each string part (ss, one entry per
+// part, null for the others) and whether a new page starts before it (brk). A paragraph with no text at all is kept as
+// an empty block (empty: 1, cs: its character shape): it takes a line on the page, and none in the text and CSV.
 function builder(stats) {
   const sizes = new Map(); // size in 1/100 pt -> characters, to find the body size
   return {
     sizes,
     para() {
-      const parts = [], blocks = [], len = new Map();
-      let text = '';
+      const parts = [], ss = [], blocks = [], len = new Map();
+      let text = '', cur = null, ps = null, brk = 0, cs0 = null;
+      const push = () => { if (text) { parts.push(text); ss.push(cur); text = ''; } };
+      const add = (b) => { if (brk) { b.brk = 1; brk = 0; } blocks.push(b); };
       const flush = () => {
-        if (text) { parts.push(text); text = ''; }
+        push();
         if (!parts.length) return;
         let best = null, bestN = -1; for (const [s, n] of len) if (n > bestN) { best = s; bestN = n; }
         const plain = parts.filter((x) => typeof x === 'string').join('');
-        if (plain.trim() || parts.some((x) => typeof x !== 'string')) blocks.push({ t: 'p', parts: parts.splice(0), size: best });
-        else parts.length = 0;
+        if (plain.trim() || parts.some((x) => typeof x !== 'string')) add({ t: 'p', parts: parts.splice(0), ss: ss.splice(0), size: best, ps });
+        else { parts.length = 0; ss.length = 0; }
         len.clear();
       };
       return {
-        text(s, size) {
+        set(o) { if ('ps' in o) ps = o.ps; if (o.brk) brk = 1; if ('cs' in o && cs0 === null) cs0 = o.cs; },
+        text(s, size, cs = null) {
           if (!s) return;
+          if (cs0 === null) cs0 = cs;
+          if (cs !== cur) { push(); cur = cs; }
           text += s;
           const v = s.replace(/\s/g, ''), n = v.length - (v.match(/[\ud800-\udbff][\udc00-\udfff]/g) || []).length; // characters, not UTF-16 units
           if (n && size) { len.set(size, (len.get(size) || 0) + n); sizes.set(size, (sizes.get(size) || 0) + n); }
           stats.chars += n;
         },
-        part(x) { if (text) { parts.push(text); text = ''; } parts.push(x); },
-        block(b) { flush(); blocks.push(b); },
-        end() { flush(); return blocks; },
+        part(x) { push(); parts.push(x); ss.push(null); },
+        block(b) { flush(); if (ps !== null && b.ps === undefined) b.ps = ps; add(b); },
+        end() { flush(); if (!blocks.length) add({ t: 'p', parts: [], ss: [], size: null, ps, cs: cs0, empty: 1 }); return blocks; },
       };
     },
   };
@@ -234,11 +284,18 @@ export async function readHwp5(bytes) {
   const get = async (name, packed = compressed) => { const s = streams.get(name); if (!s) return null; if (s.size > LIMITS.part) throw new HwpError('too-big'); const raw = s.get(); return packed ? inflateRaw(raw) : raw; };
   const sectionNames = [...streams.keys()].map((n) => /^BodyText\/Section(\d+)$/.exec(n)).filter(Boolean).sort((a, b) => a[1] - b[1]).map((m) => m[0]);
   if (!sectionNames.length) throw new HwpError([...streams.keys()].some((n) => n.startsWith('ViewText/')) ? 'distribution' : 'damaged', { why: 'no BodyText' });
-  // DocInfo: character sizes and the list of binary items (pictures)
-  const charSize = [], bins = [], count = { n: 0 };
+  // DocInfo: fonts, borders and fills, character and paragraph shapes, and the list of binary items (pictures)
+  const charSize = [], bins = [], count = { n: 0 }, faces = [], styles = { char: new Map(), para: new Map(), border: new Map() };
+  let groups = null; // the number of fonts for each language (ID_MAPPINGS 1-7): the FACE_NAME records come in that order
+  const verNum = version.split('.').reduce((a, x) => a * 256 + +x, 0);
   const di = await get('DocInfo');
   if (di) for (const r of records(di, count)) {
-    if (r.tag === T.CHAR_SHAPE && r.data.length >= 46) charSize.push(i32(r.data, 42));
+    const d = r.data;
+    if (r.tag === T.CHAR_SHAPE) { charSize.push(d.length >= 46 ? i32(d, 42) : null); if (d.length >= 56) styles.char.set(charSize.length - 1, charShape5(d)); }
+    else if (r.tag === T.ID_MAPPINGS && d.length >= 32) groups = [1, 2, 3, 4, 5, 6, 7].map((k) => i32(d, 4 * k));
+    else if (r.tag === T.FACE_NAME && d.length >= 3) faces.push(utf16(d, 3, Math.min(u16(d, 1), 128)));
+    else if (r.tag === T.BORDER_FILL && d.length >= 32) styles.border.set(styles.border.size + 1, borderFill5(d)); // ids count from 1
+    else if (r.tag === T.PARA_SHAPE && d.length >= 28) styles.para.set(styles.para.size, paraShape5(d, verNum));
     else if (r.tag === T.BIN_DATA && r.data.length >= 2) {
       const a = u16(r.data, 0), type = a & 15;
       let o = 2;
@@ -248,17 +305,27 @@ export async function readHwp5(bytes) {
       bins.push({ type: type === 1 ? 'embed' : 'storage', id, ext, packed: (a & 0x30) === 0x10 ? true : (a & 0x30) === 0x20 ? false : compressed });
     }
   }
+  // the font names of a character shape: its Hangul face (language 0) and its Latin face (language 1)
+  if (groups) {
+    const start = [0]; for (const n of groups) start.push(start[start.length - 1] + Math.max(0, n));
+    for (const c of styles.char.values()) {
+      const hangul = c.faceIds[0] < groups[0] ? faces[c.faceIds[0]] : undefined, latin = c.faceIds[1] < groups[1] ? faces[start[1] + c.faceIds[1]] : undefined;
+      c.fonts = [...new Set([latin, hangul].filter(Boolean))]; c.serif = SERIF.test(hangul || ''); delete c.faceIds;
+    }
+  } else for (const c of styles.char.values()) { c.fonts = []; c.serif = false; delete c.faceIds; }
   const stats = newStats();
   const b = builder(stats), notes = [];
+  const sections = [];
   const pics = pictureStore(stats);
-  const pictureOf = async (binId) => {
+  const pictureOf = async (binId, size) => {
     const bin = bins[binId - 1];
     stats.pictures++;
-    if (!bin || bin.type !== 'embed') return { t: 'pic', ext: bin ? bin.ext : '', bytes: null };
+    const dim = size ? { w: size[0], h: size[1] } : {};
+    if (!bin || bin.type !== 'embed') return { t: 'pic', ext: bin ? bin.ext : '', bytes: null, ...dim };
     const name = `BinData/BIN${bin.id.toString(16).toUpperCase().padStart(4, '0')}.${bin.ext}`;
     const key = [...streams.keys()].find((k) => k.toLowerCase() === name.toLowerCase());
     const data = key && SHOWN.has(bin.ext) ? await pics.get(key, streams.get(key).size, async () => { try { return await get(key, bin.packed); } catch { return streams.get(key).get(); } }) : null;
-    return { t: 'pic', ext: bin.ext, bytes: data };
+    return { t: 'pic', ext: bin.ext, bytes: data, ...dim };
   };
   // the paragraphs of a list -> blocks
   const paras = async (list, depth) => { const out = []; for (const p of list) out.push(...await paragraph(p, depth)); return out; };
@@ -267,63 +334,92 @@ export async function readHwp5(bytes) {
     if (depth > LIMITS.depth) throw new HwpError('too-deep', { limit: LIMITS.depth });
     if (++stats.paragraphs > LIMITS.paragraphs) throw new HwpError('too-many', { what: 'paragraphs', limit: LIMITS.paragraphs });
     const pb = b.para();
+    // paragraph header (table 58): paragraph shape at 8, break kind at 11 (0x04 a page break)
+    if (p.data.length >= 12) {
+      const ps = u16(p.data, 8), shape = styles.para.get(ps);
+      pb.set({ ps: styles.para.has(ps) ? ps : null, brk: depth === 0 && (p.data[11] & 0x04 || shape && shape.pageBefore) }); // a section break starts a new section stream
+    }
     const textRec = p.kids.find((k) => k.tag === T.PARA_TEXT);
     const shapeRec = p.kids.find((k) => k.tag === T.PARA_CHAR_SHAPE);
     const ctrls = p.kids.filter((k) => k.tag === T.CTRL_HEADER);
-    const runs = []; // [start, size in 1/100 pt]
-    if (shapeRec) for (let o = 0; o + 8 <= shapeRec.data.length; o += 8) runs.push([u32(shapeRec.data, o), charSize[u32(shapeRec.data, o + 4)] || null]);
+    const runs = []; // [start, character shape id]
+    if (shapeRec) for (let o = 0; o + 8 <= shapeRec.data.length; o += 8) runs.push([u32(shapeRec.data, o), u32(shapeRec.data, o + 4)]);
+    if (runs.length) pb.set({ cs: styles.char.has(runs[0][1]) ? runs[0][1] : null });
     let ci = 0, run = 0;
-    const sizeAt = (pos) => { while (run + 1 < runs.length && runs[run + 1][0] <= pos) run++; return runs.length ? runs[run][1] : null; };
+    const shapeAt = (pos) => { while (run + 1 < runs.length && runs[run + 1][0] <= pos) run++; return runs.length && styles.char.has(runs[run][1]) ? runs[run][1] : null; };
+    const sizeOf = (cs) => (cs === null ? null : charSize[cs] || null);
     const after = []; // text boxes in this paragraph: their paragraphs come after it
     if (textRec) {
       const d = textRec.data, n = d.length >> 1;
-      let buf = '', bufAt = 0;
-      const out = () => { if (buf) { pb.text(buf, sizeAt(bufAt)); buf = ''; } };
+      let buf = '', bufCs = null;
+      const out = () => { if (buf) { pb.text(buf, sizeOf(bufCs), bufCs); buf = ''; } };
+      const put = (s, i) => { const cs = shapeAt(i); if (buf && cs !== bufCs) out(); if (!buf) bufCs = cs; buf += s; };
       for (let i = 0; i < n;) {
         const c = u16(d, 2 * i);
-        if (c >= 32) { if (!buf) bufAt = i; buf += String.fromCharCode(c); i++; continue; }
-        if (c === 10) { buf += '\n'; i++; continue; }
+        if (c >= 32) { put(String.fromCharCode(c), i); i++; continue; }
+        if (c === 10) { put('\n', i); i++; continue; }
         if (c === 13) { i++; continue; }
-        if (c === 24) { buf += '-'; i++; continue; }
-        if (c === 30 || c === 31) { buf += ' '; i++; continue; }
-        if (INLINE.has(c)) { if (c === 9) buf += '\t'; i += 8; continue; }
+        if (c === 24) { put('-', i); i++; continue; }
+        if (c === 30 || c === 31) { put(' ', i); i++; continue; }
+        if (INLINE.has(c)) { if (c === 9) put('\t', i); i += 8; continue; }
         if (EXTENDED.has(c)) {
           out();
           const ctrl = ctrls[ci++];
-          if (ctrl) await control(ctrl, pb, after, depth, sizeAt(i));
-          i += 8; bufAt = i; continue;
+          const cs = shapeAt(i);
+          if (ctrl) await control(ctrl, pb, after, depth, sizeOf(cs), cs);
+          i += 8; continue;
         }
         i++; // 0 and the reserved character controls
       }
       out();
     }
     // controls without a place in the text (a paragraph with no PARA_TEXT, as written by some programs)
-    for (; ci < ctrls.length; ci++) await control(ctrls[ci], pb, after, depth, null);
+    for (; ci < ctrls.length; ci++) await control(ctrls[ci], pb, after, depth, null, null);
     const blocks = pb.end();
     return after.length ? blocks.concat(after) : blocks;
   }
   async function table(ctrl, depth) {
     const at = ctrl.kids.findIndex((k) => k.tag === T.TABLE), tr = ctrl.kids[at];
     const t = { t: 'table', rows: tr && tr.data.length >= 8 ? u16(tr.data, 4) : 0, cols: tr && tr.data.length >= 8 ? u16(tr.data, 6) : 0, cells: [], caption: [] };
+    // the object's common properties (table 69): attributes at 4 (bit 0: laid out like a character; bits 10-12: across
+    // the line, 0 left, 1 centre, 2 right), width at 16; the table's inner cell margins (table 77) at 10 of TABLE
+    if (ctrl.data.length >= 24) { const a = u32(ctrl.data, 4); t.w = u32(ctrl.data, 16); t.inline = a & 1; t.halign = ['left', 'center', 'right'][(a >>> 10) & 7] || 'left'; }
+    // the table's own border and fill (table 75: after the row sizes, 2 bytes each from offset 18)
+    if (tr && tr.data.length >= 20 + 2 * t.rows) t.bf = u16(tr.data, 18 + 2 * t.rows);
     stats.tables++;
     for (const l of lists(ctrl.kids.slice(0, Math.max(0, at)))) t.caption.push(...await paras(l.paras, depth + 1)); // a caption's list comes before the TABLE record
     for (const l of lists(ctrl.kids.slice(at + 1))) {
       if (++stats.cells > LIMITS.cells) throw new HwpError('too-many', { what: 'cells', limit: LIMITS.cells });
       const d = l.head.data, has = d.length >= 16;
-      t.cells.push({ c: has ? u16(d, 8) : null, r: has ? u16(d, 10) : null, cs: has ? Math.max(1, u16(d, 12)) : 1, rs: has ? Math.max(1, u16(d, 14)) : 1, blocks: await paras(l.paras, depth + 1) });
+      const cell = { c: has ? u16(d, 8) : null, r: has ? u16(d, 10) : null, cs: has ? Math.max(1, u16(d, 12)) : 1, rs: has ? Math.max(1, u16(d, 14)) : 1, blocks: await paras(l.paras, depth + 1) };
+      // cell properties (table 80) after the list header: width and height at 16 and 20, margins at 24-31, border and
+      // fill at 32; vertical alignment in the list header's attributes (bits 5-6: top, centre, bottom), stored at 4
+      if (d.length >= 34) { cell.w = u32(d, 16); cell.h = u32(d, 20); cell.pad = [u16(d, 24), u16(d, 26), u16(d, 28), u16(d, 30)]; cell.bf = u16(d, 32); cell.va = ['top', 'middle', 'bottom'][(u32(d, 4) >>> 5) & 3] || 'top'; }
+      t.cells.push(cell);
     }
     return t;
   }
-  async function control(ctrl, pb, after, depth, size) {
+  async function control(ctrl, pb, after, depth, size, cs) {
     const id = ctrlId(ctrl);
     if (id === 'tbl ') { const t = await table(ctrl, depth); pb.block(t); after.push(...t.caption); delete t.caption; return; }
+    // a section definition: its paper (table 131) for the pages of this section
+    if (id === 'secd' && depth === 0) {
+      const pd = ctrl.kids.find((k) => k.tag === T.PAGE_DEF);
+      if (pd && pd.data.length >= 40) {
+        const d = pd.data, v = (k) => u32(d, 4 * k);
+        const page = paper(v(0), v(1), u32(d, 36) & 1, { left: v(2), right: v(3), top: v(4), bottom: v(5), header: v(6), footer: v(7), gutter: v(8) });
+        const cur = sections[sections.length - 1];
+        if (cur && !cur.page) cur.page = page; else if (page) sections.push({ from: blocks.length, page });
+      }
+      return;
+    }
     // dutmal (덧말, table 151): main text with a small text over or under it -> "main(sub)"; overlapping characters
     // (글자 겹침, table 150): the characters drawn on top of each other -> those characters in a row
     if (id === 'tdut' && ctrl.data.length >= 6) {
       const d = ctrl.data, ml = u16(d, 4), main = utf16(d, 6, ml), sl = 6 + 2 * ml + 2 <= d.length ? u16(d, 6 + 2 * ml) : 0, sub = utf16(d, 8 + 2 * ml, sl);
-      stats.dutmal++; pb.text(sub ? `${main}(${sub})` : main, size); return;
+      stats.dutmal++; pb.text(sub ? `${main}(${sub})` : main, size, cs); return;
     }
-    if (id === 'tcps' && ctrl.data.length >= 6) { stats.overlap++; pb.text(utf16(ctrl.data, 6, u16(ctrl.data, 4)), size); return; }
+    if (id === 'tcps' && ctrl.data.length >= 6) { stats.overlap++; pb.text(utf16(ctrl.data, 6, u16(ctrl.data, 4)), size, cs); return; }
     if (id === 'tcmt') { stats.hidden++; return; }
     if (id === 'eqed') {
       const e = ctrl.kids.find((k) => k.tag === T.EQEDIT);
@@ -338,9 +434,13 @@ export async function readHwp5(bytes) {
       return;
     }
     if (id === 'gso ') { // drawing objects: pictures, text boxes, OLE objects, groups of them; in their order
+      // one picture alone takes the object's size (common properties, table 69: width at 16, height at 20); the
+      // pictures of a group are scaled by the group's matrices, which are not read, so they get no size
+      let n = 0; const count = (node) => { for (const k of node.kids) { if (k.tag === T.PICTURE) n++; else count(k); } }; count(ctrl);
+      const size = n === 1 && ctrl.data.length >= 24 ? [u32(ctrl.data, 16), u32(ctrl.data, 20)] : null;
       const visit = async (node) => {
         for (const k of node.kids) {
-          if (k.tag === T.PICTURE && k.data.length >= 73) pb.part(await pictureOf(u16(k.data, 71)));
+          if (k.tag === T.PICTURE && k.data.length >= 73) pb.part(await pictureOf(u16(k.data, 71), size));
           else if (k.tag === T.OLE) { stats.objects++; pb.part({ t: 'obj' }); }
           else if (k.tag === T.LIST_HEADER) continue;
           else if (k.tag === T.PARA_HEADER) continue;
@@ -355,9 +455,33 @@ export async function readHwp5(bytes) {
   const blocks = [];
   for (const name of sectionNames) {
     const recs = records(await get(name), count);
+    sections.push({ from: blocks.length, page: null });
     for (const p of tree(recs)) if (p.tag === T.PARA_HEADER) blocks.push(...await paragraph(p));
   }
-  return finish({ kind: 'hwp5', version, compressed, blocks, notes, stats, sizes: b.sizes });
+  return finish({ kind: 'hwp5', version, compressed, blocks, notes, stats, sizes: b.sizes, styles, sections });
+}
+// CHAR_SHAPE (tables 33 and 35): face ids per language at 0, spacing at 21, relative size at 28, base size at 42,
+// attributes at 46 (bit 0 italic, 1 bold, 2-3 underline: 1 under, 3 over; 15 superscript, 16 subscript, 18-20
+// strikeout), text colour at 52
+function charShape5(d) {
+  const a = u32(d, 46), u = (a >>> 2) & 3, rel = d[28] || 100;
+  return { faceIds: [u16(d, 0), u16(d, 2)], size: Math.round(i32(d, 42) * rel / 100), bold: !!(a & 2), italic: !!(a & 1), under: u === 1 ? 1 : u === 3 ? 2 : 0, strike: !!((a >>> 18) & 7), sup: !!(a & 0x8000), sub: !!(a & 0x10000), color: colorRef(u32(d, 52)), spacing: (d[21] << 24 >> 24) };
+}
+// PARA_SHAPE (tables 43, 44, 46): attributes 1 at 0 (bits 2-4 alignment, bit 19 a new page before), margins and
+// spacing at 4-20 (stored at twice their size), line spacing kind in attributes 3 (at 46) and its value at 50 from
+// version 5.0.2.5, before that in attributes 1 bits 0-1 and at 24
+function paraShape5(d, ver) {
+  const a = u32(d, 0), v = (o) => i32(d, o) / 2, fresh = ver >= 0x05000205 && d.length >= 54;
+  const type = (fresh ? LINE5[u32(d, 46) & 31] : LINE5[a & 3]) || 'percent', raw = fresh ? u32(d, 50) : i32(d, 24);
+  // a percentage as written; a length (fixed, space between lines, at least) at twice its size like the margins [CHECK: no sample file uses one]
+  return { align: ALIGN5[(a >>> 2) & 7] || 'justify', left: v(4), right: v(8), indent: v(12), top: v(16), bottom: v(20), pageBefore: !!(a & 0x80000), line: { type, v: type === 'percent' ? raw : raw / 2 } };
+}
+// BORDER_FILL (tables 23-28): attributes (2 bytes), then for left, right, top and bottom a line kind, a width and a
+// colour (6 bytes each), the diagonal (6 bytes), then the fill: kind at 32, a single colour's background at 36
+function borderFill5(d) {
+  const sides = [0, 1, 2, 3].map((k) => { const o = 2 + 6 * k; return { type: BORDER5[d[o]] || 'solid', mm: BORDER_MM[d[o + 1]] ?? 0.1, color: colorRef(u32(d, o + 2)) }; });
+  const kind = d.length >= 36 ? u32(d, 32) : 0, fill = d.length >= 40 && kind & 1 ? colorRef(u32(d, 36)) : null;
+  return { sides, fill, unpainted: !!(kind & 6) }; // a picture (2) or gradation (4) fill: the page does not draw it
 }
 const SHOWN = new Set(['jpg', 'jpeg', 'png', 'gif', 'bmp']); // picture formats browsers draw
 const newStats = () => ({ chars: 0, paragraphs: 0, tables: 0, cells: 0, pictures: 0, picturesShown: 0, picturesOver: 0, equations: 0, objects: 0, notes: 0, headersFooters: 0, hidden: 0, dutmal: 0, overlap: 0, tracked: 0, overlaps: 0, reduced: 0, unknown: {} });
@@ -464,6 +588,66 @@ export async function listZip(bytes) {
   return { hwpx: false, docs: z.entries.filter((e) => /\.(hwpx?)$/i.test(e.name) && !/(^|\/)__MACOSX\//.test(e.name) && !/(^|\/)\._/.test(e.name)).map((e) => ({ name: e.name, size: e.usize, entry: e })), read: z.read };
 }
 
+// Contents/header.xml: fonts per language (hh:fontface, hh:font), borders and fills (hh:borderFill), character shapes
+// (hh:charPr) and paragraph shapes (hh:paraPr). Element and attribute names as in public HWPX files.
+async function headerX(xml, charSize, pace) {
+  const styles = { char: new Map(), para: new Map(), border: new Map() }, fonts = {};
+  let lang = null, cur = null, kind = null, mode = 'bare';
+  const SIDES = { leftBorder: 0, rightBorder: 1, topBorder: 2, bottomBorder: 3 };
+  await xmlWalk(xml, (k, name, a) => {
+    if (k === 'text') return;
+    if (k === 'end') {
+      if (name === 'fontface') lang = null;
+      else if (name === kind) {
+        const id = +cur.id;
+        if (okId(id)) {
+          if (kind === 'charPr') { const f = (l) => (fonts[l] || {})[cur.fontRef[l]]; cur.fonts = [...new Set([f('LATIN'), f('HANGUL')].filter(Boolean))]; cur.serif = SERIF.test(f('HANGUL') || ''); delete cur.fontRef; delete cur.id; styles.char.set(id, cur); }
+          else if (kind === 'paraPr') { const m = cur.m.case || cur.m.default || cur.m.bare || {}, half = !cur.m.case; delete cur.m; delete cur.id; for (const s of ['left', 'right', 'indent', 'top', 'bottom']) cur[s] = (num(m[s]) || 0) / (half ? 2 : 1); const l = m.line || {}; const type = LINEX[l.type] || 'percent'; cur.line = { type, v: type === 'percent' ? num(l.value) || 100 : (num(l.value) || 0) / (half ? 2 : 1) }; styles.para.set(id, cur); }
+          else { delete cur.id; styles.border.set(id, cur); }
+        }
+        cur = kind = null;
+      } else if (name === 'case' || name === 'default') mode = 'bare';
+      return;
+    }
+    if (name === 'fontface') { lang = a.lang || null; return; }
+    if (name === 'font' && lang && !cur) { (fonts[lang] ||= {})[a.id] = String(a.face || '').slice(0, 128); return; }
+    if (name === 'charPr' && !cur) {
+      cur = { id: a.id, size: num(a.height), bold: false, italic: false, under: 0, strike: false, sup: false, sub: false, color: hexColor(a.textColor), fontRef: {}, spacing: 0 }; kind = name;
+      if (a.id != null) charSize.set(a.id, +a.height || null);
+      return;
+    }
+    if (name === 'paraPr' && !cur) { cur = { id: a.id, align: 'justify', pageBefore: false, m: {} }; kind = name; mode = 'bare'; return; }
+    if (name === 'borderFill' && !cur) { cur = { id: a.id, sides: [0, 1, 2, 3].map(() => ({ type: 'none', mm: 0.1, color: null })), fill: null, unpainted: false }; kind = name; return; }
+    if (!cur) return;
+    if (kind === 'charPr') {
+      if (name === 'fontRef') { cur.fontRef = { HANGUL: a.hangul, LATIN: a.latin }; }
+      else if (name === 'relSz' && num(a.hangul) && cur.size) cur.size = Math.round(cur.size * num(a.hangul) / 100);
+      else if (name === 'spacing') cur.spacing = num(a.hangul) || 0;
+      else if (name === 'bold') cur.bold = true;
+      else if (name === 'italic') cur.italic = true;
+      else if (name === 'underline') cur.under = a.type === 'BOTTOM' ? 1 : a.type === 'TOP' ? 2 : 0;
+      else if (name === 'strikeout') cur.strike = !!a.shape && a.shape !== 'NONE';
+      else if (name === 'supscript') cur.sup = true;
+      else if (name === 'subscript') cur.sub = true;
+    } else if (kind === 'paraPr') {
+      if (name === 'align') cur.align = ALIGNX[a.horizontal] || 'justify';
+      else if (name === 'breakSetting') cur.pageBefore = a.pageBreakBefore === '1';
+      else if (name === 'case') mode = /HwpUnitChar/.test(a['required-namespace'] || '') ? 'case' : 'other';
+      else if (name === 'default') mode = 'default';
+      else if (mode !== 'other') {
+        const m = (cur.m[mode] ||= {});
+        const key = { intent: 'indent', left: 'left', right: 'right', prev: 'top', next: 'bottom' }[name];
+        if (key) m[key] = a.value; else if (name === 'lineSpacing') m.line = a;
+      }
+    } else if (kind === 'borderFill') {
+      if (name in SIDES) cur.sides[SIDES[name]] = { type: BORDERX[a.type] || (a.type ? 'solid' : 'none'), mm: num(a.width) ?? 0.1, color: hexColor(a.color) };
+      else if (name === 'winBrush') cur.fill = hexColor(a.faceColor);
+      else if (name === 'imgBrush' || name === 'gradation') cur.unpainted = true; // a picture or gradation fill: not drawn
+    }
+  }, pace);
+  return styles;
+}
+
 export async function readHwpx(bytes) {
   const z = await zipOf(bytes);
   if (!isHwpx(z)) throw new HwpError('not-hwpx');
@@ -473,7 +657,7 @@ export async function readHwpx(bytes) {
   const version = ((await text('version.xml')) || '').match(/\bmajor="(\d+)"[^>]*\bminor="(\d+)"/)?.slice(1).join('.') || '';
   const charSize = new Map();
   const header = await text('Contents/header.xml');
-  if (header) await xmlWalk(header, (kind, name, a) => { if (kind === 'start' && name === 'charPr' && a.id != null) charSize.set(a.id, +a.height || null); }, pace);
+  const styles = header ? await headerX(header, charSize, pace) : { char: new Map(), para: new Map(), border: new Map() };
   const binHref = new Map();
   const hpf = await text('Contents/content.hpf');
   if (hpf) await xmlWalk(hpf, (kind, name, a) => { if (kind === 'start' && name === 'item' && a.id && a.href) binHref.set(a.id, a.href); }, pace);
@@ -482,10 +666,14 @@ export async function readHwpx(bytes) {
   // elements inside hp:t that this reader knows; any other is counted in stats.unknown (for our tests, not shown)
   const IN_T = new Set(['tab', 'lineBreak', 'nbSpace', 'fwSpace', 'hyphen', 'hypen', 'titleMark', 'markpenBegin', 'markpenEnd', 'insertBegin', 'insertEnd', 'deleteBegin', 'deleteEnd', 'dutmal', 'mainText', 'subText', 'equation', 'script', 'pic', 'img', 'ctrl', 'tbl']);
   const sections = [...z.byName.keys()].map((n) => /^Contents\/section(\d+)\.xml$/.exec(n)).filter(Boolean).sort((x, y) => x[1] - y[1]).map((m) => m[0]);
-  const blocks = [];
+  const blocks = [], secs = [];
   const picRefs = []; // pictures are read after the XML (reading is async; the walk is not)
+  const VA = { TOP: 'top', CENTER: 'middle', BOTTOM: 'bottom' }, HA = { LEFT: 'left', CENTER: 'center', RIGHT: 'right' };
+  const styleId = (v, map) => { const n = +v; return okId(n) && map.has(n) ? n : null; };
   for (const sec of sections) {
     const xml = await text(sec);
+    const section = { from: blocks.length, page: null }; secs.push(section);
+    let pagePr = null, pic = null, cs = null;
     // stack of open containers: the document, table cells, text boxes, notes; each has a stack of open paragraphs
     const root = { blocks, paras: [], after: [] };
     const conts = [root];
@@ -498,7 +686,7 @@ export async function readHwpx(bytes) {
       if (kind === 'text') {
         if (dut) { if (dut.in) dut[dut.in] += a; }
         else if (inScript) script += a;
-        else if (inT && para()) para().pb.text(a, size);
+        else if (inT && para()) para().pb.text(a, size, cs);
         return;
       }
       if (kind === 'start') {
@@ -506,18 +694,35 @@ export async function readHwpx(bytes) {
         switch (name) {
           case 'p':
             if (++stats.paragraphs > LIMITS.paragraphs) throw new HwpError('too-many', { what: 'paragraphs', limit: LIMITS.paragraphs });
-            cont().paras.push({ pb: b.para(), after: [] }); break;
-          case 'run': size = charSize.get(a.charPrIDRef) ?? null; break;
+            { const pb = b.para(), ps = styleId(a.paraPrIDRef, styles.para), top = cont() === root;
+              pb.set({ ps, brk: top && (a.pageBreak === '1' || (ps !== null && styles.para.get(ps).pageBefore)) });
+              cont().paras.push({ pb, after: [] }); }
+            break;
+          case 'run': size = charSize.get(a.charPrIDRef) ?? null; cs = styleId(a.charPrIDRef, styles.char); if (para()) para().pb.set({ cs }); break;
           case 't': inT++; break;
-          case 'tab': if (inT && para()) para().pb.text('\t', size); break;
-          case 'lineBreak': if (inT && para()) para().pb.text('\n', size); break;
-          case 'nbSpace': case 'fwSpace': if (inT && para()) para().pb.text(' ', size); break;
-          case 'hyphen': case 'hypen': if (inT && para()) para().pb.text('-', size); break; // "hypen" is how Hangul writes it
+          case 'tab': if (inT && para()) para().pb.text('\t', size, cs); break;
+          case 'lineBreak': if (inT && para()) para().pb.text('\n', size, cs); break;
+          case 'nbSpace': case 'fwSpace': if (inT && para()) para().pb.text(' ', size, cs); break;
+          case 'hyphen': case 'hypen': if (inT && para()) para().pb.text('-', size, cs); break; // "hypen" is how Hangul writes it
+          // the paper of the section (in hp:secPr of its first paragraph): landscape="NARROWLY" is a page turned on its
+          // side, as the preview pictures Hangul stores in the files show
+          case 'pagePr': if (cont() === root) pagePr = { landscape: a.landscape === 'NARROWLY', w: a.width, h: a.height, m: {} }; break;
+          case 'margin': if (pagePr) pagePr.m = a; break;
           case 'tbl':
             stats.tables++;
             if (tbls.length >= LIMITS.depth || conts.length > 2 * LIMITS.depth) throw new HwpError('too-deep', { limit: LIMITS.depth });
-            tbls.push({ t: 'table', rows: +a.rowCnt || 0, cols: +a.colCnt || 0, cells: [], depth: conts.length }); break;
-          case 'tc': { if (++stats.cells > LIMITS.cells) throw new HwpError('too-many', { what: 'cells', limit: LIMITS.cells }); const cell = { r: null, c: null, rs: 1, cs: 1, blocks: [] }; tbls[tbls.length - 1]?.cells.push(cell); conts.push({ blocks: cell.blocks, paras: [], cell }); break; }
+            tbls.push({ t: 'table', rows: +a.rowCnt || 0, cols: +a.colCnt || 0, cells: [], depth: conts.length, bf: num(a.borderFillIDRef) }); break;
+          case 'sz': case 'pos': { // a table's own size and place (before its first cell); a picture's size
+            if (pic) { if (name === 'sz') pic.sz = a; break; }
+            const t = tbls[tbls.length - 1];
+            if (t && conts.length === t.depth) { if (name === 'sz') t.w = num(a.width); else { t.inline = a.treatAsChar === '1' ? 1 : 0; t.halign = HA[a.horzAlign] || 'left'; } }
+            break;
+          }
+          case 'orgSz': case 'curSz': if (pic) pic[name] = a; break;
+          case 'tc': { if (++stats.cells > LIMITS.cells) throw new HwpError('too-many', { what: 'cells', limit: LIMITS.cells }); const cell = { r: null, c: null, rs: 1, cs: 1, blocks: [], bf: num(a.borderFillIDRef) }; tbls[tbls.length - 1]?.cells.push(cell); conts.push({ blocks: cell.blocks, paras: [], cell }); break; }
+          case 'subList': { const c = cont().cell; if (c && !c.va) c.va = VA[a.vertAlign] || 'top'; break; }
+          case 'cellSz': { const c = cont().cell; if (c) { c.w = num(a.width); c.h = num(a.height); } break; }
+          case 'cellMargin': { const c = cont().cell; if (c) c.pad = [num(a.left), num(a.right), num(a.top), num(a.bottom)]; break; }
           case 'cellAddr': { const c = cont().cell; if (c) { c.r = +a.rowAddr; c.c = +a.colAddr; } break; }
           case 'cellSpan': { const c = cont().cell; if (c) { c.rs = Math.max(1, +a.rowSpan || 1); c.cs = Math.max(1, +a.colSpan || 1); } break; }
           case 'drawText': case 'caption': case 'footNote': case 'endNote':
@@ -531,8 +736,8 @@ export async function readHwpx(bytes) {
           case 'mainText': if (dut) dut.in = 'main'; break;
           case 'subText': if (dut) dut.in = 'sub'; break;
           case 'insertBegin': case 'deleteBegin': stats.tracked++; break;
-          case 'pic': stats.pictures++; break;
-          case 'img': if (para() && a.binaryItemIDRef) { const part = { t: 'pic', ref: a.binaryItemIDRef, ext: '', bytes: null }; picRefs.push(part); para().pb.part(part); } break;
+          case 'pic': stats.pictures++; pic = { part: null }; break;
+          case 'img': if (para() && a.binaryItemIDRef) { const part = { t: 'pic', ref: a.binaryItemIDRef, ext: '', bytes: null }; picRefs.push(part); para().pb.part(part); if (pic && !pic.part) pic.part = part; } break;
           case 'ole': case 'chart': stats.objects++; if (para()) para().pb.part({ t: 'obj' }); break;
           case 'equation': break;
           case 'script': inScript++; script = ''; break;
@@ -543,7 +748,13 @@ export async function readHwpx(bytes) {
       switch (name) {
         case 't': inT = Math.max(0, inT - 1); break;
         case 'mainText': case 'subText': if (dut) dut.in = null; break;
-        case 'dutmal': if (dut) { stats.dutmal++; if (para()) para().pb.text(dut.sub ? `${dut.main}(${dut.sub})` : dut.main, size); dut = null; } break;
+        case 'dutmal': if (dut) { stats.dutmal++; if (para()) para().pb.text(dut.sub ? `${dut.main}(${dut.sub})` : dut.main, size, cs); dut = null; } break;
+        case 'pagePr': if (pagePr) { const pg = paper(pagePr.w, pagePr.h, pagePr.landscape, pagePr.m); if (!section.page) section.page = pg; else if (pg) secs.push({ from: blocks.length, page: pg }); pagePr = null; } break;
+        case 'pic': if (pic) { // the size shown: hp:sz, else the current size, else the size the picture was put in with
+          const s = [pic.sz, pic.curSz, pic.orgSz].find((x) => x && num(x.width) > 0 && num(x.height) > 0);
+          if (s && pic.part) { pic.part.w = num(s.width); pic.part.h = num(s.height); }
+          pic = null;
+        } break;
         case 'script': inScript = Math.max(0, inScript - 1); if (para()) { stats.equations++; para().pb.part({ t: 'eq', script: script.trim() }); } script = ''; break;
         case 'p': {
           const c = cont(), p = c.paras.pop();
@@ -577,7 +788,7 @@ export async function readHwpx(bytes) {
     if (e && SHOWN.has(part.ext)) part.bytes = await pics.get(href, e.usize, () => z.read(e, LIMITS.part));
     delete part.ref;
   }
-  return finish({ kind: 'hwpx', version, compressed: true, blocks, notes, stats, sizes: b.sizes });
+  return finish({ kind: 'hwpx', version, compressed: true, blocks, notes, stats, sizes: b.sizes, styles, sections: secs });
 }
 
 // ---------- the model, shared ----------
@@ -588,6 +799,16 @@ function finish(doc) {
   const mark = (blocks) => { for (const x of blocks) { if (x.t === 'p') x.level = body && x.size ? (x.size >= body * 1.6 ? 1 : x.size >= body * 1.25 ? 2 : 0) : 0; else if (x.t === 'table') for (const c of x.cells) mark(c.blocks); } };
   mark(doc.blocks); for (const n of doc.notes) mark(n);
   doc.bodySize = body; delete doc.sizes;
+  doc.styles ||= { char: new Map(), para: new Map(), border: new Map() };
+  // sections: where each starts in doc.blocks and its paper (null: the file said none, the page uses PAPER)
+  const secs = [];
+  for (const s of doc.sections || []) {
+    if (s.from >= doc.blocks.length && secs.length) continue; // a section with no blocks of its own
+    const last = secs[secs.length - 1];
+    if (last && last.from === s.from) secs[secs.length - 1] = { from: s.from, page: s.page || last.page }; else secs.push(s);
+  }
+  if (!secs.length || secs[0].from > 0) secs.unshift({ from: 0, page: null });
+  doc.sections = secs;
   doc.tables = []; const collect = (blocks) => { for (const x of blocks) if (x.t === 'table') { doc.tables.push(x); for (const c of x.cells) collect(c.blocks); } };
   collect(doc.blocks); for (const n of doc.notes) collect(n);
   const budget = { left: LIMITS.gridAll };
@@ -608,7 +829,7 @@ export async function openBytes(bytes) {
 // ---------- text, tables, CSV ----------
 export const partText = (x) => (typeof x === 'string' ? x : x.t === 'eq' ? x.script : x.t === 'note' ? `[${x.n}]` : '');
 export const paraText = (p) => p.parts.map(partText).join('');
-const blocksText = (blocks) => blocks.map((x) => (x.t === 'p' ? paraText(x) : tableText(x))).join('\n');
+const blocksText = (blocks) => blocks.filter((x) => !x.empty).map((x) => (x.t === 'p' ? paraText(x) : tableText(x))).join('\n'); // an empty paragraph is a line on the page, not in the text
 const tableText = (t) => grid(t).map((row) => row.map((c) => c.replace(/\s*\n\s*/g, ' ')).join('\t')).join('\n');
 // Where each cell goes (computed once per table, in finish, within LIMITS.gridAll for the whole document):
 // - the grid is as large as the cells' own addresses and spans reach, spans cut at the row and column counts the
