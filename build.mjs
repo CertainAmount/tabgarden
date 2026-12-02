@@ -59,6 +59,7 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ...fs.readdirSync(path.join(ROOT, 'src/sheet-read')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/sheet-read/${f}`, `/assets/sheet-read/${f}`]),
   // the bookmarks reader: a copy of bets/webtools/engines/bookmarks/src, file names and contents unchanged (tests/bookmarks.mjs compares them)
   ['src/bookmarks/index.js', '/assets/bookmarks/index.js'], ['src/bookmarks/guess.js', '/assets/bookmarks/guess.js'], ['src/bookmarks/entities.js', '/assets/bookmarks/entities.js'],
+  ['src/car-read.js', '/assets/car-read.js'], ['src/car-sheet.js', '/assets/car-sheet.js'], ['src/car-worker.js', '/assets/car-worker.js'], // AT Protocol CAR to CSV: the reader of the CAR file, the tables and copies, and the worker that runs both
   ['src/car-residual.js', '/assets/car-residual.js'], // Korea Car Depreciation Chart: the residual-rate table and its chart, also drawn here at build time (calcBox)
   ['src/pdf-meta.js', '/assets/pdf-meta.js'], // Remove PDF Metadata: what a PDF holds about itself and taking it out
   ['src/pdf-password.js', '/assets/pdf-password.js'], // Unlock PDF and Protect PDF: reading a PDF's encryption, the owner-password check, one file's unlock or protect
