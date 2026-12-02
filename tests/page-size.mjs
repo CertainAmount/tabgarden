@@ -212,6 +212,9 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     const { saved } = await save(PL, PS, PP, await d.save(), { spec: 'a4', opts: { mode: 'fit', orient: 'auto', margin: 0 } });
     const s = Math.min(841.89 / 300, 595.28 / 200), tx = (841.89 - 300 * s) / 2, ty = (595.28 - 200 * s) / 2; // A4 landscape, worked out here
     const want = [10 * s + tx, 595.28 - (190 * s + ty), 290 * s + tx, 595.28 - (10 * s + ty)];
+    // the new page's whole content (our q ... Q around the old streams) must itself balance: no Q left over
+    const out = await PL.PDFDocument.load(saved), qbOut = PS.qBalance(Buffer.from(contentOf(out, out.getPage(0)), 'latin1'));
+    ok(qbOut.excess === 0 && qbOut.open === 0, `unbalanced q/Q, ${label}: result content balanced ${JSON.stringify(qbOut)} want excess 0, open 0`);
     const bb = darkBox(saved, 'q-' + label.replace(/\W+/g, '-'));
     ok([bb.x0, bb.y0, bb.x1, bb.y1].every((v, j) => Math.abs(v - want[j]) <= 2), `unbalanced q/Q, ${label}: black box ${[bb.x0, bb.y0, bb.x1, bb.y1]} want ${want.map(Math.round)}`);
   }

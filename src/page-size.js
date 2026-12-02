@@ -127,7 +127,9 @@ export function applyPlacement(L, doc, page, g, p, offBox = new Set()) {
     const { excess, open } = contentBalance(L, ctx, parts);
     // a line break before Q: the last stream may end without one (7.8.2: streams join only between tokens)
     const pre = ctx.register(ctx.stream(`q ${num(p.k)} 0 0 ${num(p.k)} ${num(p.tx)} ${num(p.ty)} cm ${num(x0)} ${num(y0)} ${num(x1 - x0)} ${num(y1 - y0)} re W n\n` + 'q\n'.repeat(excess)));
-    const post = ctx.register(ctx.stream('\n' + 'Q\n'.repeat(1 + excess + open)));
+    // after the streams the depth is 1 (our q) + excess (the q added for stray Q) + their own end depth, which
+    // qBalance gives as open - excess: so 1 + open Q close it
+    const post = ctx.register(ctx.stream('\n' + 'Q\n'.repeat(1 + open)));
     node.set(N('Contents'), ctx.obj([pre, ...parts, post]));
   }
   const T = (x, y) => [p.k * x + p.tx, p.k * y + p.ty];
