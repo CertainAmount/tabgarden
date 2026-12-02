@@ -123,23 +123,21 @@ export function baseName(name) {
 }
 
 // ---------- file types ----------
-const EXT_TYPE = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', avif: 'image/avif', heic: 'image/heic', heif: 'image/heif', hif: 'image/heif', mov: 'video/quicktime', qt: 'video/quicktime', mp4: 'video/mp4', m4v: 'video/mp4', wav: 'audio/wav', wave: 'audio/wav', bwf: 'audio/wav', zip: 'application/zip', csv: 'text/csv', tsv: 'text/tab-separated-values', txt: 'text/plain' }; // zip: Fix ZIP File Names only; csv, tsv, txt: Fix CSV for Excel only; heic to m4v: Remove Location only; wav, wave, bwf: Repair WAV only (other tools do not accept them)
-Object.assign(EXT_TYPE, { hwp: 'application/x-hwp', hwpx: 'application/hwp+zip' }); // HWP Viewer only (its own line: other tools add theirs above)
-Object.assign(EXT_TYPE, { vcf: 'text/vcard', vcard: 'text/vcard' }); // VCF to Excel only
-Object.assign(EXT_TYPE, { tif: 'image/tiff', tiff: 'image/tiff' }); // TIFF to PDF only
-Object.assign(EXT_TYPE, { ics: 'text/calendar', ical: 'text/calendar', ifb: 'text/calendar' }); // ICS to CSV & Excel only (it also takes .zip)
-Object.assign(EXT_TYPE, { html: 'text/html', htm: 'text/html', json: 'application/json', jsonlz4: 'application/x-jsonlz4', plist: 'application/x-plist', sqlite: 'application/vnd.sqlite3' }); // Bookmarks to CSV & Excel only (the last four so it can say what such a file is)
-Object.assign(EXT_TYPE, { eml: 'message/rfc822', emlx: 'message/rfc822', msg: 'application/vnd.ms-outlook', mbox: 'application/mbox', mbx: 'application/mbox' }); // Email File Viewer only
-Object.assign(EXT_TYPE, { xml: 'application/xml', xsl: 'application/xslt+xml', xslt: 'application/xslt+xml', rss: 'application/rss+xml', atom: 'application/atom+xml' }); // XML + XSLT Viewer only
-Object.assign(EXT_TYPE, { xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xlsm: 'application/vnd.ms-excel.sheet.macroEnabled.12', xls: 'application/vnd.ms-excel' }); // Excel to VCF only (it also takes .csv, .tsv, .txt)
-Object.assign(EXT_TYPE, { mp3: 'audio/mpeg', m4a: 'audio/mp4', flac: 'audio/flac', ogg: 'audio/ogg', opus: 'audio/ogg', aif: 'audio/aiff', aiff: 'audio/aiff' }); // Fix MP3 Tag Encoding only (the others so it can say what such a file is)
-Object.assign(EXT_TYPE, { car: 'application/vnd.ipld.car' }); // AT Protocol CAR to CSV only
+const EXT_TYPE = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', avif: 'image/avif', heic: 'image/heic', heif: 'image/heif', hif: 'image/heif', mov: 'video/quicktime', qt: 'video/quicktime', mp4: 'video/mp4', m4v: 'video/mp4', wav: 'audio/wav', wave: 'audio/wav', bwf: 'audio/wav', zip: 'application/zip', csv: 'text/csv', tsv: 'text/tab-separated-values', txt: 'text/plain' }; // zip: Fix ZIP File Names only; csv, tsv, txt: Fix CSV for Excel only; heic to m4v: Remove Location only; wav, wave, bwf: Repair WAV only (other tools do not accept them); a tool's own types: tools.mjs FILE_TYPES, added below
+// the types the tools bring for their own files (tools.mjs FILE_TYPES): all tools' lines together, put into every tool
+// page by the build, so a file is named the same way on every page. If that list cannot be read, the page goes on with
+// the table above (a file of those kinds is then named by what the browser says) instead of stopping every tool script.
+{
+  const own = document.getElementById('file-types');
+  if (own) { try { const t = JSON.parse(own.textContent); for (const k of Object.keys(t)) if (typeof t[k] === 'string') EXT_TYPE[k] = t[k]; } catch (e) { console.warn('file types not read', e); } }
+}
 // MIME type from the browser, or from the file name when the browser gives none
 export function mimeOf(f) {
   // Some systems report unusual types for ordinary files (application/x-pdf, application/octet-stream),
   // so a known extension wins when the reported type is not one we recognise.
   const m = /\.([a-z0-9]+)$/i.exec(f.name || '');
-  const byExt = (m && EXT_TYPE[m[1].toLowerCase()]) || '';
+  const ext = m && m[1].toLowerCase();
+  const byExt = (ext && Object.prototype.hasOwnProperty.call(EXT_TYPE, ext) && EXT_TYPE[ext]) || ''; // own keys only: a file named x.constructor is an unknown kind
   if (f.type && (FORMAT_LABEL[f.type] || !byExt)) return f.type;
   return byExt;
 }

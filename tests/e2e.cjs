@@ -51,55 +51,89 @@ if (JOBS) {
 }
 const JOB = process.env.E2E_CHILD === '1' ? require('./e2e-jobs.cjs').child() : null;
 const AXE = require('./paths.cjs').axeJs;
+// What the loops over every file tool (360 px phone, offline, file chosen early, layout shift) need of each tool: one
+// line per tool in TOOL_IDS, data only, read by those loops. A new tool adds its line here (and its id to TOOL_IDS).
+//   mobile, offline, early  the files of its run on a 360 px phone, offline, and chosen while the scripts load; a name is
+//            relative to FIX, or 'dev:<name>' in the tool's own test folder (below)
+//   samples  a test helper (tests/<name>) whose samples() makes the tool's test files into a temporary folder at the
+//            start: its folder is the tool's 'dev:'; or dev: that folder relative to FIX (generated files kept in the
+//            repository); Repair WAV, HWP Viewer and TIFF to PDF: MADE_DEV below
+//   setup    steps before Start (each run): ['fill', selector, text] | ['wait', selector] | ['visible', selector, ms] |
+//            ['click', selector]
+//   online   the offline run chooses the file before the network is cut and waits for this selector (Sign PDF fetches
+//            its engines when a file is chosen; offline before choosing: tests/sign-e2e.cjs)
+//   flags    'options-after-file': draws no options until a file is chosen (the layout-shift check does not wait for
+//            them); 'one-result': several files give one result (its first link is not a ZIP); 'several-results': one
+//            file gives several results (the first link is the ZIP)
+const TOOL_TESTS = {
+  'images-to-pdf': { mobile: ['a.jpg', 'b.png'], offline: ['a.jpg', 'b.png'], early: ['a.jpg'], flags: ['one-result'] },
+  'pdf-to-images': { mobile: ['three.pdf'], offline: ['two.pdf'], early: ['three.pdf'], flags: ['several-results'] },
+  'merge-pdf': { mobile: ['two.pdf', 'three.pdf'], offline: ['three.pdf', 'two.pdf'], early: ['two.pdf', 'three.pdf'], flags: ['options-after-file', 'one-result'] },
+  'split-pdf': { mobile: ['three.pdf'], offline: ['three.pdf'], early: ['three.pdf'], flags: ['several-results'] },
+  'organize-pdf': { mobile: ['three.pdf'], offline: ['sizes.pdf'], early: ['three.pdf'] },
+  'compress-pdf': { mobile: ['cp-photo.pdf'], offline: ['cp-photo.pdf'], early: ['cp-photo.pdf'] },
+  'watermark-pdf': { mobile: ['three.pdf'], offline: ['sizes.pdf'], early: ['three.pdf'] },
+  'sign-pdf': { mobile: ['three.pdf'], offline: ['sizes.pdf'], early: ['three.pdf'], setup: [['visible', '#sg-add-check', 30000], ['click', '#sg-add-check'], ['wait', '.sg-item']], online: '.sg-sheet.drawn', flags: ['options-after-file'] },
+  'add-page-numbers': { mobile: ['three.pdf'], offline: ['sizes.pdf'], early: ['three.pdf'] },
+  'split-long-pdf-page': { mobile: ['long.pdf'], offline: ['long.pdf'], early: ['long.pdf'] },
+  'crop-pdf': { mobile: ['three.pdf'], offline: ['sizes.pdf'], early: ['three.pdf'], setup: [['fill', '#cp-top', '10']] },
+  'unlock-pdf': { mobile: ['pw-open.pdf'], offline: ['pw-open.pdf'], early: ['pw-open.pdf'], setup: [['fill', '#pw', 'open-me']] },
+  'protect-pdf': { mobile: ['three.pdf'], offline: ['three.pdf'], early: ['three.pdf'], setup: [['fill', '#pw1', 'Prot3ct-me!'], ['fill', '#pw2', 'Prot3ct-me!']] },
+  'tiff-to-pdf': { mobile: ['dev:f01-g4-2pages.tif', 'dev:p01-rgb-lzw.tif'], offline: ['dev:f01-g4-2pages.tif', 'dev:p01-rgb-lzw.tif'], early: ['dev:f01-g4-2pages.tif', 'dev:p01-rgb-lzw.tif'], flags: ['one-result'] },
+  'remove-pdf-metadata': { mobile: ['three.pdf', 'two.pdf'], offline: ['three.pdf'], early: ['three.pdf'], flags: ['options-after-file'] },
+  'remove-location': { dev: '../../improve/data/round15-strip-location/dev/', mobile: ['dev:j01-basic.jpg', 'dev:m01-hevc-keys-faststart.mov'], offline: ['dev:h01-basic.heic'], early: ['a.jpg'], flags: ['options-after-file'] },
+  'shift-photo-dates': { dev: '../../improve/data/2026-11-30-photo-dates/dev/', mobile: ['dev:j01-all3.jpg', 'dev:j09-xmp.jpg'], offline: ['dev:h01-from-j07.heic'], early: ['dev:j01-all3.jpg'], setup: [['fill', '#pd-hours', '9']] },
+  'heic-to-jpg': { dev: '../../improve/data/2026-11-30-heic/dev/', mobile: ['dev:a-1000x750.avif', 'dev:w-1000x750.webp'], offline: ['dev:a-1000x750.avif'], early: ['dev:w-1000x750.webp'] },
+  'compress-image': { mobile: ['a.jpg', 'b.png'], offline: ['a.jpg'], early: ['a.jpg'] },
+  'resize-image': { mobile: ['a.jpg', 'b.png'], offline: ['a.jpg'], early: ['a.jpg'] },
+  'crop-image': { mobile: ['a.jpg'], offline: ['a.jpg'], early: ['a.jpg'] },
+  'repair-wav': { mobile: ['dev:s16s-zero.wav', 'dev:u8m-cut.wav'], offline: ['dev:s24s-tail.wav'], early: ['dev:s16s-zero.wav'] },
+  'fix-zip-file-names': { dev: '../../improve/data/2026-11-30-zip-names/dev/', mobile: ['dev:z01-mac-ditto-nfd.zip'], offline: ['dev:z03-cp949.zip'], early: ['dev:z03-cp949.zip'], flags: ['options-after-file'] },
+  'fix-mp3-tag-encoding': { samples: 'mp3-tags-e2e.cjs', mobile: ['dev:g-ko-v23-1.mp3', 'dev:g-ja-v24-1.mp3'], offline: ['dev:g-ru-v1+v23-1.mp3'], early: ['dev:g-ru-v1+v23-1.mp3'], flags: ['options-after-file'] },
+  'fix-csv-for-excel': { samples: 'csv-e2e.cjs', mobile: ['dev:d05-cp949.csv'], offline: ['dev:d05-cp949.csv'], early: ['dev:d07-shift-jis.csv'], flags: ['options-after-file'] },
+  'hwp-viewer': { mobile: ['dev:tx-basic.hwpx'], offline: ['dev:t5-junk.hwp'], early: ['dev:tx-basic.hwpx'], flags: ['options-after-file'] },
+  'xml-xslt-viewer': { samples: 'xslt-e2e.cjs', mobile: ['dev:c31-sitemap/d.xml', 'dev:c31-sitemap/s.xsl'], offline: ['dev:c31-sitemap/d.xml', 'dev:c31-sitemap/s.xsl'], early: ['dev:c31-sitemap/d.xml', 'dev:c31-sitemap/s.xsl'], flags: ['options-after-file', 'one-result'] },
+  'email-file-viewer': { samples: 'eml-e2e.cjs', mobile: ['dev:grid/g014-utf-8-8bit-related.eml'], offline: ['dev:grid/g014-utf-8-8bit-related.eml'], early: ['dev:grid/g014-utf-8-8bit-related.eml'], flags: ['options-after-file'] },
+  'vcf-to-excel': { samples: 'vcf-e2e.cjs', mobile: ['dev:s01-v30-utf8.vcf'], offline: ['dev:s03-v21-cp949.vcf'], early: ['dev:s02-v21-android-qp.vcf'], flags: ['options-after-file'] },
+  'split-csv-for-excel': { samples: 'csv-split-e2e.cjs', mobile: ['dev:s01-multiline.csv'], offline: ['dev:s01-multiline.csv'], early: ['dev:s01-multiline.csv'], setup: [['wait', '#sc-per'], ['fill', '#sc-per', '4']], flags: ['options-after-file'] },
+  'ics-to-csv': { samples: 'ics-e2e.cjs', mobile: ['dev:g01-kinds.ics'], offline: ['dev:g02-repeating.ics'], early: ['dev:g01-kinds.ics'], flags: ['options-after-file'] },
+  'bookmarks-to-csv': { samples: 'bookmarks-e2e.cjs', mobile: ['dev:c01-dates-folders.html'], offline: ['dev:c05-firefox-shape.html'], early: ['dev:c02-kinds.html'], flags: ['options-after-file'] },
+  'atproto-car-to-csv': { samples: 'car-e2e.cjs', mobile: ['dev:s01-kinds.car'], offline: ['dev:s02-shuffled.car'], early: ['dev:s01-kinds.car'], flags: ['options-after-file'] },
+  'excel-to-vcf': { samples: 'excel-to-vcf-e2e.cjs', mobile: ['dev:x01-korean.xlsx'], offline: ['dev:c03-cp949.csv'], early: ['dev:x02-sheets.xlsx'], flags: ['options-after-file'] },
+};
 // Remove Location gives a copy only of files with a location field; its runs use the development test files of its test
-// plan (generated, made-up positions), relative to FIX so the loops that join FIX can name them
-const LOC_DEV = '../../improve/data/round15-strip-location/dev/';
-// Shift Photo Dates: its generated test photos (research/shift-photo-dates/make_photos.py); a run also needs a shift (DATES_HOURS)
-const DATES_DEV = '../../improve/data/2026-11-30-photo-dates/dev/';
-const DATES_HOURS = async (pg, id) => { if (id === 'shift-photo-dates') await pg.fill('#pd-hours', '9'); if (id === 'unlock-pdf') await pg.fill('#pw', 'open-me'); if (id === 'protect-pdf') { await pg.fill('#pw1', 'Prot3ct-me!'); await pg.fill('#pw2', 'Prot3ct-me!'); } // Unlock and Protect PDF need their passwords
-  if (id === 'split-csv-for-excel') { await pg.waitForSelector('#sc-per'); await pg.fill('#sc-per', '4'); } // Split CSV for Excel: small parts, so its small test file is split
-  if (id === 'crop-pdf') await pg.fill('#cp-top', '10'); // Crop PDF: something to cut (all margins 0 is refused)
-  if (id === 'sign-pdf') { await pg.waitForSelector('#sg-add-check', { state: 'visible', timeout: 30000 }); await pg.click('#sg-add-check'); await pg.waitForSelector('.sg-item'); } }; // Sign PDF saves only with something on a page
+// plan (generated, made-up positions). Shift Photo Dates: its generated test photos (research/shift-photo-dates/make_photos.py).
 // HEIC to JPG: its generated test files (research/heic-to-jpg/make_dev.sh); the Chromium of these tests has no HEVC decoder, so the
-// runs over every tool give it AVIF and WebP, which it converts (HEIC itself: heicChecks, and tests/heic-chrome.cjs in Google Chrome)
-const HEIC_DEV = '../../improve/data/2026-11-30-heic/dev/';
+// runs over every tool give it AVIF and WebP, which it converts (HEIC itself: heicChecks, and tests/heic-chrome.cjs in Google Chrome).
+// Fix ZIP File Names: the development test ZIPs of its test plan (research/fix-zip-file-names/make-zips.py).
 // Repair WAV test files: made at the start by research/repair-wav/make_cases.py (seed 1, the development set of
-// improve/2026-11-30-repair-wav-prereg.md) into a temporary folder, named relative to FIX like LOC_DEV
+// improve/2026-11-30-repair-wav-prereg.md) into a temporary folder
 const WAV_DIR = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tg-wav-e2e-'));
 require('child_process').execFileSync('python3', [path.join(ROOT, 'research/repair-wav/make_cases.py'), '1', WAV_DIR], { stdio: 'ignore' });
-const WAV_DEV = path.relative(FIX, WAV_DIR) + '/';
-// Fix ZIP File Names: the development test ZIPs of its test plan (research/fix-zip-file-names/make-zips.py), relative to FIX
-const ZN_DEV = '../../improve/data/2026-11-30-zip-names/dev/';
-// Fix CSV for Excel: its test files (research/fix-csv-for-excel/make_samples.py) made at the start into a temporary folder, named relative to FIX
-const CSV_DIR = require('./csv-e2e.cjs').samples();
-const CSV_DEV = path.relative(FIX, CSV_DIR) + '/';
-// Split CSV for Excel: its test files (research/split-csv-for-excel/make_samples.py) made at the start into a temporary folder, named relative to FIX
-const SC_DIR = require('./csv-split-e2e.cjs').samples();
-const SC_DEV = path.relative(FIX, SC_DIR) + '/';
 // HWP Viewer: the generated test documents of research/hwp-viewer/make-files.mjs (with big.hwpx), in a temporary folder
 const HWP_DIR = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tg-hwp-e2e-'));
 require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'research/hwp-viewer/make-files.mjs'), HWP_DIR, '--big'], { stdio: 'ignore' });
-const HWP_DEV = path.relative(FIX, HWP_DIR) + '/';
-// VCF to Excel: the made-up contact files of research/vcf-to-excel/make_samples.py, in a temporary folder
-const VCF_DEV = path.relative(FIX, require('./vcf-e2e.cjs').samples()) + '/';
 // TIFF to PDF: the generated TIFF files of research/tiff-to-pdf/make_samples.py, in a temporary folder
 const TIFF_DIR = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tg-tiff-e2e-'));
 require('child_process').execFileSync('python3', [path.join(ROOT, 'research/tiff-to-pdf/make_samples.py'), TIFF_DIR], { stdio: 'ignore' });
-const TIFF_DEV = path.relative(FIX, TIFF_DIR) + '/';
-// ICS to CSV & Excel: the made-up calendar files of research/ics-to-csv/make_samples.py, in a temporary folder
-const ICS_DEV = path.relative(FIX, require('./ics-e2e.cjs').samples()) + '/';
-// Bookmarks to CSV & Excel: the made-up bookmark files of research/bookmarks-to-csv/make_samples.py, in a temporary folder
-const BM_DEV = path.relative(FIX, require('./bookmarks-e2e.cjs').samples()) + '/';
-// Excel to VCF: the made-up contact tables of research/excel-to-vcf/make_samples.mjs, in a temporary folder
-const EV_DEV = path.relative(FIX, require('./excel-to-vcf-e2e.cjs').samples()) + '/';
-// AT Protocol CAR to CSV: the made-up repositories of research/atproto-car-to-csv/make_samples.py, in a temporary folder
-const CAR_DEV = path.relative(FIX, require('./car-e2e.cjs').samples()) + '/';
-// XML + XSLT Viewer: the made-up documents and stylesheets of research/xml-xslt-viewer/make_samples.py, in a temporary folder
-const XSLT_DEV = path.relative(FIX, require('./xslt-e2e.cjs').samples()) + '/';
-// Fix MP3 Tag Encoding: the made-up MP3 files of research/fix-mp3-tag-encoding/make_samples.py, in a temporary folder
-const MT_DEV = path.relative(FIX, require('./mp3-tags-e2e.cjs').samples()) + '/';
-// Email File Viewer: the made-up emails of research/email-file-viewer/make_samples.py, in a temporary folder
-const EML_DEV = path.relative(FIX, require('./eml-e2e.cjs').samples()) + '/';
+const MADE_DEV = { 'repair-wav': WAV_DIR, 'hwp-viewer': HWP_DIR, 'tiff-to-pdf': TIFF_DIR };
+// each tool's 'dev:' folder relative to FIX (the samples of the other tools made here, in TOOL_TESTS order)
+const DEV = Object.fromEntries(Object.entries(TOOL_TESTS).filter(([id, t]) => t.samples || t.dev || MADE_DEV[id]).map(([id, t]) => [id,
+  t.dev || path.relative(FIX, MADE_DEV[id] || require(path.join(__dirname, t.samples)).samples()) + '/']));
+// a file of a tool's lists: its path
+const toolFile = (id, name) => { if (!name.startsWith('dev:')) return path.join(FIX, name); if (!DEV[id]) throw new Error(`TOOL_TESTS ${id}: ${name} but no samples or dev folder`); return path.join(FIX, DEV[id] + name.slice(4)); };
+const toolFiles = (id, which) => { const l = TOOL_TESTS[id] && TOOL_TESTS[id][which]; if (!Array.isArray(l) || !l.length) throw new Error(`TOOL_TESTS has no ${which} files for ${id}`); return l.map((n) => toolFile(id, n)); };
+const hasFlag = (id, f) => ((TOOL_TESTS[id] && TOOL_TESTS[id].flags) || []).includes(f);
+// a tool's steps before Start (TOOL_TESTS setup)
+const toolSetup = async (pg, id) => {
+  for (const [op, sel, v] of (TOOL_TESTS[id] && TOOL_TESTS[id].setup) || []) {
+    if (op === 'fill') await pg.fill(sel, v);
+    else if (op === 'wait') await pg.waitForSelector(sel);
+    else if (op === 'visible') await pg.waitForSelector(sel, { state: 'visible', timeout: v });
+    else if (op === 'click') await pg.click(sel);
+    else throw new Error(`TOOL_TESTS ${id}: unknown setup step ${op}`);
+  }
+};
 // File pickers: Playwright turns on picker interception only when the first 'filechooser' listener is added, and it
 // sends that switch without waiting for it (playwright-core 1.46 channelOwner._updateSubscription). With
 // waitForEvent right before the key press, the key can reach Chromium first (read from the code, not observed): the event never
@@ -1139,10 +1173,10 @@ PDFDocument.prototype.copyPages = function (...a) {
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }); const pg = await ctx.newPage();
       for (const id of TOOL_IDS) { if (!runsTool(id)) continue; // (a scope's tools only: E2E_SCOPE)
         await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
-        const f = { 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'pdf-to-images': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'sign-pdf': ['three.pdf'], 'add-page-numbers': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'crop-pdf': ['three.pdf'], 'remove-pdf-metadata': ['three.pdf', 'two.pdf'], 'unlock-pdf': ['pw-open.pdf'], 'protect-pdf': ['three.pdf'], 'tiff-to-pdf': [TIFF_DEV + 'f01-g4-2pages.tif', TIFF_DEV + 'p01-rgb-lzw.tif'], 'compress-pdf': ['cp-photo.pdf'] , 'crop-image': ['a.jpg'], 'remove-location': [LOC_DEV + 'j01-basic.jpg', LOC_DEV + 'm01-hevc-keys-faststart.mov'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg', DATES_DEV + 'j09-xmp.jpg'], 'heic-to-jpg': [HEIC_DEV + 'a-1000x750.avif', HEIC_DEV + 'w-1000x750.webp'], 'fix-zip-file-names': [ZN_DEV + 'z01-mac-ditto-nfd.zip'], 'fix-mp3-tag-encoding': [MT_DEV + 'g-ko-v23-1.mp3', MT_DEV + 'g-ja-v24-1.mp3'], 'repair-wav': [WAV_DEV + 's16s-zero.wav', WAV_DEV + 'u8m-cut.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd05-cp949.csv'], 'hwp-viewer': [HWP_DEV + 'tx-basic.hwpx'], 'vcf-to-excel': [VCF_DEV + 's01-v30-utf8.vcf'], 'split-csv-for-excel': [SC_DEV + 's01-multiline.csv'] , 'ics-to-csv': [ICS_DEV + 'g01-kinds.ics'], 'bookmarks-to-csv': [BM_DEV + 'c01-dates-folders.html'], 'excel-to-vcf': [EV_DEV + 'x01-korean.xlsx'], 'atproto-car-to-csv': [CAR_DEV + 's01-kinds.car'], 'xml-xslt-viewer': [XSLT_DEV + 'c31-sitemap/d.xml', XSLT_DEV + 'c31-sitemap/s.xsl'], 'email-file-viewer': [EML_DEV + 'grid/g014-utf-8-8bit-related.eml'] }[id] || ['a.jpg', 'b.png'];
-        await pg.setInputFiles('#file', f.map((x) => path.join(FIX, x)));
+        const f = toolFiles(id, 'mobile');
+        await pg.setInputFiles('#file', f);
         if (id === 'split-pdf') await pg.check('#each');
-        await DATES_HOURS(pg, id);
+        await toolSetup(pg, id);
         await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
         // the results are scrolled into view one frame after the status line (src/common.js run(), layout shift): poll up to 1 s
         for (let t = Date.now(); Date.now() - t < 1000 && !(await pg.$eval('#output a.dl', (a) => { const r = a.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }).catch(() => false)); await pg.waitForTimeout(50));
@@ -1156,7 +1190,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.deepEqual(m.small, [], `${id}: targets under 48 px`);
         assert.equal(m.hscroll, 0, `${id}: sideways scroll`);
         assert.ok(m.firstLinkVisible, `${id}: first result link not in view after the run ${JSON.stringify(m.where)}`);
-        if (f.length > 1 || id === 'pdf-to-images' || id === 'split-pdf') assert.ok(/\.zip$/.test(m.first) || id === 'images-to-pdf' || id === 'merge-pdf' || id === 'tiff-to-pdf' || id === 'xml-xslt-viewer', `${id}: first link ${m.first}`); // (these three make one PDF of several files; XML + XSLT Viewer one HTML of a document and its stylesheet)
+        if (f.length > 1 || hasFlag(id, 'several-results')) assert.ok(/\.zip$/.test(m.first) || hasFlag(id, 'one-result'), `${id}: first link ${m.first}`); // (TOOL_TESTS flags: one-result, Images to PDF, Merge PDF and TIFF to PDF make one PDF of several files, XML + XSLT Viewer one HTML of a document and its stylesheet; several-results, one file gives a ZIP first)
       }
       await ctx.close();
       results.push(`mobile 360 px: every control and download link >= 48 px on ${TOOL_IDS.filter(runsTool).length} tools,`+' no sideways scroll, first result in view (ZIP first)');
@@ -1184,7 +1218,6 @@ PDFDocument.prototype.copyPages = function (...a) {
       results.push(`organize-pdf Save before the grid is ready (PDF.js held ${held}): Save waits for the grid, link in view after (top ${m.top}, bottom ${m.bottom} of ${m.innerHeight})`);
     }
     { // offline: open the page online, cut the network, then run every tool (each of TOOL_IDS must finish, 0 requests tried)
-      const files = { 'remove-location': [LOC_DEV + 'h01-basic.heic'], 'shift-photo-dates': [DATES_DEV + 'h01-from-j07.heic'], 'heic-to-jpg': [HEIC_DEV + 'a-1000x750.avif'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'fix-mp3-tag-encoding': [MT_DEV + 'g-ru-v1+v23-1.mp3'], 'organize-pdf': ['sizes.pdf'], 'watermark-pdf': ['sizes.pdf'], 'sign-pdf': ['sizes.pdf'], 'add-page-numbers': ['sizes.pdf'], 'split-long-pdf-page': ['long.pdf'], 'crop-pdf': ['sizes.pdf'], 'remove-pdf-metadata': ['three.pdf'], 'unlock-pdf': ['pw-open.pdf'], 'protect-pdf': ['three.pdf'], 'tiff-to-pdf': [TIFF_DEV + 'f01-g4-2pages.tif', TIFF_DEV + 'p01-rgb-lzw.tif'], 'merge-pdf': ['three.pdf', 'two.pdf'], 'split-pdf': ['three.pdf'], 'images-to-pdf': ['a.jpg', 'b.png'], 'pdf-to-images': ['two.pdf'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's24s-tail.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd05-cp949.csv'], 'hwp-viewer': [HWP_DEV + 't5-junk.hwp'], 'vcf-to-excel': [VCF_DEV + 's03-v21-cp949.vcf'], 'split-csv-for-excel': [SC_DEV + 's01-multiline.csv'], 'ics-to-csv': [ICS_DEV + 'g02-repeating.ics'], 'bookmarks-to-csv': [BM_DEV + 'c05-firefox-shape.html'], 'excel-to-vcf': [EV_DEV + 'c03-cp949.csv'], 'atproto-car-to-csv': [CAR_DEV + 's02-shuffled.car'], 'xml-xslt-viewer': [XSLT_DEV + 'c31-sitemap/d.xml', XSLT_DEV + 'c31-sitemap/s.xsl'], 'email-file-viewer': [EML_DEV + 'grid/g014-utf-8-8bit-related.eml'] };
       const ok = []; let offlineThumbs = 0;
       for (const id of TOOL_IDS) { if (!runsTool(id)) continue; // (a scope's tools only)
         const ctx = await browser.newContext({ serviceWorkers: 'block' }); const pg = await ctx.newPage();
@@ -1196,18 +1229,18 @@ PDFDocument.prototype.copyPages = function (...a) {
         await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
         await pg.waitForTimeout(1500); // the idle-time preload (pdf-to-images) has a 4 s upper bound; networkidle usually covers it
         const tried = [];
-        // Sign PDF fetches its two engines when a file is chosen (not when the page opens): its file is chosen online and
-        // its pages drawn, then the network is cut (offline before choosing: tests/sign-e2e.cjs, a sentence and no pages)
-        const early = id === 'sign-pdf';
-        if (early) { await pg.setInputFiles('#file', files[id].map((x) => path.join(FIX, x))); await pg.waitForSelector('.sg-sheet.drawn', { timeout: 30000 }); }
+        // a tool that fetches its engines when a file is chosen (TOOL_TESTS online: Sign PDF, not when the page opens): its file
+        // is chosen online and drawn, then the network is cut (offline before choosing: tests/sign-e2e.cjs, a sentence and no pages)
+        const early = TOOL_TESTS[id].online;
+        if (early) { await pg.setInputFiles('#file', toolFiles(id, 'offline')); await pg.waitForSelector(early, { timeout: 30000 }); }
         await ctx.setOffline(true);
         await ctx.route('**/*', (r) => { if (/^https?:/.test(r.request().url())) tried.push(r.request().url()); r.abort('internetdisconnected'); });
-        if (!early) await pg.setInputFiles('#file', files[id].map((x) => path.join(FIX, x)));
+        if (!early) await pg.setInputFiles('#file', toolFiles(id, 'offline'));
         if (id === 'merge-pdf') { // the PDF engine for the pictures was never fetched: the rows say so, the merge works the same
           await pg.waitForTimeout(500);
           assert.deepEqual(await pg.$$eval('#filelist .fmeta', (l) => l.map((e) => e.textContent)), ['No preview while offline', 'No preview while offline'], 'offline merge-pdf: rows without pictures say why');
         }
-        await DATES_HOURS(pg, id);
+        await toolSetup(pg, id);
         if (id === 'organize-pdf') { // the page previews are drawn offline too, then a page is turned before saving
           await pg.waitForSelector('.pages > li:nth-child(6) .pg-box.drawn', { timeout: 15000 });
           offlineThumbs = await pg.$$eval('.pg-box.drawn', (l) => l.length);
@@ -4536,8 +4569,7 @@ PDFDocument.prototype.copyPages = function (...a) {
   // found the choice dropped and Start never available on all 7 tools (scripts held 4 s). Here every
   // script is held until the file has been set, then the tool must list the file, offer Start and finish a run.
   async function earlyPickChecks() {
-    const EARLY = { 'remove-location': ['a.jpg'], 'shift-photo-dates': [DATES_DEV + 'j01-all3.jpg'], 'heic-to-jpg': [HEIC_DEV + 'w-1000x750.webp'], 'fix-zip-file-names': [ZN_DEV + 'z03-cp949.zip'], 'fix-mp3-tag-encoding': [MT_DEV + 'g-ru-v1+v23-1.mp3'], 'images-to-pdf': ['a.jpg'], 'pdf-to-images': ['three.pdf'], 'merge-pdf': ['two.pdf', 'three.pdf'], 'split-pdf': ['three.pdf'], 'organize-pdf': ['three.pdf'], 'watermark-pdf': ['three.pdf'], 'sign-pdf': ['three.pdf'], 'add-page-numbers': ['three.pdf'], 'split-long-pdf-page': ['long.pdf'], 'crop-pdf': ['three.pdf'], 'remove-pdf-metadata': ['three.pdf'], 'unlock-pdf': ['pw-open.pdf'], 'protect-pdf': ['three.pdf'], 'tiff-to-pdf': [TIFF_DEV + 'f01-g4-2pages.tif', TIFF_DEV + 'p01-rgb-lzw.tif'], 'compress-pdf': ['cp-photo.pdf'], 'compress-image': ['a.jpg'], 'resize-image': ['a.jpg'], 'crop-image': ['a.jpg'], 'repair-wav': [WAV_DEV + 's16s-zero.wav'], 'fix-csv-for-excel': [CSV_DEV + 'd07-shift-jis.csv'], 'hwp-viewer': [HWP_DEV + 'tx-basic.hwpx'], 'vcf-to-excel': [VCF_DEV + 's02-v21-android-qp.vcf'], 'split-csv-for-excel': [SC_DEV + 's01-multiline.csv'], 'ics-to-csv': [ICS_DEV + 'g01-kinds.ics'], 'bookmarks-to-csv': [BM_DEV + 'c02-kinds.html'], 'excel-to-vcf': [EV_DEV + 'x02-sheets.xlsx'], 'atproto-car-to-csv': [CAR_DEV + 's01-kinds.car'], 'xml-xslt-viewer': [XSLT_DEV + 'c31-sitemap/d.xml', XSLT_DEV + 'c31-sitemap/s.xsl'], 'email-file-viewer': [EML_DEV + 'grid/g014-utf-8-8bit-related.eml'] };
-    assert.deepEqual(Object.keys(EARLY).sort(), [...TOOL_IDS].sort(), 'early pick: every tool');
+    assert.deepEqual(Object.keys(TOOL_TESTS).sort(), [...TOOL_IDS].sort(), 'early pick: every tool');
     // tools.mjs RESULTS preview: what must be on the screen in the tool box (section.tool) after one run; null for 'none'
     // (pictures and pages: at least 24 x 24 px, the size the 2026-12-01 result sweep counted). Counted inside an element
     // marked data-result-preview (src/result-preview.js and the tools' own previews of the result), so pictures of the
@@ -4559,7 +4591,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         if (want === 'audio') return [...box.querySelectorAll('audio')].filter((a) => a.src || a.querySelector('source')).length + box.querySelectorAll('button.rp-play').length; // src/result-preview.js plays with Web Audio (the CSP has no blob: media)
         if (want === 'text') return [...box.querySelectorAll('#output pre, #output textarea')].filter((e) => (e.value || e.textContent).trim()).length;
         if (want === 'cards') return [...box.querySelectorAll('.rp-card')].filter(big).length; // contact cards read back from the vCard text (Excel to VCF)
-        if (want === 'frame') return [...box.querySelectorAll('iframe.xv-frame:not([hidden]), iframe.ev-frame:not([hidden])')].filter((e) => big(e) && e.dataset.shown === '1').length; // the result drawn in its sandboxed frame (XML + XSLT Viewer, Email File Viewer)
+        if (want === 'frame') return [...box.querySelectorAll('iframe[data-shown="1"]:not([hidden])')].filter((e) => big(e) && e.dataset.shown === '1').length; // the result drawn in its sandboxed frame (XML + XSLT Viewer, Email File Viewer)
         return -1;
       }, [want, OLD_WAY.includes(id)]);
       let n = 0;
@@ -4568,7 +4600,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       return `${id} ${want} ${n}`;
     }
     const out = [], shown = [];
-    for (const [id, files] of Object.entries(EARLY)) {
+    for (const id of TOOL_IDS) { const files = toolFiles(id, 'early');
       if (!runsTool(id)) continue; // (a scope's tools only: E2E_SCOPE)
       const ctx = await browser.newContext({ acceptDownloads: true }); const pg = await ctx.newPage();
       pg.on('pageerror', (e) => errors.push(`${id} early pick: ${e}`));
@@ -4577,7 +4609,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       await ctx.route(/\.m?js(\?|$)/, async (r) => { held++; await gate; passed++; await r.continue(); });
       await pg.goto(`${base}/en/${id}/`, { waitUntil: 'commit' });
       await pg.waitForSelector('#file', { state: 'attached' });
-      await pg.setInputFiles('#file', files.map((f) => path.join(FIX, f)));
+      await pg.setInputFiles('#file', files);
       assert.equal(passed, 0, `${id}: a script ran before the file was chosen (the test would prove nothing)`);
       assert.equal(await pg.$$eval('#filelist li', (l) => l.length), 0, `${id}: list filled before the scripts loaded?`);
       release();
@@ -4587,7 +4619,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.ok(s0.list === files.length && s0.off === null, `${id}: file chosen before the scripts loaded was dropped (${JSON.stringify(s0)}, scripts held ${held}, let through ${passed})`);
       assert.ok(/^Files selected: \d+$/.test(await pg.$eval('#status', (e) => e.textContent)), id + ': status after the early pick');
       if (id === 'organize-pdf') await pg.waitForSelector('.pages > li:nth-child(3)', { timeout: 15000 });
-      await DATES_HOURS(pg, id);
+      await toolSetup(pg, id);
       await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
       const st = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent);
       assert.ok(/\bok\b/.test(st), `${id} early pick run: ${st}`);
@@ -4603,6 +4635,83 @@ PDFDocument.prototype.copyPages = function (...a) {
       await ctx.close();
     }
     results.push(`result previews declared in tools.mjs RESULTS and on the screen after one run: ${shown.join(', ')}; none on ${TOOLS.filter((x) => RESULTS[x.id].preview === 'none').length} tools; counted without a data-result-preview mark: ${OLD_WAY.join(', ')}`);
+  }
+
+  // File types (src/common.js mimeOf: the type of a chosen, dropped or pasted file, from its extension when the browser
+  // gives none or one it does not know; what a tool accepts and how it names its results follow from it). Every tool
+  // page must name a file the same way: from src/common.js's own table and all lines of tools.mjs FILE_TYPES, which the
+  // build puts into every tool page. OLD_EXT_TYPE is the whole table as src/common.js held it before the tools' lines
+  // moved to tools.mjs (2026-12-02, with .car of master 95145b35): every one of those extensions must still give the same type. Also the form of
+  // TOOL_TESTS (the per-tool data of the loops over every tool).
+  async function fileTypeChecks() {
+    const OLD_EXT_TYPE = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', avif: 'image/avif', heic: 'image/heic', heif: 'image/heif', hif: 'image/heif', mov: 'video/quicktime', qt: 'video/quicktime', mp4: 'video/mp4', m4v: 'video/mp4', wav: 'audio/wav', wave: 'audio/wav', bwf: 'audio/wav', zip: 'application/zip', csv: 'text/csv', tsv: 'text/tab-separated-values', txt: 'text/plain', hwp: 'application/x-hwp', hwpx: 'application/hwp+zip', vcf: 'text/vcard', vcard: 'text/vcard', tif: 'image/tiff', tiff: 'image/tiff', ics: 'text/calendar', ical: 'text/calendar', ifb: 'text/calendar', html: 'text/html', htm: 'text/html', json: 'application/json', jsonlz4: 'application/x-jsonlz4', plist: 'application/x-plist', sqlite: 'application/vnd.sqlite3', eml: 'message/rfc822', emlx: 'message/rfc822', msg: 'application/vnd.ms-outlook', mbox: 'application/mbox', mbx: 'application/mbox', xml: 'application/xml', xsl: 'application/xslt+xml', xslt: 'application/xslt+xml', rss: 'application/rss+xml', atom: 'application/atom+xml', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xlsm: 'application/vnd.ms-excel.sheet.macroEnabled.12', xls: 'application/vnd.ms-excel', mp3: 'audio/mpeg', m4a: 'audio/mp4', flac: 'audio/flac', ogg: 'audio/ogg', opus: 'audio/ogg', aif: 'audio/aiff', aiff: 'audio/aiff', car: 'application/vnd.ipld.car' }; // (car: AT Protocol CAR to CSV, in src/common.js on master before it moved)
+    { // TOOL_TESTS: a line for every file tool and nothing else, known fields and flags, files that are there
+      assert.deepEqual(Object.keys(TOOL_TESTS).sort(), [...TOOL_IDS].sort(), 'TOOL_TESTS: one line for each of TOOL_IDS');
+      for (const [id, t] of Object.entries(TOOL_TESTS)) {
+        const extra = Object.keys(t).filter((k) => !['mobile', 'offline', 'early', 'samples', 'dev', 'setup', 'online', 'flags'].includes(k));
+        assert.deepEqual(extra, [], `TOOL_TESTS ${id}: unknown fields`);
+        assert.deepEqual((t.flags || []).filter((f) => !['options-after-file', 'one-result', 'several-results'].includes(f)), [], `TOOL_TESTS ${id}: unknown flags`);
+        for (const w of ['mobile', 'offline', 'early']) for (const f of toolFiles(id, w)) assert.ok(fs.existsSync(f), `TOOL_TESTS ${id} ${w}: no file ${f}`);
+      }
+    }
+    const { FILE_TYPES } = await import(path.join(ROOT, 'tools.mjs'));
+    { // the build's checks of FILE_TYPES (scripts/file-types.mjs): what stops it
+      const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'file-types.test.mjs')], { encoding: 'utf8', timeout: 120000 });
+      assert.equal(r.status, 0, 'tests/file-types.test.mjs:\n' + r.stdout + r.stderr);
+      results.push(r.stdout.trim().split('\n').pop());
+    }
+    const common = fs.readFileSync(path.join(ROOT, 'src/common.js'), 'utf8');
+    const core = /^const EXT_TYPE = (\{[^{}]*\});/m.exec(common), labels = /^export const FORMAT_LABEL = \{([^{}]*)\};/m.exec(common);
+    assert.ok(core && labels, 'src/common.js: EXT_TYPE and FORMAT_LABEL each on one line');
+    const want = { ...Function(`"use strict"; return (${core[1]});`)() }, own = {};
+    for (const t of Object.values(FILE_TYPES)) for (const [k, v] of Object.entries(t)) { assert.ok(!Object.hasOwn(want, k) && !Object.hasOwn(own, k), `FILE_TYPES: .${k} named twice`); own[k] = v; }
+    Object.assign(want, own);
+    for (const [k, v] of Object.entries(OLD_EXT_TYPE)) assert.equal(want[k], v, `.${k}: type changed from ${v}`);
+    const LABEL = new Set([...labels[1].matchAll(/'([^']+)': '/g)].map((m) => m[1]));
+    // names an Object has by default (x.constructor was once named by a function from the table's prototype): an unknown kind
+    const PROTO = ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__', 'isPrototypeOf'];
+    const exts = [...new Set([...Object.keys(want), 'foo', 'docx', 'svg', 'js', ...PROTO])];
+    const names = [...exts.map((e) => 'a.' + e), ...exts.map((e) => 'B.' + e.toUpperCase()), 'noext', '', '.pdf', 'x.tar.gz', 'x.pdf.bak'];
+    const types = ['', 'application/octet-stream', 'image/jpeg', 'application/pdf', 'application/x-pdf', 'text/plain', 'audio/mpeg', 'application/vnd.ms-excel'];
+    // the rule of mimeOf: the browser's type when it is one of FORMAT_LABEL or the name gives none, else the name's
+    const expect = {};
+    for (const n of names) for (const t of types) { const m = /\.([a-z0-9]+)$/i.exec(n), e = m && m[1].toLowerCase(), byExt = (e && Object.hasOwn(want, e) && want[e]) || ''; expect[n + '|' + t] = t && (LABEL.has(t) || !byExt) ? t : byExt; }
+    for (const p of PROTO) for (const t of types) assert.equal(expect[`a.${p}|${t}`], expect[`a.foo|${t}`], `a.${p} with type '${t}': named like an unknown extension`);
+    const ctx = await browser.newContext(); const pg = await ctx.newPage(); let cells = 0; const without = [];
+    pg.on('pageerror', (e) => errors.push(`file types: ${e}`));
+    for (const id of PAGE_IDS) {
+      await pg.goto(`${base}/en/${id}/`, { waitUntil: 'load' });
+      // a page whose scripts load src/common.js has the list; one that does not (the calculator) has none
+      await pg.waitForTimeout(200);
+      const loads = await pg.evaluate(() => performance.getEntriesByType('resource').some((x) => /\/assets\/common(\.[0-9a-f]+\.h)?\.js$/.test(new URL(x.name).pathname)));
+      const list = await pg.$('#file-types');
+      if (!loads) { assert.equal(list, null, `${id}: no src/common.js, but the file types are on the page`); without.push(id); continue; }
+      assert.ok(list, `${id}: src/common.js without the file types`);
+      assert.deepEqual(JSON.parse(await list.evaluate((e) => e.textContent)), own, `${id}: the page's file types are not all of tools.mjs FILE_TYPES`);
+      const got = await pg.evaluate(async ([names, types]) => {
+        const { mimeOf } = await import('/assets/common.js'); const o = {};
+        for (const n of names) for (const t of types) { const r = mimeOf({ name: n, type: t }); o[n + '|' + t] = typeof r === 'string' ? r : '<' + typeof r + '>'; }
+        return o;
+      }, [names, types]);
+      assert.deepEqual(got, expect, `${id}: a file is named differently on this page`);
+      cells += Object.keys(got).length;
+    }
+    assert.deepEqual(without, CALC_IDS, 'pages without src/common.js: the calculators only');
+    await ctx.close();
+    { // a list that cannot be read: the page goes on with src/common.js's own table (no page error, the tool still takes a file)
+      const c2 = await browser.newContext(); const p2 = await c2.newPage(); const errs = [];
+      p2.on('pageerror', (e) => errs.push(String(e)));
+      await c2.route(/\/en\/fix-mp3-tag-encoding\/$/, async (r) => { const res = await r.fetch(); const body = (await res.text()).replace(/(<script id="file-types" type="application\/json">)[^<]*/, '$1{not json'); await r.fulfill({ response: res, body }); });
+      await p2.goto(`${base}/en/fix-mp3-tag-encoding/`, { waitUntil: 'networkidle' });
+      assert.equal(await p2.$eval('#file-types', (e) => e.textContent), '{not json', 'broken list put in');
+      const r = await p2.evaluate(async () => { const { mimeOf } = await import('/assets/common.js'); return [mimeOf({ name: 'a.pdf', type: '' }), mimeOf({ name: 'a.mp3', type: '' }), mimeOf({ name: 'a.mp3', type: 'audio/mpeg' })]; });
+      assert.deepEqual(r, ['application/pdf', '', 'audio/mpeg'], 'broken list: the table of src/common.js only');
+      await p2.setInputFiles('#file', toolFiles('fix-mp3-tag-encoding', 'early'));
+      await p2.waitForSelector('#filelist li', { timeout: 15000 });
+      assert.deepEqual(errs, [], 'broken list: no page error');
+      await c2.close();
+    }
+    results.push(`file types: ${Object.keys(OLD_EXT_TYPE).length} extensions of the old table unchanged, ${Object.keys(own).length} of them from tools.mjs FILE_TYPES; mimeOf on ${PAGE_IDS.length - without.length} pages x ${names.length} names x ${types.length} types (${cells} cells) as the rule says (${PROTO.length} Object names as unknown); no list on ${without.join(', ')}; a broken list leaves the table of src/common.js; TOOL_TESTS ${Object.keys(TOOL_TESTS).length} lines`);
   }
 
   // Layout shift when a tool's script draws its options after the first paint (live site 2026-11-30: Watermark PDF
@@ -4622,10 +4731,10 @@ PDFDocument.prototype.copyPages = function (...a) {
       for (let t = Date.now(); Date.now() - t < 10000 && !(await arrived()); await pg.waitForTimeout(100));
       assert.ok(await arrived(), id + ': tool script never arrived');
       await pg.waitForTimeout(500);
-      // Merge PDF, Remove Location and Remove PDF Metadata draw no options, and the ZIP and CSV tools and Sign PDF draw theirs only once a file is chosen (no space is kept for them), so there is nothing to wait for
+      // tools with the flag 'options-after-file' (TOOL_TESTS) draw no options, or draw theirs only once a file is chosen (no space is kept for them), so there is nothing to wait for
       // a calculator's form and chart are in the page from the start: its script must have taken over (chart redrawn)
       if (CALC_IDS.includes(id)) assert.equal(await pg.$eval('#cd-chart', (e) => e.dataset.ready), '1', id + ': script not run yet (the test would prove nothing)');
-      else assert.ok(/^(merge-pdf|remove-location|remove-pdf-metadata|fix-zip-file-names|fix-mp3-tag-encoding|fix-csv-for-excel|hwp-viewer|vcf-to-excel|split-csv-for-excel|ics-to-csv|bookmarks-to-csv|excel-to-vcf|atproto-car-to-csv|xml-xslt-viewer|email-file-viewer|sign-pdf)$/.test(id) || await pg.$eval('#options', (e) => e.children.length > 0), id + ': options not drawn yet (the test would prove nothing)');
+      else assert.ok(hasFlag(id, 'options-after-file') || await pg.$eval('#options', (e) => e.children.length > 0), id + ': options not drawn yet (the test would prove nothing)');
       const cls = await pg.evaluate(() => window.__ls);
       assert.ok(cls <= 0.01, `${id} at ${w} px: layout shift ${cls.toFixed(4)} while the options were drawn (want <= 0.01)`);
       out.push(cls);
@@ -5165,6 +5274,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       { name: 'sign-node', tools: ['sign-pdf'], run: () => require('./sign-e2e.cjs').signNodeChecks({ results }) }, // Sign PDF: the engine copy is the engine; no storage
       { name: 'pdf-meta-node', tools: ['remove-pdf-metadata'], run: pdfMetaNodeChecks },
       { name: 'early-pick', tools: ['@smoke'], run: earlyPickChecks },
+      { name: 'file-types', tools: ['@pages'], run: fileTypeChecks },
       { name: 'cls', tools: ['@pages'], run: clsChecks },
       { name: 'wide-layout', tools: ['@pages'], run: wideLayoutChecks },
       { name: 'calc', tools: ['car-depreciation'], run: calcChecks },
@@ -5200,7 +5310,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       { name: 'bookmarks', tools: ['bookmarks-to-csv'], run: () => require('./bookmarks-e2e.cjs').bookmarksChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // Bookmarks to CSV & Excel (tests/bookmarks-e2e.cjs)
       { name: 'car-csv', tools: ['atproto-car-to-csv'], run: () => require('./car-e2e.cjs').carChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // AT Protocol CAR to CSV (tests/car-e2e.cjs)
       { name: 'mp3-tags', tools: ['fix-mp3-tag-encoding'], run: () => require('./mp3-tags-e2e.cjs').mp3TagsChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // Fix MP3 Tag Encoding (tests/mp3-tags-e2e.cjs)
-      { name: 'result-preview', tools: ['pdf-to-images', 'heic-to-jpg', 'compress-image', 'images-to-pdf', 'watermark-pdf', 'split-pdf'], run: () => require('./result-preview-e2e.cjs').resultPreviewChecks({ browser, base, results, external, errors, FIX, HEIC_DIR: path.join(FIX, HEIC_DEV), ROOT, axeJs: AXE }) }, // the result preview (tests/result-preview-e2e.cjs)
+      { name: 'result-preview', tools: ['pdf-to-images', 'heic-to-jpg', 'compress-image', 'images-to-pdf', 'watermark-pdf', 'split-pdf'], run: () => require('./result-preview-e2e.cjs').resultPreviewChecks({ browser, base, results, external, errors, FIX, HEIC_DIR: path.join(FIX, DEV['heic-to-jpg']), ROOT, axeJs: AXE }) }, // the result preview (tests/result-preview-e2e.cjs)
       { name: 'xslt', tools: ['xml-xslt-viewer'], run: () => require('./xslt-e2e.cjs').xsltChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // XML + XSLT Viewer (tests/xslt-e2e.cjs)
       { name: 'excel-vcf', tools: ['excel-to-vcf'], run: () => require('./excel-to-vcf-e2e.cjs').excelVcfChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // Excel to VCF (tests/excel-to-vcf-e2e.cjs)
       { name: 'email', tools: ['email-file-viewer'], run: () => require('./eml-e2e.cjs').emlChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // Email File Viewer (tests/eml-e2e.cjs)

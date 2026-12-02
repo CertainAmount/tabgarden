@@ -26,6 +26,10 @@
 //     research/<id>, else nothing
 //   tools.mjs, compared part by part (not by diff lines; 2026-12-01):
 //     a tool's line in RESULTS             -> that tool
+//     a new tool's line in FILE_TYPES      -> that tool + the old tools whose script or entry writes one of its types
+//                                             (a file of that type is named so on every page now); an extension already
+//                                             named (src/common.js or another line), a changed or removed line, a line
+//                                             of an old tool -> full
 //     a new entry in TOOLS (a new tool)    -> that tool + NEW_TOOL_SECTIONS (lists and tables over every tool: the
 //                                             32nd deploy's FORMAT_LABEL miss)
 //     only `coming:` of GROUPS lines       -> COMING_SECTIONS (home, the tool list above every footer, layout)
@@ -48,7 +52,8 @@
 // A "new tool" is an id in this tools.mjs that the base's tools.mjs does not have; an "added file" is one the base does
 // not have. Read from the changed text, not from the file name:
 //   a change that only inserts text (word by word, git diff --word-diff) where every inserted run names a new tool id
-//   or an added file -> the new tools only. Applies to the files that would otherwise be full (build.mjs, src/common.js,
+//   or an added file -> the new tools only. A key written again (anywhere at the top level of what was put in, not only the first)
+//   overwrites an old entry: full. A new tool's per-tool data in e2e.cjs is one line of TOOL_TESTS (data only). Applies to the files that would otherwise be full (build.mjs, src/common.js,
 //   src/nav.js, tools.mjs outside the entries, e2e.cjs lines outside a tool section) and to e2e.cjs lines in '@smoke' /
 //   '@all' sections (their per-tool lists).
 //   src/style.css: only whole rules inserted (no line of an existing rule changed, @media / @supports / @container
@@ -139,19 +144,22 @@ export function toolsPartsOf(text) {
   }
   const g = lines.findIndex((l) => /^export const GROUPS = \[$/.test(l));
   const ge = g < 0 ? -1 : lines.findIndex((l, k) => k > g && l === '];');
-  // RESULTS: one line per tool ("  'id': { … },"), what each tool gives back (no page shows it)
-  const r = lines.findIndex((l) => /^export const RESULTS = \{$/.test(l));
-  const re = r < 0 ? -1 : lines.findIndex((l, k) => k > r && l === '};');
-  const groups = [], rest = [], comments = [], results = new Map();
+  // RESULTS: one line per tool ("  'id': { … },"), what each tool gives back (no page shows it); FILE_TYPES: one line per
+  // tool, the file types it brings (on every tool page). A line is one flat entry ({ … } with no other braces in it): a
+  // second entry on the same line ('new': { … }, 'old': { … },) is not a tool's line and stays in the rest
+  const blockOf = (name) => { const a = lines.findIndex((l) => l === `export const ${name} = {`); return [a, a < 0 ? -1 : lines.findIndex((l, k) => k > a && l === '};')]; };
+  const [r, re] = blockOf('RESULTS'), [ft, fte] = blockOf('FILE_TYPES');
+  const groups = [], rest = [], comments = [], results = new Map(), types = new Map();
   lines.forEach((l, k) => {
     if (inBlock.has(k + 1)) return;
     let m;
     if (isComment(l)) comments.push(l);
     else if (g >= 0 && k > g && k < ge) groups.push(l);
-    else if (r >= 0 && k > r && k < re && (m = /^  '([a-z0-9-]+)': \{.*\},$/.exec(l)) && !results.has(m[1])) results.set(m[1], l);
+    else if (r >= 0 && k > r && k < re && (m = /^  '([a-z0-9-]+)': \{[^{}]*\},$/.exec(l)) && !results.has(m[1])) results.set(m[1], l);
+    else if (ft >= 0 && k > ft && k < fte && (m = /^  '([a-z0-9-]+)': \{[^{}]*\},$/.exec(l)) && !types.has(m[1])) types.set(m[1], l);
     else rest.push(l);
   });
-  return { entries, order, groups, rest, comments, results };
+  return { entries, order, groups, rest, comments, results, types };
 }
 const COMING = /coming: \[[^\]]*\]/;
 
@@ -237,8 +245,16 @@ const guardRe = (ids) => new RegExp(`^\\s*(?:if \\((?:[\\w$]+\\.)?[\\w$]+ === '(
 // the ; of a line outside quoted strings (a guard line is one statement: one ;, at its end; review 2 2026-12-02)
 const semicolons = (line) => (line.replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, "''").match(/;/g) || []).length;
 const oneStatement = (line) => { const t = line.trimEnd(); return /^\s*case '/.test(t) ? semicolons(t) <= 1 && (!semicolons(t) || t.endsWith(';')) : semicolons(t) === 1 && t.endsWith(';'); };
-// the key a new line or item starts with (key: … / 'key': …), or null
-const leadingKey = (tokens) => { const k = tokens[0] === ',' ? 1 : 0; return tokens[k + 1] === ':' && /^(?:[A-Za-z_$][\w$]*|'[^']*'|"[^"]*")$/.test(tokens[k] || '') ? tokens[k].replace(/^['"]|['"]$/g, '') : null; };
+// the keys at the top level of the inserted tokens (key: … / 'key': …, outside the brackets the insertion opens): the
+// first one, and any after it ('new': { … }, 'old': { … } puts a second entry on the same line)
+const topKeys = (tokens) => {
+  const out = []; let d = 0;
+  tokens.forEach((t, i) => {
+    if (/^[[{(]$/.test(t)) d++; else if (/^[\]})]$/.test(t)) d = Math.max(0, d - 1);
+    else if (!d && tokens[i + 1] === ':' && (i === 0 || tokens[i - 1] === ',' || tokens[i - 1] === '{') && /^(?:[A-Za-z_$][\w$]*|'[^']*'|"[^"]*")$/.test(t)) out.push(t.replace(/^['"]|['"]$/g, ''));
+  });
+  return out;
+};
 // every run is about the new tools only (2026-12-02 review: narrowed):
 //  - a piece in a comment changes nothing; a name of a new tool in an end-of-line comment does not count either
 //  - no quoted string of the line may change (text put into an existing label, 'Choose files new-tool', is a change)
@@ -276,9 +292,9 @@ export function runsNameNew(runs, nw, opts = {}) {
     if (!added) return false;
     if (!names(added.join(' '))) return false;
     if (opts.code) {
-      // a key the base file already has, written again, overwrites it for every tool (choose: 'Pick … files',)
-      const key = leadingKey(added);
-      if (key && opts.base != null && new RegExp(`(^|[^\\w$'"-])['"]?${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"]?\\s*:`, 'm').test(opts.base)) return false;
+      // a key the base file already has, written again, overwrites it for every tool (choose: 'Pick … files',); every key
+      // at the top level of what was put in counts, not only the first ('new-x': { … }, 'old-y': { … },)
+      if (opts.base != null && topKeys(added).some((key) => new RegExp(`(^|[^\\w$'"-])['"]?${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"]?\\s*:`, 'm').test(opts.base))) return false;
       const ok = isItem(added) || (whole && guard && guard.test(codeLine) && oneStatement(codeLine)) || (whole && isSpreadItem(codeLine))
         // the test harness (e2e.cjs): a new constant for the new tool's test files, a name the base never had, whose value
         // is a literal (strings, numbers, arrays, objects; + only between strings)
@@ -410,11 +426,26 @@ function toolsMjsScope(ctx) {
   if (kept.join() !== b.order.join()) return 'full';                                  // tools in another order
   const nw = newOf(ctx);
   // UI strings, MEASURED, LANGS, …: only inserted text naming the new tools
-  if (h.rest.join('\n') !== b.rest.join('\n') && !runsNameNew(insertedRuns(b.rest.join('\n'), h.rest.join('\n')), nw, { code: true, base: b.rest.join('\n') })) return 'full';
+  // (a key is looked for in the whole base file: a line put among the rest can name the id of an entry, a RESULTS or a
+  // FILE_TYPES line)
+  if (h.rest.join('\n') !== b.rest.join('\n') && !runsNameNew(insertedRuns(b.rest.join('\n'), h.rest.join('\n')), nw, { code: true, base: baseText })) return 'full';
   const g0 = (p) => p.groups.map((l) => l.replace(COMING, '')).join('\n');
   if (g0(h) !== g0(b) && !runsNameNew(insertedRuns(g0(b), g0(h)), nw, { code: true, base: g0(b) })) return 'full';
-  // a RESULTS line of a tool that is not (or no longer) in TOOLS: full (the build stops on it)
-  for (const p of [h, b]) for (const id of p.results.keys()) if (!p.entries.has(id)) return 'full';
+  // a RESULTS or FILE_TYPES line of a tool that is not (or no longer) in TOOLS: full (the build stops on it)
+  for (const p of [h, b]) for (const id of [...p.results.keys(), ...p.types.keys()]) if (!p.entries.has(id)) return 'full';
+  // FILE_TYPES: every tool page names files by all lines together (src/common.js mimeOf), so a line changed or taken
+  // out, or a line for an old tool, changes every page: full. A new tool's line adds extensions no page named before;
+  // a file of those kinds now gets that type on every page, which matters where a tool accepts that type: the old tools
+  // whose script or entry writes one of its types run too (typesReach)
+  for (const id of b.types.keys()) if (h.types.get(id) !== b.types.get(id)) return 'full';
+  const typeTools = [];
+  for (const [id, line] of h.types) {
+    if (b.types.has(id)) continue;
+    if (!nw.ids.includes(id)) return 'full';
+    const r = typesReach(line, ctx, nw, b);
+    if (r === 'full') return 'full';
+    typeTools.push(...r);
+  }
   const tools = [], sections = new Set();
   for (const id of h.order) {
     if (!b.entries.has(id)) { tools.push(id); NEW_TOOL_SECTIONS.forEach((x) => sections.add(x)); }
@@ -422,8 +453,43 @@ function toolsMjsScope(ctx) {
   }
   if (h.groups.join('\n') !== b.groups.join('\n')) COMING_SECTIONS.forEach((x) => sections.add(x));
   if (h.rest.join('\n') !== b.rest.join('\n') || g0(h) !== g0(b)) nw.ids.forEach((id) => { if (!tools.includes(id)) tools.push(id); });
+  typeTools.forEach((id) => { if (!tools.includes(id)) tools.push(id); });
   if (!tools.length && !sections.size) return h.comments.join('\n') !== b.comments.join('\n') ? 'pages' : 'none';
   return { tools, sections: [...sections] };
+}
+// the old tools a new tool's FILE_TYPES line can reach: an extension that src/common.js's table or another line already
+// names -> full (the build stops on it; a second value would rename those files); each type it gives: written in an old
+// tool's script (src/tools/<id>.js, its accept list) or its tools.mjs entry -> that tool; in another script of src/ -> the
+// tools of that script (src/common.js, src/nav.js: full). Text in whole-line comments does not count.
+const PAIR = /([A-Za-z0-9_$]+|'[A-Za-z0-9_$]+'): '([^'\\]*)'/g, KEY = /([A-Za-z0-9_$]+|'[^'\\]*'|"[^"\\]*")\s*:\s*['"]/g;
+export function typesReach(line, ctx, nw, base) {
+  // the line must be nothing but `key: 'text'` pairs in braces: a value put together ('application/' + 'zip', a template
+  // string, a name) or written with a backslash escape is not read here as the type the page gets -> full
+  const body = line.replace(/^  '[a-z0-9-]+': /, '');
+  if (body.includes('\\') || body.replace(PAIR, '').replace(/[{},\s]/g, '')) return 'full';
+  const pairs = [...body.matchAll(PAIR)].map((m) => [m[1].replace(/^'|'$/g, ''), m[2]]);
+  if (!pairs.length) return 'full';
+  const core = /^const EXT_TYPE = \{([^{}]*)\};/m.exec(ctx.headText('src/common.js') || '');
+  if (!core) return 'full';
+  // keys of src/common.js's table and of the other lines, quoted or not ('3gp': …)
+  const named = new Set([...core[1].matchAll(KEY)].map((m) => m[1].replace(/^['"]|['"]$/g, '')));
+  for (const l of base.types.values()) for (const m of l.replace(/^  '[a-z0-9-]+': /, '').matchAll(KEY)) named.add(m[1].replace(/^['"]|['"]$/g, ''));
+  if (pairs.some(([ext]) => named.has(ext))) return 'full';
+  const own = new Set([...nw.files, ...nw.ids.map((id) => `src/tools/${id}.js`)]);
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const res = [...new Set(pairs.map(([, t]) => t))].map((t) => new RegExp(`(^|[^A-Za-z0-9.+/_-])${esc(t)}($|[^A-Za-z0-9.+/_-])`, 'i'));
+  const writes = (text) => res.some((re) => re.test(code(text || '')));
+  const out = new Set();
+  for (const [id, entry] of toolsPartsOf(ctx.headText('tools.mjs') || '')?.entries || []) if (!nw.ids.includes(id) && writes(entry)) out.add(id);
+  for (const f of ctx.headFiles) {
+    if (own.has(f) || !/^src\/.*\.(m?js|cjs)$/.test(f) || !writes(ctx.headText(f))) continue;
+    if (f === 'src/common.js' || f === 'src/nav.js') return 'full';
+    const m = /^src\/tools\/([a-z0-9-]+)\.js$/.exec(f);
+    if (m && ctx.ids.includes(m[1])) { out.add(m[1]); continue; }
+    const r = srcScope(f, ctx); if (r === 'full') return 'full';
+    r.forEach((id) => { if (!nw.ids.includes(id)) out.add(id); });
+  }
+  return ctx.ids.filter((id) => out.has(id));
 }
 // what the build publishes of research/<slug>/: read from build.mjs (RESEARCH_EXT, RESEARCH_MAX, top-level files only);
 // null when build.mjs no longer has that form (then every file there counts as published)

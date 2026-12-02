@@ -6,9 +6,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
-import { LANGS as PUBLIC_LANGS, ALL_LANGS, TOOLS, GROUPS, UI, MEASURED, RESULTS } from './tools.mjs';
+import { LANGS as PUBLIC_LANGS, ALL_LANGS, TOOLS, GROUPS, UI, MEASURED, RESULTS, FILE_TYPES } from './tools.mjs';
 import * as notices from './scripts/notices.mjs';
 import { linesDate } from './scripts/line-dates.mjs';
+import { fileTypesJson } from './scripts/file-types.mjs';
 import * as CALC from './src/car-residual.js'; // the calculator's first view is drawn here with the same code the page runs
 
 const RELEASE = process.argv.includes('--release');
@@ -339,6 +340,10 @@ const PREVIEW_NONE_2026_12_01 = ['compress-pdf', 'unlock-pdf', 'protect-pdf', 't
     if (r.preview === 'none' && !PREVIEW_NONE_2026_12_01.includes(x.id) && !r.previewWhyNone) stop(`${x.id}: preview 'none' on a new tool needs previewWhyNone (why the result cannot be shown on the page); people searching for the tool expect to see the result first (docs/FLOW.md, the expected result comes first)`);
   }
 }
+// The file types the tools bring (tools.mjs FILE_TYPES), checked and put together (scripts/file-types.mjs, which says
+// what stops the build); on every tool page whose scripts load src/common.js
+let FILE_TYPES_JSON;
+try { FILE_TYPES_JSON = fileTypesJson({ FILE_TYPES, TOOLS, toolsSource: fs.readFileSync(path.join(ROOT, 'tools.mjs'), 'utf8'), commonSource: fs.readFileSync(path.join(ROOT, 'src/common.js'), 'utf8') }); } catch (e) { console.error(e.message); process.exit(1); }
 // [group, its tools in TOOLS order]: the order of the header menu, the home page sections and the list above the footer
 const GROUPED = GROUPS.map((g) => [g, TOOLS.filter((x) => x.group === g.id)]);
 const toolLink = (lang, slug) => (x) => `<li><a href="/${lang}/${x.id}/"${x.id === slug ? ' aria-current="page"' : ''}>${esc(x.name[lang])}</a></li>`;
@@ -614,7 +619,8 @@ ${tool.credit?.ko ? `<p class="credit"><span lang="ko">${esc(tool.credit.ko)}</s
 ${art.toc}<article class="article">${art.html}</article>
 ${relatedGuides}
 ${related ? `<aside class="related" aria-labelledby="related-tools"><h2 id="related-tools">${esc(t.related)}</h2><ul>${related}</ul></aside>` : ''}
-<script id="ui-strings" type="application/json">${JSON.stringify(jsStrings(t, tool, lang)).replace(/</g, '\\u003c')}</script>`;
+<script id="ui-strings" type="application/json">${JSON.stringify(jsStrings(t, tool, lang)).replace(/</g, '\\u003c')}</script>
+${staticDeps(`/assets/tools/${tool.id}.js`).has('/assets/common.js') ? `<script id="file-types" type="application/json">${FILE_TYPES_JSON.replace(/</g, '\\u003c')}</script>` : ''}`;
     write(`${lang}/${tool.id}/index.html`, page({ lang, slug: tool.id, title: tool.title?.[lang] || `${tool.name[lang]} — ${SITE_NAME}`, description: tool.description?.[lang] || tool.short[lang], body, script: `/assets/tools/${tool.id}.js`,
       jsonld: [{ '@type': 'WebPage', name: tool.name[lang], url: url(lang, tool.id), dateModified: modified, inLanguage: lang, isPartOf: { '@type': 'WebSite', name: SITE_NAME, url: url(lang) } },
         breadcrumbs([homeCrumb, [tool.name[lang], url(lang, tool.id)]])] }));

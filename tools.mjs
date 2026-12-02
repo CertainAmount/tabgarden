@@ -1299,6 +1299,28 @@ export const RESULTS = {
   'car-depreciation': { kind: 'chart', preview: 'table', deliver: 'single' },
 };
 
+// File types a tool brings for the files it takes: extension (lower case, without the dot) -> the MIME type the page
+// uses when the browser gives none or one it does not know (src/common.js mimeOf: a known extension wins then). One
+// line per tool that needs any; the types every tool shares (PDF, the image formats, ZIP, CSV, …) stay in src/common.js.
+// The build puts all of these lines together into every tool page (a file of any of these kinds is named the same way
+// on every page) and stops on an extension written twice (here or in src/common.js), a line of a tool that is not in
+// TOOLS, or a malformed extension or type. A new tool adds its own line here and touches no shared script.
+// Notes: Bookmarks to CSV & Excel names jsonlz4, plist and sqlite so it can say what such a file is; ICS to CSV & Excel
+// also takes .zip and Excel to VCF .csv, .tsv and .txt (in src/common.js); Fix MP3 Tag Encoding names m4a to aiff so it
+// can say what such a file is. Kept outside the TOOLS entries so a line here does not move a tool page's date.
+export const FILE_TYPES = {
+  'hwp-viewer': { hwp: 'application/x-hwp', hwpx: 'application/hwp+zip' },
+  'vcf-to-excel': { vcf: 'text/vcard', vcard: 'text/vcard' },
+  'tiff-to-pdf': { tif: 'image/tiff', tiff: 'image/tiff' },
+  'ics-to-csv': { ics: 'text/calendar', ical: 'text/calendar', ifb: 'text/calendar' },
+  'bookmarks-to-csv': { html: 'text/html', htm: 'text/html', json: 'application/json', jsonlz4: 'application/x-jsonlz4', plist: 'application/x-plist', sqlite: 'application/vnd.sqlite3' },
+  'email-file-viewer': { eml: 'message/rfc822', emlx: 'message/rfc822', msg: 'application/vnd.ms-outlook', mbox: 'application/mbox', mbx: 'application/mbox' },
+  'xml-xslt-viewer': { xml: 'application/xml', xsl: 'application/xslt+xml', xslt: 'application/xslt+xml', rss: 'application/rss+xml', atom: 'application/atom+xml' },
+  'excel-to-vcf': { xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xlsm: 'application/vnd.ms-excel.sheet.macroEnabled.12', xls: 'application/vnd.ms-excel' },
+  'fix-mp3-tag-encoding': { mp3: 'audio/mpeg', m4a: 'audio/mp4', flac: 'audio/flac', ogg: 'audio/ogg', opus: 'audio/ogg', aif: 'audio/aiff', aiff: 'audio/aiff' },
+  'atproto-car-to-csv': { car: 'application/vnd.ipld.car' },
+};
+
 export const UI = {
   en: {
     siteName: 'TabGarden', tagline: 'Free file tools that run in your browser. Your files never leave your device.',

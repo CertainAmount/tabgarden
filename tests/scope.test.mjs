@@ -126,7 +126,7 @@ for (const [what, list, want] of cases) {
     ['a line removed inside one entry', edit((l) => { l.splice(crop.start + 1, 0, "    extra: 'x',"); }), 'tools:crop-image'],
     ['two entries', edit((l) => { l[zip.start] += ' '; l[crop.start] += ' '; }), T('crop-image', 'fix-zip-file-names')],
     // a new tool (the base without TIFF to PDF's entry): its sections + the lists over every tool (32nd deploy)
-    ['a new tool', edit((l) => { const r = l.findIndex((x) => x.startsWith("  'tiff-to-pdf': {")); if (r >= 0) l.splice(r, 1); l.splice(tiff.start - 1, tiff.end - tiff.start + 1); }), 'tools:tiff-to-pdf;sections:errors-and-lists'],
+    ['a new tool', edit((l) => { for (let r = l.length - 1; r >= 0; r--) if (l[r].startsWith("  'tiff-to-pdf': {")) l.splice(r, 1); l.splice(tiff.start - 1, tiff.end - tiff.start + 1); }), 'tools:tiff-to-pdf;sections:errors-and-lists'],
     ['a removed tool', TM, 'full', edit((l) => { l.splice(tiff.start - 1, tiff.end - tiff.start + 1); })],
     ['two tools swapped', edit((l) => { const a = l.slice(zip.start - 1, zip.end), b = l.slice(crop.start - 1, crop.end); l.splice(zip.start - 1, a.length, ...b); l.splice(crop.start - 1, b.length, ...a); }), 'full'],
     // GROUPS coming names only (37th deploy: a name with &): the sections that read them all run in every scope
@@ -222,7 +222,7 @@ for (const [what, list, want] of cases) {
 { // 2026-12-02: a new tool's additions to shared files run the new tool only (read from the changed text)
   const lines = TM.split('\n'), tiff = toolBlocksOf(TM).find((b) => b.id === 'tiff-to-pdf');
   // base = this tools.mjs without TIFF to PDF (its entry and RESULTS line): TIFF to PDF is "the new tool"
-  const baseTM = (() => { const l = [...lines]; const r = l.findIndex((x) => x.startsWith("  'tiff-to-pdf': {")); if (r >= 0) l.splice(r, 1); l.splice(tiff.start - 1, tiff.end - tiff.start + 1); return l.join('\n'); })();
+  const baseTM = (() => { const l = [...lines]; for (let r = l.length - 1; r >= 0; r--) if (l[r].startsWith("  'tiff-to-pdf': {")) l.splice(r, 1); l.splice(tiff.start - 1, tiff.end - tiff.start + 1); return l.join('\n'); })();
   const CSS = read('src/style.css'), BUILD = read('build.mjs'), COMMON = read('src/common.js');
   const nctx = (over = {}, added = []) => { const h = over.head || {}, b = over.base || {}; return ctx({ headText: (p) => (p in h ? h[p] : read(p)), baseText: (p) => (p === 'tools.mjs' ? baseTM : p in b ? b[p] : read(p)), added }); };
   const sc = (paths, over, added) => scopeOf(paths.map((p) => (Array.isArray(p) ? { path: p[0], hunks: p[1] } : { path: p })), nctx(over, added));
@@ -300,6 +300,54 @@ for (const [what, list, want] of cases) {
     assert.equal(ec2("const ZQ_DEV = require('./tiff-e2e.cjs').samples(); // tiff-to-pdf"), 'full', 'e2e.cjs: a new constant from a call'); n++;
     assert.ok(!runsNameNew(["  'tiff-to-pdf': [ZQ_DEV + 'a.tif'],"], { ids: ['tiff-to-pdf'], files: [] }, { code: true }) && runsNameNew(["  'tiff-to-pdf': ['dev/' + 'a.tif'],"], { ids: ['tiff-to-pdf'], files: [] }, { code: true }), '+ only between strings'); n++;
     assert.ok(!passedFullLog('E2E FAIL: x\nE2E OK\nE2E SCOPE full · ran 66: a · skipped 0: - · total 9 min\n'), 'a log with an E2E FAIL line'); n++; }
+  // 2026-12-02: a new tool's file types are a line of tools.mjs FILE_TYPES (every tool page names files by all lines); its
+  // per-tool test data a line of e2e.cjs TOOL_TESTS. Both are data the new tool adds; the ways such a line could change
+  // old tools are full (an extension named again, a second entry on the line, an old tool's line, an id only in a comment)
+  { const { FILE_TYPES } = await import(path.join(SITE, 'tools.mjs'));
+    assert.equal(toolsPartsOf(TM).types.size, Object.keys(FILE_TYPES).length, 'every FILE_TYPES line read'); n++;
+    const fl = lines.findIndex((l) => l === 'export const FILE_TYPES = {');
+    // head: this tools.mjs with TIFF to PDF's FILE_TYPES line put as given; base: without TIFF to PDF (baseTM)
+    const withTypes = (line) => { const l = TM.split('\n'); const k = l.findIndex((x) => x.startsWith("  'tiff-to-pdf': { tif:")); assert.ok(k > fl); l[k] = line; return l.join('\n'); };
+    const tsc = (head, base = baseTM) => scopeOf([{ path: S('tools.mjs') }], ctx({ headText: (p) => (p === 'tools.mjs' ? head : read(p)), baseText: (p) => (p === 'tools.mjs' ? base : read(p)) })).scope;
+    assert.ok(fl > 0); n++;
+    assert.equal(tsc(withTypes("  'tiff-to-pdf': { tif: 'image/tiff', tiff: 'image/tiff' },")), NEW, 'FILE_TYPES: the new tool\'s line'); n++;
+    // a type an old tool accepts (Fix CSV for Excel and Split CSV for Excel take application/vnd.ms-excel): those run too
+    const xlsTools = TOOLS.filter((t) => t.id !== 'tiff-to-pdf' && /(^|[^A-Za-z0-9.+\/_-])application\/vnd\.ms-excel($|[^A-Za-z0-9.+\/_-])/.test((read(`src/tools/${t.id}.js`) || '') + toolBlocksOf(TM).filter((b) => b.id === t.id).map((b) => lines.slice(b.start - 1, b.end).join('\n')).join(''))).map((t) => t.id);
+    assert.ok(xlsTools.includes('fix-csv-for-excel') && xlsTools.includes('split-csv-for-excel'), 'tools that accept application/vnd.ms-excel: ' + xlsTools); n++;
+    assert.equal(tsc(withTypes("  'tiff-to-pdf': { tif: 'image/tiff', zq: 'application/vnd.ms-excel' },")), T('tiff-to-pdf', ...xlsTools) + ';sections:errors-and-lists', 'FILE_TYPES: a type old tools accept'); n++;
+    assert.equal(tsc(withTypes("  'tiff-to-pdf': { tif: 'image/tiff', zq: 'text/plain' },")), 'full', 'FILE_TYPES: a type src/common.js writes'); n++;
+    assert.equal(tsc(withTypes("  'tiff-to-pdf': { tif: 'image/tiff', pdf: 'application/x-zq' },")), 'full', 'FILE_TYPES: an extension src/common.js names'); n++;
+    // a type not written as one plain string is not read as the type the pages get (review 2026-12-02): full
+    for (const [what, line] of [
+      ['put together', "  'tiff-to-pdf': { tif: 'image/tiff', zq: 'application/' + 'zip' },"],
+      ['a template string', "  'tiff-to-pdf': { tif: 'image/tiff', zq: `application/zip` },"],
+      ['a plain pair, then a value put together', "  'tiff-to-pdf': { tif: 'image/tiff', zq: 'image/x-zq' + '' },"],
+      ['a backslash escape', "  'tiff-to-pdf': { tif: 'image/tiff', zq: 'application\\/zip' },"],
+      ['a type the ZIP tools take (application/zip, in src/common.js)', "  'tiff-to-pdf': { tif: 'image/tiff', zq: 'application/zip' },"],
+      ['a quoted key src/common.js names', "  'tiff-to-pdf': { tif: 'image/tiff', 'pdf': 'application/x-zq' },"],
+    ]) { assert.equal(tsc(withTypes(line)), 'full', 'FILE_TYPES: ' + what); n++; }
+    assert.equal(tsc(withTypes("  'tiff-to-pdf': { tif: 'image/tiff', 'zq3': 'image/x-zq' },")), NEW, 'FILE_TYPES: a quoted new key'); n++;
+    assert.equal(tsc(withTypes("  'tiff-to-pdf': { tif: 'image/tiff', mp3: 'audio/x-zq' },")), 'full', 'FILE_TYPES: an extension another line names'); n++;
+    assert.equal(tsc(withTypes("  'tiff-to-pdf': { tif: 'image/tiff' }, 'hwp-viewer': { hwp: 'application/x-zq' },")), 'full', 'FILE_TYPES: a second entry on the new line'); n++;
+    assert.equal(tsc(withTypes("  'hwp-viewer': { zq: 'application/x-zq' }, // tiff-to-pdf")), 'full', 'FILE_TYPES: the new id only in a comment'); n++;
+    { const l = TM.split('\n'), k = l.findIndex((x) => x.startsWith("  'fix-mp3-tag-encoding': { mp3:")); const h = [...l]; h[k] = h[k].replace(" },", ", zq: 'audio/x-zq' },");
+      assert.equal(tsc(h.join('\n'), TM), 'full', 'FILE_TYPES: an old tool\'s line changed'); n++;
+      const g = [...l]; g.splice(k, 1); assert.equal(tsc(g.join('\n'), TM), 'full', 'FILE_TYPES: an old tool\'s line taken out'); n++;
+      assert.equal(tsc(TM, g.join('\n')), 'full', 'FILE_TYPES: a line for an old tool'); n++; }
+    // e2e.cjs TOOL_TESTS: the new tool's line -> the new tool; a second entry, a statement after it, an id in a comment -> full
+    const tl = el.findIndex((l) => l.startsWith("  'tiff-to-pdf': { "));
+    assert.ok(tl > 0 && el.slice(0, tl).some((l) => l === 'const TOOL_TESTS = {'), 'the TOOL_TESTS line of TIFF to PDF'); n++;
+    // base: without that line, and without TIFF to PDF in MADE_DEV (a new tool's id is nowhere in the base)
+    const tbase = el.map((l) => (l.startsWith('const MADE_DEV = ') ? l.replace(", 'tiff-to-pdf': TIFF_DIR", '') : l)); tbase.splice(tl, 1);
+    assert.ok(!tbase.some((l) => l.includes("'tiff-to-pdf':"))); n++;
+    const tt = (line) => { const h = [...el]; h[tl] = line; return scopeOf([{ path: S('tools.mjs') }, { path: S('tests/e2e.cjs'), hunks: [{ oldStart: tl, oldCount: 0, newStart: tl + 1, newCount: 1 }] }], nctx({ head: { 'tests/e2e.cjs': h.join('\n') }, base: { 'tests/e2e.cjs': tbase.join('\n') } })).scope; };
+    assert.equal(tt(el[tl]), NEW, 'TOOL_TESTS: the new tool\'s line'); n++;
+    assert.equal(tt("  'tiff-to-pdf': { mobile: ['a.jpg'], offline: ['a.jpg'], early: ['a.jpg'] }, 'crop-image': { mobile: ['b.png'] },"), 'full', 'TOOL_TESTS: an old tool\'s entry written again on the line'); n++;
+    assert.equal(tt("  'tiff-to-pdf': { mobile: ['a.jpg'], offline: ['a.jpg'], early: ['a.jpg'] }, x: TOOL_TESTS['crop-image'].mobile.pop(),"), 'full', 'TOOL_TESTS: code after the entry'); n++;
+    assert.equal(tt("  'crop-image': { mobile: ['b.png'] }, // tiff-to-pdf"), 'full', 'TOOL_TESTS: the new id only in a comment'); n++;
+    assert.equal(tt("  'tiff-to-pdf': { mobile: ['a.jpg'], setup: [['fill', '#x', '1']], flags: ['one-result'], online: '.x', offline: ['a.jpg'], early: ['a.jpg'] },"), NEW, 'TOOL_TESTS: steps and flags are data'); n++;
+    assert.ok(!runsNameNew(["  'tiff-to-pdf': { a: 1 }, 'crop-image': { a: 2 },"], { ids: ['tiff-to-pdf'], files: [] }, { code: true, base: "  'crop-image': { a: 1 }," }), 'a second key on the line'); n++;
+  }
   // and the same files when only a new package came in: the new tool
   { const plHead = (() => { const o = JSON.parse(pl); o.packages['node_modules/zq-lib'] = { version: '1.0.0', resolved: 'https://registry.npmjs.org/zq-lib/-/zq-lib-1.0.0.tgz' }; o.packages[''].dependencies = { ...(o.packages[''].dependencies || {}), 'zq-lib': '1.0.0' }; return JSON.stringify(o, null, 2) + '\n'; })();
     assert.equal(sc([S('tools.mjs'), S('package.json'), S('package-lock.json')], { head: { 'package.json': pjHead, 'package-lock.json': plHead } }).scope, NEW, 'a new package only'); n++; }
