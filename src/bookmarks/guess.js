@@ -23,8 +23,20 @@ export const setDecoder = (enc, d) => { if (d) decoders[enc] = d; else delete de
 
 // Decodes bytes as enc, or returns null when enc cannot decode them. 'iso-8859-1' is the real ISO-8859-1 (every byte
 // is the code point of the same value), not the windows-1252 the label means to a TextDecoder.
+// windows-1252 is decoded here, not by TextDecoder: Chromium 128 (the browser of the site's tests, 2026-12-02) read a
+// byte 0x80-0x9F that comes after 8 or more ASCII bytes as the C1 control of the same value, fatal or not
+// ("AAAAAAAA" + 0x80 gave U+0080 instead of the euro sign; a newer build, Chromium 153, gave the euro sign). The table
+// is the WHATWG Encoding Standard's index for windows-1252, bytes 0x80-0x9F; every other byte is its own code point.
+const W1252 = [0x20ac, 0x81, 0x201a, 0x192, 0x201e, 0x2026, 0x2020, 0x2021, 0x2c6, 0x2030, 0x160, 0x2039, 0x152, 0x8d, 0x17d, 0x8f,
+  0x90, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x2dc, 0x2122, 0x161, 0x203a, 0x153, 0x9d, 0x17e, 0x178];
+export function decode1252(b) {
+  let s = '';
+  for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, Array.from(b.subarray(i, i + 8192), (x) => (x >= 0x80 && x < 0xa0 ? W1252[x - 0x80] : x)));
+  return s;
+}
 export function decodeAs(b, enc) {
   if (enc === 'iso-8859-1') { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192)); return s; }
+  if (enc === 'windows-1252' && !decoders[enc]) return decode1252(b);
   let d = decoders[enc];
   if (!d) {
     const label = LABEL[enc] || enc;

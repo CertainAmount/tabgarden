@@ -207,6 +207,26 @@ async function xsltChecks({ browser, base, results, external, errors, axeJs }) {
     await ctx.close();
     out.push(`missing import named before and at Start; a stylesheet at a web address matched by its file name or shown as a tree with the reason; 2.0 noted, refused when 2.0 features are used, 3.0 without them run; only stylesheets, CSS only, not well-formed said; tree with comments, PIs and markup as text; 60,000-element tree drawn level by level (${lis} rows, ${ms} ms)`);
   }
+  { // links to #anchors in a result scroll inside the frame (they used to load the page into the frame: an error page,
+    // and every later result went to a dead frame); a frame moved away is replaced; the middle button opens no tab
+    const [ctx, pg] = await open();
+    const doc = file('a.xml', '<?xml-stylesheet type="text/xsl" href="a.xsl"?><r/>');
+    const sheet = file('a.xsl', S('<xsl:template match="/"><html><body><p><a id="t1" href="#sec">to section</a> <a id="t2" href="#">top</a> <a id="t3" href="#nonexistent">none</a> <a id="t4" href="https://example.com/x">web</a></p><p style="margin-top:3000px">gap</p><h2 id="sec">Section</h2></body></html></xsl:template>'));
+    await choose(pg, [doc, sheet]); await show(pg);
+    let fr = await (await frameOf(pg), shownFrame(pg));
+    const tabs = ctx.pages().length;
+    await fr.click('#mail-t1'); await pg.waitForTimeout(400);
+    assert.equal(fr.url(), 'about:srcdoc', 'xslt #sec: the frame stays'); assert.ok(await fr.evaluate(() => scrollY > 1000), 'xslt #sec: scrolled');
+    await fr.click('#mail-t3'); await fr.click('#mail-t2'); await fr.click('#mail-t4', { button: 'middle' }); await pg.waitForTimeout(500);
+    assert.equal(fr.url(), 'about:srcdoc', 'xslt # links: the frame stays'); assert.equal(ctx.pages().length, tabs, 'xslt middle click: no new tab');
+    await fr.evaluate(() => { location.href = 'about:blank'; }); await pg.waitForTimeout(800);
+    const sitemap = casePaths(CASES.find((c) => c.case === 'c31-sitemap'));
+    await choose(pg, sitemap); const [cls] = await show(pg);
+    fr = await (await frameOf(pg), shownFrame(pg));
+    assert.ok(/\bok\b/.test(cls) && fr.url() === 'about:srcdoc' && (await fr.evaluate(() => document.body.innerText)).length > 0, 'xslt: the next result shows after the frame was moved');
+    await ctx.close();
+    out.push('links to #ids scroll inside the frame (# to the top, #missing nothing), the frame stays about:srcdoc; middle click opens no tab; a moved frame is replaced and the next result shows');
+  }
   { // 1280 and 360 px: no sideways scroll, screenshots for the record, axe with a result on screen (light and dark)
     const sitemap = casePaths(CASES.find((c) => c.case === 'c31-sitemap'));
     const shots = process.env.XSLT_SHOTS;

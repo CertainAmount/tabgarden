@@ -4,7 +4,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { SITE, scopeOf, sectionsOf, functionsOf, toolBlocksOf, hunksOf, lastDeployCommit, escalate, nextState, fromGit, parseScope, picks, researchRuleOf, toolsPartsOf, NEW_TOOL_SECTIONS, COMING_SECTIONS } from './scope.mjs';
+import { SITE, scopeOf, sectionsOf, functionsOf, toolBlocksOf, hunksOf, lastDeployCommit, escalate, nextState, fromGit, parseScope, picks, researchRuleOf, toolsPartsOf, NEW_TOOL_SECTIONS, COMING_SECTIONS, insertedRuns, runsNameNew, newCssSelectors, selectorNames, affectedLine, fullRunAge, versionsChanged, passedFullLog } from './scope.mjs';
 
 const { TOOLS } = await import(path.join(SITE, 'tools.mjs'));
 const read = (p) => { try { return fs.readFileSync(path.join(SITE, p), 'utf8'); } catch { return null; } };
@@ -28,7 +28,6 @@ const cases = [
   // [what, changes, expected scope]
   ['src/common.js', [S('src/common.js')], 'full'],
   ['build.mjs', [S('build.mjs')], 'full'],
-  ['src/style.css', [S('src/style.css')], 'full'],
   ['src/nav.js', [S('src/nav.js')], 'full'],
   ['tests/serve.cjs (test harness)', [S('tests/serve.cjs')], 'full'],
   ['package.json and lock', [S('package.json'), S('package-lock.json')], 'full'],
@@ -133,9 +132,11 @@ for (const [what, list, want] of cases) {
     // GROUPS coming names only (37th deploy: a name with &): the sections that read them all run in every scope
     ['coming names only', edit((l) => { l[gl] = l[gl].replace(/coming: \[[^\]]*\]/, "coming: ['A & B']"); }), 'pages'],
     ['a group\'s near list', edit((l) => { l[gl] = l[gl].replace(/near: \[[^\]]*\]/, 'near: []'); }), 'full'],
-    ['UI strings', edit((l) => { l[ui + 3] += ' '; }), 'full'],
+    ['UI strings', edit((l) => { l[ui + 3] = l[ui + 3].replace("run: 'Start'", "run: 'Begin'"); }), 'full'],
+    ['UI strings: a word put in', edit((l) => { l[ui + 3] = l[ui + 3].replace("run: 'Start'", "run: 'Start now'"); }), 'full'],
     ['a whole-line comment outside the entries', edit((l) => { l.splice(1, 0, '// a note'); }), 'pages'],
-    ['a line of MEASURED', edit((l) => { const k = l.findIndex((x) => /^\s+when: /.test(x)); l[k] += ' '; }), 'full'],
+    ['a line of MEASURED', edit((l) => { const k = l.findIndex((x) => /^\s+when: /.test(x)); l[k] = l[k].replace(/'$|',$/, (m) => ' (x)' + m); }), 'full'],
+    ['only spaces changed (not read: inside a string they would show)', edit((l) => { const k = l.findIndex((x) => /^\s+when: /.test(x)); l[k] += ' '; }), 'full'],
     // RESULTS (what a tool gives back, outside the entries so no page date moves): one tool's line -> that tool
     ['a tool\'s RESULTS line', edit((l) => { const k = l.findIndex((x) => x.startsWith("  'crop-image': {")); l[k] = l[k].replace("preview: 'image'", "preview: 'none'"); }), 'tools:crop-image'],
     ['a RESULTS line for no tool', edit((l) => { const k = l.findIndex((x) => x.startsWith("  'crop-image': {")); l.splice(k, 0, "  'no-such-tool': { kind: 'pdf', preview: 'none', deliver: 'single' },"); }), 'full'],
@@ -174,12 +175,20 @@ for (const [what, list, want] of cases) {
   assert.equal(lastDeployCommit('last deploy: deploy started 2026, outcome unknown (x): commit 57fca24d3c32d9b60c87af7ded5949c0ad549e69; e2e exit 0\n').commit, null);
   assert.equal(lastDeployCommit('url x\n').commit, null); n += 4;
 }
-{ // a scoped run becomes full: none recorded, 24 h, 5 scoped runs
+{ // the full run goes apart (2026-12-02): a scoped run stays scoped, and says when the full run is missing or old
   const now = Date.parse('2026-12-01T12:00:00Z');
-  assert.equal(escalate('tools:crop-image', null, now).scope, 'full');
-  assert.equal(escalate('pages', { fullAt: '2026-11-30T11:00:00Z', fullCommit: 'a'.repeat(40), scopedSince: 0 }, now).scope, 'full');
-  assert.equal(escalate('pages', { fullAt: '2026-12-01T08:00:00Z', fullCommit: 'a'.repeat(40), scopedSince: 5 }, now).scope, 'full');
-  assert.equal(escalate('pages', { fullAt: '2026-12-01T08:00:00Z', fullCommit: 'a'.repeat(40), scopedSince: 4 }, now).scope, 'pages');
+  const e0 = escalate('tools:crop-image', null, now); assert.ok(e0.scope === 'tools:crop-image' && /no full run recorded/.test(e0.why));
+  const e1 = escalate('pages', { fullAt: '2026-11-30T11:00:00Z', fullCommit: 'a'.repeat(40), scopedSince: 0 }, now); assert.ok(e1.scope === 'pages' && /25 h ago/.test(e1.why), e1.why);
+  const e2 = escalate('pages', { fullAt: '2026-12-01T08:00:00Z', fullCommit: 'a'.repeat(40), scopedSince: 5 }, now); assert.ok(e2.scope === 'pages' && /5 scoped runs/.test(e2.why), e2.why);
+  assert.deepEqual(escalate('pages', { fullAt: '2026-12-01T08:00:00Z', fullCommit: 'a'.repeat(40), scopedSince: 4 }, now), { scope: 'pages', why: '' });
+  assert.deepEqual(fullRunAge(null, now), { said: 'full-run: never', stale: true });
+  assert.deepEqual(fullRunAge({ fullAt: '2026-11-29T10:00:00Z' }, now), { said: 'full-run: 50h old', stale: true });
+  assert.deepEqual(fullRunAge({ fullAt: '2026-12-01T10:00:00Z' }, now), { said: 'full-run: 2h old', stale: false });
+  const v = { node: 'v24.0.0', playwrightCore: '1.46.1', chromium: '1129' };
+  assert.equal(versionsChanged({ versions: v }, v), ''); assert.ok(/chromium 1129 -> 1130/.test(versionsChanged({ versions: v }, { ...v, chromium: '1130' })));
+  assert.ok(/not recorded/.test(versionsChanged({}, v)));
+  assert.ok(passedFullLog('x\nE2E OK\nE2E SCOPE full · ran 66: a · skipped 0: - · total 9 min\n') && !passedFullLog('E2E FAIL: x\nE2E SCOPE full · ran 3\n') && !passedFullLog('E2E OK\nE2E SCOPE tools:a · ran 3\n'));
+  n += 7;
   let s = nextState(null, 'full', 'b'.repeat(40), new Date(now)); assert.equal(s.scopedSince, 0);
   s = nextState(s, 'pages', 'c'.repeat(40)); s = nextState(s, 'tools:crop-image', 'd'.repeat(40)); assert.equal(s.scopedSince, 2); assert.equal(s.fullCommit, 'b'.repeat(40));
   n += 6;
@@ -200,8 +209,111 @@ for (const [what, list, want] of cases) {
     assert.ok(s && picks(s, parseScope(got)), `deploy ${h}: scope ${got} does not run ${sec}, the section that failed`); n++;
   }
   if (has('f2deb82') && has('64719ca')) { const r = await fromGit('f2deb82', '64719ca'); assert.notEqual(scopeOf(r.changes, r.ctx).scope, 'full', '31st deploy (fixtures, notes, guide text)'); n++; }
+  // Sign PDF's first class names (sp-…) on Split PDF's .sp-page (Split PDF CLS 0.0266 at 768 px, fixed in 77002db): the
+  // style.css change of that merge runs Split PDF
+  if (has('8371073b') && has('adc10b31')) {
+    const r = await fromGit('8371073b', 'adc10b31'), got = scopeOf([{ path: S('src/style.css') }], r.ctx).scope;
+    assert.ok(got === 'full' || parseScope(got).tools.includes('split-pdf'), 'sp- rules of Sign PDF: ' + got); n++;
+  }
   if (has('c85eb77')) {
     const b = await fromGit('c85eb77~1', 'c85eb77'); assert.equal(scopeOf(b.changes, b.ctx).scope, 'full', 'wide layout (style.css)'); n++;
   }
+}
+{ // 2026-12-02: a new tool's additions to shared files run the new tool only (read from the changed text)
+  const lines = TM.split('\n'), tiff = toolBlocksOf(TM).find((b) => b.id === 'tiff-to-pdf');
+  // base = this tools.mjs without TIFF to PDF (its entry and RESULTS line): TIFF to PDF is "the new tool"
+  const baseTM = (() => { const l = [...lines]; const r = l.findIndex((x) => x.startsWith("  'tiff-to-pdf': {")); if (r >= 0) l.splice(r, 1); l.splice(tiff.start - 1, tiff.end - tiff.start + 1); return l.join('\n'); })();
+  const CSS = read('src/style.css'), BUILD = read('build.mjs'), COMMON = read('src/common.js');
+  const nctx = (over = {}, added = []) => { const h = over.head || {}, b = over.base || {}; return ctx({ headText: (p) => (p in h ? h[p] : read(p)), baseText: (p) => (p === 'tools.mjs' ? baseTM : p in b ? b[p] : read(p)), added }); };
+  const sc = (paths, over, added) => scopeOf(paths.map((p) => (Array.isArray(p) ? { path: p[0], hunks: p[1] } : { path: p })), nctx(over, added));
+  const NEW = 'tools:tiff-to-pdf;sections:errors-and-lists';
+  // the word diff
+  assert.deepEqual(insertedRuns("const T = ['a', 'b'];", "const T = ['a', 'b', 'new-x'];").map((r) => r.map((x) => x.text).join('')), [", 'new-x'"]); n++;
+  assert.equal(insertedRuns('if (a || b) x();', 'if (a) x();'), null, 'something taken out'); n++;
+  assert.ok(runsNameNew([", 'new-x': ['a.pdf']"], { ids: ['new-x'], files: [] }) && !runsNameNew(['|| b'], { ids: ['new-x'], files: [] })); n++;
+  assert.ok(!runsNameNew(["if (id === 'new-x') a();\nb();"], { ids: ['new-x'], files: [] }), 'every line of a run must name the new tool'); n++;
+  { const nw = { ids: ['new-x'], files: [] };
+    assert.ok(runsNameNew(insertedRuns('a();\n', 'a(); // for new-x and more words\n'), nw), 'a comment after the code'); n++;
+    assert.ok(!runsNameNew(insertedRuns("const u = 'a';\n", "const u = 'a // b' + c;\n"), nw), '// inside a string is not a comment'); n++;
+    assert.ok(runsNameNew(insertedRuns('a();\n', 'a();\n/* about\n * new tools */\n'), nw), 'a /* */ block'); n++;
+    assert.equal(insertedRuns("x = '/assets/*';\ny();\n", "x = '/assets/*';\ny(); z();\n").length, 1, 'a /* in a string hides nothing'); n++; }
+  // style.css: new rules with a prefix no existing script writes -> the new tool; a name an existing tool writes -> that
+  // tool too (Sign PDF's sp- against Split PDF's .sp-page); a rule without a class or id, or a changed rule -> full
+  const css = (add) => ({ head: { 'src/style.css': CSS + add } });
+  assert.equal(sc([S('tools.mjs'), S('src/style.css')], css('\n.zq-sheet { margin: 0; }\n@media (min-width: 720px) { .zq-bar .btn { top: 0; } }\n')).scope, NEW, 'new prefix'); n++;
+  const spOwners = TOOLS.filter((t) => /(^|[^A-Za-z0-9_-])sp-/.test(read(`src/tools/${t.id}.js`) || '')).map((t) => t.id);
+  assert.ok(spOwners.includes('split-pdf'), 'split-pdf writes sp- names');
+  assert.equal(sc([S('tools.mjs'), S('src/style.css')], css('\n.sp-page { outline: 0; }\n.sp-page.zz { outline: 0; }\n')).scope, T('tiff-to-pdf', ...spOwners), 'a name Split PDF writes (errors-and-lists comes with split-pdf)'); n++;
+  assert.equal(sc([S('tools.mjs'), S('src/style.css')], css('\n.zq-x, table td { margin: 0; }\n')).scope, 'full', 'a selector without a class or id'); n++;
+  assert.equal(sc([S('tools.mjs'), S('src/style.css')], css('\n.zq-x:not(.zq-y) { margin: 0; }\n.x:not(.zq-y) { margin: 0; }\n')).scope, 'full', 'a name inside :not() does not narrow it'); n++;
+  assert.equal(sc([S('src/style.css')], { head: { 'src/style.css': CSS.replace(/(\.brand \{[^}]*)\}/, '$1 color: red; }') } }).scope, 'full', 'an existing rule changed'); n++;
+  assert.equal(sc([S('src/style.css')], { head: { 'src/style.css': CSS + '\n@keyframes zq { from { opacity: 0; } }\n' } }).scope, 'full', 'a new @keyframes'); n++;
+  assert.equal(scopeOf([{ path: S('src/style.css') }], ctx()).scope, 'pages', 'style.css the same on both sides, no new tool'); n++;
+  assert.deepEqual(selectorNames('html:has(.zq-a:not([hidden])) .b:not(.c):is(.d, .e)'), ['zq-a', 'b']); n++;
+  assert.deepEqual(newCssSelectors('.a{x:1}\n.b{y:1}', '.b{y:1}\n.a{x:1}'), null, 'rules moved (the cascade order) -> not only new rules'); n++;
+  // build.mjs, src/common.js: inserted text that names the new tool or an added file -> the new tool; anything else full
+  const bl = BUILD.split('\n'), cl = COMMON.split('\n');
+  const ins = (l, k, x) => { const c = [...l]; c.splice(k, 0, x); return c.join('\n'); };
+  const ai = bl.findIndex((l) => l.startsWith('const ASSET_FILES = ['));
+  assert.equal(sc([S('tools.mjs'), S('build.mjs')], { head: { 'build.mjs': ins(bl, ai + 1, "  ['src/zq-new.js', '/assets/zq-new.js'], // the new tool's script (tiff-to-pdf)") } }, ['src/zq-new.js']).scope, NEW, 'build.mjs: one more item of a list, naming an added file'); n++;
+  assert.equal(sc([S('tools.mjs'), S('build.mjs')], { head: { 'build.mjs': ins(bl, 5, "const TIFF_EXTRA = ['src/zq-new.js']; // tiff-to-pdf") } }, ['src/zq-new.js']).scope, 'full', 'build.mjs: a new statement (not an item of a list)'); n++;
+  assert.equal(sc([S('tools.mjs'), S('build.mjs')], { head: { 'build.mjs': ins(bl, 5, 'const X = 1;') } }).scope, 'full', 'build.mjs: a line naming nothing new'); n++;
+  assert.equal(sc([S('tools.mjs'), S('src/common.js')], { head: { 'src/common.js': ins(cl, 3, "// the tiff-to-pdf note") } }).scope, NEW, 'common.js: a comment naming the new tool'); n++;
+  assert.equal(scopeOf([{ path: S('src/common.js') }], ctx()).scope, 'full', 'common.js without a new tool: full'); n++;
+  // e2e.cjs: the new id put into TOOL_IDS (a line outside the sections) -> the new tool
+  const el = E2E.split('\n'), ti = el.findIndex((l) => l.startsWith('const TOOL_IDS = '));
+  const e2eBase = [...el]; e2eBase[ti] = e2eBase[ti].replace(", 'tiff-to-pdf'", '');
+  assert.notEqual(e2eBase[ti], el[ti]);
+  const ec = (base) => scopeOf([{ path: S('tools.mjs') }, { path: S('tests/e2e.cjs'), hunks: [hunk(ti + 1)] }], nctx({ base: { 'tests/e2e.cjs': base.join('\n') } })).scope;
+  assert.equal(ec(e2eBase), NEW, 'TOOL_IDS gains the new tool'); n++;
+  const e2eOther = [...el]; e2eOther[ti] = e2eOther[ti].replace(", 'crop-image'", '');
+  assert.equal(ec(e2eOther), 'full', 'TOOL_IDS gains an old tool (no new id in what was inserted)'); n++;
+  // tools.mjs outside the entries: an inserted text naming the new tool -> the new tool
+  const ui = lines.findIndex((l) => /^export const UI = /.test(l));
+  const tmHead = (() => { const l = [...lines]; l.splice(ui + 2, 0, "    zqTiffNote: 'for tiff-to-pdf',"); return l.join('\n'); })();
+  assert.equal(sc([S('tools.mjs')], { head: { 'tools.mjs': tmHead } }).scope, NEW, 'a UI line naming the new tool'); n++;
+  const tmHead2 = (() => { const l = [...lines]; l.splice(ui + 2, 0, "    zqNote: 'x',"); return l.join('\n'); })();
+  assert.equal(sc([S('tools.mjs')], { head: { 'tools.mjs': tmHead2 } }).scope, 'full', 'a UI line naming nothing new'); n++;
+  // review 2026-12-02: insertions that name the new tool but change what old tools do -> full (7 cases)
+  const uiL = lines.findIndex((l) => /^export const UI = /.test(l)) + 3;
+  const run = cl.findIndex((l) => /^\s+setStatus\(/.test(l)) >= 0 ? cl.findIndex((l) => /^\s+setStatus\(/.test(l)) : cl.findIndex((l) => /function run\b|async function run\(/.test(l)) + 1;
+  const pj = read('package.json'), pl = read('package-lock.json');
+  const pjHead = (() => { const o = JSON.parse(pj); o.dependencies = { ...(o.dependencies || {}), 'zq-lib': '1.0.0' }; return JSON.stringify(o, null, 2) + '\n'; })();
+  const seven = [
+    ['tools.mjs: the new id put into a shared label', { head: { 'tools.mjs': (() => { const l = [...lines]; l[uiL] = l[uiL].replace("run: 'Start'", "run: 'Start tiff-to-pdf'"); return l.join('\n'); })() } }, [S('tools.mjs')]],
+    ['common.js: setStatus(\'\') with the id in an end-of-line comment', { head: { 'src/common.js': ins(cl, run, "  setStatus(''); // tiff-to-pdf") } }, [S('tools.mjs'), S('src/common.js')]],
+    ['common.js: a condition that only looks like the id', { head: { 'src/common.js': ins(cl, run, "  if (!'tiff-to-pdf' && !ready) return;") } }, [S('tools.mjs'), S('src/common.js')]],
+    ['common.js: a return for every page but the id', { head: { 'src/common.js': ins(cl, run, "  if (document.title !== 'tiff-to-pdf') return;") } }, [S('tools.mjs'), S('src/common.js')]],
+    ['build.mjs: an item whose only id is in a comment', { head: { 'build.mjs': ins(bl, ai + 1, "  ['src/common.js', '/assets/common2.js'], // tiff-to-pdf") } }, [S('tools.mjs'), S('build.mjs')]],
+    ['package.json: a postinstall script beside a new package', { head: { 'package.json': (() => { const o = JSON.parse(pjHead); o.scripts = { ...(o.scripts || {}), postinstall: 'node x.js' }; return JSON.stringify(o, null, 2) + '\n'; })() }, base: {} }, [S('tools.mjs'), S('package.json')]],
+    ['package-lock.json: text after an existing version', { head: { 'package.json': pjHead, 'package-lock.json': (() => { const o = JSON.parse(pl); const k = Object.keys(o.packages).find((x) => x.startsWith('node_modules/')); o.packages[k].version += '-zq'; o.packages['node_modules/zq-lib'] = { version: '1.0.0' }; return JSON.stringify(o, null, 2) + '\n'; })() } }, [S('tools.mjs'), S('package-lock.json')]],
+  ];
+  for (const [what, over, paths] of seven) { assert.equal(sc(paths, over).scope, 'full', what); n++; }
+  // review 2 (2026-12-02): a guard line with a second statement; a key written again; harness constants and + in items
+  { const di = cl.findIndex((l) => /^\s*\w+\(/.test(l) && /;\s*$/.test(l));
+    assert.equal(sc([S('tools.mjs'), S('src/common.js')], { head: { 'src/common.js': ins(cl, di, "  if (id === 'tiff-to-pdf') extra(); document.body.remove();") } }).scope, 'full', 'guard + a shared statement on one line'); n++;
+    assert.equal(sc([S('tools.mjs'), S('src/common.js')], { head: { 'src/common.js': ins(cl, di, "  if (id === 'tiff-to-pdf') extra();") } }).scope, NEW, 'a guard line alone'); n++;
+    const ui0 = lines.findIndex((l) => /^export const UI = /.test(l)) + 2;
+    assert.equal(sc([S('tools.mjs')], { head: { 'tools.mjs': (() => { const l = [...lines]; l.splice(ui0, 0, "    choose: 'Pick tiff-to-pdf files',"); return l.join('\n'); })() } }).scope, 'full', 'a UI key written again'); n++;
+    const ec2 = (line) => { const l = [...el]; l.splice(ti + 1, 0, line); return scopeOf([{ path: S('tools.mjs') }, { path: S('tests/e2e.cjs'), hunks: [{ oldStart: ti + 1, oldCount: 0, newStart: ti + 2, newCount: 1 }] }], nctx({ head: { 'tests/e2e.cjs': l.join('\n') } })).scope; };
+    assert.equal(ec2("const ZQ_DEV = 'tiff-to-pdf/' + 'dev/';"), NEW, 'e2e.cjs: a new constant with a literal value'); n++;
+    assert.equal(ec2("const ZQ_DEV = require('./tiff-e2e.cjs').samples(); // tiff-to-pdf"), 'full', 'e2e.cjs: a new constant from a call'); n++;
+    assert.ok(!runsNameNew(["  'tiff-to-pdf': [ZQ_DEV + 'a.tif'],"], { ids: ['tiff-to-pdf'], files: [] }, { code: true }) && runsNameNew(["  'tiff-to-pdf': ['dev/' + 'a.tif'],"], { ids: ['tiff-to-pdf'], files: [] }, { code: true }), '+ only between strings'); n++;
+    assert.ok(!passedFullLog('E2E FAIL: x\nE2E OK\nE2E SCOPE full · ran 66: a · skipped 0: - · total 9 min\n'), 'a log with an E2E FAIL line'); n++; }
+  // and the same files when only a new package came in: the new tool
+  { const plHead = (() => { const o = JSON.parse(pl); o.packages['node_modules/zq-lib'] = { version: '1.0.0', resolved: 'https://registry.npmjs.org/zq-lib/-/zq-lib-1.0.0.tgz' }; o.packages[''].dependencies = { ...(o.packages[''].dependencies || {}), 'zq-lib': '1.0.0' }; return JSON.stringify(o, null, 2) + '\n'; })();
+    assert.equal(sc([S('tools.mjs'), S('package.json'), S('package-lock.json')], { head: { 'package.json': pjHead, 'package-lock.json': plHead } }).scope, NEW, 'a new package only'); n++; }
+  // review 2026-12-02: engines and unknown folders of bets/webtools/ were "nothing"
+  const one = (p) => scopeOf([{ path: p }], ctx()).scope;
+  const usersOf = (dir) => T(...TOOLS.filter((t) => (t.uses || []).some((u) => u.startsWith(dir))).map((t) => t.id));
+  assert.equal(one('bets/webtools/engines/pdf-append/src/index.js'), usersOf('src/pdf-append/'), 'engine pdf-append'); n++;
+  assert.equal(one('bets/webtools/engines/mail/src/safe-html.js'), usersOf('src/mail/'), 'engine mail'); n++;
+  assert.equal(one('bets/webtools/engines/bookmarks/samples/a.html'), usersOf('src/bookmarks/'), 'engine bookmarks samples'); n++;
+  assert.equal(one('bets/webtools/engines/zq-none/src/a.js'), 'full', 'an engine no tool copies'); n++;
+  assert.equal(one('bets/webtools/zq/x.js'), 'full', 'an unknown folder of bets/webtools/'); n++;
+  assert.equal(one('bets/webtools/BET.md'), 'pages', 'a note of bets/webtools/'); n++;
+  // the line for the deploy record
+  assert.equal(affectedLine('tools:b', ['a', 'b', 'c'], [['bets/webtools/site/src/tools/b.js', 'tools:b'], ['x.md', 'none']]), '영향받음: [b] / 건너뜀: [a, c] / 이유: src/tools/b.js -> tools:b'); n++;
+  assert.ok(affectedLine('full', ['a'], []).startsWith('영향받음: [a] / 건너뜀: []')); n++;
 }
 console.log(`scope rules: ${n} cases ok`);

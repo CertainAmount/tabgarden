@@ -267,6 +267,19 @@ const MAX_LABELS = 2000; // links that get an address label; later links keep th
 const MAX_LINKS = 10000; // entries of the links list
 const LABEL_CHARS = 200; // characters of an address shown in a label
 const PICTURE_BYTES = 32 * 1024 * 1024; // characters of data: URLs from cidMap, over all pictures
+// elements open inside each other in the output: deeper start tags are dropped (their text stays). A browser takes
+// seconds to parse and lay out tens of thousands of nested elements and its tab can crash on 1,500 nested tables
+// (measured in Chromium 128, engines/mail/README.md); mail written by mail programs stays far below this.
+const DEPTH = 200;
+// start tags after which a browser has closed an open <p> (WHATWG HTML 13.2.6.4.7, "in body": the start tags that
+// close a p element in button scope), and the elements that bound the implied closes below (an approximation of the
+// HTML scopes: tables and their cells)
+const CLOSES_P = new Set('address article aside blockquote center details dir div dl fieldset figcaption figure footer h1 h2 h3 h4 h5 h6 header hgroup hr main menu nav ol p pre section summary table ul'.split(' '));
+const CELL_SCOPE = new Set(['table', 'td', 'th', 'caption']);
+const LIST_SCOPE = new Set(['ul', 'ol', 'table', 'td', 'th', 'caption']);
+const DL_SCOPE = new Set(['dl', 'table', 'td', 'th', 'caption']);
+const ROW_SCOPE = new Set(['table']);
+const CELL_IN_ROW = new Set(['tr', 'table']);
 
 function clip(s, max) {
   if (s.length <= max) return s;
@@ -322,7 +335,7 @@ function rebuild(input, options) {
     cidIndex: cidIndex(options.cidMap || null),
     cidSeen: new Map(),
     cids: new Set(),
-    blocked: { external: 0, trackers: 0, scripts: 0, handlers: 0, frames: 0, forms: 0, links: 0, cssImports: 0, cidMissing: 0, picturesOverLimit: 0, refresh: 0, base: 0, positions: 0, styleRules: 0, other: 0 },
+    blocked: { external: 0, trackers: 0, scripts: 0, handlers: 0, frames: 0, forms: 0, links: 0, cssImports: 0, cidMissing: 0, picturesOverLimit: 0, refresh: 0, base: 0, positions: 0, styleRules: 0, other: 0, deep: 0 },
     urls: [],
     pics: new Map(), // data URL -> { id, cid, url }
     picChars: 0,
@@ -375,6 +388,18 @@ function rebuild(input, options) {
     link = null;
     return ti;
   };
+  // the elements open in the output, as a browser would nest them (roughly: the implied end tags of p, li, dt, dd, tr,
+  // td, th and the table sections are followed), to keep the depth under maxDepth; deeper start tags are counted in
+  // `deep` by name, and their end tags are dropped with them. Every look down the stack stops at maxDepth entries.
+  const maxDepth = options.maxDepth ?? DEPTH;
+  const open = [];
+  const deep = new Map();
+  const closeTo = (names, bound) => {
+    for (let i = open.length - 1; i >= 0; i--) {
+      if (names.includes(open[i])) { open.length = i; return; }
+      if (bound.has(open[i])) return;
+    }
+  };
   let inStyle = false;
   for (let ti = 0; ti < toks.length; ti++) {
     if (out.length > maxOutput) { truncated = true; break; }
@@ -401,7 +426,13 @@ function rebuild(input, options) {
       if (name === 'style') { if (inStyle) { out += '</style>'; inStyle = false; } continue; }
       if (name === 'a' && link) { ti = closeLink(ti); continue; }
       if (name === 'body') { out += '</div>'; continue; }
-      if (KEEP.has(name) && !VOID.has(name)) out += '</' + name + '>';
+      if (KEEP.has(name) && !VOID.has(name)) {
+        const d = deep.get(name);
+        if (d) { deep.set(name, d - 1); continue; } // the end of a start tag dropped for depth
+        const at = open.lastIndexOf(name);
+        if (at !== -1) open.length = at;
+        out += '</' + name + '>';
+      }
       continue;
     }
     // start tag
@@ -455,7 +486,18 @@ function rebuild(input, options) {
       if (name === 'image') st.blocked.other++;
       continue;
     }
-    // an allowed element: rebuild its attributes
+    // an allowed element. Its depth first: the elements a browser closes before it, then the limit
+    if (name !== 'a' && !VOID.has(name)) {
+      if (name === 'p' || CLOSES_P.has(name)) closeTo(['p'], CELL_SCOPE);
+      if (name === 'li') closeTo(['li'], LIST_SCOPE);
+      else if (name === 'dt' || name === 'dd') closeTo(['dt', 'dd'], DL_SCOPE);
+      else if (name === 'tr') closeTo(['tr'], ROW_SCOPE);
+      else if (name === 'td' || name === 'th') closeTo(['td', 'th'], CELL_IN_ROW);
+      else if (name === 'tbody' || name === 'thead' || name === 'tfoot') closeTo(['tbody', 'thead', 'tfoot'], ROW_SCOPE);
+      if (open.length >= maxDepth) { deep.set(name, (deep.get(name) || 0) + 1); st.blocked.deep++; continue; }
+      open.push(name);
+    }
+    // its attributes, rebuilt
     let s = '<' + name;
     const own = ELEMENT_ATTRS[name];
     let styleVal = null;
@@ -548,6 +590,7 @@ function rebuild(input, options) {
   if (inStyle) out += '</style>';
   if (link) closeLink();
   if (truncated) notices.push({ code: 'output-truncated', max: maxOutput });
+  if (st.blocked.deep) notices.push({ code: 'nesting-flattened', max: maxDepth, dropped: st.blocked.deep });
   if (st.blocked.picturesOverLimit) notices.push({ code: 'pictures-over-limit', max: maxPictureBytes });
   const pics = [...st.pics.values()];
   const pictureStyle = pics.length ? '<style>:root{' + pics.map((p) => '--mail-cid-' + p.id + ':url("' + p.url + '");').join('') + '}</style>' : '';

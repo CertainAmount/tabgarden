@@ -6,9 +6,16 @@
 //   node tests/scope.mjs [--base <ref>] [--head <ref>] [--json]
 //       base defaults to the merge base with master; without --head the working tree (with untracked files) is compared
 //   node tests/scope.mjs decide --deploy-txt <file> --head <sha> --state <file> [--force full]
-//       for deploy.sh stage c: base = the commit of DEPLOY.txt's last successful deploy line; prints "<scope>\t<why>"
-//   node tests/scope.mjs record --state <file> --scope <scope> --commit <sha>
-//       after a passed e2e of a deploy: notes a full run, or counts one more scoped run
+//       for deploy.sh stage c: base = the commit of DEPLOY.txt's last successful deploy line; prints "<scope>\t<why>",
+//       <why> ending in "영향받음: [tools] / 건너뜀: [tools] / 이유: <file> -> <result>; …"
+//       when the versions of Node, playwright-core or the Chromium build differ from the last record: full
+//   The full run apart from deploys (once a day, or when called): bets/webtools/e2e-full.sh (a clean copy of HEAD, a
+//   release build first, then E2E_SCOPE=full E2E_JOBS=4 node tests/e2e.cjs, then record with its log)
+//   node tests/scope.mjs record --state <file> --scope <scope> --commit <sha> [--log <e2e log>]
+//       after a passed e2e: notes a full run (only with --log of a passed full run), or counts one more scoped run;
+//       the commit must be this clean checkout's HEAD; the test tools' versions are kept
+//   node tests/scope.mjs age --state <file>
+//       "full-run: <n>h old" or "full-run: never", and a tab + "stale" when over FULL_HOURS (for deploy.sh's record)
 //
 // Rules (unknown -> full):
 //   site files every page or tool depends on (build.mjs, src/common.js, src/nav.js, src/style.css, package*.json, vendor/,
@@ -32,12 +39,32 @@
 //     folder path in the tests (deepest folder first; a parent folder only where a test names that whole folder),
 //     through the test helpers that read it (a helper's own scope); read by no test -> nothing; read by e2e.cjs outside
 //     a section, by build.mjs or src/ -> full
-//   other content/ and research/ -> pages; files outside the site (logs, notes, plans) -> nothing
+//   other content/ and research/ -> pages; notes and records of bets/webtools/ (top-level .md, DEPLOY.txt, improve/ outside
+//   improve/data) and files outside bets/webtools/ -> nothing; engines/<name>/ -> the tools whose `uses` name src/<name>/
+//   (their copy tests), none -> full; any other path under bets/webtools/ -> full
 // A set of tools that covers every tool is full. Nothing at all is pages (the smallest run).
+//
+// Additions for a new tool leave the other tools alone (operator 2026-12-02: 「새도구가 늘어도 영향 없는 도구는 넘겨야지」).
+// A "new tool" is an id in this tools.mjs that the base's tools.mjs does not have; an "added file" is one the base does
+// not have. Read from the changed text, not from the file name:
+//   a change that only inserts text (word by word, git diff --word-diff) where every inserted run names a new tool id
+//   or an added file -> the new tools only. Applies to the files that would otherwise be full (build.mjs, src/common.js,
+//   src/nav.js, tools.mjs outside the entries, e2e.cjs lines outside a tool section) and to e2e.cjs lines in '@smoke' /
+//   '@all' sections (their per-tool lists).
+//   src/style.css: only whole rules inserted (no line of an existing rule changed, @media / @supports / @container
+//   around them allowed), and each selector holds a class or id that no existing page can carry: its prefix up to the
+//   first '-' (or the whole name without one) is not written at the start of a word in any existing script, page text
+//   or build file (src/**/*.js, build.mjs, tools.mjs, content/), outside the new tools' own files and the added files
+//   (tokens inside :not(), :is(), :where() do not count). A selector without such a name -> the tools whose files
+//   write its names (shared files: their tools; build.mjs, tools.mjs, src/common.js, src/nav.js -> full).
+//   Anything else about these files -> as before (full).
+// Every scope runs the '@pages' sections (the site, the header menu, page checks, accessibility); '@smoke' and '@all'
+// sections run their per-tool loops only for the tools of the scope (e2e.cjs runsTool). E2E_SCOPE=full runs all.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const SITE = path.join(HERE, '..');
@@ -127,6 +154,250 @@ export function toolsPartsOf(text) {
   return { entries, order, groups, rest, comments, results };
 }
 const COMING = /coming: \[[^\]]*\]/;
+
+// ---------- inserted text only (a new tool's lines in shared files) ----------
+// git diff --no-index on two texts. Word mode: the inserted runs, or null when anything was taken out or changed.
+function gitDiffTexts(base, head, args) {
+  const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'tg-scope-diff-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'a'), base); fs.writeFileSync(path.join(dir, 'b'), head);
+    try { return execFileSync('git', ['-c', 'core.quotepath=off', 'diff', '--no-index', '--no-color', '-U0', ...args, 'a', 'b'], { cwd: dir, encoding: 'utf8', maxBuffer: 1 << 28 }); }
+    catch (e) { if (e.status === 1) return e.stdout; throw e; }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+// Each inserted run comes as its pieces, one per line of head: { text, line (that whole line of head), at (column) }.
+export function insertedRuns(base, head) {
+  if (base === head) return [];
+  const out = gitDiffTexts(base, head, ['--word-diff=porcelain', '--word-diff-regex=[A-Za-z0-9_$]+|[^[:space:]]']);
+  const runs = []; let run = null, line = '', pieces = [], inHunk = false, lead = true;
+  const endLine = () => { for (const x of pieces) x.line = line; pieces = []; line = ''; lead = true; };
+  for (const l of out.split('\n')) {
+    if (l.startsWith('@@')) { if (line || pieces.length) endLine(); inHunk = true; run = null; continue; }
+    if (!inHunk) continue;
+    if (l.startsWith('-')) { if (l.slice(1).trim()) return null; continue; }      // taken out (only spaces may go)
+    if (l.startsWith('+')) {
+      const t = l.slice(1);
+      if (!run) { run = []; runs.push(run); }
+      const piece = { text: t, at: line.length }; run.push(piece); pieces.push(piece); line += t; lead = false;
+      continue;
+    }
+    if (l === '~') { endLine(); continue; }                                       // a line of head ends; a run may go on
+    if (l.startsWith(' ')) { line += l.slice(1); run = null; lead = false; }    // a common word ends the run
+  }
+  endLine();
+  const got = runs.map((r) => r.filter((x) => x.text.trim())).filter((r) => r.length);
+  return got.length ? got : null;                                                // only spaces changed: inside a string they show
+}
+// whether a piece sits in a comment of its line (// after the code, outside quotes; or a line of a /* */ block)
+export function inComment(p) {
+  const t = p.line.trimStart();
+  if (/^(\/\/|\/\*|\*)/.test(t)) return true;
+  let q = null;
+  for (let i = 0; i < p.line.length; i++) {
+    const c = p.line[i];
+    if (q) { if (c === '\\') i++; else if (c === q) q = null; continue; }
+    if (c === "'" || c === '"' || c === '`') { q = c; continue; }
+    if (c === '/' && p.line[i + 1] === '/' && (i === 0 || /\s/.test(p.line[i - 1]))) return p.at >= i;
+  }
+  return false;
+}
+// where the // comment of a line starts (outside quotes), or -1
+function commentAt(line) {
+  if (/^\s*(\/\/|\/\*|\*)/.test(line)) return line.search(/\S/);
+  let q = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (q) { if (c === '\\') i++; else if (c === q) q = null; continue; }
+    if (c === "'" || c === '"' || c === '`') { q = c; continue; }
+    if (c === '/' && line[i + 1] === '/' && (i === 0 || /\s/.test(line[i - 1]))) return i;
+  }
+  return -1;
+}
+// the quoted strings of a line, as a multiset (string -> count)
+function literalsOf(line) { const m = new Map(); for (const x of line.match(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g) || []) m.set(x, (m.get(x) || 0) + 1); return m; }
+// tokens of a line of code: quoted strings whole, names, numbers, single other characters
+const tokensOf = (t) => t.match(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|[A-Za-z_$][\w$]*|\d[\w.]*|\S/g) || [];
+// the tokens of `after` that are not in `before` (longest common subsequence)
+function addedTokens(before, after) {
+  const a = tokensOf(before), b = tokensOf(after), L = Array.from({ length: a.length + 1 }, () => new Int32Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = []; let i = 0, j = 0;
+  while (j < b.length) { if (i < a.length && a[i] === b[j]) { i++; j++; } else if (i < a.length && L[i + 1][j] >= L[i][j + 1]) i++; else out.push(b[j++]); }
+  return L[0][0] === a.length ? out : null;                                       // something of `before` went: not an insertion
+}
+// one more item of a list or table: only quoted strings, numbers, keys and , : [ ] { } (no call, operator or statement)
+// (+ only between two quoted strings, review 2 2026-12-02)
+const isStr = (t) => /^['"`]/.test(t || '');
+const isItem = (tokens) => tokens.length > 0 && tokens.every((t, i) => /^['"`\d]|^[A-Za-z_$][\w$]*$|^[,:[\]{}]$/.test(t) || (t === '+' && isStr(tokens[i - 1]) && isStr(tokens[i + 1]))) && !tokens.some((t) => /^(?:if|return|await|function|new|const|let|var|throw|for|while|true|false|null|undefined|delete|typeof|void|in|of|instanceof)$/.test(t));
+// a whole line that spreads a computed list into a list (...fs.readdirSync(path.join(ROOT, 'src/new-dir'))…map(…),):
+// it only adds items; no assignment, no statement end
+const isSpreadItem = (line) => /^\s*\.\.\.[^;]*,\s*$/.test(line) && !/[^=!<>]=[^=>]/.test(line.replace(/=>/g, ''));
+// a line that does something only for the new tool: `if (id === '<id>') …;` or `case '<id>':`
+const guardRe = (ids) => new RegExp(`^\\s*(?:if \\((?:[\\w$]+\\.)?[\\w$]+ === '(?:${ids.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})'\\) [^{]*;|case '(?:${ids.join('|')})':.*)\\s*$`);
+// the ; of a line outside quoted strings (a guard line is one statement: one ;, at its end; review 2 2026-12-02)
+const semicolons = (line) => (line.replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, "''").match(/;/g) || []).length;
+const oneStatement = (line) => { const t = line.trimEnd(); return /^\s*case '/.test(t) ? semicolons(t) <= 1 && (!semicolons(t) || t.endsWith(';')) : semicolons(t) === 1 && t.endsWith(';'); };
+// the key a new line or item starts with (key: … / 'key': …), or null
+const leadingKey = (tokens) => { const k = tokens[0] === ',' ? 1 : 0; return tokens[k + 1] === ':' && /^(?:[A-Za-z_$][\w$]*|'[^']*'|"[^"]*")$/.test(tokens[k] || '') ? tokens[k].replace(/^['"]|['"]$/g, '') : null; };
+// every run is about the new tools only (2026-12-02 review: narrowed):
+//  - a piece in a comment changes nothing; a name of a new tool in an end-of-line comment does not count either
+//  - no quoted string of the line may change (text put into an existing label, 'Choose files new-tool', is a change)
+//  - the inserted text names a new tool id, an added file, a new package or a word only the new tools brought
+//  - with { code: true } (scripts: build.mjs, src/common.js, src/nav.js, tests/e2e.cjs, tools.mjs): the inserted text is
+//    one more item of a list or table, or a whole line that acts only for a new id (`if (id === '<id>') …;`,
+//    `case '<id>':`); any other statement (a call, a condition, a return) is a change for every tool
+export function runsNameNew(runs, nw, opts = {}) {
+  if (!runs || !runs.length) return !!runs;
+  runs = runs.map((r) => (typeof r === 'string' ? r.split('\n').map((x) => ({ text: x, line: x, at: 0 })) : r)); // (plain text in the tests)
+  const ids = nw.ids.map((id) => new RegExp(`(^|[^a-z0-9-])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9-])`));
+  const paths = [];
+  for (const p of nw.files) { paths.push(p); if (p.startsWith('src/')) paths.push(p.slice(4)); }
+  for (const d of nw.dirs || []) { paths.push(d + '/'); if (d.startsWith('src/')) paths.push(d.slice(4) + '/'); }
+  paths.push(...(nw.bases || []), ...(nw.pkgs || []).map((x) => `node_modules/${x}/`), ...(nw.pkgs || []).map((x) => `${x}@`));
+  const words = (nw.tokens || []).map((t) => new RegExp(`(^|[^A-Za-z0-9_])${t}($|[^A-Za-z0-9_])`));
+  const names = (x) => ids.some((re) => re.test(x)) || paths.some((p) => x.includes(p)) || words.some((re) => re.test(x));
+  const guard = nw.ids.length ? guardRe([...nw.ids, ...(nw.tokens || []).filter((t) => /^[a-z]+$/.test(t))]) : null;
+  // the pieces grouped by the line of head they are on
+  const lines = new Map();
+  for (const r of runs) for (const p of r) { if (!lines.has(p.line)) lines.set(p.line, []); lines.get(p.line).push(p); }
+  for (const [line, ps] of lines) {
+    const ci = commentAt(line), cut = ci < 0 ? line.length : ci;
+    // the inserted code of this line (comment parts left out)
+    const code = ps.filter((p) => p.at < cut).map((p) => p.text.slice(0, Math.max(0, cut - p.at))).join('');
+    if (!code.trim() || /^[\])},;\s]+$/.test(code)) continue;                    // only comments or closing brackets
+    // the line as it was: the head line without the inserted pieces
+    let before = line; for (const p of [...ps].sort((a, b) => b.at - a.at)) before = before.slice(0, p.at) + before.slice(p.at + p.text.length);
+    const had = literalsOf(before), has = literalsOf(line);
+    for (const [x, n] of had) if ((has.get(x) || 0) < n) return false;            // an existing string changed
+    const codeLine = line.slice(0, cut);
+    const whole = !before.slice(0, Math.min(before.length, cut)).trim();           // the line is new as a whole
+    // what was put in, as tokens (a piece of the word diff can start inside a string: 'mp3-tag-encoding', 'fix-)
+    const added = whole ? tokensOf(codeLine) : addedTokens(before.slice(0, Math.min(before.length, cut)), codeLine);
+    if (!added) return false;
+    if (!names(added.join(' '))) return false;
+    if (opts.code) {
+      // a key the base file already has, written again, overwrites it for every tool (choose: 'Pick … files',)
+      const key = leadingKey(added);
+      if (key && opts.base != null && new RegExp(`(^|[^\\w$'"-])['"]?${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"]?\\s*:`, 'm').test(opts.base)) return false;
+      const ok = isItem(added) || (whole && guard && guard.test(codeLine) && oneStatement(codeLine)) || (whole && isSpreadItem(codeLine))
+        // the test harness (e2e.cjs): a new constant for the new tool's test files, a name the base never had, whose value
+        // is a literal (strings, numbers, arrays, objects; + only between strings)
+        || (opts.harness && whole && (() => { const m = /^\s*const ([A-Za-z_$][\w$]*) = ([^;]*);\s*$/.exec(codeLine); return m && !new RegExp(`\\b${m[1]}\\b`).test(opts.harness) && isItem(tokensOf(m[2])); })());
+      if (!ok) return false;
+    }
+  }
+  return true;
+}
+// JSON that only grew: objects keep every key (values grown the same way), arrays keep their items in order with new ones
+// between, other values equal
+export function jsonGrew(b, h) {
+  if (Array.isArray(b)) { if (!Array.isArray(h)) return false; let i = 0; for (const x of h) if (i < b.length && JSON.stringify(x) === JSON.stringify(b[i])) i++; return i === b.length; }
+  if (b && typeof b === 'object') { if (!h || typeof h !== 'object' || Array.isArray(h)) return false; return Object.keys(b).every((k) => k in h && jsonGrew(b[k], h[k])); }
+  return b === h;
+}
+const DEP_KEYS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
+// package.json: only new keys in the dependency lists; package-lock.json: only new package blocks (the root entry may
+// list the new ones); anything else (scripts, a version of an existing package, a field inside an existing block) no
+export function packagesOnlyAdded(f, base, head) {
+  let b, h; try { b = JSON.parse(base); h = JSON.parse(head); } catch { return false; }
+  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  const depsGrew = (x, y) => DEP_KEYS.every((k) => !(k in x) || (k in y && Object.keys(x[k]).every((n) => y[k][n] === x[k][n])));
+  const rest = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => !DEP_KEYS.includes(k)));
+  if (f === 'package.json') return depsGrew(b, h) && same(rest(b), rest(h));
+  const { packages: bp = {}, ...bo } = b, { packages: hp = {}, ...ho } = h;
+  if (!same(bo, ho)) return false;
+  return Object.keys(bp).every((k) => k in hp && (k === '' ? depsGrew(bp[k], hp[k]) && same(rest(bp[k]), rest(hp[k])) : same(bp[k], hp[k])));
+}
+
+// ---------- src/style.css: whole rules added, with names no existing page carries ----------
+// the rules of a style sheet in order: { chain (the @media / @supports / @container preludes around it), prelude,
+// body (comments out, spaces folded), at (an at-rule that is not such a wrapper: @import, @font-face, @keyframes, …) };
+// null when the braces do not match
+const WRAPPERS = /^@(media|supports|container)\b/;
+export function cssRules(text) {
+  const t = text.replace(/\/\*[\s\S]*?\*\//g, ' ');
+  const rules = [], chain = []; let pre = '', i = 0;
+  while (i < t.length) {
+    const c = t[i];
+    if (c === '"' || c === "'") { let j = i + 1; while (j < t.length && t[j] !== c) { if (t[j] === '\\') j++; j++; } pre += t.slice(i, j + 1); i = j + 1; continue; }
+    if (c === '{') {
+      const p = pre.trim().replace(/\s+/g, ' '); pre = '';
+      if (WRAPPERS.test(p)) { chain.push(p); i++; continue; }
+      let d = 1, j = i + 1;                                                          // a rule or another at-rule: to its end
+      while (j < t.length && d) { if (t[j] === '{') d++; else if (t[j] === '}') d--; j++; }
+      if (d) return null;
+      rules.push({ chain: [...chain], prelude: p, body: t.slice(i + 1, j - 1).replace(/\s+/g, ' ').trim(), at: p.startsWith('@') });
+      i = j; continue;
+    }
+    if (c === '}') { if (!chain.length) return null; chain.pop(); pre = ''; i++; continue; }
+    if (c === ';') { const p = pre.trim(); if (p) rules.push({ chain: [...chain], prelude: p, body: '', at: true }); pre = ''; i++; continue; }
+    pre += c; i++;
+  }
+  return chain.length || pre.trim() ? null : rules;
+}
+// the selectors of the rules head has on top of base, or null when a rule of base went, changed or moved, or head adds
+// something else than style rules (an at-rule other than the wrappers)
+export function newCssSelectors(base, head) {
+  const b = cssRules(base), h = cssRules(head); if (!b || !h) return null;
+  const key = (r) => `${r.chain.join(' > ')} | ${r.prelude} {${r.body}}`;
+  const bk = b.map(key); let i = 0; const fresh = [];
+  for (const r of h) { if (i < bk.length && key(r) === bk[i]) i++; else fresh.push(r); }
+  if (i < bk.length || fresh.some((r) => r.at)) return null;
+  return [...new Set(fresh.map((r) => r.prelude))];
+}
+// class and id names of a selector that constrain what it matches (not those inside :not(), :is(), :where())
+export function selectorNames(sel) {
+  let s = sel, prev;
+  do { prev = s; s = s.replace(/:(not|is|where|matches)\((?:[^()]|\([^()]*\))*\)/g, ''); } while (s !== prev);
+  return [...s.matchAll(/[.#](-?[A-Za-z_][\w-]*)/g)].map((m) => m[1]);
+}
+export function splitSelectors(prelude) {
+  const out = []; let d = 0, cur = '';
+  for (const c of prelude) { if (c === '(' || c === '[') d++; if (c === ')' || c === ']') d--; if (c === ',' && !d) { out.push(cur.trim()); cur = ''; } else cur += c; }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+// where a name is written: the prefix of a hyphenated name at the start of a word in a string, a class list or code
+const nameRe = (n) => { const h = n.indexOf('-'); const key = h > 0 ? n.slice(0, h + 1) : n; const esc = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); return h > 0 ? new RegExp(`(^|[^A-Za-z0-9_-])${esc}`) : new RegExp(`(^|[^A-Za-z0-9_-])${esc}($|[^A-Za-z0-9_-])`); };
+function cssScope(ctx, nw) {
+  const base = ctx.baseText('src/style.css'), head = ctx.headText('src/style.css');
+  if (base == null || head == null) return { r: 'full', why: 'style.css missing on one side' };
+  const sels = newCssSelectors(base, head);
+  if (!sels) return { r: 'full', why: 'not only new rules (an existing rule changed, went or moved, or an at-rule other than @media / @supports / @container)' };
+  const skip = new Set([...nw.files, ...nw.ids.map((id) => `src/tools/${id}.js`), ...nw.ids.map((id) => `content/en/${id}.md`)]);
+  const corpus = ctx.headFiles.filter((f) => !skip.has(f) && (/^src\/.*\.(m?js|cjs|html)$/.test(f) || f === 'build.mjs' || f === 'tools.mjs' || /^content\/.*\.md$/.test(f)));
+  const rs = [], hits = [];
+  for (const prelude of sels) for (const sel of splitSelectors(prelude)) {
+    const names = selectorNames(sel);
+    if (!names.length) return { r: 'full', why: `selector without a class or id: ${sel}` };
+    // page text (content/*.md, the words of tools.mjs) carries a class or id only in its HTML: there, only class="…" and id="…" values count
+    const textOf = (f) => (f.endsWith('.md') || f === 'tools.mjs' ? [...(ctx.headText(f) || '').matchAll(/\b(?:class|id)=["']([^"']*)["']/g)].map((m) => ' ' + m[1] + ' ').join('\n') : code(ctx.headText(f) || ''));
+    const writers = names.map((n) => corpus.filter((f) => nameRe(n).test(textOf(f))));
+    if (writers.some((w) => !w.length)) continue;                                // a name no existing page can carry
+    // which pages can carry every name of the selector at once: a tool page has the shared page files (build.mjs,
+    // tools.mjs, src/common.js, src/nav.js, its text) and its own scripts (src/tools/<id>.js and what they reach); other
+    // pages have the shared files and their text. Where every name has a writer -> those tools / pages.
+    const kind = (f) => {
+      let m;
+      if ((m = /^src\/tools\/([a-z0-9-]+)\.js$/.exec(f)) && ctx.ids.includes(m[1])) return [m[1]];
+      if ((m = /^content\/[a-z]{2}\/([a-z0-9-]+)\.md$/.exec(f)) && ctx.ids.includes(m[1])) return [m[1]];
+      if (f.startsWith('content/')) return 'pages';
+      if (f.startsWith('src/') && !['src/common.js', 'src/nav.js'].includes(f)) { const r = srcScope(f, ctx); return r; }
+      return 'all';                                                              // on every page
+    };
+    const per = writers.map((w) => w.map(kind));                                 // per name: where its writers are
+    const onAll = (k) => k === 'all' || k === 'full';
+    const toolsOf = (ks) => ks.some(onAll) ? ctx.ids : [...new Set(ks.filter(Array.isArray).flat())];
+    const tools = ctx.ids.filter((id) => per.every((ks) => toolsOf(ks).includes(id)));
+    const pagesToo = per.every((ks) => ks.some((k) => onAll(k) || k === 'pages'));
+    hits.push(`${sel} <- ${[...new Set(writers.flat())].slice(0, 3).join(', ')}${tools.length ? ` (tools ${tools.length === ctx.ids.length ? 'all' : tools.join(',')})` : ''}${pagesToo ? ' (other pages)' : ''}`);
+    if (tools.length === ctx.ids.length) return { r: 'full', why: `a new rule can match on every tool page: ${hits.at(-1)}` };
+    if (tools.length) rs.push(tools);
+    if (pagesToo) rs.push('pages');
+  }
+  const r = merge([...rs, nw.ids.length ? nw.ids : 'pages']);
+  return { r, why: hits.length ? `existing names: ${hits.slice(0, 4).join('; ')}${hits.length > 4 ? ' …' : ''}` : `${sels.length} new rules, names no existing page carries` };
+}
 // tools.mjs: base and head compared part by part (see the rules at the top)
 function toolsMjsScope(ctx) {
   const headText = ctx.headText('tools.mjs'), baseText = ctx.baseText('tools.mjs');
@@ -137,8 +408,11 @@ function toolsMjsScope(ctx) {
   if (b.order.some((id) => !h.entries.has(id))) return 'full';                         // a tool removed
   const kept = h.order.filter((id) => b.entries.has(id));
   if (kept.join() !== b.order.join()) return 'full';                                  // tools in another order
-  if (h.rest.join('\n') !== b.rest.join('\n')) return 'full';                         // UI strings, MEASURED, LANGS, …
-  if (h.groups.length !== b.groups.length || h.groups.some((l, k) => l.replace(COMING, '') !== b.groups[k].replace(COMING, ''))) return 'full';
+  const nw = newOf(ctx);
+  // UI strings, MEASURED, LANGS, …: only inserted text naming the new tools
+  if (h.rest.join('\n') !== b.rest.join('\n') && !runsNameNew(insertedRuns(b.rest.join('\n'), h.rest.join('\n')), nw, { code: true, base: b.rest.join('\n') })) return 'full';
+  const g0 = (p) => p.groups.map((l) => l.replace(COMING, '')).join('\n');
+  if (g0(h) !== g0(b) && !runsNameNew(insertedRuns(g0(b), g0(h)), nw, { code: true, base: g0(b) })) return 'full';
   // a RESULTS line of a tool that is not (or no longer) in TOOLS: full (the build stops on it)
   for (const p of [h, b]) for (const id of p.results.keys()) if (!p.entries.has(id)) return 'full';
   const tools = [], sections = new Set();
@@ -147,6 +421,7 @@ function toolsMjsScope(ctx) {
     else if (h.entries.get(id) !== b.entries.get(id) || h.results.get(id) !== b.results.get(id)) tools.push(id);
   }
   if (h.groups.join('\n') !== b.groups.join('\n')) COMING_SECTIONS.forEach((x) => sections.add(x));
+  if (h.rest.join('\n') !== b.rest.join('\n') || g0(h) !== g0(b)) nw.ids.forEach((id) => { if (!tools.includes(id)) tools.push(id); });
   if (!tools.length && !sections.size) return h.comments.join('\n') !== b.comments.join('\n') ? 'pages' : 'none';
   return { tools, sections: [...sections] };
 }
@@ -157,6 +432,47 @@ export function researchRuleOf(buildText) {
   const flat = (buildText || '').includes("fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && RESEARCH_EXT.test(e.name))");
   if (!ext || !max || !flat) return null;
   try { return { ext: new RegExp(ext[1], ext[2]), max: +max[1] * 1024 }; } catch { return null; }
+}
+
+// the new tools (ids of head's tools.mjs that base's has not) and the added site files, worked out once per ctx
+const newCache = new WeakMap();
+export function newOf(ctx) {
+  if (newCache.has(ctx)) return newCache.get(ctx);
+  let ids = [];
+  try { const b = toolsPartsOf(ctx.baseText('tools.mjs') || ''), h = toolsPartsOf(ctx.headText('tools.mjs') || ''); if (b && h) ids = h.order.filter((id) => !b.entries.has(id)); } catch { ids = []; }
+  const files = [...(ctx.added || [])];
+  const dirs = [...new Set(files.map((f) => path.posix.dirname(f)))].filter((d) => d !== '.' && !ctx.headFiles.some((g) => g.startsWith(d + '/') && !files.includes(g)));
+  // an added file also by its own name when no other file has that name (e2e.cjs requires './xslt-e2e.cjs')
+  const bases = files.map((f) => path.posix.basename(f)).filter((b) => /[-.]/.test(b) && ctx.headFiles.filter((g) => path.posix.basename(g) === b).length === 1);
+  // packages added to package.json (a new tool's library), when nothing else of it changed
+  let pkgs = [];
+  try {
+    const bp = JSON.parse(ctx.baseText('package.json') || '{}'), hp = JSON.parse(ctx.headText('package.json') || '{}');
+    const deps = (x) => ({ ...(x.dependencies || {}), ...(x.devDependencies || {}) });
+    pkgs = Object.keys(deps(hp)).filter((k) => !(k in deps(bp)));
+  } catch { pkgs = []; }
+  // names only the new tools brought into tools.mjs (their entries and RESULTS lines): a UI key such as toolMeasuredXslt,
+  // a new kind of preview ('frame'); a word that the base's tools.mjs has anywhere does not count
+  let tokens = [];
+  try {
+    const h = toolsPartsOf(ctx.headText('tools.mjs') || ''), baseWords = new Set((ctx.baseText('tools.mjs') || '').match(/[A-Za-z_][A-Za-z0-9_]*/g) || []);
+    const own = ids.flatMap((id) => [h.entries.get(id) || '', h.results.get(id) || '']).join('\n');
+    // camelCase keys (toolMeasuredXslt, xvSkippedType), and the values of the new RESULTS lines no old RESULTS line has
+    tokens = [...new Set(own.match(/\b[a-z]+[A-Z][A-Za-z0-9]*\b/g) || [])].filter((w) => !baseWords.has(w));
+    const b = toolsPartsOf(ctx.baseText('tools.mjs') || ''), oldVals = new Set([...b.results.values()].flatMap((l) => l.match(/'[^']*'/g) || []));
+    for (const id of ids) for (const v of (h.results.get(id) || '').match(/: '[^']*'/g) || []) { const q = v.slice(2); if (!oldVals.has(q) && /^'[a-z]{3,}'$/.test(q)) tokens.push(q.slice(1, -1)); }
+  } catch { tokens = []; }
+  const nw = { ids, files, dirs, bases, pkgs, tokens };
+  newCache.set(ctx, nw);
+  return nw;
+}
+// a file that would be full: still none of the old tools' business when it only gained text naming the new tools
+function insertsForNew(ctx, f) {
+  const nw = newOf(ctx); if (!nw.ids.length && !nw.files.length) return null;
+  const b = ctx.baseText(f), h = ctx.headText(f);
+  if (b == null || h == null) return null;
+  if (f.endsWith('.json')) { let ok = false; try { ok = jsonGrew(JSON.parse(b), JSON.parse(h)) && runsNameNew(insertedRuns(b, h), nw); } catch { ok = false; } return ok ? (nw.ids.length ? [...nw.ids] : 'pages') : null; }
+  return runsNameNew(insertedRuns(b, h), nw, { code: true, base: b }) ? (nw.ids.length ? [...nw.ids] : 'pages') : null;
 }
 
 // ---------- the rules ----------
@@ -199,7 +515,18 @@ export function scopeOf(changes, ctx) {
       // test data kept outside the site (improve/data/…, fixtures/…): the tests that read it
       const d = /^(improve\/data|fixtures)\/(.+)$/.exec(p.startsWith(W) ? p.slice(W.length) : '');
       if (d) { add(p, d[2].includes('/') ? dataScope(d[2]) : NONE); continue; }
-      add(p, NONE); continue;                         // notes, logs, plans: not in the build, read by no test
+      // an engine (bets/webtools/engines/<name>/): the site keeps a copy in src/<name>/ and tests that the copy is the
+      // engine byte for byte; the tools whose tools.mjs `uses` name src/<name>/ run those tests. No such tool: full
+      const e = /^engines\/([a-z0-9_-]+)\//.exec(p.startsWith(W) ? p.slice(W.length) : '');
+      if (e) { const users = ctx.ids.filter((id) => (ctx.uses[id] || []).some((u) => u.startsWith(`src/${e[1]}/`))); add(p, users.length ? users : FULL); continue; }
+      // the rest of bets/webtools/: notes and records (top-level .md, DEPLOY.txt, improve/ notes) and the search-console
+      // scripts are not in the build and read by no test; anything else there is not known -> full (2026-12-02 review)
+      if (p.startsWith(W)) {
+        const r = p.slice(W.length);
+        if (/^[^/]+\.md$/.test(r) || r === 'DEPLOY.txt' || /^improve\/[^/]+\.md$/.test(r) || /^improve\/(?!data\/)/.test(r) || ['gsc.py', 'gsc_submit.py', 'traffic.py'].includes(r)) { add(p, NONE); continue; }
+        add(p, FULL); continue;
+      }
+      add(p, NONE); continue;                         // outside bets/webtools/ (notes, records, other work): not in the build
     }
     const f = p.slice(S.length);
     let m;
@@ -222,12 +549,24 @@ export function scopeOf(changes, ctx) {
     if (f === 'tools.mjs') { add(p, toolsMjsScope(ctx)); continue; }
     if (f === 'tests/e2e.cjs') {
       try { e2eBase ||= sectionInfo(ctx.baseText('tests/e2e.cjs') || ''); } catch { e2eBase = null; }
-      add(p, e2eHead() && e2eBase ? e2eScope(ch, e2eHead(), e2eBase) : FULL); continue;
+      add(p, e2eHead() && e2eBase ? e2eScope(ch, e2eHead(), e2eBase, newOf(ctx)) : FULL); continue;
     }
     if (f.startsWith('tests/') && f !== 'tests/serve.cjs' && f !== 'tests/paths.cjs' && f !== 'tests/scope.mjs') {
-      const d = /^tests\/[^/]+/.exec(f)[0]; add(p, refOr(d.slice('tests/'.length), FULL, true)); continue;
+      const d = /^tests\/[^/]+/.exec(f)[0]; const r = refOr(d.slice('tests/'.length), FULL, true);
+      // a test file the new tool brought (it did not exist before): it tests the new tool; where e2e.cjs reads it outside a
+      // section (making its samples at the start) that runs in every scope anyway
+      if (r === FULL && (ctx.added || []).includes(f) && newOf(ctx).ids.length) { add(p, [...newOf(ctx).ids]); continue; }
+      add(p, r); continue;
     }
     if (f.startsWith('src/') && !['src/common.js', 'src/nav.js', 'src/style.css'].includes(f)) { add(p, srcScope(f, ctx)); continue; }
+    if (f === 'src/style.css') { const c = cssScope(ctx, newOf(ctx)); add(p, c.r); if (c.r === FULL) why.push([p, 'style.css: ' + c.why]); continue; }
+    if (['build.mjs', 'src/common.js', 'src/nav.js', 'third-party.json'].includes(f)) { const r = insertsForNew(ctx, f); add(p, r || FULL); continue; }
+    // a new tool's library: package.json and its lock only gained text (no version of an existing package moved)
+    if ((f === 'package.json' || f === 'package-lock.json') && newOf(ctx).ids.length && newOf(ctx).pkgs.length) {
+      const b = ctx.baseText(f), h = ctx.headText(f); add(p, b != null && h != null && packagesOnlyAdded(f, b, h) ? [...newOf(ctx).ids] : FULL); continue;
+    }
+    // a licence file added with a new library: the notices checks ('@pages') read them
+    if (/^licenses\/[^/]+$/.test(f) && (ctx.added || []).includes(f)) { add(p, PAGES); continue; }
     add(p, FULL);
   }
   // sections named by a rule: each must be in this e2e.cjs; those every scope runs ('@pages') or that the tools pick
@@ -299,10 +638,21 @@ function merge(rs) {
   return rs.includes('pages') ? 'pages' : 'none';
 }
 // the changed lines of e2e.cjs, on both sides of each hunk, must each be inside one section (by name, the same on both sides)
-function e2eScope(ch, head, base) {
+function e2eScope(ch, head, base, nw = { ids: [], files: [] }) {
   if (!ch.hunks || !ch.hunks.length) return 'full';
   const rs = [];
   for (const h of ch.hunks) {
+    // only text naming the new tools inserted (TOOL_IDS, a per-tool list of an '@smoke' / '@all' section, …)
+    if (nw.ids.length || nw.files.length) {
+      const o = base.lines.slice(h.oldStart - 1, h.oldStart - 1 + h.oldCount).join('\n'), n = head.lines.slice(h.newStart - 1, h.newStart - 1 + h.newCount).join('\n');
+      if (runsNameNew(insertedRuns(o, n), nw, { code: true, harness: base.lines.join('\n'), base: base.lines.join('\n') })) { rs.push(nw.ids.length ? [...nw.ids] : 'pages'); continue; }
+    }
+    // lines only added, all inside one section of head (a new section's function): that section
+    if (!h.oldCount && h.newCount) {
+      const inFn = (l) => { const fn = head.fns.find((x) => x.start <= l && l <= x.end); return fn ? head.sections.find((x) => x.fn === fn.name) || null : null; };
+      const secs = Array.from({ length: h.newCount }, (_, k) => sectionAt(head, h.newStart + k) || inFn(h.newStart + k));
+      if (secs.every((x) => x) && new Set(secs.map((x) => x.name)).size === 1) { rs.push(sectionResult(secs[0])); continue; }
+    }
     for (const [info, start, count] of [[head, h.newStart, h.newCount], [base, h.oldStart, h.oldCount]]) {
       // count 0: lines were added or removed between line start and start + 1 (both must be in the same section)
       const at = count ? Array.from({ length: count }, (_, k) => start + k) : [start, start + 1];
@@ -329,6 +679,7 @@ function refScope(needle, info, ctx, nowhere, helper = false, opts = {}) {
   for (const f of others) {
     if (!/\.(m?js|cjs|py|sh)$/.test(f) || !re.test(code(ctx.headText(f) || ''))) continue;
     if (f === 'build.mjs' || f.startsWith('src/')) { rs.push('full'); break; }
+    { const m = /^research\/([a-z0-9-]+)\//.exec(f); if (m && ctx.ids.includes(m[1])) { rs.push([m[1]]); continue; } } // a tool's own research script: that tool
     const name = f.startsWith('tests/') ? f.split('/')[1] : f;   // a helper by its name under tests/, a research script by its path
     if (seen.has(name)) continue;
     seen.add(name);
@@ -400,7 +751,9 @@ export async function fromGit(base, head = null) {
   const toolsSrc = headText('tools.mjs');
   const { TOOLS } = await import(toolsModuleUrl(toolsSrc));
   const headSize = (p) => { try { return head ? +git(repo, 'cat-file', '-s', `${head}:${site}/${p}`).trim() : fs.statSync(path.join(SITE, p)).size; } catch { return null; } };
-  const ctx = { site, ids: TOOLS.map((t) => t.id), uses: Object.fromEntries(TOOLS.map((t) => [t.id, t.uses || []])), headText, baseText: (p) => show(base, p), headFiles, headSize };
+  const added = git(repo, 'diff', '--no-renames', '--name-only', '--diff-filter=A', ...range).split('\n').filter((p) => p.startsWith(site + '/')).map((p) => p.slice(site.length + 1));
+  if (!head) added.push(...git(repo, 'ls-files', '--others', '--exclude-standard', '--', site).split('\n').filter((p) => p.startsWith(site + '/')).map((p) => p.slice(site.length + 1)));
+  const ctx = { site, ids: TOOLS.map((t) => t.id), uses: Object.fromEntries(TOOLS.map((t) => [t.id, t.uses || []])), headText, baseText: (p) => show(base, p), headFiles, headSize, added };
   return { changes: [...new Set(names)].map((p) => ({ path: p, hunks: hunks[p] })), ctx };
 }
 // tools.mjs of the compared commit, imported from a copy (it imports nothing)
@@ -423,27 +776,72 @@ export function lastDeployCommit(deployTxt) {
   return m ? { commit: m[1], why: '' } : { commit: null, why: 'no commit with e2e exit 0 on the last deploy line' };
 }
 export function readState(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } }
-// a scoped result becomes full when the last full run is missing, too old or too many scoped runs ago
+// The full run is no longer forced into a deploy (operator 2026-12-02: deploys run the regression set, the full run goes
+// apart, once a day or when called: E2E_SCOPE=full node tests/e2e.cjs, then `scope.mjs record … --scope full`). A
+// scoped result stays scoped; when the last full run is missing, too old or too many scoped runs ago, `why` says so
+// (the deploy line shows it).
 export function escalate(scope, state, now = Date.now()) {
   if (scope === 'full') return { scope, why: '' };
-  if (!state || !state.fullAt) return { scope: 'full', why: 'no full run recorded yet' };
+  if (!state || !state.fullAt) return { scope, why: 'no full run recorded yet: run the full e2e apart' };
   const hours = (now - Date.parse(state.fullAt)) / 3600e3;
-  if (!(hours >= 0 && hours < FULL_HOURS)) return { scope: 'full', why: hours < 0 ? 'the last full run is dated in the future (clock moved back?)' : `last full run ${hours.toFixed(0)} h ago (${String(state.fullCommit || '').slice(0, 7)}), over ${FULL_HOURS} h` };
-  if ((state.scopedSince || 0) >= FULL_EVERY) return { scope: 'full', why: `${state.scopedSince} scoped runs since the last full one (limit ${FULL_EVERY})` };
+  if (!(hours >= 0 && hours < FULL_HOURS)) return { scope, why: hours < 0 ? 'the last full run is dated in the future (clock moved back?)' : `last full run ${hours.toFixed(0)} h ago (${String(state.fullCommit || '').slice(0, 7)}), over ${FULL_HOURS} h: run the full e2e apart` };
+  if ((state.scopedSince || 0) >= FULL_EVERY) return { scope, why: `${state.scopedSince} scoped runs since the last full one (${FULL_EVERY} or more): run the full e2e apart` };
   return { scope, why: '' };
 }
-export function nextState(state, scope, commit, now = new Date()) {
-  if (scope === 'full') return { fullAt: now.toISOString(), fullCommit: commit, scopedSince: 0, lastScope: scope, lastCommit: commit };
-  return { ...(state || {}), scopedSince: ((state && state.scopedSince) || 0) + 1, lastScope: scope, lastCommit: commit };
+// one line for the deploy record: which tools a scope runs, which it leaves out, and why (the changed files' results)
+export function affectedLine(scope, ids, why) {
+  const sc = parseScope(scope);
+  if (!sc) return `영향받음: ? / 건너뜀: ? / 이유: scope ${scope} not readable`;
+  const run = sc.full ? ids : ids.filter((id) => sc.tools.includes(id)), skip = ids.filter((id) => !run.includes(id));
+  const reasons = why.filter(([, r]) => r !== 'none').map(([p, r]) => `${p.replace(/^bets\/webtools\/site\//, '')} -> ${r}`);
+  return `영향받음: [${run.join(', ')}] / 건너뜀: [${skip.join(', ')}] / 이유: ${reasons.slice(0, 12).join('; ')}${reasons.length > 12 ? ` … (${reasons.length} files)` : ''}`;
+}
+export function nextState(state, scope, commit, now = new Date(), versions = undefined) {
+  const v = versions ? { versions } : {};
+  if (scope === 'full') return { fullAt: now.toISOString(), fullCommit: commit, scopedSince: 0, lastScope: scope, lastCommit: commit, ...v };
+  return { ...(state || {}), scopedSince: ((state && state.scopedSince) || 0) + 1, lastScope: scope, lastCommit: commit, ...v };
+}
+// the test tools outside the repository (a diff does not show them): Node, playwright-core, the Chromium build
+export function testToolVersions() {
+  const req = createRequire(import.meta.url), paths = req('./paths.cjs');
+  let pw = null; try { pw = JSON.parse(fs.readFileSync(path.join(paths.pwCore, 'package.json'), 'utf8')).version; } catch { pw = null; }
+  const rev = /chromium-(\d+)/.exec(paths.chromeBin);
+  return { node: process.version, playwrightCore: pw, chromium: rev ? rev[1] : null };
+}
+export function versionsChanged(state, now) {
+  if (!state || !state.versions) return 'versions of the test tools not recorded yet';
+  const diff = Object.keys(now).filter((k) => state.versions[k] !== now[k]);
+  return diff.length ? `test tools changed since the last recorded run: ${diff.map((k) => `${k} ${state.versions[k]} -> ${now[k]}`).join(', ')}` : '';
+}
+// how old the last full run is, one word for the deploy record: "full-run: 50h old" or "full-run: never"
+export function fullRunAge(state, now = Date.now()) {
+  if (!state || !state.fullAt) return { said: 'full-run: never', stale: true };
+  const h = Math.floor((now - Date.parse(state.fullAt)) / 3600e3);
+  return { said: `full-run: ${h}h old`, stale: !(h >= 0 && h < FULL_HOURS) };
+}
+// a log of a passed full run: an "E2E OK" line and, last, "E2E SCOPE full …"
+export function passedFullLog(text) {
+  const l = text.split('\n').filter((x) => x.trim());
+  return l.includes('E2E OK') && !l.some((x) => x.startsWith('E2E FAIL')) && /^E2E SCOPE full · /.test(l[l.length - 1] || '');
 }
 
 async function main(argv) {
   const opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
   const repo = git(SITE, 'rev-parse', '--show-toplevel').trim();
+  if (argv[0] === 'age') { const a = fullRunAge(readState(opt('--state') || '/nonexistent')); console.log(`${a.said}${a.stale ? '\tstale' : ''}`); return; }
   if (argv[0] === 'record') {
-    const file = opt('--state'), scope = opt('--scope'), commit = opt('--commit');
-    if (!file || !scope || !commit) throw new Error('record needs --state, --scope and --commit');
-    const s = nextState(readState(file), scope, commit);
+    const file = opt('--state'), scope = opt('--scope'), commit = opt('--commit'), log = opt('--log');
+    if (!file || !scope || !commit) throw new Error('record needs --state, --scope and --commit (and --log for a full run)');
+    if (!parseScope(scope)) throw new Error(`record: --scope ${scope} is not a scope (full | pages | tools:<id>,… [;sections:…])`);
+    if (scope === 'full') {
+      if (!log) throw new Error('record: a full run needs --log <its e2e log>');
+      if (!passedFullLog(fs.readFileSync(log, 'utf8'))) throw new Error(`record: ${log} does not end in a passed full run (E2E OK, then E2E SCOPE full …)`);
+    }
+    // the commit tested must be what the files are: a checkout with changed tracked files is not that commit
+    const headNow = git(repo, 'rev-parse', 'HEAD').trim();
+    if (!headNow.startsWith(commit) && !commit.startsWith(headNow)) throw new Error(`record: --commit ${commit} is not this checkout's HEAD ${headNow.slice(0, 7)}`);
+    if (git(repo, 'status', '--porcelain', '--untracked-files=no').trim()) throw new Error('record: this checkout has uncommitted changes to tracked files; its HEAD is not what was tested');
+    const s = nextState(readState(file), scope, commit, new Date(), testToolVersions());
     fs.writeFileSync(file + '.part', JSON.stringify(s, null, 1) + '\n'); fs.renameSync(file + '.part', file);
     console.log(`e2e state: ${scope === 'full' ? 'full run ' + commit.slice(0, 7) : `${s.scopedSince} scoped since the last full run`}`);
     return;
@@ -458,18 +856,20 @@ async function main(argv) {
     try { git(repo, 'cat-file', '-e', base + '^{commit}'); git(repo, 'merge-base', '--is-ancestor', base, head); } catch { return say('full', `last deploy ${base.slice(0, 7)} is not an ancestor of ${head.slice(0, 7)}`); }
     const { changes, ctx } = await fromGit(base, head);
     const r = scopeOf(changes, ctx);
-    const e = escalate(r.scope, state);
+    let e = escalate(r.scope, state);
+    const vc = versionsChanged(state, testToolVersions());
+    if (vc && e.scope !== 'full') e = { scope: 'full', why: `${vc} (full)` };
     const fulls = r.why.filter(([, x]) => x === 'full').map(([p]) => p);
-    const reason = e.why || (r.scope === 'full' ? `${fulls.length} of ${changes.length} changed files need all: ${fulls.slice(0, 3).join(' ')}${fulls.length > 3 ? ' …' : ''}`
-      : `changed files since ${base.slice(0, 7)}: ${changes.length}`);
-    return say(e.scope, reason);
+    const reason = (r.scope === 'full' ? `${fulls.length} of ${changes.length} changed files need all: ${fulls.slice(0, 3).join(' ')}${fulls.length > 3 ? ' …' : ''}`
+      : `changed files since ${base.slice(0, 7)}: ${changes.length}`) + (e.why ? `; ${e.why}` : '');
+    return say(e.scope, `${reason}; ${affectedLine(e.scope, ctx.ids, r.why)}`);
   }
   let base = opt('--base');
   const head = opt('--head') || null;
   if (!base) base = git(repo, 'merge-base', 'master', head || 'HEAD').trim();
   const { changes, ctx } = await fromGit(base, head);
   const r = scopeOf(changes, ctx);
-  if (argv.includes('--json')) console.log(JSON.stringify(r, null, 1)); else console.log(r.scope);
+  if (argv.includes('--json')) console.log(JSON.stringify(r, null, 1)); else { console.log(r.scope); if (argv.includes('--why')) console.log(affectedLine(r.scope, ctx.ids, r.why)); }
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

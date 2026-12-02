@@ -65,9 +65,15 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ['src/result-preview.js', '/assets/result-preview.js'], // the result preview under the download links (pictures, PDF pages, sound), loaded when a file is chosen
   ['src/xslt-read.js', '/assets/xslt-read.js'], // XML + XSLT Viewer: reading the chosen files (prolog, stylesheet references) without a parser
   ['src/xslt-worker.js', '/assets/xslt-worker.js'], ['src/xslt-frame.js', '/assets/xslt-frame.js'], // XML + XSLT Viewer: the worker that runs libxslt, and the one script of the result frame
-  ['src/mail/safe-html.js', '/assets/mail/safe-html.js'], ['src/mail/html.js', '/assets/mail/html.js'], // XML + XSLT Viewer: safeHtml, copied unchanged from engines/mail/src (tests/xslt-read.mjs compares them)
+  // the mail engine, a copy of bets/webtools/engines/mail/src, file names and contents unchanged (tests/mail-view.mjs compares them):
+  // XML + XSLT Viewer uses its safeHtml; Email File Viewer all of it, in its worker
+  ...fs.readdirSync(path.join(ROOT, 'src/mail')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/mail/${f}`, `/assets/mail/${f}`]),
+  ['src/mail-worker.js', '/assets/mail-worker.js'], ['src/mail-view.js', '/assets/mail-view.js'], // Email File Viewer: the worker that reads the file, and what is shown and saved of a message
   // Sign PDF: the pdf-append engine (engines/pdf-append/src, copied unchanged), fetched when a file is chosen
   ...fs.readdirSync(path.join(ROOT, 'src/pdf-append')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/pdf-append/${f}`, `/assets/pdf-append/${f}`]),
+  ['src/mp3-tags.js', '/assets/mp3-tags.js'], // Fix MP3 Tag Encoding: what is shown and written for each file
+  // Fix MP3 Tag Encoding: the id3 engine (engines/id3/src, file names and contents unchanged; tests/mp3-tags.mjs compares them)
+  ...fs.readdirSync(path.join(ROOT, 'src/id3')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/id3/${f}`, `/assets/id3/${f}`]),
   ...fs.readdirSync(path.join(ROOT, 'src/tools')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/tools/${f}`, `/assets/tools/${f}`]),
   // Crop & Rotate Image: the engine (also imported by the page), its worker, and the WebAssembly build of IJG
   // libjpeg's lossless transform, built by src/jpegtran/build.sh and committed (src/jpegtran/README.md)

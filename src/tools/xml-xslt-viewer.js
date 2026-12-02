@@ -181,15 +181,29 @@ const views = el('div', { class: 'xv-views', 'data-result-preview': 'frame' }); 
 document.getElementById('output').after(views);
 const frames = new Map(); // doctype -> { f, ready, pending, shown }
 let active = null;
-function frameFor(doctype) {
+function frameFor(doctype, retried = false) {
   if (frames.has(doctype)) return frames.get(doctype);
   const f = el('iframe', { class: 'xv-frame', title: T.xvFrameTitle, sandbox: 'allow-scripts allow-modals', referrerpolicy: 'no-referrer', hidden: '' });
   const csp = `default-src 'none'; script-src ${FRAME}; style-src 'unsafe-inline'; img-src data:`;
   f.srcdoc = `${doctype}<meta http-equiv="Content-Security-Policy" content="${csp}"><script src="${FRAME}"></script>`;
-  const st = { f, ready: false, pending: null, shown: false };
+  const st = { f, ready: false, pending: null, shown: false, html: null };
   frames.set(doctype, st);
+  // A frame that loads a second time is no longer our document (a link sent it somewhere, or it became an error page),
+  // and one that has not said it is ready after 10 s is not answering: a new frame takes its place and shows the same result.
+  let loads = 0;
+  f.addEventListener('load', () => { if (++loads > 1) renew(st, doctype); });
+  st.wait = setTimeout(() => { if (!st.ready && st.html != null && !retried) renew(st, doctype, true); }, 10000); // once: offline, a new frame would not load either
   views.append(f);
   return st;
+}
+function renew(st, doctype, retried = false) {
+  if (frames.get(doctype) !== st) return;
+  clearTimeout(st.wait);
+  const again = active === st ? st.html : null;
+  st.f.remove(); frames.delete(doctype);
+  if (active === st) active = null;
+  frameFor(doctype, retried);
+  if (again != null) showFrame(again, doctype);
 }
 function hideFrames() { active = null; for (const st of frames.values()) { st.f.hidden = true; st.f.classList.remove('xv-measure'); st.shown = false; st.pending = null; st.f.dataset.shown = '0'; } }
 function showFrame(html, doctype) {
@@ -198,7 +212,7 @@ function showFrame(html, doctype) {
   // drawn first out of the flow (absolute, invisible, 1 px high, the width it will have) so the frame can measure the
   // result; it takes its place when it says it has drawn it, at the result's height
   st.f.hidden = false; st.f.classList.add('xv-measure'); st.f.style.height = '';
-  st.pending = html;
+  st.pending = html; st.html = html;
   if (st.ready) { st.f.contentWindow.postMessage(forFrame(html), '*'); st.pending = null; }
 }
 window.addEventListener('message', (e) => {
