@@ -75,6 +75,7 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ['src/tiff-read.js', '/assets/tiff-read.js'], // TIFF to PDF: reading TIFF files (fields, strips and tiles, unpacking, fax codes)
   ['src/tiff-pdf.js', '/assets/tiff-pdf.js'], // TIFF to PDF: writing the PDF and the pictures for PNG and JPG
   ['src/csv-split.js', '/assets/csv-split.js'], // Split CSV for Excel: where rows end and how parts are made (reads with src/csv-excel.js)
+  ['src/xls-xlsx-write.js', '/assets/xls-xlsx-write.js'], ['src/xls-xlsx-worker.js', '/assets/xls-xlsx-worker.js'], // XLS to XLSX: writing the .xlsx, and the worker that reads and writes (the reader is the sheet-read copy above)
   ['src/result-preview.js', '/assets/result-preview.js'], // the result preview under the download links (pictures, PDF pages, sound), loaded when a file is chosen
   ['src/xslt-read.js', '/assets/xslt-read.js'], // XML + XSLT Viewer: reading the chosen files (prolog, stylesheet references) without a parser
   ['src/xslt-worker.js', '/assets/xslt-worker.js'], ['src/xslt-frame.js', '/assets/xslt-frame.js'], // XML + XSLT Viewer: the worker that runs libxslt, and the one script of the result frame

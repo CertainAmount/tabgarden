@@ -16,18 +16,40 @@ const f64 = (b, o) => new DataView(b.buffer, b.byteOffset + o, 8).getFloat64(0, 
 const R = { BOF: 0x0809, EOF: 0x000a, BOUNDSHEET: 0x0085, SST: 0x00fc, CONTINUE: 0x003c, FORMAT: 0x041e, XF: 0x00e0, DATE1904: 0x0022, FILEPASS: 0x002f, CODEPAGE: 0x0042, LABELSST: 0x00fd, LABEL: 0x0204, NUMBER: 0x0203, RK: 0x027e, MULRK: 0x00bd, BOOLERR: 0x0205, FORMULA: 0x0006, STRING: 0x0207, BLANK: 0x0201, MULBLANK: 0x00be, MERGECELLS: 0x00e5, ROW: 0x0208, COLINFO: 0x007d, DIMENSIONS: 0x0200, LBL: 0x0018, SUPBOOK: 0x01ae, DCONN: 0x0876 };
 const BERR = { 0x00: '#NULL!', 0x07: '#DIV/0!', 0x0f: '#VALUE!', 0x17: '#REF!', 0x1d: '#NAME?', 0x24: '#NUM!', 0x2a: '#N/A', 0x2b: '#GETTING_DATA' };
 
-// Records from offset `pos`: [{ type, data, pos }], stopping after the EOF of the substream.
-function records(w, pos, max = 4000000) {
+// Records from offset `pos`: [{ type, data, pos, depth }], stopping after the EOF of the substream. An embedded
+// chart is a substream of its own inside a worksheet's (BOF to EOF, the OBJECTS rule of 2.1.7.20.6); its records have depth 2 and more, and
+// the worksheet goes on after its EOF.
+// caps: { type: [most, detail] } stops with too-big when a record type comes more often than that (each record is held
+// until the list is read; a few megabytes of 20-byte records are a million of them)
+function records(w, pos, max = 4000000, caps = null, maxDetail = 'too many records') {
+  const seen = caps ? new Map() : null;
   const out = [];
+  let depth = 0;
   while (pos + 4 <= w.length) {
     const type = u16(w, pos), size = u16(w, pos + 2);
     if (pos + 4 + size > w.length) throw new ReadError('damaged', 'record runs past the end of the workbook stream');
-    out.push({ type, data: w.subarray(pos + 4, pos + 4 + size), pos });
-    if (out.length > max) throw new ReadError('too-big', 'too many records');
+    if (type === R.BOF) depth++;
+    out.push({ type, data: w.subarray(pos + 4, pos + 4 + size), pos, depth });
+    if (out.length > max) throw new ReadError('too-big', maxDetail);
+    if (caps && caps[type]) { const n = (seen.get(type) || 0) + 1; seen.set(type, n); if (n > caps[type][0]) throw new ReadError('too-big', caps[type][1]); }
     pos += 4 + size;
-    if (type === R.EOF) break;
+    if (type === R.EOF && --depth <= 0) break;
   }
   return out;
+}
+
+// Flat text of n characters at b[o]: two bytes each (UTF-16LE) or one (Latin-1, the low byte of UTF-16), made 4,096 at a
+// time and joined once. Adding one character at a time to a string makes a chain of pieces that holds tens of bytes
+// per character until it is flattened (a 30,000-character formula result 650 times: 954 MB, 2026-12-03).
+export function charsAt(b, o, n, high) {
+  const parts = [];
+  for (let k = 0; k < n; k += 4096) {
+    const m = Math.min(4096, n - k), codes = new Array(m);
+    if (high) for (let j = 0; j < m; j++) { const q = o + 2 * (k + j); codes[j] = b[q] | (b[q + 1] << 8); }
+    else for (let j = 0; j < m; j++) codes[j] = b[o + k + j];
+    parts.push(String.fromCharCode.apply(null, codes));
+  }
+  return parts.length === 1 ? parts[0] : parts.join('');
 }
 
 // Reads characters across a record and its Continue records: at each boundary inside character data the
@@ -42,22 +64,15 @@ class Pieces {
   u32() { const a = this.u16(); return a + this.u16() * 0x10000; }
   skip(n) { while (n > 0) { if (this.left() === 0) this.next(); const k = Math.min(n, this.left()); this.o += k; n -= k; } }
   chars(cch, high) {
-    let s = '';
+    const parts = [];
     while (cch > 0) {
       if (this.left() === 0) { this.next(); high = this.cur[this.o++] & 1; continue; }
-      const b = this.cur;
-      if (high) {
-        const k = Math.min(cch, this.left() >> 1);
-        if (k === 0) throw new ReadError('damaged', 'double-byte character split');
-        for (let j = 0; j < k; j++) s += String.fromCharCode(u16(b, this.o + 2 * j));
-        this.o += 2 * k; cch -= k;
-      } else {
-        const k = Math.min(cch, this.left());
-        for (let j = 0; j < k; j++) s += String.fromCharCode(b[this.o + j]);
-        this.o += k; cch -= k;
-      }
+      const k = Math.min(cch, high ? this.left() >> 1 : this.left());
+      if (k === 0) throw new ReadError('damaged', 'double-byte character split');
+      parts.push(charsAt(this.cur, this.o, k, high));
+      this.o += high ? 2 * k : k; cch -= k;
     }
-    return s;
+    return parts.length === 1 ? parts[0] : parts.join('');
   }
   // XLUnicodeRichExtendedString
   rich() {
@@ -78,10 +93,9 @@ function xlString(b, o, short) {
   const p = o + (short ? 1 : 2);
   if (p >= b.length) throw new ReadError('damaged', 'string cut');
   const high = b[p] & 1;
-  let s = '', q = p + 1;
+  const q = p + 1;
   if (q + cch * (high ? 2 : 1) > b.length) throw new ReadError('damaged', 'string cut');
-  for (let j = 0; j < cch; j++) { s += String.fromCharCode(high ? u16(b, q) : b[q]); q += high ? 2 : 1; }
-  return { s, end: q };
+  return { s: charsAt(b, q, cch, high), end: q + cch * (high ? 2 : 1) };
 }
 
 function rk(x) {
@@ -101,7 +115,10 @@ export async function openXls(src, cfb, limits) {
   if (w.length < 8 || u16(w, 0) !== R.BOF) throw new ReadError('damaged', 'the workbook stream does not start with BOF');
   const vers = u16(w, 4);
   if (vers !== 0x0600) throw new ReadError('unsupported', vers === 0x0500 ? 'xls-biff5' : 'xls-old');
-  const recs = records(w, 0);
+  // the globals: at most 500,000 records, 65,536 of each kind a cell or a name can point to (XF, Font, Format: their
+  // indexes are 16 bits) and 65,536 defined names
+  const STYLES = [65536, 'limit:styles:65536'];
+  const recs = records(w, 0, 500000, { [R.XF]: STYLES, [R.FORMAT]: STYLES, 0x0031: STYLES, [R.LBL]: [65536, 'limit:names:65536'] }, 'limit:globals:500000');
   let sstPieces = null, ext = 0, conns = 0;
   for (let k = 0; k < recs.length; k++) {
     const { type, data } = recs[k];
@@ -173,13 +190,17 @@ export async function openXls(src, cfb, limits) {
     if (sh.pos + 8 > w.length || u16(w, sh.pos) !== R.BOF) { sh.kind = 'missing'; continue; }
     if (u16(w, sh.pos + 6) !== 0x0010) { if (u16(w, sh.pos + 6) === 0x0020) sh.kind = 'chart'; else if (u16(w, sh.pos + 6) === 0x0040) sh.kind = 'macro'; }
     try {
-      for (const r of records(w, sh.pos, 200000)) {
-        if (r.type === R.DIMENSIONS && r.data.length >= 12) {
-          const r1 = u32(r.data, 0), r2 = u32(r.data, 4), c1 = u16(r.data, 8), c2 = u16(r.data, 10);
+      // the used range is near the start of the sheet: looked for in its first 1,000 records only, one at a time (a list
+      // of each sheet's records made here cost seconds when 255 sheets pointed at the same long substream)
+      for (let p = sh.pos + 4 + u16(w, sh.pos + 2), k = 0; k < 1000 && p + 4 <= w.length; k++) {
+        const type = u16(w, p), size = u16(w, p + 2), d = w.subarray(p + 4, Math.min(w.length, p + 4 + size));
+        if (type === R.DIMENSIONS && d.length >= 12) {
+          const r1 = u32(d, 0), r2 = u32(d, 4), c1 = u16(d, 8), c2 = u16(d, 10);
           if (r2 > r1 && c2 > c1) sh.dims = `${colName(c1)}${r1 + 1}:${colName(c2 - 1)}${r2}`;
           break;
         }
-        if (r.type === R.ROW || r.type === R.LABELSST || r.type === R.NUMBER) break;
+        if (type === R.ROW || type === R.LABELSST || type === R.NUMBER || type === R.EOF || type === R.BOF) break;
+        p += 4 + size;
       }
     } catch { /* reported when the rows are read */ }
   }
@@ -224,7 +245,9 @@ export async function* xlsRows(doc, sh, opts, info) {
     row[c] = cell;
   };
   let pending = null; // a formula whose string value is in the next String record
-  for (const { type, data: d } of recs) {
+  for (let k = 0; k < recs.length; k++) {
+    const { type, data: d, depth } = recs[k];
+    if (depth > 1) continue; // inside an embedded chart: its cached values are not cells of the sheet
     switch (type) {
       case R.DIMENSIONS: if (d.length >= 12) { const r1 = u32(d, 0), r2 = u32(d, 4), c1 = u16(d, 8), c2 = u16(d, 10); if (r2 > r1 && c2 > c1) info.dims = `${colName(c1)}${r1 + 1}:${colName(c2 - 1)}${r2}`; } break;
       case R.ROW: if (d.length >= 16 && (u16(d, 12) & 0x20)) hidden.add(u16(d, 0)); break;
@@ -258,7 +281,12 @@ export async function* xlsRows(doc, sh, opts, info) {
         } else put(r, c, cellOf(doc, f64(d, 6), 'n', x, true, display));
         break;
       }
-      case R.STRING: if (pending) { put(pending.r, pending.c, cellOf(doc, xlString(d, 0, false).s, 's', pending.x, true, display)); pending = null; } break;
+      case R.STRING: { // a long result goes on in Continue records, each starting with its own fHighByte (2.4.268, 2.4.58)
+        const list = [d];
+        while (recs[k + 1] && recs[k + 1].type === R.CONTINUE) list.push(recs[++k].data);
+        if (pending) { const p = new Pieces(list); const cch = p.u16(); put(pending.r, pending.c, cellOf(doc, p.chars(cch, p.byte() & 1), 's', pending.x, true, display)); pending = null; }
+        break;
+      }
       case R.MERGECELLS: {
         const n = d.length >= 2 ? u16(d, 0) : 0;
         for (let j = 0; j < n && 2 + 8 * j + 8 <= d.length; j++) {

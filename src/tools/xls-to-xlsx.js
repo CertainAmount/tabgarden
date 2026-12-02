@@ -1,0 +1,229 @@
+// XLS to XLSX: old Excel workbooks (.xls, BIFF8) to .xlsx in this tab. Each file is read and written in a worker
+// (src/xls-xlsx-worker.js: the sheet-read engine's whole-workbook reader, src/sheet-read/xls-book.js, a copy of
+// bets/webtools/engines/sheet-read/src, and the writer src/xls-xlsx-write.js), so a big workbook does not freeze the
+// page; the page shows how far it is (file, sheet, cells) and Stop ends the worker. What the copy cannot hold (charts,
+// pictures, macros, comments, conditional formats, ...) is counted by the reader and said here, file by file, and
+// written into the copy (a last sheet "Conversion notes" unless the box is cleared, and the file's description). Every
+// value from a file reaches the page as text (textContent through el()), never as HTML.
+import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, afterLoad, baseName, progress, setStatus, UserError } from '../common.js';
+
+preloadZip(); // fflate: the ZIP of several copies; fetched when idle after load, so it works offline later
+
+// ---------- the worker ----------
+// started when the browser is idle after load (its imports are fetched then, so it works offline later); a job that
+// is stopped ends the worker, and the next job starts a new one
+let worker = null, seq = 0;
+const waiting = new Map(); // id -> { done, onProgress }
+function getWorker() {
+  if (worker) return worker;
+  const w = new Worker(import.meta.resolve('../xls-xlsx-worker.js'), { type: 'module' });
+  w.onmessage = (e) => { const d = e.data || {}; const p = waiting.get(d.id); if (!p) return; if (d.progress) { if (p.onProgress) p.onProgress(d.progress); return; } waiting.delete(d.id); p.done(d); };
+  w.onerror = (e) => { e.preventDefault(); stopWork('engine'); };
+  worker = w;
+  return w;
+}
+afterLoad(() => { try { getWorker(); } catch { /* started again on Start */ } });
+function work(job, onProgress) {
+  const w = getWorker(), id = ++seq;
+  return new Promise((done) => { waiting.set(id, { done, onProgress }); w.postMessage({ id, job }); });
+}
+// Stop (and a new choice of files while a job runs): the worker is ended, whatever it was doing stops at once, and
+// every job waiting on it ends with 'stopped' (or 'engine' when the worker failed to start or crashed)
+function stopWork(code = 'stopped') {
+  if (worker) { try { worker.terminate(); } catch { /* gone */ } worker = null; }
+  for (const [id, p] of waiting) { waiting.delete(id); p.done({ id, error: code }); }
+}
+let busyBox = null;
+function busy(text) {
+  if (!busyBox) {
+    busyBox = el('div', { class: 'xx-busy', id: 'xx-busy' }, el('p', { class: 'hint', id: 'xx-progress' }), el('button', { type: 'button', class: 'btn', id: 'xx-stop', onclick: () => stopWork() }, T.xxStop));
+    opts.append(busyBox);
+  }
+  document.getElementById('xx-progress').textContent = text;
+}
+const unbusy = () => { if (busyBox) { busyBox.remove(); busyBox = null; } };
+
+const MAX_BYTES = 512 * 1048576;
+const num = (n) => Number(n).toLocaleString('en-US');
+const opts = document.getElementById('options');
+const sheetBox = el('input', { type: 'checkbox', id: 'xx-notes', checked: '' });
+// drawn once a file is chosen, so the page does not move while it loads (layout shift)
+// a new choice while a job runs stops it (the old files are not converted on)
+const picker = filePicker({ accept: 'application/vnd.ms-excel', multiple: true, reorder: false, skipped: T.xxSkipped, onChange: (files) => { if (waiting.size) stopWork(); if (files.length && !sheetBox.isConnected) opts.prepend(el('label', { class: 'cx-wrap' }, sheetBox, ' ', T.xxNotesSheet)); } });
+
+// up to 5 names, then "and N more"
+const short = (s) => (s.length > 60 ? s.slice(0, 60) + '…' : s);
+const names = (list) => { const a = [...new Set(list)]; return a.slice(0, 5).map((s) => `“${short(s)}”`).join(', ') + (a.length > 5 ? fmt(T.xxAndMore, { n: num(a.length - 5) }) : ''); };
+const plural = (n, one, many) => fmt(n === 1 ? one : many, { n: num(n) });
+
+// What a file holds that is not text-sniffed as BIFF: said in words (the engine's refusals and a few looks of our own)
+async function refusal(f, r) {
+  if (r.error === 'empty') return fmt(T.errEmpty, { file: f.name });
+  if (r.error === 'encrypted') return fmt(T.xxEncrypted, { file: f.name });
+  if (r.error === 'not-xls') return fmt(T.xxAlready, { file: f.name, kind: r.detail === 'xls' ? '.xls' : `.${r.detail}` });
+  if (r.error === 'unsupported') {
+    const k = T['xxKind_' + r.detail];
+    if (r.detail === 'html') return fmt(T.xxHtml, { file: f.name });
+    if (r.detail === 'xml-spreadsheet-2003') return fmt(T.xxXml, { file: f.name });
+    return fmt(T.xxUnsupported, { file: f.name, kind: k || r.detail });
+  }
+  if (r.error === 'not-a-spreadsheet') {
+    // text with tabs or commas saved under an .xls name
+    const head = new Uint8Array(await f.slice(0, 4096).arrayBuffer());
+    const printable = head.length && head.every((b) => b >= 9 && b !== 11 && b !== 12 && (b < 14 || b > 31));
+    if (printable && head.includes(9)) return fmt(T.xxTabs, { file: f.name });
+    if (printable) return fmt(T.xxText, { file: f.name });
+    return fmt(T.xxNotBook, { file: f.name });
+  }
+  if (r.error === 'no-worksheets') return fmt(T.xxNoSheets, { file: f.name });
+  if (r.error === 'too-big') { const m = /^limit:(\w+):(\d+)$/.exec(r.detail || ''); return fmt(m && T['xxLimit_' + m[1]] ? T['xxLimit_' + m[1]] : T.xxTooBig, { file: f.name, n: m ? num(+m[2]) : '' }); }
+  if (r.error === 'memory') return fmt(T.xxMemory, { file: f.name });
+  if (r.error === 'damaged') return fmt(T.xxDamaged, { file: f.name });
+  return fmt(T.errUnknownFile, { file: f.name });
+}
+
+// The sentences of one file: { left: [...], info: [...] }. `left` is what the copy does not have or has changed.
+function sentences(file, book) {
+  const c = book.counts, left = [], info = [];
+  const file1 = { file };
+  if (c.formulaValues.size) {
+    const n = [...c.formulaValues.values()].reduce((a, x) => a + x, 0);
+    const why = [...c.formulaValues].sort((a, b) => b[1] - a[1]).map(([k, x]) => `${T['xxWhy_' + k] || T.xxWhy_damaged} (${num(x)})`).join('; ');
+    const where = book.sheets.filter((s) => s.values.size).map((s) => s.name);
+    left.push(fmt(n === 1 ? T.xxValuesOne : T.xxValues, { ...file1, n: num(n), why, sheets: names(where) }));
+  }
+  const sheetsLeft = [...c.sheetsLeft].map(([k, x]) => plural(x, T['xxSheetOne_' + k] || T.xxSheetOne_other, T['xxSheets_' + k] || T.xxSheets_other));
+  if (sheetsLeft.length) left.push(fmt(T.xxSheetsLeft, { ...file1, list: sheetsLeft.join(', ') }));
+  const objs = ['chart', 'picture', 'shape', 'control'].filter((k) => c.objects.get(k)).map((k) => plural(c.objects.get(k), T['xxObjOne_' + k], T['xxObj_' + k]));
+  if (c.comments) objs.push(plural(c.comments, T.xxObjOne_comment, T.xxObj_comment));
+  if (objs.length) left.push(fmt(T.xxObjects, { ...file1, list: objs.join(', ') }));
+  if (c.macros) left.push(fmt(T.xxMacros, file1));
+  if (c.externalLinks) left.push(fmt(c.externalLinks === 1 ? T.xxExternalOne : T.xxExternal, { ...file1, n: num(c.externalLinks) }));
+  const rules = [];
+  if (c.condFormats) rules.push(plural(c.condFormats, T.xxRuleOne_cf, T.xxRule_cf));
+  if (c.validations) rules.push(plural(c.validations, T.xxRuleOne_dv, T.xxRule_dv));
+  if (c.filters) rules.push(plural(c.filters, T.xxRuleOne_filter, T.xxRule_filter));
+  if (c.pivots) rules.push(plural(c.pivots, T.xxRuleOne_pivot, T.xxRule_pivot));
+  if (c.dataConnections) rules.push(plural(c.dataConnections, T.xxRuleOne_conn, T.xxRule_conn));
+  if (rules.length) left.push(fmt(T.xxRules, { ...file1, list: rules.join(', ') }));
+  if (c.rich) left.push(fmt(c.rich === 1 ? T.xxRichOne : T.xxRich, { ...file1, n: num(c.rich) }));
+  const namesLeft = [...c.namesLeft.values()].reduce((a, x) => a + x, 0);
+  if (namesLeft) left.push(fmt(namesLeft === 1 ? T.xxNamesOne : T.xxNames, { ...file1, n: num(namesLeft), why: [...c.namesLeft].map(([k, x]) => `${T['xxWhy_' + k] || T.xxWhy_damaged} (${num(x)})`).join('; ') }));
+  if (c.linksLeft) left.push(fmt(c.linksLeft === 1 ? T.xxLinksOne : T.xxLinks, { ...file1, n: num(c.linksLeft) }));
+  if (c.linksUnsafe) left.push(fmt(c.linksUnsafe === 1 ? T.xxUnsafeOne : T.xxUnsafe, { ...file1, n: num(c.linksUnsafe) }));
+  if (c.namedStyles) left.push(fmt(c.namedStyles === 1 ? T.xxStylesOne : T.xxStyles, { ...file1, n: num(c.namedStyles) }));
+  if (c.renamed.length) left.push(fmt(T.xxRenamed, { ...file1, list: c.renamed.slice(0, 5).map((r) => `“${short(r.from)}” → “${r.to}”`).join(', ') + (c.renamed.length > 5 ? fmt(T.xxAndMore, { n: num(c.renamed.length - 5) }) : '') }));
+  if (c.splits) left.push(fmt(T.xxSplits, { ...file1, n: num(c.splits) }));
+  if (c.shownFirst) left.push(fmt(T.xxShownFirst, { ...file1, name: book.sheets[0].name }));
+  if (c.textCut) left.push(fmt(T.xxTextCut, { ...file1, n: num(c.textCut) }));
+  if (c.textDamaged || c.stringsCut || c.badStrings) left.push(fmt(T.xxTextDamaged, { ...file1, n: num((c.textDamaged || 0) + (c.stringsCut || 0) + (c.badStrings || 0)) }));
+  if (c.objects.get('chart') || c.objects.get('picture') || c.objects.get('shape') || c.objects.get('control') || c.macros || c.sheetsLeft.size) left.push(T.xxSaveAs);
+  // also note
+  if (c.xfExt) info.push(fmt(T.xxColours, file1));
+  if (c.linksFile) info.push(fmt(c.linksFile === 1 ? T.xxFileLinksOne : T.xxFileLinks, { ...file1, n: num(c.linksFile) }));
+  if (book.date1904) info.push(fmt(T.xxDate1904, file1));
+  const prot = book.sheets.filter((s) => s.protect && s.protect.sheet).length;
+  if (prot || book.protect.structure) info.push(fmt(T.xxProtect, file1));
+  const hidden = book.sheets.filter((s) => s.state !== 'visible').map((s) => s.name);
+  if (hidden.length) info.push(fmt(T.xxHiddenSheets, { ...file1, list: names(hidden) }));
+  return { left, info };
+}
+
+// a one-line account of a file: sheets, cells and formulas (d: the worker's digest of the workbook)
+function summary(file, out, d) {
+  const c = d.counts;
+  const f = !c.formulas ? T.xxNoFormulas : c.kept === c.formulas ? plural(c.formulas, T.xxFormulasAllOne, T.xxFormulasAll) : fmt(T.xxFormulasSome, { kept: num(c.kept), n: num(c.formulas) });
+  return fmt(T.xxDone, { file, out, sheets: plural(d.sheets.length, T.xxSheetOne, T.xxSheets), cells: plural(d.cells, T.xxCellOne, T.xxCells), formulas: f });
+}
+
+// The preview: the first 20 rows and 12 columns of each sheet as the worker read them back from the copy with the
+// engine's .xlsx reader (so it shows what the file holds), as the cells' formats show them; a select picks the sheet.
+const colLetter = (i) => { let s = ''; for (i++; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s; return s; };
+function preview(made) {
+  const box = el('section', { class: 'xx-preview', 'aria-label': T.xxPreviewSheet });
+  const choices = made.flatMap((m) => m.preview.map((p) => ({ m, p })));
+  if (!choices.length) return box;
+  // one option per sheet, its name only (at most 31 characters, so it is not cut on a phone); several copies are
+  // groups named after the copy
+  const opt = (c) => el('option', { value: String(choices.indexOf(c)), title: c.p.sheet }, c.p.sheet);
+  const pick = el('select', { id: 'xx-sheet' }, ...(made.length > 1 ? made.map((m) => el('optgroup', { label: m.name }, ...choices.filter((c) => c.m === m).map(opt))) : choices.map(opt)));
+  const area = el('div', { class: 'xx-area' });
+  if (choices.length > 1) box.append(el('label', { class: 'cx-wrap' }, T.xxPreviewSheet, ' ', pick));
+  box.append(area);
+  const draw = () => {
+    const { m, p } = choices[+pick.value], rows = p.rows;
+    const width = Math.max(1, ...rows.map((r) => r.cells.length));
+    const said = fmt(T.xxPreview, { out: m.name, sheet: p.sheet, from: rows.length ? num(rows[0].row) : '0', to: rows.length ? num(rows[rows.length - 1].row) : '0', col: colLetter(width - 1) });
+    const head = el('tr', {}, el('td', {}, ''), ...Array.from({ length: width }, (_, j) => el('th', { scope: 'col' }, colLetter(j))));
+    let cut = false;
+    const body = rows.map((r) => el('tr', {}, el('th', { scope: 'row' }, String(r.row)), ...Array.from({ length: width }, (_, j) => { const x = r.cells[j]; if (x && x.cut) cut = true; return el('td', x && x.f ? { class: 'xx-f' } : {}, x ? `${x.f ? 'ƒ ' : ''}${x.w}${x.cut ? '…' : ''}` : ''); })));
+    const scroller = el('div', { class: 'xx-scroll', tabindex: '0', role: 'region', 'aria-label': said }, el('table', { class: 'xx-table' }, el('thead', {}, head), el('tbody', {}, ...body)));
+    const wide = el('p', { class: 'hint xx-wide', hidden: '' }, T.xxPreviewWide);
+    area.replaceChildren(el('p', { class: 'hint' }, said + (rows.some((r) => r.cells.some((x) => x && x.f)) ? ' ' + T.xxFormulaMark : '') + (cut ? ' ' + T.xxPreviewCut : '')), wide, scroller);
+    const check = () => { wide.hidden = scroller.scrollWidth <= scroller.clientWidth + 1; };
+    new ResizeObserver(check).observe(scroller);
+    requestAnimationFrame(check);
+  };
+  pick.addEventListener('change', draw);
+  draw();
+  // a closed select shows its option on one line: a name wider than the box (31 wide letters on a phone) is shortened in
+  // the middle to fit, measured as drawn; the whole name is the option's title and is in the line above the table
+  const fit = () => {
+    const room = pick.clientWidth - 40;
+    if (room <= 0) return;
+    const ctx = document.createElement('canvas').getContext('2d'), cs = getComputedStyle(pick);
+    ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    for (const o of pick.options) {
+      const full = o.title;
+      let t = full;
+      for (let keep = full.length - 1; ctx.measureText(t).width > room && keep > 2; keep--) t = `${full.slice(0, Math.ceil(keep / 2))}…${full.slice(full.length - Math.floor(keep / 2))}`;
+      if (o.text !== t) o.text = t;
+    }
+  };
+  new ResizeObserver(fit).observe(pick);
+  return box;
+}
+
+const NAME = (stem, used) => { let n = `${stem}.xlsx`; for (let i = 2; used.has(n.toLowerCase()); i++) n = `${stem}-${i}.xlsx`; used.add(n.toLowerCase()); return n; };
+
+// the progress line: file i of n, then the sheet and the cells read or written
+function said(f, i, n, p) {
+  const head = fmt(T.xxWorking, { file: f.name, i: num(i), n: num(n) });
+  if (!p) return head;
+  if (p.phase === 'read') return `${head} ${fmt(T.xxReadingAt, { sheet: num(p.sheet), sheets: num(p.sheets), cells: num(p.cells) })}`;
+  return `${head} ${fmt(T.xxWritingAt, { sheet: num(p.sheet), sheets: num(p.sheets), done: num(p.done), total: num(p.total) })}`;
+}
+
+document.getElementById('run').addEventListener('click', () => run(async (note) => {
+  const files = picker.files;
+  if (!files.length) throw new UserError(T.needFiles);
+  const made = [], refused = [], used = new Set(), lefts = [], infos = [];
+  try {
+    for (const [i, f] of files.entries()) {
+      const show = (p) => { const t = said(f, i + 1, files.length, p); busy(t); setStatus(t); if (p && p.phase === 'write') progress(p.done + 1, p.total + 1); };
+      show(null);
+      if (f.size > MAX_BYTES) { refused.push(fmt(T.xxBig, { file: f.name, mib: num(MAX_BYTES / 1048576) })); continue; }
+      const r = await work({ type: 'read', file: f }, show);
+      if (r.error === 'stopped') throw new UserError(made.length ? fmt(T.xxStoppedAfter, { n: num(made.length) }) : T.xxStopped);
+      if (r.error === 'engine') throw new UserError(T.xxNoEngine);
+      if (r.error) { if (r.error === 'failed') console.warn(r.detail); refused.push(await refusal(f, r)); continue; }
+      const d = r.digest;
+      const out = NAME(baseName(f.name), used);
+      const s = sentences(f.name, d);
+      const inFile = s.left.length ? [fmt(T.xxFileHead, { file: f.name, out }), ...s.left, T.xxKeep] : [];
+      const w = await work({ type: 'write', notes: inFile, notesSheet: sheetBox.checked && s.left.length > 0 }, show);
+      if (w.error === 'stopped') throw new UserError(made.length ? fmt(T.xxStoppedAfter, { n: num(made.length) }) : T.xxStopped);
+      if (w.error === 'engine') throw new UserError(T.xxNoEngine);
+      if (w.error) { console.warn(w.detail); refused.push(fmt(w.error === 'memory' ? T.xxMemory : T.xxWriteFailed, { file: f.name })); continue; }
+      const a = addDownload(w.blob, out);
+      a.parentElement.append(el('p', { class: 'sl-result' }, summary(f.name, out, d) + (s.left.length && sheetBox.checked ? ' ' + T.xxSheetAdded : '')));
+      made.push({ name: out, blob: w.blob, preview: w.preview || [] });
+      lefts.push(...s.left); infos.push(...s.info);
+    }
+  } finally { unbusy(); }
+  if (!made.length) throw new UserError(refused.join(' ') || T.xxNothing);
+  document.getElementById('output').append(preview(made));
+  // what was left out or changed first, then the refused files, then the rest
+  for (const x of new Set([...lefts, ...refused, ...infos, T.xxKeep])) note(x);
+  if (made.length > 1) await zipAndDownload(made, `${baseName(files[0].name)}-xlsx.zip`, note);
+}));

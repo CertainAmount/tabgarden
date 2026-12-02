@@ -729,6 +729,18 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 @media (max-width: 480px) { .ev-head { grid-template-columns: minmax(0, 1fr); gap: 0; } .ev-head dd { margin-bottom: 6px; } .ev-all { grid-template-columns: minmax(0, 1fr); } .ev-all dd { margin-bottom: 4px; } }
 .ev-msg .cx-err { color: var(--err); }
 .output .ev-msg a.dl { width: auto; }
+/* XLS to XLSX: the preview of a copy, read back from it; a wide table scrolls inside its own box */
+.xx-preview { margin: 12px 0 0; }
+.xx-scroll { max-width: 100%; overflow: auto; max-height: 420px; border: 1px solid var(--line); }
+.xx-table { border-collapse: collapse; font-size: 13px; width: max-content; }
+.xx-table th, .xx-table td { padding: 4px 6px; border: 1px solid var(--line); text-align: left; vertical-align: top; white-space: pre-wrap; max-width: 16em; overflow-wrap: break-word; }
+.xx-table thead th, .xx-table tbody th { font-weight: 600; color: var(--muted); }
+.xx-table td.xx-f { font-style: italic; }
+.xx-preview label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 48px; max-width: 100%; }
+.xx-preview select { min-height: 48px; max-width: 100%; padding: 0 8px; font: inherit; border: 1px solid var(--control); border-radius: var(--r-sm); background: var(--raised); color: var(--fg); } /* the same face as the options above the tool */
+.xx-busy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 0; } /* XLS to XLSX: how far the conversion is, and Stop */
+.xx-busy p { margin: 0; flex: 1 1 16em; }
+.xx-busy .btn { min-height: 48px; }
 /* Webarchive Viewer */
 .wa-views { position: relative; }
 .wa-views .wa-frame { margin: 12px 0; }
@@ -751,6 +763,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .wa-file-name { display: block; font-weight: 600; } .wa-file-meta, .wa-file-url { display: block; font-size: 14px; color: var(--muted); }
 .output .wa-page a.dl { width: auto; }
 .wa-warn { margin: 4px 0 0; font-size: 14px; color: var(--err); }
+.xx-preview select { width: 100%; } /* XLS to XLSX: the sheet picker takes the row, so a 31-character sheet name is not cut at 360 px */
 /* Merge & Split ICS: the notes under its choices (what is left out or changed first, in bold), the line under the results */
 .mx-notes { font-size: 14px; margin: 4px 0; padding-left: 24px; overflow-wrap: anywhere; }
 .mx-notes li { margin: 2px 0; } .mx-notes li.mx-out { font-weight: 600; }
