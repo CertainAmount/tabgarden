@@ -60,6 +60,9 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ...fs.readdirSync(path.join(ROOT, 'src/sheet-read')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/sheet-read/${f}`, `/assets/sheet-read/${f}`]),
   // the bookmarks reader: a copy of bets/webtools/engines/bookmarks/src, file names and contents unchanged (tests/bookmarks.mjs compares them)
   ['src/bookmarks/index.js', '/assets/bookmarks/index.js'], ['src/bookmarks/guess.js', '/assets/bookmarks/guess.js'], ['src/bookmarks/entities.js', '/assets/bookmarks/entities.js'],
+  ['src/word-comments-read.js', '/assets/word-comments-read.js'], ['src/word-comments-worker.js', '/assets/word-comments-worker.js'], ['src/word-comments-sheet.js', '/assets/word-comments-sheet.js'], // Word Comments to Excel: the reader, its worker, the table and its .xlsx and CSV
+  // Word Comments to Excel: the docx engine's ZIP and XML readers, a copy of bets/webtools/engines/docx/src/zip.js and xml.js, unchanged (tests/word-comments.mjs compares them)
+  ['src/docx/zip.js', '/assets/docx/zip.js'], ['src/docx/xml.js', '/assets/docx/xml.js'],
   ['src/car-read.js', '/assets/car-read.js'], ['src/car-sheet.js', '/assets/car-sheet.js'], ['src/car-worker.js', '/assets/car-worker.js'], // AT Protocol CAR to CSV: the reader of the CAR file, the tables and copies, and the worker that runs both
   ['src/car-residual.js', '/assets/car-residual.js'], // Korea Car Depreciation Chart: the residual-rate table and its chart, also drawn here at build time (calcBox)
   ['src/pdf-meta.js', '/assets/pdf-meta.js'], // Remove PDF Metadata: what a PDF holds about itself and taking it out
