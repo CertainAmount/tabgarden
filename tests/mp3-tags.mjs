@@ -10,6 +10,7 @@ import path from 'path';
 import assert from 'assert';
 import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
+import { linear } from './timing.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ENGINE = path.join(ROOT, '../engines/id3');
@@ -199,19 +200,16 @@ eq(S.visible('\u0082\u00e9', false), '\\x82\u00e9', 'visible: a Unicode field ke
     'k x 2 MB of 0xFF bytes after a garbled tag (false frame syncs)': (k) => mp3([fr('TIT2', Buffer.concat([Buffer.from([0]), fill(20)]))], Buffer.alloc(k * 2e6, 0xff)),
     'k x 4,000 ID3 headers in a row (over the 8-tag limit)': (k) => Buffer.concat([...Array(k * 4000).fill(Buffer.from([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, 0])), audio]),
   };
+  // tests/timing.mjs: the smallest of 3 runs at k = 1 and 2, taken the same moment; doubling the input may take at most
+  // 2.6 times as long (not compared when both are under 100 ms); 15,000 ms at 2k only as a ceiling for a run that hangs
   const out = [];
   for (const [label, make] of Object.entries(SHAPES)) {
-    const ms = [];
-    for (const k of [1, 2]) {
-      const b = make(k);
-      const t = performance.now();
+    const run = (k) => { const b = make(k); return async () => {
       const d = await S.open(new Blob([b]));
       if (!d.error) { const md = S.fileModel(d); const p = md.guess || md.columns[0]; if (p) await S.fixFile(d, S.changesFor(md, p, S.firstTicked(md)).changes, S.writeOptions('v23', 'keep')); }
-      ms.push(performance.now() - t);
-    }
-    ok(ms[1] < 3000, `${label}: ${ms[1].toFixed(0)} ms at 2k (cap 3,000)`);
-    ok(ms[1] < 100 || ms[1] / ms[0] < 2.6, `${label}: doubling the input took ${(ms[1] / ms[0]).toFixed(2)} times as long (at most 2.6)`);
-    out.push(`${label} ${ms.map((x) => x.toFixed(0)).join('/')} ms`);
+    }; };
+    const r = await linear(ok, { name: label, make: run, sizes: [1, 2], ratio: 2.6, floor: 100, cap: 15000 });
+    out.push(`${label} ${r.a.toFixed(0)}/${r.b.toFixed(0)} ms`);
   }
   console.log('worst cases, open + table + write at k = 1 and 2: ' + out.join('; '));
 }

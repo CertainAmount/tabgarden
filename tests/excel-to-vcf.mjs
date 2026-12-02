@@ -3,13 +3,14 @@
 // several choices, and each copy judged by research/excel-to-vcf/check.py (a separate reader in Python). The judge
 // first gets broken copies and must report each; then deliberately broken copies of the page's modules must make this
 // test fail. Values a file can hold are run through every function the page calls on them, at 100,000 to 300,000
-// characters, each within 100 ms. Exit code 0 only when everything passes.
+// characters, whose time must grow in step with the length (tests/timing.mjs). Exit code 0 only when everything passes.
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import assert from 'assert';
 import { execFileSync } from 'child_process';
 import { fileURLToPath, pathToFileURL } from 'url';
+import { linear } from './timing.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ENGINE = path.join(ROOT, '../engines/sheet-read');
@@ -255,31 +256,31 @@ console.log('refusals and limits: as expected');
 {
   const { S, W } = real;
   const shapes = { digits: (k) => '1'.repeat(k) + 'x', spaces: (k) => ' '.repeat(k) + 'x', dots: (k) => '.'.repeat(k) + 'x', dashes: (k) => '-'.repeat(k), exp: (k) => '1.' + '1'.repeat(k) + 'E', years: (k) => '1990년 '.repeat(k / 6), slashes: (k) => '1/'.repeat(k / 2), backslashes: (k) => '\\'.repeat(k), emoji: (k) => '😀'.repeat(k / 2), hangul: (k) => '가'.repeat(k), at: (k) => 'a@'.repeat(k / 2), crlf: (k) => '\r\n'.repeat(k / 2), types: (k) => 'home work fax '.repeat(k / 14), dates: (k) => '1990-01-01 '.repeat(k / 11) + 'x' };
-  // each call is timed at 100,000 and 300,000 characters (best of 3 runs, to keep other work on the machine out of it):
-  // the time may grow about 3 times, not 9 (ratio under 5), and no call may take 500 ms
-  let worst = 0, calls = 0, worstRatio = 0;
-  const best = (fn) => { let b = Infinity; for (let i = 0; i < 3; i++) { const t0 = performance.now(); fn(); b = Math.min(b, performance.now() - t0); } return b; };
-  const times = new Map();
-  const time = (what, fn) => { const dt = best(fn); worst = Math.max(worst, dt); calls++; ok(dt < 500, `${what}: ${dt.toFixed(1)} ms`); const key = what.replace(/ \d+ /, ' '); if (!times.has(key)) times.set(key, []); times.get(key).push(dt); };
-  for (const [name, make] of Object.entries(shapes)) for (const k of [100000, 300000]) {
-    const v = make(k), cell = { t: 's', v };
-    time(`${name} ${k} cellText`, () => S.cellText(cell));
-    time(`${name} ${k} phoneOf`, () => S.phoneOf(cell));
-    time(`${name} ${k} dateOf`, () => S.dateOf(cell, { slash: 'mdy' }));
-    time(`${name} ${k} kindOf`, () => S.kindOf(v));
-    time(`${name} ${k} norm`, () => S.norm(v));
-    time(`${name} ${k} escape`, () => W.escapeText(v, { controls: 0 }));
-    time(`${name} ${k} fold`, () => W.fold('NOTE:' + v));
-    const rows = [{ row: 1, cells: [cell, cell, cell] }, { row: 2, cells: [cell, cell, cell] }];
-    time(`${name} ${k} headerRow+guess`, () => S.guess(rows, S.headerRow(rows)));
-    const c = { c: { fn: v, n: { family: v, given: v, middle: '', prefix: '', suffix: '' }, nickname: '', org: { company: v, department: '' }, title: '', tel: [{ value: v, type: 'cell' }], email: [{ value: v, type: '' }], adr: [], bday: null, note: v, url: [] } };
-    time(`${name} ${k} build`, () => S.build({ rows, merges: [] }, [{ field: 'fn', key: '' }, { field: 'phone', key: '' }, { field: 'kind', key: '' }], { head: -1 }));
-    time(`${name} ${k} fileNames+displayName`, () => { W.fileNames([c.c]); W.displayName(c.c); });
-    time(`${name} ${k} sameNameGroups`, () => S.sameNameGroups([c, c]));
-    time(`${name} ${k} card`, () => W.card(c.c));
+  // each call is timed at 100,000 and 300,000 characters (tests/timing.mjs: the smallest of 3 runs, taken the same
+  // moment): the time may grow about 3 times, not 9 (ratio under 5; calls under 20 ms at both sizes, where timer and
+  // collector noise is as large as the call, are not compared); 2,500 ms only as a ceiling for a call that hangs
+  const calls = {
+    cellText: (v, cell) => () => S.cellText(cell),
+    phoneOf: (v, cell) => () => S.phoneOf(cell),
+    dateOf: (v, cell) => () => S.dateOf(cell, { slash: 'mdy' }),
+    kindOf: (v) => () => S.kindOf(v),
+    norm: (v) => () => S.norm(v),
+    escape: (v) => () => W.escapeText(v, { controls: 0 }),
+    fold: (v) => () => W.fold('NOTE:' + v),
+    'headerRow+guess': (v, cell) => { const rows = [{ row: 1, cells: [cell, cell, cell] }, { row: 2, cells: [cell, cell, cell] }]; return () => S.guess(rows, S.headerRow(rows)); },
+    build: (v, cell) => { const rows = [{ row: 1, cells: [cell, cell, cell] }, { row: 2, cells: [cell, cell, cell] }]; return () => S.build({ rows, merges: [] }, [{ field: 'fn', key: '' }, { field: 'phone', key: '' }, { field: 'kind', key: '' }], { head: -1 }); },
+    'fileNames+displayName': (v) => { const c = contact(v); return () => { W.fileNames([c.c]); W.displayName(c.c); }; },
+    sameNameGroups: (v) => { const c = contact(v); return () => S.sameNameGroups([c, c]); },
+    card: (v) => { const c = contact(v); return () => W.card(c.c); },
+  };
+  const contact = (v) => ({ c: { fn: v, n: { family: v, given: v, middle: '', prefix: '', suffix: '' }, nickname: '', org: { company: v, department: '' }, title: '', tel: [{ value: v, type: 'cell' }], email: [{ value: v, type: '' }], adr: [], bday: null, note: v, url: [] } });
+  let worst = 0, count = 0, compared = 0, worstRatio = 0;
+  for (const [name, make] of Object.entries(shapes)) for (const [fnName, call] of Object.entries(calls)) {
+    const r = await linear(ok, { name: `${name} ${fnName}`, make: (k) => { const v = make(k); return call(v, { t: 's', v }); }, ratio: 5, cap: 2500 });
+    worst = Math.max(worst, r.b); count++;
+    if (r.compared) { compared++; worstRatio = Math.max(worstRatio, r.ratio); }
   }
-  for (const [what, [a, b]] of times) { const ratio = b / Math.max(a, 1); if (b > 20) { worstRatio = Math.max(worstRatio, ratio); ok(ratio < 5, `${what}: 300,000 characters took ${ratio.toFixed(1)} times as long as 100,000 (${a.toFixed(1)} -> ${b.toFixed(1)} ms)`); } }
-  console.log(`hostile cells: ${calls} calls on ${Object.keys(shapes).length} shapes at 100,000 and 300,000 characters, slowest ${worst.toFixed(1)} ms (limit 500), largest ratio 300,000 : 100,000 ${worstRatio.toFixed(1)} (limit 5; calls under 20 ms at 300,000, where timer and collector noise is as large as the call, not compared)`);
+  console.log(`hostile cells: ${count} calls on ${Object.keys(shapes).length} shapes at 100,000 and 300,000 characters, slowest ${worst.toFixed(1)} ms (ceiling 2,500), largest ratio 300,000 : 100,000 ${worstRatio.toFixed(1)} (limit 5) over ${compared} calls of 20 ms or more`);
 }
 { // 100,001 rows: refused in words; the same file cut to 100,000 rows is read
   let code; try { const t = await real.S.openTable(new Blob([fs.readFileSync(path.join(DEV, 'big-100001.csv'))]), { name: 'big.csv' }); await t.load(0); } catch (e) { code = e.code; }

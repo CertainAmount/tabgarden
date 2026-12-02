@@ -7,6 +7,7 @@
 import fs from 'fs'; import path from 'path'; import os from 'os'; import assert from 'assert/strict';
 import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
+import { linear } from './timing.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const M = await import(path.join(HERE, '../src/location-meta.js'));
 const DEV = process.env.LOC_DEV || path.join(HERE, '../../improve/data/round15-strip-location/dev');
@@ -306,10 +307,10 @@ const withSegs = (...segs) => Buffer.concat([jbase.subarray(0, 2), ...segs, jbas
   }
   caseRows.push('ISO 6709: 5 position forms found, 5 ordinary number texts not');
 }
-{ // linear: unclosed tokens of growing size; time must grow about linearly (4x input -> well under 16x time)
-  const t = async (k) => { const f = withSegs(app(0xe1, Buffer.concat([Buffer.from('http://ns.adobe.com/xap/1.0/\0'), Buffer.from('<?x '.repeat(k))]))); const t0 = performance.now(); try { await M.stripLocation(new Blob([f]), 'lin.jpg'); } catch {} return performance.now() - t0; };
-  await t(4000); const a = await t(4000), b = await t(16000);
-  ok(b < Math.max(50, a * 8), `scanner time ${a.toFixed(1)} -> ${b.toFixed(1)} ms for 4x input`);
+{ // linear: unclosed tokens of growing size; time must grow about linearly (4x input -> under 8x time, square is 16x;
+  // tests/timing.mjs: the smallest of 3 runs, not compared when both are under 20 ms; 250 ms only as a ceiling)
+  const t = (k) => { const f = withSegs(app(0xe1, Buffer.concat([Buffer.from('http://ns.adobe.com/xap/1.0/\0'), Buffer.from('<?x '.repeat(k))]))); return async () => { try { await M.stripLocation(new Blob([f]), 'lin.jpg'); } catch {} }; };
+  const { a, b } = await linear(ok, { name: 'scanner: unclosed processing instructions', make: t, sizes: [4000, 16000], ratio: 8, cap: 250 });
   caseRows.push(`scanner: unclosed processing instructions 16 KB ${a.toFixed(1)} ms, 64 KB ${b.toFixed(1)} ms`);
 }
 fs.rmSync(TMP, { recursive: true, force: true });

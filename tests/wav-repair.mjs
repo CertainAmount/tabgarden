@@ -7,6 +7,7 @@
 import fs from 'fs'; import path from 'path'; import os from 'os'; import assert from 'assert/strict'; import crypto from 'crypto';
 import { execFileSync, spawn, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
+import { linear } from './timing.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const { planRepair, WavError } = await import(path.join(HERE, '../src/wav-repair.js'));
 const SEED = process.env.WAV_SEED || '1', BIG = process.env.WAV_BIG === '1';
@@ -120,10 +121,13 @@ for (const [name, c] of Object.entries(cases).sort()) {
   // 8-bit mono, sizes 0, last byte 0 after an odd number of samples: the byte is the pad, and the line says so
   { const p = await planRepair(bytes('RIFF', le(0), 'WAVE', 'fmt ', le(16), new Uint8Array([1, 0, 1, 0, 0x40, 0x1f, 0, 0, 0x40, 0x1f, 0, 0, 1, 0, 8, 0]), 'data', le(0), new Uint8Array([5, 6, 7, 0])));
     eq([p.frames, p.problems.map((x) => x.code).includes('padGuess'), p.outputs[0].size], [3, true, 48], 'pad byte guessed and said'); }
-  // a huge chunk count does not hang: 20,000 tiny JUNK chunks before the audio
-  const many = []; for (let i = 0; i < 20000; i++) many.push('JUNK', le(0));
-  const t = Date.now(); e = null; try { await planRepair(bytes('RIFF', le(0), 'WAVE', 'fmt ', le(16), fmt16, ...many, 'data', le(0), new Uint8Array(400))); } catch (x) { e = x; }
-  ok(e && e.code === 'structure' && Date.now() - t < 5000, `many chunks refused quickly (${e && e.code}, ${Date.now() - t} ms)`);
+  // a huge chunk count does not hang: 20,000 and 60,000 tiny JUNK chunks before the audio are refused, in time that
+  // grows at most in step with the count (tests/timing.mjs: ratio under 5 for 3 times the chunks; 25,000 ms ceiling)
+  const manyOf = (k) => { const many = new Uint8Array(8 * k); for (let i = 0; i < k; i++) many.set([0x4a, 0x55, 0x4e, 0x4b], 8 * i); return bytes('RIFF', le(0), 'WAVE', 'fmt ', le(16), fmt16, many, 'data', le(0), new Uint8Array(400)); }; // k chunks 'JUNK' of size 0
+  const refusedHow = async (b) => { try { await planRepair(b); return 'read'; } catch (x) { return x.code; } };
+  for (const k of [20000, 60000]) eq(await refusedHow(manyOf(k)), 'structure', `${k} chunks refused`);
+  const lin = await linear(ok, { name: 'many chunks refused', make: (k) => { const b = manyOf(k); return () => refusedHow(b); }, sizes: [20000, 60000], ratio: 5, cap: 25000 });
+  console.log(`many chunks refused: 20,000 ${lin.a.toFixed(1)} ms, 60,000 ${lin.b.toFixed(1)} ms`);
   // random bytes after a RIFF/WAVE start never throw anything but a WavError
   let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) & 255;
   for (let k = 0; k < 300; k++) {

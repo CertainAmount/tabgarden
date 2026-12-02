@@ -4,6 +4,7 @@
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process'; import { createRequire } from 'node:module'; import { fileURLToPath } from 'node:url';
 import * as R from '../src/xslt-read.js';
+import { linear } from './timing.mjs';
 import { safeHtml } from '../src/mail/safe-html.js';
 const require = createRequire(import.meta.url);
 const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -99,24 +100,24 @@ eq(ff.css.length, 1, 'css taken out'); ok(!/<style|\sstyle="/i.test(ff.html) && 
     ['refsOf: xmlns without =', (n) => '<r' + ' xmlns:aaaa'.repeat(n), (x) => R.refsOf(x)],
     ['refsOf: many imports', (n) => `<xsl:stylesheet ${XS}>` + '<xsl:import href="b.xsl"/>'.repeat(n), (x) => R.refsOf(x)],
     ['unescapeXml: &#x runs', (n) => '&#x'.repeat(n) + '&#' + '1'.repeat(n), (x) => R.unescapeXml(x)],
-    ['decodeXml: bad UTF-8 at the end', (n) => 'a'.repeat(n * 5) + '\uFFFF', (x) => { try { R.decodeXml(new Uint8Array([...new TextEncoder().encode(x.slice(0, -1)), 0xff])); } catch {} }],
+    // (the bytes are made outside the timing: spreading 1,500,000 numbers into a list took longer than the reading,
+    // and under load 7 times as long at 3 times the size)
+    ['decodeXml: bad UTF-8 at the end', (n) => { const b = new Uint8Array(n * 5 + 1).fill(0x61); b[n * 5] = 0xff; return b; }, (b) => { try { R.decodeXml(b); } catch {} }],
     ['forFrame: many style attributes', (n) => '<p style="a:b">x</p>'.repeat(n), (x) => R.forFrame(x)],
     ['forFrame: tags with spaces', (n) => '<p ' + ' '.repeat(n) + '>', (x) => R.forFrame(x)],
   ];
+  // tests/timing.mjs: the smallest of 3 runs at 100,000 and 300,000, taken the same moment; the time may grow about 3
+  // times, not 9 (ratio under 5, not compared when both are under 20 ms); 500 ms at 300,000 only as a ceiling
   const worst = [];
-  for (const [name, make, fn] of cases) for (const n of [100000, 300000]) {
-    const x = make(n);
-    fn(x); // once to warm up
-    const t0 = performance.now(); fn(x); const ms = performance.now() - t0;
-    worst.push([name, n, ms]);
-    ok(ms < 100, `${name} x ${n}: ${ms.toFixed(1)} ms (limit 100)`);
+  for (const [name, make, fn] of cases) {
+    const r = await linear(ok, { name, make: (n) => { const x = make(n); return () => fn(x); }, ratio: 5, cap: 500 });
+    worst.push([name, 100000, r.a], [name, 300000, r.b]);
   }
-  // plan() with 100,000 imports in one stylesheet: the rewritten text is built once
-  const big = `<xsl:stylesheet version="1.0" ${XS}>` + '<xsl:import href="b.xsl"/>'.repeat(100000) + '</xsl:stylesheet>';
-  const t0 = performance.now();
-  const pb = R.plan([F('d.xml', '<?xml-stylesheet type="text/xsl" href="a.xsl"?><r/>'), F('a.xsl', big), F('b.xsl', `<xsl:stylesheet version="1.0" ${XS}/>`)], 'd.xml');
-  const pms = performance.now() - t0;
-  ok(pms < 300 && pb.texts['a.xsl'].length === big.length, `plan with 100,000 imports: ${pms.toFixed(1)} ms`);
+  // plan() with 100,000 and 300,000 imports in one stylesheet: the rewritten text is built once (1,500 ms ceiling)
+  const bigOf = (n) => `<xsl:stylesheet version="1.0" ${XS}>` + '<xsl:import href="b.xsl"/>'.repeat(n) + '</xsl:stylesheet>';
+  const planOf = (big) => R.plan([F('d.xml', '<?xml-stylesheet type="text/xsl" href="a.xsl"?><r/>'), F('a.xsl', big), F('b.xsl', `<xsl:stylesheet version="1.0" ${XS}/>`)], 'd.xml');
+  { const big = bigOf(100000); eq(planOf(big).texts['a.xsl'].length, big.length, 'plan with 100,000 imports: the text whole'); }
+  await linear(ok, { name: 'plan: many imports', make: (n) => { const big = bigOf(n); return () => planOf(big); }, ratio: 5, cap: 1500 });
   // safeHtml (the mail engine's copy, not changed here) on the same kinds of hostile results
   for (const [name, make] of [['<title>', (n) => '<title>'.repeat(n)], ['<!--', (n) => '<!--'.repeat(n)], ['<a ', (n) => '<a '.repeat(n)], ['<style>', (n) => '<style>'.repeat(n)], ['style="', (n) => '<p style="'.repeat(n)]]) {
     const x = make(100000); const t1 = performance.now(); safeHtml(x, { showLinkUrls: false, linkTarget: null }); const ms = performance.now() - t1;

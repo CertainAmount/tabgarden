@@ -13,6 +13,7 @@ import assert from 'assert';
 import crypto from 'crypto';
 import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
+import { linear as timeLinear } from './timing.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RES = path.join(ROOT, 'research/atproto-car-to-csv');
@@ -157,32 +158,26 @@ let cuts = 0, flips = 0;
   ok(true, `${cuts} cuts and ${flips} flipped bytes gave a sentence or a result`);
 }
 
-// ---------- times that grow in step with the input (the smallest of 3 runs, 100,000 vs 300,000) ----------
-const timeOf = (f) => { let best = Infinity; for (let i = 0; i < 3; i++) { const t = performance.now(); f(); best = Math.min(best, performance.now() - t); } return best; };
-const linear = (name, make) => {
-  const a = make(100000), b = make(300000);
-  const ta = timeOf(a), tb = timeOf(b);
-  ok(tb < 3000, `${name}: 300,000 in ${tb.toFixed(0)} ms`);
-  if (ta >= 20) ok(tb / ta < 5, `${name}: 100,000 ${ta.toFixed(1)} ms, 300,000 ${tb.toFixed(1)} ms (ratio ${(tb / ta).toFixed(2)})`);
-  return [ta, tb];
-};
+// ---------- times that grow in step with the input (tests/timing.mjs: the smallest of 3 runs, 100,000 vs 300,000) ----------
+// ratio under 5 (linear is about 3, square 9); 15,000 ms at 300,000 only as a ceiling for a run that hangs
+const linear = async (name, make) => { const r = await timeLinear(ok, { name, make, ratio: 5, cap: 15000 }); return [r.a, r.b]; };
 const timing = [];
 {
   // text with many facets, half of them broken
-  timing.push(['facets', ...linear('pieces: long text, many facets', (len) => { const text = '가'.repeat(len); const facets = []; for (let i = 0; i < 1000; i++) facets.push({ index: { byteStart: i * 300, byteEnd: i * 300 + (i % 2 ? 3 : 4) }, features: [{ $type: 'app.bsky.richtext.facet#link', uri: 'https://example.com/' + i }] }); return () => S.pieces(text, facets); })]);
+  timing.push(['facets', ...await linear('pieces: long text, many facets', (len) => { const text = '가'.repeat(len); const facets = []; for (let i = 0; i < 1000; i++) facets.push({ index: { byteStart: i * 300, byteEnd: i * 300 + (i % 2 ? 3 : 4) }, features: [{ $type: 'app.bsky.richtext.facet#link', uri: 'https://example.com/' + i }] }); return () => S.pieces(text, facets); })]);
   // escaping in the archive and the .xlsx: markup and control characters
   const fakeRepo = (text) => {
     const v = { $type: 'app.bsky.feed.post', text, createdAt: '2025-12-01T00:00:00Z' };
     return { repo: { info: { did: 'did:plc:x' }, records: [{ path: 'app.bsky.feed.post/3maaaaaaaaaa2', collection: 'app.bsky.feed.post', rkey: '3maaaaaaaaaa2', cid: '' }], record: () => ({ value: v }) }, sorted: null };
   };
   for (const [name, unit] of [['archive: <&"\' text', '<&"\''], ['archive: control characters', '\u0001\u0007\u001f']]) {
-    timing.push([name, ...linear(name, (len) => { const { repo } = fakeRepo(unit.repeat(Math.ceil(len / unit.length)).slice(0, len)); const sorted = S.sortRecords(repo); return () => S.archiveHtml(repo, sorted, { zone: 'UTC' }); })]);
+    timing.push([name, ...await linear(name, (len) => { const { repo } = fakeRepo(unit.repeat(Math.ceil(len / unit.length)).slice(0, len)); const sorted = S.sortRecords(repo); return () => S.archiveHtml(repo, sorted, { zone: 'UTC' }); })]);
   }
-  timing.push(['xlsx cell text', ...linear('xlsx: _x0001_ escaping', (len) => { const { repo } = fakeRepo('_x0041_\u0001'.repeat(len / 8)); const sorted = S.sortRecords(repo); const t = S.table(repo, sorted, 'posts', { zone: 'UTC' }); return () => S.xlsxBlob([t], [], { fflate }); })]);
+  timing.push(['xlsx cell text', ...await linear('xlsx: _x0001_ escaping', (len) => { const { repo } = fakeRepo('_x0041_\u0001'.repeat(len / 8)); const sorted = S.sortRecords(repo); const t = S.table(repo, sorted, 'posts', { zone: 'UTC' }); return () => S.xlsxBlob([t], [], { fflate }); })]);
   // CBOR: a long text, a long array of small items, a long map
   const cb = (head, body) => new Uint8Array([...head, ...body]);
-  timing.push(['cbor array', ...linear('cbor: array of n small integers', (len) => { const b = new Uint8Array(len + 5); b[0] = 0x9a; new DataView(b.buffer).setUint32(1, len); return () => R.decode(b); })]);
-  timing.push(['cbor text', ...linear('cbor: one text of n bytes', (len) => { const b = new Uint8Array(len + 5); b[0] = 0x7a; new DataView(b.buffer).setUint32(1, len); b.fill(0x61, 5); return () => R.decode(b); })]);
+  timing.push(['cbor array', ...await linear('cbor: array of n small integers', (len) => { const b = new Uint8Array(len + 5); b[0] = 0x9a; new DataView(b.buffer).setUint32(1, len); return () => R.decode(b); })]);
+  timing.push(['cbor text', ...await linear('cbor: one text of n bytes', (len) => { const b = new Uint8Array(len + 5); b[0] = 0x7a; new DataView(b.buffer).setUint32(1, len); b.fill(0x61, 5); return () => R.decode(b); })]);
   void cb;
 }
 

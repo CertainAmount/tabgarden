@@ -1,0 +1,77 @@
+{
+ "_": "The reasons a tool gives for none: in its notes, hostile and indep fields of TOOL_TESTS (tests/e2e.cjs), as judged. A none: that is not here word for word fails (tests/tool-tests.mjs exemptionProblems); a new one is added only after a judge reads it. byteReadsWithoutHostile: tools with hostile none whose scripts read bytes themselves (DataView, getUint…), and why that reader is not put through tests/hostile.mjs.",
+ "none": {
+  "notes": {
+   "images-to-pdf": "its reader keeps no count of what it left out (search of 2026-12-02)",
+   "pdf-to-images": "its reader keeps no count of what it left out (search of 2026-12-02)",
+   "merge-pdf": "its reader keeps no count of what it left out (search of 2026-12-02)",
+   "split-pdf": "its reader keeps no count of what it left out (search of 2026-12-02)",
+   "organize-pdf": "its reader keeps no count of what it left out (search of 2026-12-02)",
+   "compress-pdf": "its reader keeps no count of what it left out (search of 2026-12-02)",
+   "watermark-pdf": "its reader keeps no count of what it left out (search of 2026-12-02)",
+   "split-long-pdf-page": "its reader keeps no count of what it left out (search of 2026-12-02)",
+   "crop-pdf": "its reader keeps no count of what it left out (search of 2026-12-02)",
+   "unlock-pdf": "its reader keeps no count of what it left out (search of 2026-12-02)",
+   "protect-pdf": "its reader keeps no count of what it left out (search of 2026-12-02)",
+   "compress-image": "its reader keeps no count of what it left out (search of 2026-12-02)",
+   "resize-image": "its reader keeps no count of what it left out (search of 2026-12-02)",
+   "crop-image": "its reader keeps no count of what it left out (search of 2026-12-02)",
+   "xml-xslt-viewer": "its reader keeps no count of what it left out (search of 2026-12-02)",
+   "split-csv-for-excel": "its reader keeps no count of what it left out (search of 2026-12-02)"
+  },
+  "hostile": {
+   "images-to-pdf": "no reader of its own (the browser decodes the image)",
+   "pdf-to-images": "no reader of its own (pdf-lib or PDF.js reads the file)",
+   "merge-pdf": "no reader of its own (pdf-lib or PDF.js reads the file)",
+   "split-pdf": "no reader of its own (pdf-lib or PDF.js reads the file)",
+   "organize-pdf": "no reader of its own (pdf-lib or PDF.js reads the file)",
+   "compress-pdf": "no reader of its own (pdf-lib or PDF.js reads the file)",
+   "watermark-pdf": "no reader of its own (pdf-lib or PDF.js reads the file)",
+   "add-page-numbers": "no reader of its own (pdf-lib or PDF.js reads the file)",
+   "split-long-pdf-page": "no reader of its own (pdf-lib or PDF.js reads the file)",
+   "crop-pdf": "no reader of its own (pdf-lib or PDF.js reads the file)",
+   "unlock-pdf": "no reader of its own (pdf-lib or PDF.js reads the file)",
+   "protect-pdf": "no reader of its own (pdf-lib or PDF.js reads the file)",
+   "remove-pdf-metadata": "pdf-lib reads the file",
+   "heic-to-jpg": "its HEIF reader loads the page module src/common.js (needs a document); not loadable in Node",
+   "compress-image": "its PNG reader runs as WebAssembly in a worker",
+   "resize-image": "no reader of its own (the browser decodes the image)"
+  },
+  "indep": {
+   "images-to-pdf": "no reader of its own (the browser decodes the image)",
+   "pdf-to-images": "no reader of its own (pdf-lib or PDF.js reads the file)",
+   "merge-pdf": "no reader of its own (pdf-lib or PDF.js reads the file)",
+   "split-pdf": "no reader of its own (pdf-lib or PDF.js reads the file)",
+   "organize-pdf": "no reader of its own (pdf-lib or PDF.js reads the file)",
+   "compress-pdf": "no reader of its own (pdf-lib or PDF.js reads the file)",
+   "watermark-pdf": "no reader of its own (pdf-lib or PDF.js reads the file)",
+   "add-page-numbers": "no reader of its own (pdf-lib or PDF.js reads the file)",
+   "split-long-pdf-page": "no reader of its own (pdf-lib or PDF.js reads the file)",
+   "crop-pdf": "checked once on 4 PDFs shipped with macOS, not kept here",
+   "unlock-pdf": "no reader of its own (pdf-lib or PDF.js reads the file)",
+   "protect-pdf": "no reader of its own (pdf-lib or PDF.js reads the file)",
+   "remove-pdf-metadata": "checked once on 45 PDFs shipped with macOS, not kept here",
+   "remove-location": "no check on record",
+   "shift-photo-dates": "no check on record",
+   "compress-image": "no check on record",
+   "resize-image": "no reader of its own (the browser decodes the image)",
+   "crop-image": "no check on record",
+   "repair-wav": "no check on record",
+   "fix-zip-file-names": "no check on record",
+   "fix-mp3-tag-encoding": "no check on record",
+   "fix-csv-for-excel": "no check on record",
+   "xml-xslt-viewer": "no check on record",
+   "email-file-viewer": "no check on record",
+   "split-csv-for-excel": "no check on record",
+   "bookmarks-to-csv": "no check on record",
+   "excel-to-vcf": "no check on record"
+  }
+ },
+ "byteReadsWithoutHostile": {
+  "images-to-pdf": "its only own reading is the EXIF orientation of a JPEG, in the page script (src/tools/images-to-pdf.js), which loads only in a browser; not run by tests/hostile.mjs",
+  "heic-to-jpg": "readHeif (src/heic-decode.js) is a reader of its own, but that module loads src/common.js, which needs the page (document), so tests/hostile.mjs cannot load it in Node; its location step (src/location-meta.js) runs there through Remove Location"
+ },
+ "hostileNotReached": {
+  "atproto-car-to-csv": "no CAR writer in tests/hostile-seeds.mjs yet: a repository the reader opens needs a commit block and a tree of hashed blocks; its own tests (tests/car-read.mjs) cover cut and flipped files"
+ }
+}

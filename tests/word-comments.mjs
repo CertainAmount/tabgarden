@@ -10,6 +10,7 @@ import path from 'path';
 import assert from 'assert';
 import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
+import { linear } from './timing.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ENGINE = path.join(ROOT, '../engines/docx/src');
@@ -154,33 +155,37 @@ async function judge(srcs, s) {
 }
 
 // ---------- reading time grows linearly with the number of comments ----------
+// tests/timing.mjs: the smallest of 3 runs at 2,000 and 20,000 comments, taken the same moment; 10 times the comments
+// may take at most 25 times as long (square would be 100); 150,000 ms at 20,000 only as a ceiling for a run that hangs
 {
-  const times = {};
+  const paths = {}, bytes = {};
+  const fileOf = (k) => {
+    if (!bytes[k]) {
+      execFileSync('python3', ['-I', path.join(RES, 'make_samples.py'), path.join(tmp, 'big' + k), '--big', String(k)], { stdio: 'ignore' });
+      paths[k] = path.join(tmp, 'big' + k, `big-${k}.docx`); bytes[k] = new Uint8Array(fs.readFileSync(paths[k]));
+    }
+    return bytes[k];
+  };
   for (const k of [2000, 20000]) {
-    execFileSync('python3', ['-I', path.join(RES, 'make_samples.py'), path.join(tmp, 'big' + k), '--big', String(k)], { stdio: 'ignore' });
-    const f = path.join(tmp, 'big' + k, `big-${k}.docx`);
-    const b = new Uint8Array(fs.readFileSync(f));
-    await R.open(b); // warm
-    const t0 = performance.now(); const r = await R.open(b); times[k] = performance.now() - t0;
+    const r = await R.open(fileOf(k));
     eq(r.comments.length, k, `big-${k}: every comment`);
     if (k === 20000) {
-      const j = await judge([f], { kind: 'xlsx', view: 'thread', hide: false });
+      const j = await judge([paths[k]], { kind: 'xlsx', view: 'thread', hide: false });
       ok(j.c.rows_copy === k, 'big: all rows');
     }
   }
-  const ratio = times[20000] / times[2000];
-  ok(ratio < 25 && times[20000] < 30000, `reading time 2,000 -> 20,000 comments: ${times[2000].toFixed(0)} ms -> ${times[20000].toFixed(0)} ms (ratio ${ratio.toFixed(1)}, linear is 10)`);
-  lines.push(`reading time: 2,000 comments ${times[2000].toFixed(0)} ms, 20,000 comments ${times[20000].toFixed(0)} ms (ratio ${ratio.toFixed(1)}; 10 would be linear)`);
+  const t = await linear(ok, { name: 'reading time 2,000 -> 20,000 comments', make: (k) => { const b = fileOf(k); return () => R.open(b); }, sizes: [2000, 20000], ratio: 25, cap: 150000 });
+  lines.push(`reading time: 2,000 comments ${t.a.toFixed(0)} ms, 20,000 comments ${t.b.toFixed(0)} ms (ratio ${t.ratio.toFixed(1)}; 10 would be linear)`);
 }
 
 // ---------- what runs on the page's main thread (the table, the CSV, the formula count) grows linearly too ----------
+// (tests/timing.mjs, 10 times the rows or the cell length: at most 25 times as long)
 {
   const fake = (n, len) => ({ name: 'x.docx', read: { pages: { mode: 'estimated', counted: 1, stored: 1 }, comments: Array.from({ length: n }, (_, i) => ({ no: i + 1, page: 1, author: 'A', initials: '', date: null, dateRaw: '', dateUtc: null, text: '-' + '1,'.repeat(len) + 'x"\n', anchor: '='.repeat(len), heading: '', parent: i ? i : null, depth: i ? 1 : 0, resolved: false, para: 1, where: 'body', flags: [] })) } });
-  const time = (n, len) => { const d = [fake(n, len)]; const t0 = performance.now(); const t = S.table(d, { view: 'thread' }); S.csvBlob(t); S.summary(d); return performance.now() - t0; };
-  time(1000, 100);
-  const a = time(2000, 1000), b = time(20000, 1000), c = time(200, 10000), d = time(200, 100000);
-  ok(b / a < 25 && d / c < 25, `main thread: rows 2,000 -> 20,000 ${a.toFixed(0)} -> ${b.toFixed(0)} ms; cell length 10,000 -> 100,000 ${c.toFixed(0)} -> ${d.toFixed(0)} ms (10 would be in proportion)`);
-  lines.push(`main thread (table, CSV, formula count; replies under their comment; cells like "-1,1,1,…x"): rows 2,000 -> 20,000 ${a.toFixed(0)} -> ${b.toFixed(0)} ms (ratio ${(b / a).toFixed(1)}), cell length 10,000 -> 100,000 ${c.toFixed(0)} -> ${d.toFixed(0)} ms (ratio ${(d / c).toFixed(1)})`);
+  const work = (d) => () => { const t = S.table(d, { view: 'thread' }); S.csvBlob(t); S.summary(d); };
+  const rows = await linear(ok, { name: 'main thread: rows 2,000 -> 20,000', make: (n) => work([fake(n, 1000)]), sizes: [2000, 20000], ratio: 25 });
+  const cell = await linear(ok, { name: 'main thread: cell length 10,000 -> 100,000', make: (len) => work([fake(200, len)]), sizes: [10000, 100000], ratio: 25 });
+  lines.push(`main thread (table, CSV, formula count; replies under their comment; cells like "-1,1,1,…x"): rows 2,000 -> 20,000 ${rows.a.toFixed(0)} -> ${rows.b.toFixed(0)} ms (ratio ${rows.ratio.toFixed(1)}), cell length 10,000 -> 100,000 ${cell.a.toFixed(0)} -> ${cell.b.toFixed(0)} ms (ratio ${cell.ratio.toFixed(1)})`);
 }
 
 // ---------- public documents (the docx engine's samples), when a folder of them is given ----------

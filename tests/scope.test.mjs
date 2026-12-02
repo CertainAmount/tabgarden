@@ -347,6 +347,20 @@ for (const [what, list, want] of cases) {
     assert.equal(tt("  'crop-image': { mobile: ['b.png'] }, // tiff-to-pdf"), 'full', 'TOOL_TESTS: the new id only in a comment'); n++;
     assert.equal(tt("  'tiff-to-pdf': { mobile: ['a.jpg'], setup: [['fill', '#x', '1']], flags: ['one-result'], online: '.x', offline: ['a.jpg'], early: ['a.jpg'] },"), NEW, 'TOOL_TESTS: steps and flags are data'); n++;
     assert.ok(!runsNameNew(["  'tiff-to-pdf': { a: 1 }, 'crop-image': { a: 2 },"], { ids: ['tiff-to-pdf'], files: [] }, { code: true, base: "  'crop-image': { a: 1 }," }), 'a second key on the line'); n++;
+    // the fields of the shared checks (notes, hostile, indep: tests/stats-notes.mjs, tests/hostile.mjs) are data of the
+    // new tool's line; a value from a call, a name or put together with + is not (2026-12-02)
+    const fields = "notes: { from: ['src/tiff-pdf.js#notes.push()'], said: ['src/tools/tiff-to-pdf.js#*'], quiet: [] }, hostile: { read: 'src/tiff-read.js#openTiff', arg: 'blob', rest: [{ n: 1 }], open: 'hex:49492a00' }, indep: 'library:Pillow@unrecorded'";
+    assert.ok(el[tl].includes(', notes: ') && el[tl].includes(', hostile: ') && el[tl].includes(', indep: '), 'the TOOL_TESTS line of TIFF to PDF has the three fields'); n++;
+    assert.equal(tt(`  'tiff-to-pdf': { mobile: ['a.jpg'], offline: ['a.jpg'], early: ['a.jpg'], ${fields} },`), NEW, 'TOOL_TESTS: notes, hostile and indep are data'); n++;
+    assert.equal(tt("  'tiff-to-pdf': { mobile: ['a.jpg'], offline: ['a.jpg'], early: ['a.jpg'], notes: 'none: no counts kept here' },"), NEW, 'TOOL_TESTS: a none reason'); n++;
+    for (const [what, f] of [
+      ['a call', "hostile: hostileOf('tiff-to-pdf')"],
+      ['a call inside the object', "hostile: { read: 'src/tiff-read.js#openTiff', open: String.fromCharCode(73) }"],
+      ['put together', "indep: 'library:' + 'Pillow@1'"],
+      ['put together inside a list', "notes: { from: ['src/tiff-pdf.js#' + 'notes'], said: ['src/tools/tiff-to-pdf.js#*'] }"],
+      ['a name', "indep: INDEP"],
+      ['a spread', "notes: { ...TOOL_TESTS['crop-image'].notes }"],
+    ]) { assert.equal(tt(`  'tiff-to-pdf': { mobile: ['a.jpg'], offline: ['a.jpg'], early: ['a.jpg'], ${f} },`), 'full', 'TOOL_TESTS fields: ' + what); n++; }
   }
   // and the same files when only a new package came in: the new tool
   { const plHead = (() => { const o = JSON.parse(pl); o.packages['node_modules/zq-lib'] = { version: '1.0.0', resolved: 'https://registry.npmjs.org/zq-lib/-/zq-lib-1.0.0.tgz' }; o.packages[''].dependencies = { ...(o.packages[''].dependencies || {}), 'zq-lib': '1.0.0' }; return JSON.stringify(o, null, 2) + '\n'; })();

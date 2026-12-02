@@ -62,7 +62,8 @@
 // not have. Read from the changed text, not from the file name:
 //   a change that only inserts text (word by word, git diff --word-diff) where every inserted run names a new tool id
 //   or an added file -> the new tools only. A key written again (anywhere at the top level of what was put in, not only the first)
-//   overwrites an old entry: full. A new tool's per-tool data in e2e.cjs is one line of TOOL_TESTS (data only). Applies to the files that would otherwise be full (build.mjs, src/common.js,
+//   overwrites an old entry: full. A new tool's per-tool data in e2e.cjs is one line of TOOL_TESTS (data only, its
+//   notes / hostile / indep fields too; no call and no + in it: full). Applies to the files that would otherwise be full (build.mjs, src/common.js,
 //   src/nav.js, tools.mjs outside the entries, e2e.cjs lines outside a tool section) and to e2e.cjs lines in '@smoke' /
 //   '@all' sections (their per-tool lists).
 //   src/style.css: only whole rules inserted (no line of an existing rule changed, @media / @supports / @container
@@ -304,7 +305,12 @@ export function runsNameNew(runs, nw, opts = {}) {
       // a key the base file already has, written again, overwrites it for every tool (choose: 'Pick … files',); every key
       // at the top level of what was put in counts, not only the first ('new-x': { … }, 'old-y': { … },)
       if (opts.base != null && topKeys(added).some((key) => new RegExp(`(^|[^\\w$'"-])['"]?${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"]?\\s*:`, 'm').test(opts.base))) return false;
-      const ok = isItem(added) || (whole && guard && guard.test(codeLine) && oneStatement(codeLine)) || (whole && isSpreadItem(codeLine))
+      // in the test harness an item is data only: no + at all (TOOL_TESTS fields are read as literals by
+      // tests/tool-tests.mjs; a value put together, 'library:' + x, is a change: 2026-12-02)
+      // a TOOL_TESTS line ('<id>': { … },): names only as keys, no value taken from a name (indep: INDEP)
+      const table = opts.harness && whole && /^  '[a-z0-9-]+': \{/.test(codeLine);
+      const dataOnly = !(opts.harness && added.includes('+')) && (!table || added.every((t, i) => !/^[A-Za-z_$][\w$]*$/.test(t) || added[i + 1] === ':'));
+      const ok = (isItem(added) && dataOnly) || (whole && guard && guard.test(codeLine) && oneStatement(codeLine)) || (whole && isSpreadItem(codeLine))
         // the test harness (e2e.cjs): a new constant for the new tool's test files, a name the base never had, whose value
         // is a literal (strings, numbers, arrays, objects; + only between strings)
         || (opts.harness && whole && (() => { const m = /^\s*const ([A-Za-z_$][\w$]*) = ([^;]*);\s*$/.exec(codeLine); return m && !new RegExp(`\\b${m[1]}\\b`).test(opts.harness) && isItem(tokensOf(m[2])); })());

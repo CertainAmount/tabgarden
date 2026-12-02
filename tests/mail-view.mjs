@@ -1,6 +1,6 @@
 // Email File Viewer, in Node: the engine copy is the engine, the values the page shows (src/mail-view.js) on worked
-// examples and on inputs built to be slow (each function the page's main thread runs on text from a file must finish
-// 100,000 and 300,000 repeats of an opening token in under 100 ms), and the worker (src/mail-worker.js, run here with a
+// examples and on inputs built to be slow (each function the page's main thread runs on text from a file, on 100,000
+// and 300,000 repeats of an opening token, must take time in step with the input: tests/timing.mjs), and the worker (src/mail-worker.js, run here with a
 // stand-in for the worker scope) on the test emails and on bad files. Exit code 0 when every check holds.
 // Usage: node tests/mail-view.mjs
 import fs from 'node:fs';
@@ -8,6 +8,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { linear } from './timing.mjs';
 
 const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ENGINE = path.join(SITE, '../engines/mail/src');
@@ -53,29 +54,27 @@ eq(savedText(msg, L), 'From: A <a@example.org>\nTo: B\nDate: Tue\nSubject: <b>Hi
 ok(textDocument('a<b', headBlock(msg, L, false)).html.includes('<pre class="mail-text-part">a&lt;b</pre>'), 'textDocument escapes');
 
 // ---- time: the functions the page runs on text from a file, on 100,000 and 300,000 repeats of an opening token
+// (tests/timing.mjs: the smallest of 3 runs at each size, taken the same moment; the time may grow about 3 times, not
+// 9: ratio under 5, not compared when both are under 20 ms; 500 ms at 300,000 only as a ceiling for a call that hangs)
 const TOKENS = ['<', '<a ', '<style>', '<a style="', ' style="', '"', '\u202e', '\u200b', '\t', '/', '\\', '.', ' ', '=?utf-8?B?', '<script>', '<title>', '<!--', '&#', 'http://', 'From ', '>From ', '(', '"<', 'a@', ',', ':', ';'];
 let slowest = 0, slowestName = '';
-const time = (name, f) => { const t0 = performance.now(); f(); const ms = performance.now() - t0; if (ms > slowest) { slowest = ms; slowestName = name; } if (ms >= 100) { fail++; console.log(`FAIL ${name}: ${ms.toFixed(1)} ms`); } else pass++; };
-for (const n of [100000, 300000]) {
-  for (const t of TOKENS) {
-    const s = t.repeat(n);
-    time(`cleanLine ${JSON.stringify(t)} x ${n}`, () => cleanLine(s, 1000));
-    time(`linkOf ${JSON.stringify(t)} x ${n}`, () => linkOf(s));
-    time(`safeName ${JSON.stringify(t)} x ${n}`, () => safeName(s));
-    time(`forFrame ${JSON.stringify(t)} x ${n}`, () => forFrame(s));
-    time(`dateLines text ${JSON.stringify(t)} x ${n}`, () => dateLines({ iso: null, offset: null, text: s }));
-  }
+const check = (c, m) => { if (c) pass++; else { fail++; console.log(`FAIL ${m}`); } };
+const time = async (name, make, opts = {}) => { const r = await linear(check, { name, make, ratio: 5, cap: 500, ...opts }); if (r.b > slowest) { slowest = r.b; slowestName = name; } return r; };
+for (const t of TOKENS) {
+  await time(`cleanLine ${JSON.stringify(t)}`, (n) => { const s = t.repeat(n); return () => cleanLine(s, 1000); });
+  await time(`linkOf ${JSON.stringify(t)}`, (n) => { const s = t.repeat(n); return () => linkOf(s); });
+  await time(`safeName ${JSON.stringify(t)}`, (n) => { const s = t.repeat(n); return () => safeName(s); });
+  await time(`forFrame ${JSON.stringify(t)}`, (n) => { const s = t.repeat(n); return () => forFrame(s); });
+  await time(`dateLines text ${JSON.stringify(t)}`, (n) => { const s = t.repeat(n); return () => dateLines({ iso: null, offset: null, text: s }); });
 }
 // lists: an email has at most 5,000 attachments (the engine's limit), and addressText runs in the worker; both are timed
-// on 100,000 items (under 100 ms) and on four times that (under 8 times as long; a cost that grows with the square would be 16 times)
+// on 100,000 items and on four times that (under 8 times as long; a cost that grows with the square would be 16 times;
+// 2,000 ms at 400,000 only as a ceiling)
 for (const [name, f] of [['addressText', (n) => { const many = Array.from({ length: n }, (_, k) => ({ name: '<'.repeat(k % 7), address: `a${k}@example.org` })); return () => addressText(many); }],
   ['addressText group', (n) => { const many = Array.from({ length: n }, (_, k) => ({ name: 'x', address: `a${k}@example.org` })); return () => addressText([{ group: 'g', members: many }]); }],
   ['uniqueNames same', (n) => { const l = Array(n).fill('a.pdf'); return () => uniqueNames(l); }],
   ['uniqueNames numbered', (n) => { const l = Array.from({ length: n }, (_, k) => (k % 2 ? 'a.pdf' : `a (${k}).pdf`)); return () => uniqueNames(l); }]]) {
-  const run = (n) => { const g = f(n); g(); let best = Infinity; for (let k = 0; k < 3; k++) { const t0 = performance.now(); g(); best = Math.min(best, performance.now() - t0); } return best; };
-  const a = run(100000), b = run(400000);
-  if (a < 100 && b < Math.max(8 * a, 20)) pass++; else { fail++; console.log(`FAIL ${name}: 100,000 items ${a.toFixed(1)} ms, 400,000 ${b.toFixed(1)} ms`); }
-  if (a > slowest) { slowest = a; slowestName = name + ' 100,000 items'; }
+  await time(name + ' (items)', f, { sizes: [100000, 400000], ratio: 8, cap: 2000 });
 }
 console.log(`  slowest main-thread function on a built input: ${slowestName}, ${slowest.toFixed(1)} ms`);
 
