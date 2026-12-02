@@ -4,7 +4,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { SITE, scopeOf, sectionsOf, functionsOf, toolBlocksOf, hunksOf, lastDeployCommit, escalate, nextState, fromGit, parseScope, picks, researchRuleOf, toolsPartsOf, NEW_TOOL_SECTIONS, COMING_SECTIONS, insertedRuns, runsNameNew, newCssSelectors, selectorNames, affectedLine, fullRunAge, versionsChanged, passedFullLog } from './scope.mjs';
+import { SITE, scopeOf, sectionsOf, functionsOf, toolBlocksOf, hunksOf, lastDeployCommit, escalate, nextState, fromGit, parseScope, picks, researchRuleOf, toolsPartsOf, NEW_TOOL_SECTIONS, COMING_SECTIONS, insertedRuns, runsNameNew, newCssSelectors, selectorNames, affectedLine, fullRunAge, versionsChanged, passedFullLog, weightsOf, weightsScope } from './scope.mjs';
 
 const { TOOLS } = await import(path.join(SITE, 'tools.mjs'));
 const read = (p) => { try { return fs.readFileSync(path.join(SITE, p), 'utf8'); } catch { return null; } };
@@ -363,5 +363,101 @@ for (const [what, list, want] of cases) {
   // the line for the deploy record
   assert.equal(affectedLine('tools:b', ['a', 'b', 'c'], [['bets/webtools/site/src/tools/b.js', 'tools:b'], ['x.md', 'none']]), '영향받음: [b] / 건너뜀: [a, c] / 이유: src/tools/b.js -> tools:b'); n++;
   assert.ok(affectedLine('full', ['a'], []).startsWith('영향받음: [a] / 건너뜀: []')); n++;
+}
+// 2026-12-03: the two files every new tool touches outside its own (tool-meta.json, e2e-jobs.cjs WEIGHTS)
+{ const META_P = 'bets/webtools/tool-meta.json', META = fs.readFileSync(path.join(SITE, '..', 'tool-meta.json'), 'utf8');
+  const meta = JSON.parse(META), ids = TOOLS.map((t) => t.id), mid = ids.find((id) => id in meta);
+  assert.ok(mid && Object.keys(meta).length >= 2, 'tool-meta.json has tool entries'); n++;
+  const J = (o) => JSON.stringify(o, null, 1) + '\n';
+  const without = (o, k) => Object.fromEntries(Object.entries(o).filter(([x]) => x !== k));
+  // e2e.cjs at head with a line naming the file put inside the Fix ZIP File Names section, or at the top (outside a section)
+  const el = E2E.split('\n'), withLine = (at, line) => { const l = [...el]; l.splice(at, 0, line); return l.join('\n'); };
+  const inZip = withLine(zipFn.start, "    const zqMeta = '../tool-meta.json';"), atTop = withLine(9, "const zqMeta = '../tool-meta.json';");
+  assert.equal(functionsOf(inZip).find((f) => f.name === 'zipNameChecks').end, zipFn.end + 1, 'the line sits inside zipNameChecks'); n++;
+  const ms = (base, head, e2e, over = {}) => scopeOf([{ path: META_P }], ctx({ baseRepoText: (p) => (p === META_P ? base : null), headRepoText: (p) => (p === META_P ? head : null), headText: (p) => (p === 'tests/e2e.cjs' && e2e ? e2e : read(p)), ...over })).scope;
+  const changedOld = (() => { const o = structuredClone(meta); o[mid].live_since = '2099-01-01'; o[mid].note = 'x'; return J(o); })();
+  const metaCases = [
+    // [what, base, head, e2e.cjs at head (null: this checkout's), expected]
+    ['a new entry only (a tool id) -> that tool', J(without(meta, mid)), META, null, T(mid)],
+    ['a new entry in one-line form among the others', J(without(meta, mid)), META.replace(/\n}\n?$/, `,\n "${'zq-x'}": {"track": "rare", "live_since": null, "review_files": []}\n}\n`), null, T(mid)],
+    ['a new entry for an id no tool has -> nothing (no test reads the file)', META, J({ ...meta, 'zq-not-a-tool': { track: 'rare' } }), null, 'pages'],
+    ['an old entry\'s value changed (live_since filled), no test reads it -> nothing', META, changedOld, null, 'pages'],
+    ['an old entry\'s value changed, read inside one tool section -> that section', META, changedOld, inZip, 'tools:fix-zip-file-names'],
+    ['an old entry\'s value changed, read at the top of e2e.cjs -> full', META, changedOld, atTop, 'full'],
+    ['a new entry, read at the top of e2e.cjs -> full', J(without(meta, mid)), META, atTop, 'full'],
+    ['a new entry and an old value changed -> the new tool', J(without(meta, mid)), (() => { const o = structuredClone(meta); o[Object.keys(o).find((k) => k !== mid)].note = 'y'; return J(o); })(), null, T(mid)],
+    ['an entry taken out, no test reads it -> nothing', META, J(without(meta, mid)), null, 'pages'],
+    ['an entry taken out, read inside one tool section -> that section', META, J(without(meta, mid)), inZip, 'tools:fix-zip-file-names'],
+    ['entries in another order only -> nothing', META, J(Object.fromEntries(Object.entries(meta).reverse())), null, 'pages'],
+    ['only the spacing changed -> nothing', META, JSON.stringify(meta), null, 'pages'],
+    ['broken JSON at head -> full', META, META.replace(/}\s*$/, ''), null, 'full'],
+    ['broken JSON at base -> full', META.slice(0, -3), META, null, 'full'],
+    ['not an object of entries -> full', META, JSON.stringify(Object.values(meta)), null, 'full'],
+    ['the file gone at head -> full', META, null, null, 'full'],
+    ['the file new at head -> full', null, META, null, 'full'],
+  ];
+  for (const [what, base, head, e2e, want] of metaCases) { assert.equal(ms(base, head, e2e), want, 'tool-meta.json: ' + what); n++; }
+  assert.equal(scopeOf([{ path: META_P }], ctx()).scope, 'full', 'tool-meta.json: a context that cannot read it -> full'); n++;
+  assert.equal(scopeOf([{ path: META_P }], ctx({ baseRepoText: () => META, headRepoText: () => META, headText: (p) => (p === 'tests/e2e.cjs' ? '' : read(p)) })).scope, 'pages', 'tool-meta.json: the same values'); n++;
+  assert.equal(ms(J(without(meta, mid)), META, 'not an e2e.cjs'), 'full', 'tool-meta.json: e2e.cjs not readable -> full'); n++;
+
+  // e2e-jobs.cjs WEIGHTS: base without the keys of a section, e2e.cjs at base without that section's SECTIONS line
+  const JOBS = read('tests/e2e-jobs.cjs'), JP = S('tests/e2e-jobs.cjs');
+  const { WEIGHTS } = (await import(path.join(SITE, 'tests/e2e-jobs.cjs'))).default;
+  const w = weightsOf(JOBS);
+  assert.ok(w && w.entries.length === Object.keys(WEIGHTS).length && w.entries.every(([k, v]) => WEIGHTS[k] === v), 'every WEIGHTS key read'); n++;
+  const wl = JOBS.split('\n').findIndex((l) => l.startsWith('const WEIGHTS = '));
+  const setW = (fn, text = JOBS) => { const l = text.split('\n'); l[wl] = fn(l[wl]); return l.join('\n'); };
+  const dropKey = (k) => (line) => { const q = /^[a-z][a-z0-9]*$/.test(k) ? k : `'${k}'`; const r = line.replace(new RegExp(`, ${q}: \\d+(?=[,} ])`), ''); assert.notEqual(r, line, 'key ' + k); return r; };
+  const noSection = (...names) => el.filter((l) => !names.some((x) => l.includes(`{ name: '${x}', tools:`))).join('\n');
+  assert.equal(sectionsOf(noSection('png')).length, sectionsOf(E2E).length - 1); n++;
+  const js = (base, head, e2eBase, more = []) => scopeOf([{ path: JP }, ...more], ctx({ baseText: (p) => (p === 'tests/e2e-jobs.cjs' ? base : p === 'tests/e2e.cjs' ? e2eBase : read(p)) })).scope;
+  const tiffSecs = sectionsOf(E2E).filter((s) => s.name === 'tiff' || s.name === 'tiff-node');
+  const jobsCases = [
+    // [what, base e2e-jobs.cjs, head e2e-jobs.cjs, base e2e.cjs, expected]
+    ['a new key for a section new in e2e.cjs -> that section', setW(dropKey('png')), JOBS, noSection('png'), 'tools:compress-image'],
+    ['two new keys for two new sections (a tool and its Node test)', setW((x) => dropKey('tiff-node')(dropKey('tiff')(x))), JOBS, noSection('tiff', 'tiff-node'), T(...tiffSecs.flatMap((s) => s.tools))],
+    ['a new key for a new @pages section -> pages', setW(dropKey('a11y')), JOBS, noSection('a11y'), 'pages'],
+    ['a new key for a new @all section -> full', setW(dropKey('options-offline')), JOBS, noSection('options-offline'), 'full'],
+    ['a new key whose section is not new (base e2e.cjs has it) -> full', setW(dropKey('png')), JOBS, E2E, 'full'],
+    ['a new key that is no section -> full', JOBS, setW((l) => l.replace(' };', ", 'zq-none': 5 };")), E2E, 'full'],
+    ['an old weight changed -> full', JOBS, setW((l) => l.replace('site: 200,', 'site: 201,')), E2E, 'full'],
+    ['a new key and an old weight changed -> full', setW(dropKey('png')), setW((l) => l.replace('site: 200,', 'site: 201,')), noSection('png'), 'full'],
+    ['a key taken out -> full', JOBS, setW(dropKey('png')), E2E, 'full'],
+    ['two keys swapped (order only) -> full', JOBS, setW((l) => l.replace("site: 200, 'site-builds': 100,", "'site-builds': 100, site: 200,")), E2E, 'full'],
+    ['a comment put after WEIGHTS -> full', JOBS, setW((l) => l + ' // weights'), E2E, 'full'],
+    ['a comment line put elsewhere -> full', JOBS, JOBS.replace('\nconst NEW_SECTION_WEIGHT', '\n// a note\nconst NEW_SECTION_WEIGHT'), E2E, 'full'],
+    ['a new key and another line changed -> full', setW(dropKey('png')), JOBS.replace('const NEW_SECTION_WEIGHT = 60;', 'const NEW_SECTION_WEIGHT = 61;'), noSection('png'), 'full'],
+    ['a new key and a code line put in -> full', setW(dropKey('png')), JOBS.replace('\nconst NEW_SECTION_WEIGHT', "\nWEIGHTS.site = 1;\nconst NEW_SECTION_WEIGHT"), noSection('png'), 'full'],
+    ['a new key with a value that is not a whole number -> full', setW(dropKey('png')), setW((l) => l.replace("png: 35", 'png: 35.5')), noSection('png'), 'full'],
+    ['a new key with other spacing -> full', setW(dropKey('png')), setW((l) => l.replace('png: 35', 'png:35')), noSection('png'), 'full'],
+    ['an old key written twice -> full', setW(dropKey('png')), setW((l) => l.replace(' };', ', site: 1 };')), noSection('png'), 'full'],
+    ['the new key written twice (the second value wins) -> full', setW(dropKey('png')), setW((l) => l.replace(' };', ', png: 1 };')), noSection('png'), 'full'],
+    ['a second WEIGHTS line -> full', setW(dropKey('png')), JOBS.replace('\nconst NEW_SECTION_WEIGHT', '\nlet WEIGHTS2 = 1;\nconst NEW_SECTION_WEIGHT').replace('let WEIGHTS2', 'var WEIGHTS'), noSection('png'), 'full'],
+    ['base e2e.cjs without a section table -> full', setW(dropKey('png')), JOBS, '', 'full'],
+  ];
+  for (const [what, base, head, e2eBase, want] of jobsCases) {
+    const got = scopeOf([{ path: JP }], ctx({ baseText: (p) => (p === 'tests/e2e-jobs.cjs' ? base : p === 'tests/e2e.cjs' ? e2eBase : read(p)), headText: (p) => (p === 'tests/e2e-jobs.cjs' ? head : read(p)) })).scope;
+    assert.equal(got, want, 'e2e-jobs.cjs: ' + what); n++;
+  }
+  assert.equal(js(JOBS, JOBS, E2E), 'pages', 'e2e-jobs.cjs the same text on both sides: nothing'); n++;
+  assert.equal(weightsScope(JOBS, JOBS, sectionsOf(E2E), sectionsOf(E2E)).r, 'none'); n++;
+  assert.equal(weightsOf(JOBS.replace('const WEIGHTS = {', 'const WEIGHTS = { ...X,')), null, 'a spread is not a pair'); n++;
+  // a new tool as it comes: tools.mjs entry + WEIGHTS keys of its sections + its tool-meta entry -> no more than tools.mjs alone
+  { const lines = TM.split('\n'), tiff = toolBlocksOf(TM).find((b) => b.id === 'tiff-to-pdf');
+    const baseTM = (() => { const l = [...lines]; for (let r = l.length - 1; r >= 0; r--) if (l[r].startsWith("  'tiff-to-pdf': {")) l.splice(r, 1); l.splice(tiff.start - 1, tiff.end - tiff.start + 1); return l.join('\n'); })();
+    const c = (paths) => scopeOf(paths.map((p) => ({ path: p })), ctx({ baseText: (p) => (p === 'tools.mjs' ? baseTM : p === 'tests/e2e-jobs.cjs' ? setW(dropKey('tiff-node')) : p === 'tests/e2e.cjs' ? noSection('tiff-node') : read(p)),
+      baseRepoText: (p) => (p === META_P ? J(without(meta, 'tiff-to-pdf')) : null), headRepoText: (p) => (p === META_P ? META : null) })).scope;
+    assert.equal(c([S('tools.mjs'), JP, META_P]), c([S('tools.mjs')]), 'tools.mjs + WEIGHTS + tool-meta: as tools.mjs alone'); n++;
+    assert.equal(c([S('tools.mjs'), JP, META_P]), 'tools:tiff-to-pdf;sections:errors-and-lists'); n++; }
+  // from git: PDF Comments to Excel as it was made (its two lines in these files), when this clone has those commits
+  { const has = (x) => { try { execFileSync('git', ['cat-file', '-e', x + '^{commit}'], { cwd: SITE }); return true; } catch { return false; } };
+    if (has('a78189189309d4af2bc8fbcea64429a2fb7908ab') && has('41a2cf75')) {
+      const r = await fromGit('a78189189309d4af2bc8fbcea64429a2fb7908ab', '41a2cf75'), got = scopeOf(r.changes, r.ctx);
+      const of = (p) => (got.why.find(([x]) => x === p) || [])[1];
+      assert.equal(of(META_P), 'tools:pdf-comments-to-excel', 'git: its tool-meta.json line'); n++;
+      assert.equal(of(JP), 'tools:pdf-comments-to-excel', 'git: its WEIGHTS keys'); n++;
+      assert.notEqual(got.scope, 'full', 'git: the whole change ' + JSON.stringify(got.why.filter(([, x]) => x === 'full'))); n++;
+    } }
 }
 console.log(`scope rules: ${n} cases ok`);

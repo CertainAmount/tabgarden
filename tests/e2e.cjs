@@ -50,6 +50,7 @@ if (JOBS) {
   if (n > 1) return void JOBS.main({ file: __filename, fixtures, chromium, chromeBin: require('./paths.cjs').chromeBin, ROOT });
 }
 const JOB = process.env.E2E_CHILD === '1' ? require('./e2e-jobs.cjs').child() : null;
+if (!JOB) require('./machine-slots.cjs').takeSyncOrExit({ kind: 'e2e' }, 'E2E FAIL: '); // one machine slot for one process (a job runs in its parent's)
 const AXE = require('./paths.cjs').axeJs;
 // What the loops over every file tool (360 px phone, offline, file chosen early, layout shift) need of each tool: one
 // line per tool in TOOL_IDS, data only, read by those loops. A new tool adds its line here (and its id to TOOL_IDS).
@@ -5243,6 +5244,10 @@ PDFDocument.prototype.copyPages = function (...a) {
       const j = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'e2e-jobs.test.cjs')], { encoding: 'utf8', timeout: 300000 });
       assert.equal(j.status, 0, 'tests/e2e-jobs.test.cjs:\n' + j.stdout + j.stderr);
       results.push(j.stdout.trim().split('\n').pop());
+      // the machine slots every heavy test run takes (tests/machine-slots.cjs), with made-up work in a folder of its own
+      const m = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'machine-slots.test.cjs')], { encoding: 'utf8', timeout: 300000 });
+      assert.equal(m.status, 0, 'tests/machine-slots.test.cjs:\n' + m.stdout + m.stderr);
+      results.push(m.stdout.trim().split('\n').pop());
     }
     // ---------- sections: one table, one loop. E2E_SCOPE picks which run (tests/scope.mjs works it out from a diff) ----------
     // tools: the tool ids a section checks, '@pages' (scans the built site: pages, links, metadata, sitemap, headers,
@@ -5386,7 +5391,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     process.exitCode = 1;
     if (JOB) await JOB.end({ ok: false, section: current, message: e.message });
   } finally {
-    console.log(`E2E SCOPE ${scopeSaid} · ran ${ran.length}: ${ran.join(' ') || '-'} · skipped ${skipped.length}: ${skipped.join(' ') || '-'} · total ${(process.uptime() / 60).toFixed(1)} min`);
+    console.log(`E2E SCOPE ${scopeSaid} · ran ${ran.length}: ${ran.join(' ') || '-'} · skipped ${skipped.length}: ${skipped.join(' ') || '-'} · total ${(process.uptime() / 60).toFixed(1)} min${require('./machine-slots.cjs').said()}`);
     await browser.close(); server.close();
   }
 })();

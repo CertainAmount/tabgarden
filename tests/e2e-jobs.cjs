@@ -9,6 +9,7 @@
 // the hand-out; the parent prints every section's results in table order, the failed section's sentence as the job
 // said it, and the same last lines as one process (E2E OK / E2E FAIL: …, E2E SCOPE … total N min).
 const fs = require('fs'), path = require('path'), os = require('os'), { spawn } = require('child_process');
+const SLOTS = require('./machine-slots.cjs'); // a machine slot per job, shared by every checkout on this machine
 
 // one unit = these sections, in this order, in one job
 //   site-builds -> page-checklist: page-checklist item 13 reads what site-builds' ad-mode build found (adModeDeadEnds in e2e.cjs)
@@ -43,6 +44,7 @@ async function main({ file, fixtures, chromium, chromeBin, ROOT }) {
   const sc = parseScope(scope);
   const picked = sc ? sectionsOf(fs.readFileSync(file, 'utf8')).filter((s) => picks(s, sc)).map((s) => s.name) : [];
   const skipped = all.filter((n) => !picked.includes(n));
+  const first = await SLOTS.takeOrExit({ kind: 'e2e-job' }, 'E2E FAIL: '); // the first job's, also for the test files below
   const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-e2e-jobs-'));
   const done = new Map(), fails = [], children = [];
   let ends = [], stop = false, halted = false;
@@ -66,7 +68,7 @@ async function main({ file, fixtures, chromium, chromeBin, ROOT }) {
     }
     console.log(`setup (test files): ${process.uptime().toFixed(1)} s; ${n} jobs (E2E_JOBS=${jobs}), ${units.length} units of ${picked.length} sections, logs ${logDir}`);
     const queue = units.slice();
-    await Promise.all(Array.from({ length: n }, (_, k) => new Promise((resolve) => {
+    await Promise.all(Array.from({ length: n }, (_, k) => SLOTS.forJob(k, first, () => stop || !queue.length, (e) => { fails.push({ job: k + 1, section: null, message: e.message, log: '-' }); halt(); }).then((slot) => slot && new Promise((resolve) => {
       const job = k + 1, log = path.join(logDir, `job-${job}.log`), fd = fs.openSync(log, 'w');
       const c = spawn(process.execPath, [file], { cwd: process.cwd(), env: { ...process.env, E2E_CHILD: '1', E2E_JOB: String(job) }, stdio: ['ignore', fd, fd, 'ipc'], detached: true });
       fs.closeSync(fd);
@@ -91,9 +93,9 @@ async function main({ file, fixtures, chromium, chromeBin, ROOT }) {
         if (!end && halted) console.log(`job ${job} stopped after the failure${current ? ' (in ' + current.join('+') + ')' : ''}`);
         else if (!end) { fails.push({ job, section: current && current.join('+'), message: `job ${job} ended (exit ${code}${signal ? ', signal ' + signal : ''}) without a result`, log }); halt(); }
         else if (end.ok && code !== 0 && !halted) { fails.push({ job, section: null, message: `job ${job} said OK but exited ${code}`, log }); halt(); }
-        resolve();
+        slot.release(); resolve();
       });
-    })));
+    }))));
     // every section's results, in table order
     const results = picked.flatMap((n) => (done.get(n) ? done.get(n).results : []));
     console.log(results.join('\n'));
@@ -127,7 +129,7 @@ async function main({ file, fixtures, chromium, chromeBin, ROOT }) {
   } finally {
     const ran = picked.filter((n) => done.has(n) && !done.get(n).cut), cut = picked.filter((n) => done.has(n) && done.get(n).cut);
     const skip = all.filter((n) => skipped.includes(n) || cut.includes(n));
-    console.log(`E2E SCOPE ${scope} · ran ${ran.length}: ${ran.join(' ') || '-'} · skipped ${skip.length}: ${skip.join(' ') || '-'} · jobs ${jobs} · total ${(process.uptime() / 60).toFixed(1)} min`);
+    console.log(`E2E SCOPE ${scope} · ran ${ran.length}: ${ran.join(' ') || '-'} · skipped ${skip.length}: ${skip.join(' ') || '-'} · jobs ${jobs} · total ${(process.uptime() / 60).toFixed(1)} min${SLOTS.said()}`);
   }
 }
 

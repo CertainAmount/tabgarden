@@ -46,6 +46,15 @@
 //   other content/ and research/ -> pages; notes and records of bets/webtools/ (top-level .md, DEPLOY.txt, improve/ outside
 //   improve/data) and files outside bets/webtools/ -> nothing; engines/<name>/ -> the tools whose `uses` name src/<name>/
 //   (their copy tests), none -> full; any other path under bets/webtools/ -> full
+//   bets/webtools/tool-meta.json (per-tool records, read as JSON values, not lines; 2026-12-03): the sections whose code
+//     names `tool-meta` (found like test data; outside a section, in build.mjs or src/ -> full) see every change; on top,
+//     each new key that is a tool id -> that tool. So: new entries only -> those tools; an old entry's value changed, an
+//     entry gone or entries moved -> those sections (none while no test reads the file); not JSON, not an object of
+//     entries, or the file added or gone -> full
+//   tests/e2e-jobs.cjs (2026-12-03): only new keys in its one-line WEIGHTS table (every old key kept with its value, in
+//     its order; every other line the same to the byte), each the name of a section that tests/e2e.cjs has at head and
+//     not at base -> the scope of those sections. Anything else there (an old weight changed, a key gone, keys moved, a
+//     comment, another spacing, a key for an old or unknown section) -> as any test helper (full)
 // A set of tools that covers every tool is full. Nothing at all is pages (the smallest run).
 //
 // Additions for a new tool leave the other tools alone (operator 2026-12-02: 「새도구가 늘어도 영향 없는 도구는 넘겨야지」).
@@ -532,6 +541,63 @@ export function newOf(ctx) {
   newCache.set(ctx, nw);
   return nw;
 }
+// ---------- tests/e2e-jobs.cjs WEIGHTS, bets/webtools/tool-meta.json: what a new tool adds ----------
+// the one WEIGHTS line of e2e-jobs.cjs (`const WEIGHTS = { key: 12, 'key-2': 3 };`) as [[key, number], …] and the file
+// without that line; null when there is not exactly one such line, it is in another form (a comment, a value that is
+// not a whole number, other spacing) or a key is written twice
+export function weightsOf(text) {
+  const lines = (text || '').split('\n'), at = [];
+  lines.forEach((l, i) => { if (/^\s*(?:const|let|var)\s+WEIGHTS\b/.test(l)) at.push(i); });
+  if (at.length !== 1) return null;
+  const m = /^const WEIGHTS = \{ (.+) \};$/.exec(lines[at[0]]);
+  if (!m) return null;
+  const entries = [];
+  for (const item of m[1].split(', ')) {
+    const x = /^(?:([a-z][a-z0-9]*)|'([a-z0-9-]+)'): (\d+)$/.exec(item);
+    if (!x) return null;
+    entries.push([x[1] || x[2], +x[3]]);
+  }
+  if (new Set(entries.map(([k]) => k)).size !== entries.length) return null;
+  return { entries, rest: [...lines.slice(0, at[0]), '\u0000', ...lines.slice(at[0] + 1)].join('\n') };
+}
+// e2e-jobs.cjs from base to head, given the SECTIONS of e2e.cjs on both sides: { r, why } (r 'full' unless only new
+// WEIGHTS keys for new sections came in)
+export function weightsScope(base, head, baseSecs, headSecs) {
+  if (base == null || head == null) return { r: 'full', why: 'the file is new or gone' };
+  if (base === head) return { r: 'none', why: 'the same text' };
+  const b = weightsOf(base), h = weightsOf(head);
+  if (!b || !h) return { r: 'full', why: 'WEIGHTS is not one line of key: number pairs on both sides' };
+  if (b.rest !== h.rest) return { r: 'full', why: 'a line outside WEIGHTS changed' };
+  const had = new Map(b.entries), fresh = h.entries.filter(([k]) => !had.has(k)), kept = h.entries.filter(([k]) => had.has(k));
+  if (kept.length !== b.entries.length || kept.some(([k, v], i) => k !== b.entries[i][0] || v !== b.entries[i][1])) return { r: 'full', why: 'an old WEIGHTS key changed its value, went or moved' };
+  if (!fresh.length || !baseSecs || !headSecs || !baseSecs.length) return { r: 'full', why: 'no section table to compare' };
+  const rs = [];
+  for (const [k] of fresh) {
+    const s = headSecs.find((x) => x.name === k);
+    if (!s || baseSecs.some((x) => x.name === k)) return { r: 'full', why: `WEIGHTS key ${k} is not a section new in tests/e2e.cjs` };
+    rs.push(sectionResult(s));
+  }
+  return { r: merge(rs), why: `new WEIGHTS keys for new sections: ${fresh.map(([k]) => k).join(', ')}` };
+}
+// tool-meta.json from base to head: { r, why }. readers() is the scope of the tests that read the file (none when none)
+export function metaScope(base, head, ids, readers) {
+  if (base == null || head == null) return { r: 'full', why: 'the file is new or gone' };
+  let b, h;
+  try { b = JSON.parse(base); h = JSON.parse(head); } catch { return { r: 'full', why: 'not JSON on one side' }; }
+  const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+  if (!isObj(b) || !isObj(h)) return { r: 'full', why: 'not an object of entries on one side' };
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k), same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  const fresh = Object.keys(h).filter((k) => !has(b, k));
+  const gone = Object.keys(b).filter((k) => !has(h, k)), changed = Object.keys(b).filter((k) => has(h, k) && !same(b[k], h[k]));
+  const moved = Object.keys(h).filter((k) => has(b, k)).join('\n') !== Object.keys(b).filter((k) => has(h, k)).join('\n');
+  if (!fresh.length && !gone.length && !changed.length && !moved) return { r: 'none', why: 'the same values' };
+  const r = readers();
+  if (r === 'full') return { r: 'full', why: 'read outside a tool section (e2e.cjs top, build.mjs or src/)' };
+  const tools = fresh.filter((k) => ids.includes(k)).map((k) => [k]);
+  const said = [fresh.length && `new: ${fresh.join(', ')}`, changed.length && `changed: ${changed.join(', ')}`, gone.length && `gone: ${gone.join(', ')}`, moved && 'moved'].filter(Boolean).join('; ');
+  return { r: merge([r, ...tools]), why: said };
+}
+
 // a file that would be full: still none of the old tools' business when it only gained text naming the new tools
 function insertsForNew(ctx, f) {
   const nw = newOf(ctx); if (!nw.ids.length && !nw.files.length) return null;
@@ -585,6 +651,12 @@ export function scopeOf(changes, ctx) {
       // engine byte for byte; the tools whose tools.mjs `uses` name src/<name>/ run those tests. No such tool: full
       const e = /^engines\/([a-z0-9_-]+)\//.exec(p.startsWith(W) ? p.slice(W.length) : '');
       if (e) { const users = ctx.ids.filter((id) => (ctx.uses[id] || []).some((u) => u.startsWith(`src/${e[1]}/`))); add(p, users.length ? users : FULL); continue; }
+      // the per-tool records (rules at the top): compared as JSON values; the tests that read it, found by its name
+      if (p === W + 'tool-meta.json') {
+        const text = (side) => (ctx[side] ? ctx[side](p) : null);
+        const m = metaScope(text('baseRepoText'), text('headRepoText'), ctx.ids, () => refOr('tool-meta', NONE));
+        add(p, m.r); if (m.r === FULL) why.push([p, 'tool-meta.json: ' + m.why]); continue;
+      }
       // the rest of bets/webtools/: notes and records (top-level .md, DEPLOY.txt, improve/ notes) and the search-console
       // scripts are not in the build and read by no test; anything else there is not known -> full (2026-12-02 review)
       if (p.startsWith(W)) {
@@ -616,6 +688,14 @@ export function scopeOf(changes, ctx) {
     if (f === 'tests/e2e.cjs') {
       try { e2eBase ||= sectionInfo(ctx.baseText('tests/e2e.cjs') || ''); } catch { e2eBase = null; }
       add(p, e2eHead() && e2eBase ? e2eScope(ch, e2eHead(), e2eBase, newOf(ctx)) : FULL); continue;
+    }
+    // the job runner: only new WEIGHTS keys for sections new in e2e.cjs -> those sections; else the rule below (full)
+    if (f === 'tests/e2e-jobs.cjs') {
+      let bs = null, hs = null;
+      try { const bt = ctx.baseText('tests/e2e.cjs'), ht = ctx.headText('tests/e2e.cjs'); if (bt && ht) { bs = sectionsOf(bt); hs = sectionsOf(ht); } } catch { bs = hs = null; }
+      const w = weightsScope(ctx.baseText(f), ctx.headText(f), bs, hs);
+      if (w.r !== FULL) { add(p, w.r); continue; }
+      why.push([p, 'e2e-jobs.cjs: ' + w.why]);
     }
     if (f.startsWith('tests/') && f !== 'tests/serve.cjs' && f !== 'tests/paths.cjs' && f !== 'tests/scope.mjs') {
       const d = /^tests\/[^/]+/.exec(f)[0]; const r = refOr(d.slice('tests/'.length), FULL, true);
@@ -819,7 +899,10 @@ export async function fromGit(base, head = null) {
   const headSize = (p) => { try { return head ? +git(repo, 'cat-file', '-s', `${head}:${site}/${p}`).trim() : fs.statSync(path.join(SITE, p)).size; } catch { return null; } };
   const added = git(repo, 'diff', '--no-renames', '--name-only', '--diff-filter=A', ...range).split('\n').filter((p) => p.startsWith(site + '/')).map((p) => p.slice(site.length + 1));
   if (!head) added.push(...git(repo, 'ls-files', '--others', '--exclude-standard', '--', site).split('\n').filter((p) => p.startsWith(site + '/')).map((p) => p.slice(site.length + 1)));
-  const ctx = { site, ids: TOOLS.map((t) => t.id), uses: Object.fromEntries(TOOLS.map((t) => [t.id, t.uses || []])), headText, baseText: (p) => show(base, p), headFiles, headSize, added };
+  // files outside the site by their path in the repository (bets/webtools/tool-meta.json)
+  const showRepo = (ref, p) => { try { return ref ? git(repo, 'show', `${ref}:${p}`) : fs.readFileSync(path.join(repo, p), 'utf8'); } catch { return null; } };
+  const ctx = { site, ids: TOOLS.map((t) => t.id), uses: Object.fromEntries(TOOLS.map((t) => [t.id, t.uses || []])), headText, baseText: (p) => show(base, p), headFiles, headSize, added,
+    baseRepoText: (p) => showRepo(base, p), headRepoText: (p) => showRepo(head, p) };
   return { changes: [...new Set(names)].map((p) => ({ path: p, hunks: hunks[p] })), ctx };
 }
 // tools.mjs of the compared commit, imported from a copy (it imports nothing)

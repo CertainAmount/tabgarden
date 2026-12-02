@@ -17,3 +17,5 @@ function chromeBin() {
   return path.join(base, 'chromium-1134', rel);
 }
 module.exports = { pwCore, axeJs, chromeBin: chromeBin() };
+// a script run on its own that opens Chromium holds a machine slot from here on (tests/machine-slots.cjs); e2e.cjs takes its own
+require('./machine-slots.cjs').forScript(process.argv[1], path.join(__dirname, 'e2e.cjs'));
