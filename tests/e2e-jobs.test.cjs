@@ -94,7 +94,8 @@ let n = 0;
       const t0 = Date.now(), r = await p.done, secs = (Date.now() - t0) / 1000;
       for (const f of [LINK, REAL, FILE]) fs.rmSync(f, { recursive: true, force: true });
       const at = LINK.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const said = new RegExp(`^E2E FAIL: machine slots: (cannot make the slots folder ${at}: EEXIST|cannot use the slots folder ${at}: not a folder$|cannot write in the slots folder ${at}: ENOTDIR|cannot read the slots folder ${at}: ENOTDIR)\\b`, 'm');
+      // the promise is the sentence that names the folder; which call met the broken folder first, and the code the OS gave it (EEXIST, ENOTDIR, EINVAL on macOS mid-swap), is a matter of timing
+      const said = new RegExp(`^E2E FAIL: machine slots: cannot (make|use|write in|read) the slots folder ${at}: \\S`, 'm');
       assert.equal(r.code, 1, r.out + r.err); assert.ok(said.test(r.err), r.err);
       assert.ok(/^failed section: \(before or after the sections\) \(job 2, log -\)$/m.test(r.err), r.err); assert.ok(!/^E2E OK$/m.test(r.out));
       assert.ok(secs < 4.5, `job 1 stopped: the run ended ${secs.toFixed(1)} s after the folder broke`); n++;

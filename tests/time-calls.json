@@ -196,6 +196,10 @@
   ],
   "webarchive-e2e.cjs": [
    "const until = async (pg, fn, what, ms = 30000, arg) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) if (await pg.evaluate(fn, arg)) return; throw new Error('webarchive-viewer: waited for ' + what); };"
+  ],
+  "pdf-comments-e2e.cjs": [
+   "await pg.evaluate(() => { window.__gap = 0; let last = performance.now(); const tick = (t) => { window.__gap = Math.max(window.__gap, t - last); last = t; if (!window.__stopGap) requestAnimationFrame(tick); }; window.__stopGap = false; requestAnimationFrame(tick); });",
+   "await pg.evaluate(() => { window.__lines = []; let last = ''; new MutationObserver(() => { const t = document.getElementById('pc-progress')?.textContent || ''; if (t && t !== last) { last = t; window.__lines.push([t, performance.now()]); } }).observe(document.getElementById('options'), { subtree: true, childList: true, characterData: true }); });"
   ]
  }
 }

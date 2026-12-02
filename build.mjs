@@ -63,6 +63,7 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ['src/word-comments-read.js', '/assets/word-comments-read.js'], ['src/word-comments-worker.js', '/assets/word-comments-worker.js'], ['src/word-comments-sheet.js', '/assets/word-comments-sheet.js'], // Word Comments to Excel: the reader, its worker, the table and its .xlsx and CSV
   // Word Comments to Excel: the docx engine's ZIP and XML readers, a copy of bets/webtools/engines/docx/src/zip.js and xml.js, unchanged (tests/word-comments.mjs compares them)
   ['src/docx/zip.js', '/assets/docx/zip.js'], ['src/docx/xml.js', '/assets/docx/xml.js'],
+  ['src/pdf-comments-read.js', '/assets/pdf-comments-read.js'], ['src/pdf-comments-sheet.js', '/assets/pdf-comments-sheet.js'], // PDF Comments to Excel: the reader (comments, the text under marks) and the table with its .xlsx
   ['src/car-read.js', '/assets/car-read.js'], ['src/car-sheet.js', '/assets/car-sheet.js'], ['src/car-worker.js', '/assets/car-worker.js'], // AT Protocol CAR to CSV: the reader of the CAR file, the tables and copies, and the worker that runs both
   // Webarchive Viewer: the property list, archive and page readers, file names and sentences (src/webarchive/), its worker and the frame script
   ...fs.readdirSync(path.join(ROOT, 'src/webarchive')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/webarchive/${f}`, `/assets/webarchive/${f}`]),
