@@ -193,6 +193,9 @@
   ],
   "xslt-read.mjs": [
    "const x = make(100000); const t1 = performance.now(); safeHtml(x, { showLinkUrls: false, linkTarget: null }); const ms = performance.now() - t1;"
+  ],
+  "webarchive-e2e.cjs": [
+   "const until = async (pg, fn, what, ms = 30000, arg) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) if (await pg.evaluate(fn, arg)) return; throw new Error('webarchive-viewer: waited for ' + what); };"
   ]
  }
 }

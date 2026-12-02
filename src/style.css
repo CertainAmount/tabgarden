@@ -729,3 +729,25 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 @media (max-width: 480px) { .ev-head { grid-template-columns: minmax(0, 1fr); gap: 0; } .ev-head dd { margin-bottom: 6px; } .ev-all { grid-template-columns: minmax(0, 1fr); } .ev-all dd { margin-bottom: 4px; } }
 .ev-msg .cx-err { color: var(--err); }
 .output .ev-msg a.dl { width: auto; }
+/* Webarchive Viewer */
+.wa-views { position: relative; }
+.wa-views .wa-frame { margin: 12px 0; }
+.wa-frame[hidden] { display: none; }
+.wa-views .wa-frame.wa-measure { position: absolute; top: 0; left: 0; height: 1px; margin: 0; visibility: hidden; }
+.wa-frame { display: block; width: 100%; height: min(80vh, 1200px); border: 1px solid var(--line); background: #fff; color-scheme: light; }
+.wa-page { margin-top: 16px; overflow-wrap: anywhere; }
+.wa-title { margin: 8px 0; font-size: 1.3em; line-height: 1.3; }
+.wa-from { margin: 4px 0; font-size: 14px; color: var(--muted); }
+.wa-pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.wa-pick label { font-weight: 600; }
+.wa-pick select { min-height: 48px; min-width: 0; max-width: 100%; font: inherit; }
+.wa-actions, .wa-file-btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.wa-notes { font-size: 14px; margin: 8px 0; padding-left: 24px; }
+.wa-notes li { margin: 2px 0; }
+.wa-link { min-height: 1.4em; }
+.wa-files > summary { cursor: pointer; min-height: 24px; padding: 8px 0; font-weight: 600; }
+.wa-file-list { list-style: none; margin: 0; padding: 0; }
+.wa-file-list > li { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.wa-file-name { display: block; font-weight: 600; } .wa-file-meta, .wa-file-url { display: block; font-size: 14px; color: var(--muted); }
+.output .wa-page a.dl { width: auto; }
+.wa-warn { margin: 4px 0 0; font-size: 14px; color: var(--err); }
