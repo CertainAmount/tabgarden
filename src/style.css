@@ -751,3 +751,9 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .wa-file-name { display: block; font-weight: 600; } .wa-file-meta, .wa-file-url { display: block; font-size: 14px; color: var(--muted); }
 .output .wa-page a.dl { width: auto; }
 .wa-warn { margin: 4px 0 0; font-size: 14px; color: var(--err); }
+/* Merge & Split ICS: the notes under its choices (what is left out or changed first, in bold), the line under the results */
+.mx-notes { font-size: 14px; margin: 4px 0; padding-left: 24px; overflow-wrap: anywhere; }
+.mx-notes li { margin: 2px 0; } .mx-notes li.mx-out { font-weight: 600; }
+.mx-check { font-size: 14px; margin: 8px 0; }
+.mx-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.mx-busy p { margin: 0; min-width: 0; flex: 1 1 14em; }

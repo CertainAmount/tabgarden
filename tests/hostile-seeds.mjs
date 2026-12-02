@@ -145,3 +145,10 @@ export function mht(body) {
   return cat('MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary="b"; type="text/html"\r\n\r\n--b\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\nContent-Location: https://example.test/p.html\r\n\r\n',
     body, '\r\n--b\r\nContent-Type: image/png\r\nContent-Location: https://example.test/a.png\r\n\r\n\x89PNG\r\n--b--\r\n');
 }
+// iCalendar: one event of a calendar with the body as its lines (Merge & Split ICS reads each item's lines)
+export function ics(body) {
+  const te = new TextEncoder(), head = te.encode('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:seed\r\n'), tail = te.encode('\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n');
+  const out = new Uint8Array(head.length + body.length + tail.length);
+  out.set(head, 0); out.set(body, head.length); out.set(tail, head.length + body.length);
+  return out;
+}

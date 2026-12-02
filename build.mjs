@@ -54,6 +54,7 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ['src/hwp-read.js', '/assets/hwp-read.js'], // HWP Viewer's reader of HWP 5 and HWPX files
   ['src/vcard.js', '/assets/vcard.js'], // VCF to Excel's reader of vCard files
   ['src/icalendar-read.js', '/assets/icalendar-read.js'], // ICS to CSV & Excel: the iCalendar reader, repeats, time zones, its .xlsx writer
+  ['src/ics-merge.js', '/assets/ics-merge.js'], ['src/ics-merge-worker.js', '/assets/ics-merge-worker.js'], // Merge & Split ICS: reading, merging and splitting calendar files, and the worker that runs it
   ['src/bookmarks-sheet.js', '/assets/bookmarks-sheet.js'], // Bookmarks to CSV & Excel: the table, its .xlsx and CSV
   ['src/contacts-sheet.js', '/assets/contacts-sheet.js'], ['src/vcard-write.js', '/assets/vcard-write.js'], // Excel to VCF: columns and rows to contacts; writing vCard
   // Excel to VCF: the workbook reader, a copy of bets/webtools/engines/sheet-read/src, file names and contents unchanged (tests/excel-to-vcf.mjs compares them), fetched when a workbook is chosen

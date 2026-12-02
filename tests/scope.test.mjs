@@ -104,7 +104,7 @@ for (const [what, list, want] of cases) {
 }
 { // test data outside the site: by its deepest folder, through the helpers that read it
   const sc = (p) => scopeOf([{ path: p }], ctx()).scope;
-  assert.equal(sc('bets/webtools/fixtures/public-samples/ics/a.ics'), T('ics-to-csv'), 'ICS public samples: tests/icalendar.mjs (ics-node)'); n++;
+  assert.equal(sc('bets/webtools/fixtures/public-samples/ics/a.ics'), T('ics-to-csv', 'merge-split-ics'), 'ICS public samples: tests/icalendar.mjs (ics-node) and tests/ics-merge.mjs (section merge-split-ics)'); n++;
   assert.equal(sc('bets/webtools/fixtures/public-samples/vcard/a.vcf'), T('vcf-to-excel'), 'vCard public samples: tests/vcard.mjs (vcf-node)'); n++;
   assert.equal(sc('bets/webtools/fixtures/public-samples/motion-photo/a.jpg'), 'pages', 'a public sample folder no test reads'); n++;
   // HEIC samples: the heic section, and tests/heic-chrome.cjs, which no test runs (Google Chrome, by hand)

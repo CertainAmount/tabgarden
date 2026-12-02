@@ -1,0 +1,11 @@
+// Merge & Split ICS: its made-up test files (research/merge-split-ics/make_samples.py), made into a temporary folder.
+// Kept apart from tests/merge-split-ics-e2e.cjs, which e2e.cjs runs in its own section: this helper is read when e2e.cjs
+// starts (TOOL_TESTS samples), the other only by that section.
+const fs = require('fs'), os = require('os'), path = require('path');
+const { execFileSync } = require('child_process');
+function samples() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-msi-e2e-'));
+  execFileSync('python3', ['-I', path.join(__dirname, '..', 'research/merge-split-ics/make_samples.py'), dir], { stdio: 'ignore' });
+  return dir;
+}
+module.exports = { samples };
