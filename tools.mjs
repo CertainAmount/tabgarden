@@ -28,7 +28,7 @@ export const MEASURED = {
 export const GROUPS = [
   { id: 'pdf', near: ['image'], coming: [] },
   { id: 'image', near: ['pdf'], coming: [] },
-  { id: 'data', near: ['archive', 'doc'], coming: ['Excel to VCF'] },
+  { id: 'data', near: ['archive', 'doc'], coming: [] },
   { id: 'doc', near: ['data', 'archive'], coming: [] },
   { id: 'archive', near: ['data', 'doc'], coming: [] },
   { id: 'calc', near: [], coming: [] },
@@ -1034,6 +1034,94 @@ export const TOOLS = [
     } },
   },
   {
+    id: 'excel-to-vcf', group: 'data', accept: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12,application/vnd.ms-excel,text/csv,text/tab-separated-values,text/plain,.xlsx,.xlsm,.xls,.csv,.tsv,.txt', multiple: false,
+    name: { en: 'Excel to VCF', ko: '엑셀 연락처를 VCF로' },
+    short: { en: 'Turn a contact list in Excel or CSV into one .vcf file for phones and address books, each column matched and every contact shown as a card first.', ko: '엑셀이나 CSV 연락처 목록을 휴대폰·주소록에 넣을 .vcf 파일로 바꿉니다. 열을 맞추고 연락처 카드로 먼저 보여 줍니다.' },
+    title: { en: 'Excel to VCF: Contact List to vCard, Checked as Cards' },
+    description: { en: 'Turn an Excel or CSV contact list into a .vcf file: columns matched to name, phone and email, contacts shown as cards, vCard 3.0 or 4.0. No upload.' },
+    guides: ['online-file-converters-and-privacy', 'why-zip-file-names-break'], // the second: why text saved in an old code page turns garbled (CSV files)
+    uses: ['src/csv-excel.js', 'src/contacts-sheet.js', 'src/vcard-write.js', ...['index', 'zip', 'xml', 'xlsx', 'numfmt', 'cfb', 'xls'].map((f) => `src/sheet-read/${f}.js`), 'src/pdf-preview.js', 'src/reorder.js', 'src/result-preview.js', 'src/vcard.js'], // CSV encodings and reading (Fix CSV's engine, not changed); columns and rows to contacts; writing vCard; the workbook reader (a copy of bets/webtools/engines/sheet-read/src); the card preview and VCF to Excel's reader, which reads the cards back
+    limit: { en: 'It reads one sheet of an .xlsx, .xls or CSV contact list and writes vCard 3.0 or 4.0, not the older 2.1. Look over the cards before you save.' }, // one line above the tool
+    jsKeys: ['rpTitle', 'rpMore'], // the card preview (src/result-preview.js)
+    measured: 'toolMeasuredExcelVcf', // measured on a local copy before it was published (research/excel-to-vcf)
+    strings: { en: {
+      evSkippedFile: 'Skipped, not an .xlsx, .xls or CSV file by its name or type: {files}. If it is one, rename it to end in .xlsx, .xls or .csv.',
+      evReading: 'Reading {file}…',
+      evSheet: 'Sheet', evHiddenSheet: '{name} (hidden)',
+      evHeadLabel: 'Column names', evNoHead: 'None: the first row is a contact', evHeadRow: 'Row {n}: {text}',
+      evMapCap: 'Where each of the {n} columns goes', evMapCapOne: 'Where the column goes',
+      evColHead: 'Column', evExample: 'First value', evGoes: 'Goes to',
+      evCol: 'Column {col}', evColNamed: '{col}: {name}',
+      evF_ignore: 'Leave out', evF_fn: 'Full name', evF_given: 'First name', evF_middle: 'Middle name', evF_family: 'Last name', evF_prefix: 'Name prefix', evF_suffix: 'Name suffix', evF_nickname: 'Nickname',
+      evF_org: 'Company', evF_dept: 'Department', evF_title: 'Job title',
+      evF_cell: 'Mobile phone', evF_home: 'Home phone', evF_work: 'Work phone', evF_phone: 'Other phone', evF_fax: 'Fax', evF_email: 'Email',
+      evF_adr: 'Address (all in one cell)', evF_adrHome: 'Home address (all in one cell)', evF_adrWork: 'Work address (all in one cell)',
+      evF_street: 'Address: street', evF_city: 'Address: city', evF_region: 'Address: state or region', evF_code: 'Address: postal code', evF_country: 'Address: country',
+      evF_kind: 'Type of the phone, email or address next to it', evF_bday: 'Birthday', evF_url: 'Website', evF_note: 'Note',
+      evManyCols: 'Only the first {n} columns are offered.',
+      evVerLabel: 'vCard version', evV3: 'vCard 3.0 (the version most address books export)', evV4: 'vCard 4.0',
+      evOutLabel: 'Save as', evOutOne: 'One .vcf file with every contact', evOutZip: 'One .vcf file per contact, in a ZIP',
+      evKr: 'Put a 0 in front of every phone number that has 10 digits and starts with 102 to 109 ({n}; the shape of a South Korean mobile number 010-… that lost its first 0). Leave it off if the list holds numbers of other countries that could have this shape.',
+      evExpLabel: 'Phone numbers written like 1.01E+10 ({n}):', evExpDrop: 'Leave them out', evExpKeep: 'Keep them as written',
+      evSlashLabel: 'Birthdays written like 5/1/1990 ({n}):', evSlashSkip: 'Leave them out', evSlashMdy: 'Read as month/day/year', evSlashDmy: 'Read as day/month/year',
+      evRepeats: 'Leave out rows that repeat an earlier row exactly ({n})',
+      evMerged: 'Copy the value of a merged cell to every row it covers',
+      evSummary: '{file}: {n} contacts from {rows} rows.', evSummaryOne: '{file}: 1 contact from {rows} rows.',
+      evAbove: 'Rows above the column names, not read: {n}.', evAboveOne: 'One row above the column names is not read.',
+      evNoName: 'Rows without a name or company, left out: {n} (row {rows}).',
+      evEmpty: 'Rows with nothing in the chosen columns, left out: {n}.',
+      evRepeatsOut: 'Rows that repeat an earlier row exactly, left out: {n} (row {rows}).',
+      evRepeatsIn: 'Rows that repeat an earlier row exactly: {n} (row {rows}). They are saved as contacts of their own unless you tick the box above.',
+      evDups: 'Contacts with the same name and a phone number or email in common: {n} groups (rows {rows}). Each is saved as it is.',
+      evNumbers: 'Phone numbers stored as numbers in the sheet, written with all their digits: {n} (row {rows}). A number keeps no 0 at its start, so if one began with 0 (as 010-… and 02-… numbers do), that 0 is not in the file and not in the copy.',
+      evKrSaid: 'Phone numbers with 10 digits that start with 102 to 109: {n} (row {rows}). They look like South Korean mobile numbers that lost their first 0; tick the box above to put it back.',
+      evKrDone: 'A 0 was put in front of {n} phone numbers (row {rows}).',
+      evExpLeft: 'Phone numbers written like 1.01E+10, left out because their other digits are not in the file: {n} (row {rows}).',
+      evExpKept: 'Phone numbers written like 1.01E+10, saved as written although their other digits are not in the file: {n} (row {rows}).',
+      evSlashLeft: 'Birthdays written like 5/1/1990, left out until you choose how to read them: {n} (row {rows}).',
+      evSlashRead: 'Birthdays written like 5/1/1990, read as you chose: {n} (row {rows}).',
+      evBadDates: 'Birthdays that are not a date this page reads (such as 1990-05-01 or a date cell), left out: {n} (row {rows}).',
+      evNoYear: 'Birthdays without a year, left out because vCard 3.0 has no form for them (vCard 4.0 has): {n}.',
+      evFormulas: 'Cells with a formula: {n}. The result saved in the file was used; formulas are not calculated.',
+      evErrors: 'Cells with an error value such as #N/A, read as empty: {n}.',
+      evHidden: 'Rows hidden in the sheet, saved like the others: {n}.',
+      evMergedSaid: 'Merged cells cover {n} more rows in the chosen columns; only the first row of each has the value unless you tick the box above.',
+      evTextCut: 'Some cells were longer than the 32,767 characters a spreadsheet cell holds and were cut there.',
+      evCsvCut: 'A cell in row {row} is longer than 1,048,576 characters and was cut there.',
+      evCsvQuote: 'A quote opened in row {row} is never closed, so the rest of the file was read as one cell.',
+      evMacros: 'The workbook holds macros. They are not run.',
+      evStopped: 'Reading the sheet stopped early ({why}); the rows read before are used.',
+      evAndMore: ' and {n} more',
+      evLeftHead: 'Left out or changed in the copy', evInfoHead: 'Also note',
+      evSplit: 'Cells with more than one phone number or mail address, saved as separate lines: {n} (row {rows}).',
+      evKept: 'Cells with more than one value that are not all phone numbers or all mail addresses, saved as one value as written: {n} (row {rows}).',
+      evPause: 'Phone cells with a comma that does not separate two numbers (a comma can be a dialling pause), saved as written: {n} (row {rows}).',
+      evTidied: 'Phone and mail cells with full-width characters or invisible characters, saved with those made ordinary or taken out: {n} (row {rows}).',
+      evNotMail: 'Mail cells that do not look like a mail address, saved as written: {n} (row {rows}).',
+      evSecondName: 'A second column that looks like the full name is set to Leave out: {cols}. Change it in the list above if it holds something else.',
+      evCardsAll: 'All {n} contacts, read back from the vCard text that will be saved', evCardsSome: 'The first {k} of {n} contacts, read back from the vCard text that will be saved',
+      evNoCards: 'No card preview: its script could not be loaded from this site. Saving works the same.',
+      evShowText: 'vCard text of the first contact',
+      evT_cell: 'Mobile', evT_home: 'Home', evT_work: 'Work', evT_fax: 'Fax', evT_pager: 'Pager', evT_phone: 'Phone', evT_email: 'Email', evT_org: 'Company', evT_title: 'Job title', evT_adr: 'Address', evT_bday: 'Birthday', evT_url: 'Website', evT_note: 'Note',
+      evNothing: 'No row of {file} gives a contact with the columns as chosen, so there is nothing to save.',
+      evDone: '{out}: {n} contacts, vCard {v}.', evDoneOne: '{out}: 1 contact, vCard {v}.',
+      evDoneOneFile: 'UTF-8, one card after another.', evDoneZip: 'One UTF-8 .vcf file per contact, named after the contact.',
+      evControls: 'Control characters taken out of values (vCard does not allow them): {n}.',
+      evZipEngine: 'The part of this page that writes ZIP files could not be loaded (check your internet connection). Choose One .vcf file with every contact, or press Start again.',
+      evEngine: 'The part of this page that reads Excel files could not be loaded, so {file} was not read. Check your internet connection and choose the file again.',
+      evBig: '{file} is larger than the {mib} MiB this page reads.',
+      evRows: '{file} has more than {rows} rows of contacts in this sheet, more than this page reads at once. Split CSV for Excel on this site can cut a CSV into parts first.',
+      evNoSheets: '{file} has no worksheet with cells (only charts or other sheets).',
+      evNotTable: '{file} is not an .xlsx, .xls or CSV file.',
+      evNotBook: '{file} has an Excel name but is not an Excel workbook: it may be damaged, or another kind of file with a new name.',
+      evEncrypted: '{file} is protected with a password. Open it in your spreadsheet program, save a copy without the password, and choose that copy.',
+      evDamaged: '{file} could not be read; it may be damaged or cut off.',
+      evTooBig: '{file} holds more than this page reads at once (cells or shared text).',
+      evUnsupported: '{file} is {kind}, which this page does not read. Save it as .xlsx or CSV first.',
+      evKind_xlsb: 'an Excel binary workbook (.xlsb)', evKind_ods: 'an OpenDocument spreadsheet (.ods)', evKind_numbers: 'a Numbers file', 'evKind_xls-biff5': 'an Excel 5.0/95 workbook', 'evKind_xls-biff2-4': 'an Excel 2.0 to 4.0 sheet', 'evKind_xls-old': 'an old Excel file', 'evKind_xml-spreadsheet-2003': 'an Excel 2003 XML spreadsheet', evKind_html: 'a web page saved with an .xls name',
+    } },
+  },
+  {
     // a calculator, not a file tool: no file input; build.mjs draws its form, chart and table (kind 'calc'), and its
     // page strings are only those below. Listed under File tools for now: a fourth header button made the 360 px header
     // two rows (149 px, limit 105; improve/data/2026-11-30-cardep/nav-width.txt)
@@ -1084,9 +1172,9 @@ export const TOOLS = [
 // What each tool gives back and how its page shows it (2026-12-01; operator direction of that day: the expected result
 // comes first, docs/FLOW.md). One line per tool, written as the tool is now, not as it should be (measured in
 // bets/webtools/improve/2026-12-01-result-form-sweep.md and read from the code):
-//   kind     what the result is: pdf | image | table | text | document | audio | archive | chart
+//   kind     what the result is: pdf | image | table | text | document | audio | archive | chart | contacts
 //   preview  how the page lets you check the result before or after saving: pages (page pictures) | image | table |
-//            text | audio | frame (the result laid out in a sandboxed frame) | none
+//            text | audio | frame (the result laid out in a sandboxed frame) | cards (contact cards) | none
 //   deliver  several results: single (always one file) | links+zip (a link per file and a ZIP of all, the ZIP saved
 //            at once: src/common.js run()) | zip (only a ZIP)
 //   previewWhyNone  why a tool has no preview; required for preview 'none' on a tool released after 2026-12-01
@@ -1125,6 +1213,7 @@ export const RESULTS = {
   'split-csv-for-excel': { kind: 'table', preview: 'table', deliver: 'links+zip' },
   'ics-to-csv': { kind: 'table', preview: 'table', deliver: 'single' },
   'bookmarks-to-csv': { kind: 'table', preview: 'table', deliver: 'single' },
+  'excel-to-vcf': { kind: 'contacts', preview: 'cards', deliver: 'single' },
   'xml-xslt-viewer': { kind: 'document', preview: 'frame', deliver: 'single' },
   'email-file-viewer': { kind: 'document', preview: 'frame', deliver: 'single' },
   'car-depreciation': { kind: 'chart', preview: 'table', deliver: 'single' },
@@ -1546,6 +1635,7 @@ export const UI = {
     toolMeasuredSign: 'Runs in this tab. Tested on December 1, 2026 (UTC; a local copy, not yet public): with the connection cut after the file was chosen and its pages drawn, 6 of 6 test files were signed and saved with 0 network requests. The page downloads its two PDF engines from this site when you choose a file.',
     toolMeasuredMp3: 'Runs in this tab. In tests before publication (December 2, 2026), our test copy of the site fixed MP3 tags with the network cut after the page had loaded: 2 of 2 runs saved their copies, with 0 network requests.',
     toolMeasuredBookmarks: 'Runs in this tab. In tests before publication (December 2, 2026), 42 runs on our test copy of the site were made after the network was cut: each copy matched a separate reader’s table, and the runs made 0 network requests.',
+    toolMeasuredExcelVcf: 'Runs in this tab. Before publication (December 2, 2026), 8 test tables were converted on our test copy of the site with the network cut after loading: every copy matched a separate Python reader, card by card, and the runs made 0 network requests.',
     measuredData: 'Scripts and raw data', // link from the measured lines (home, tool pages) to research/site-measurements/SOURCES.md
     toolMeasuredFonts: 'A PDF whose fonts are not stored inside the file (common for Chinese, Japanese and Korean text) makes this tool download font data from this site; offline, that text can be missing and the tool says so.',
     homeMeasured: {

@@ -81,7 +81,7 @@ const px = (w, h) => fmt(T.rpPx, { w: w.toLocaleString('en-US'), h: h.toLocaleSt
 function failed(frame, text) { free(frame); frame.classList.add('none'); frame.replaceChildren(el('span', { class: 'rp-why' }, text)); }
 
 // ---------- a list of cells with "Show more" ----------
-// kind: what data-result-preview says (image | pages | audio); items; make(item, i) -> { li, draw(alive), release() }
+// kind: what data-result-preview says (image | pages | audio | cards); items; make(item, i) -> { li, draw(alive), release() }
 function grid(kind, items, make, { one = false, head: headText } = {}) {
   const box = el('div', { class: 'rp' + (one ? ' rp-one' : ''), 'data-result-preview': kind, role: 'group', 'aria-label': T.rpTitle });
   const head = el('p', { class: 'rp-head' });
@@ -300,6 +300,18 @@ export function audio(blob, name) {
   });
   onGone(box, () => { if (src) src.stop(); buf = null; if (ac) ac.close().catch(() => {}); });
   return place(box);
+}
+
+// ---------- contact cards (Excel to VCF) ----------
+// items: [{ title, lines: [[what, value]] }], text only; head(shown) gives the line above them. Not placed: the page puts
+// the box where its preview goes (before Start, with the choices that change it).
+export function cards(items, { head } = {}) {
+  const g = grid('cards', items, (it) => ({
+    li: el('li', { class: 'rp-card' }, el('p', { class: 'rp-card-name' }, it.title), el('ul', {}, ...it.lines.map(([k, v]) => el('li', {}, el('span', { class: 'rp-card-k' }, k), ' ', v)))),
+    draw() {}, release() {},
+  }), { head });
+  g.box.classList.add('rp-cards');
+  return g.box;
 }
 
 // ---------- small pictures in a file list (Images to PDF) ----------

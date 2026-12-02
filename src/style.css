@@ -506,6 +506,16 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .cx-table caption { caption-side: top; text-align: left; font-weight: 600; padding: 4px 6px; }
 .cx-table th, .cx-table td { padding: 4px 6px; border: 1px solid var(--line); text-align: left; vertical-align: top; white-space: pre-wrap; max-width: 16em; overflow-wrap: break-word; }
 .cx-table thead th, .cx-table tbody th { font-weight: 600; color: var(--muted); }
+/* Excel to VCF (ev-): the list of columns with a choice each, the choices some tables need, the contact cards */
+.options .ev-map-box, .options .ev-fix { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.options .ev-fix:empty { display: none; }
+.options .ev-h { font-size: 15px; margin: 8px 0 0; } .options .ev-notes { margin: 0; padding-left: 1.2em; color: var(--muted); } .options .ev-notes li { margin: 2px 0; overflow-wrap: anywhere; }
+.ev-map table { width: 100%; } .ev-map td { vertical-align: middle; } .ev-map td:nth-child(2) { overflow-wrap: anywhere; } .ev-map select { width: 100%; min-width: 7em; max-width: 14em; } /* the list fits a 320 px screen: names and values wrap, the menu shrinks */
+.rp-cards .rp-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
+.rp-card { min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--raised); font-size: 13px; overflow-wrap: anywhere; }
+.rp-card-name { margin: 0 0 4px; font-weight: 600; font-size: 14px; }
+.rp-card ul { list-style: none; margin: 0; padding: 0; } .rp-card li { margin: 2px 0; } .rp-card-k { color: var(--muted); }
+.ev-text summary { min-height: 24px; cursor: pointer; } .ev-text pre { max-width: 100%; overflow: auto; font-size: 12px; margin: 6px 0 0; padding: 6px; border: 1px solid var(--line); white-space: pre; }
 /* Fix MP3 Tag Encoding: one box per file (its name, the encodings to pick, the fields side by side); the table scrolls
    sideways inside its box, the picked column is marked by a tint and by "(picked)" in its heading */
 .options .mt-file { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); min-width: 0; }

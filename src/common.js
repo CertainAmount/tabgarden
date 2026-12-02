@@ -131,6 +131,7 @@ Object.assign(EXT_TYPE, { ics: 'text/calendar', ical: 'text/calendar', ifb: 'tex
 Object.assign(EXT_TYPE, { html: 'text/html', htm: 'text/html', json: 'application/json', jsonlz4: 'application/x-jsonlz4', plist: 'application/x-plist', sqlite: 'application/vnd.sqlite3' }); // Bookmarks to CSV & Excel only (the last four so it can say what such a file is)
 Object.assign(EXT_TYPE, { eml: 'message/rfc822', emlx: 'message/rfc822', msg: 'application/vnd.ms-outlook', mbox: 'application/mbox', mbx: 'application/mbox' }); // Email File Viewer only
 Object.assign(EXT_TYPE, { xml: 'application/xml', xsl: 'application/xslt+xml', xslt: 'application/xslt+xml', rss: 'application/rss+xml', atom: 'application/atom+xml' }); // XML + XSLT Viewer only
+Object.assign(EXT_TYPE, { xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xlsm: 'application/vnd.ms-excel.sheet.macroEnabled.12', xls: 'application/vnd.ms-excel' }); // Excel to VCF only (it also takes .csv, .tsv, .txt)
 Object.assign(EXT_TYPE, { mp3: 'audio/mpeg', m4a: 'audio/mp4', flac: 'audio/flac', ogg: 'audio/ogg', opus: 'audio/ogg', aif: 'audio/aiff', aiff: 'audio/aiff' }); // Fix MP3 Tag Encoding only (the others so it can say what such a file is)
 // MIME type from the browser, or from the file name when the browser gives none
 export function mimeOf(f) {

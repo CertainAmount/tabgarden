@@ -54,6 +54,9 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ['src/vcard.js', '/assets/vcard.js'], // VCF to Excel's reader of vCard files
   ['src/icalendar-read.js', '/assets/icalendar-read.js'], // ICS to CSV & Excel: the iCalendar reader, repeats, time zones, its .xlsx writer
   ['src/bookmarks-sheet.js', '/assets/bookmarks-sheet.js'], // Bookmarks to CSV & Excel: the table, its .xlsx and CSV
+  ['src/contacts-sheet.js', '/assets/contacts-sheet.js'], ['src/vcard-write.js', '/assets/vcard-write.js'], // Excel to VCF: columns and rows to contacts; writing vCard
+  // Excel to VCF: the workbook reader, a copy of bets/webtools/engines/sheet-read/src, file names and contents unchanged (tests/excel-to-vcf.mjs compares them), fetched when a workbook is chosen
+  ...fs.readdirSync(path.join(ROOT, 'src/sheet-read')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/sheet-read/${f}`, `/assets/sheet-read/${f}`]),
   // the bookmarks reader: a copy of bets/webtools/engines/bookmarks/src, file names and contents unchanged (tests/bookmarks.mjs compares them)
   ['src/bookmarks/index.js', '/assets/bookmarks/index.js'], ['src/bookmarks/guess.js', '/assets/bookmarks/guess.js'], ['src/bookmarks/entities.js', '/assets/bookmarks/entities.js'],
   ['src/car-residual.js', '/assets/car-residual.js'], // Korea Car Depreciation Chart: the residual-rate table and its chart, also drawn here at build time (calcBox)
@@ -319,7 +322,7 @@ const longDate = (d, lang) => new Date(d.slice(0, 10) + 'T00:00:00Z').toLocaleDa
 // get shorter, as tools gain a preview (tests/e2e.cjs checks it against the same list).
 const PREVIEW_NONE_2026_12_01 = ['compress-pdf', 'unlock-pdf', 'protect-pdf', 'tiff-to-pdf', 'remove-location', 'resize-image', 'repair-wav'];
 {
-  const KINDS = ['pdf', 'image', 'table', 'text', 'document', 'audio', 'archive', 'chart'], PREVIEWS = ['pages', 'image', 'table', 'text', 'audio', 'frame', 'none'], DELIVERS = ['single', 'links+zip', 'zip'];
+  const KINDS = ['pdf', 'image', 'table', 'text', 'document', 'audio', 'archive', 'chart', 'contacts'], PREVIEWS = ['pages', 'image', 'table', 'text', 'audio', 'frame', 'cards', 'none'], DELIVERS = ['single', 'links+zip', 'zip'];
   const stop = (m) => { console.error('tools.mjs RESULTS: ' + m); process.exit(1); };
   if (!RESULTS || typeof RESULTS !== 'object') stop('missing (export const RESULTS = { <tool id>: { kind, preview, deliver } })');
   for (const id of Object.keys(RESULTS)) if (!TOOLS.some((x) => x.id === id)) stop(`'${id}' is not a tool`);
