@@ -127,6 +127,14 @@ const book0 = await readBook(new Uint8Array(fs.readFileSync(path.join(DIR, 'h09-
 prepare(book0);
 const used = new Set([...pageSrc.matchAll(/\bc\.([a-zA-Z]+)/g)].map((m) => m[1]));
 eq(Object.keys(book0.counts).filter((k) => !used.has(k) && !['formulas', 'kept'].includes(k)), [], 'every count has a sentence on the page (formulas and kept are in the summary line)');
+// network paths (//host/…, /\host…: another host to a browser, the share \\host\… to Windows): kept as written and
+// counted with the file links, as the site's shared linkKind (src/safe-out.js) judges them; a script link still goes
+{
+  const links = ['//server/share/b.xls', '/\\server\\c.xls', '\\\\server\\share\\a.xls', 'https://example.com/', 'report.xls', ' javascript:alert(1)'].map((url) => ({ url }));
+  const b = prepare({ counts: { kept: 0, formulaValues: new Map() }, sheets: [{ rows: new Map(), links, state: 'visible', values: new Map(), kept: 0 }] });
+  eq([b.counts.linksFile, b.counts.linksUnsafe], [3, 1], 'network paths counted with the file links, the script link left out');
+  eq(links.map((l) => (l.left ? null : l.target)), ['//server/share/b.xls', '/\\server\\c.xls', '\\\\server\\share\\a.xls', 'https://example.com/', 'report.xls', null], 'kept targets as written');
+}
 
 // linear time (tests/timing.mjs, processor time, ratio 100,000 -> 300,000): escaping text, and reading and writing a
 // sheet of n cells

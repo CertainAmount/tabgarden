@@ -118,10 +118,12 @@ export function prepare(book) {
     }
     for (const l of s.links) {
       if (l.url === undefined) continue;
-      // only web, mail, file and relative addresses are kept (src/sheet-read/xls-formula.js linkKind); file links counted
+      // only web, mail, file, network and relative addresses are kept (src/sheet-read/xls-formula.js linkKind); file
+      // links counted, and with them network paths (//host/…, which Windows opens as the share \\host\…, a browser as
+      // another host): kept as written, as a \\server\share link is
       const kind = linkKind(l.url);
       if (kind === 'unsafe') { l.left = true; c.linksUnsafe++; continue; }
-      if (kind === 'file') c.linksFile++;
+      if (kind === 'file' || kind === 'network-path') c.linksFile++;
       l.target = l.file && /^[A-Za-z]:\\|^\\\\/.test(l.url) ? 'file:///' + l.url : l.url;
     }
   }

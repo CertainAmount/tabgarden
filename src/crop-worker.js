@@ -3,7 +3,7 @@
 // released afterwards), PNG: decoded and written again in src/crop-engine.js, WebP: drawn and encoded again by the
 // browser (lossless WebP where the browser offers it). Nothing is sent anywhere.
 // In: { load: { wasm, engine } } once (URLs), then { id, file, kind: 'jpeg' | 'png' | 'webp', op, rect, fit }.
-// Out: { ready: true } | { loadError } | { id, blob, w, h, plan, left, orient } | { id, error, kind, code }.
+// Out: { ready: true } | { loadError } | { id, blob, w, h, plan, left, orient, orientUnread } | { id, error, kind, code }.
 let E = null, mod = null;
 onmessage = async (ev) => {
   const m = ev.data;
@@ -20,7 +20,7 @@ onmessage = async (ev) => {
   try {
     if (m.kind === 'jpeg') {
       const r = await E.cropJpeg(mod, new Uint8Array(await m.file.arrayBuffer()), m);
-      postMessage({ id: m.id, blob: new Blob([r.bytes], { type: 'image/jpeg' }), w: r.w, h: r.h, plan: r.plan, left: r.left, orient: r.orient });
+      postMessage({ id: m.id, blob: new Blob([r.bytes], { type: 'image/jpeg' }), w: r.w, h: r.h, plan: r.plan, left: r.left, orient: r.orient, orientUnread: r.orientUnread });
     } else if (m.kind === 'png') {
       const r = await E.transformPng(new Uint8Array(await m.file.arrayBuffer()), m);
       postMessage({ id: m.id, blob: new Blob([r.bytes], { type: 'image/png' }), w: r.w, h: r.h, left: r.left });

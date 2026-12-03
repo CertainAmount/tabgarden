@@ -479,8 +479,8 @@ export const TOOLS = [
     guides: ['phone-photos-sideways-exif-orientation', 'image-quality-vs-file-size', 'resize-images-without-losing-quality'],
     uses: ['src/crop-engine.js'], // what the saved file holds (transform, crop grid, metadata kept and left out)
     jsKeys: ['cropX', 'cropY', 'ratio', 'ratioFree', 'ratioOriginal', 'fitLabel', 'fitGrow', 'fitShrink', 'turnGroup', 'rotLeft', 'rotRight', 'flipH', 'flipV', 'cropAll', 'cropBox',
-      'cropSel', 'cropWhole', 'cropExact', 'cropGrew', 'cropShrunk', 'cropHidden', 'cropHiddenColour', 'noteHidden', 'noteHiddenColour', 'cropRatioOff', 'cropRatioNear', 'cropShapeOff', 'cropShapeNear', 'cropDropped', 'cropNarrow', 'noteUpright', 'noteGrew', 'noteShrunk', 'noteDropped', 'noteWebp', 'noteWebpPng', 'noteLeftOut',
-      'errCropType', 'errCropJpeg', 'errCropBigJpeg', 'errWebpNoChange', 'noteWebpGrew', 'errCropPng', 'errCropAnimated', 'errCropBig', 'errCropPreview', 'errCropOutside', 'errCropNarrow'], // strings only this page's script reads
+      'cropSel', 'cropWhole', 'cropExact', 'cropGrew', 'cropShrunk', 'cropHidden', 'cropHiddenColour', 'noteHidden', 'noteHiddenColour', 'cropRatioOff', 'cropRatioNear', 'cropShapeOff', 'cropShapeNear', 'cropDropped', 'cropNarrow', 'cropOrientUnread', 'noteUpright', 'noteGrew', 'noteShrunk', 'noteDropped', 'noteWebp', 'noteWebpPng', 'noteLeftOut',
+      'errCropType', 'errCropJpeg', 'errCropBigJpeg', 'errWebpNoChange', 'noteWebpGrew', 'errCropPng', 'errCropAnimated', 'errCropBig', 'errCropPreview', 'errCropOutside', 'errCropNarrow', 'errCropChoose'], // strings only this page's script reads
     measured: 'toolMeasuredCrop', // local copy before it was published, then the live site (improve/data/2026-11-30-crop-live)
   },
   {
@@ -922,8 +922,8 @@ export const TOOLS = [
       wcLeftOut: 'Left out: {why}',
       wcReading: 'Reading {file}…',
       wcIn: '{file}: ',
-      wcOutLabel: 'Save as', wcOutXlsx: 'Excel workbook (.xlsx) with a Summary sheet', wcOutCsv: 'CSV (UTF-8)',
-      wcViewLabel: 'Replies', wcViewFlat: 'In document order', wcViewThread: 'Under the comment they answer (marked ↳)',
+      wcOutLabel: 'Save as', wcOutXlsx: 'Excel (.xlsx) + Summary sheet', wcOutCsv: 'CSV (UTF-8)',
+      wcViewLabel: 'Replies', wcViewFlat: 'In document order', wcViewThread: 'Under their comment (↳)',
       wcHide: 'Leave out resolved comments and their replies', wcBom: 'CSV: start with a byte order mark (so Excel reads the accents and other scripts right)',
       wcFiles: '{n} files',
       wcSummary: '{files}: {total} comments and replies ({replies}), {resolved} resolved, {open} not resolved, by {authors}.',
@@ -1310,12 +1310,12 @@ export const TOOLS = [
     title: { en: 'Bookmarks to CSV & Excel: Browser Bookmarks as a Table' },
     description: { en: 'Turn the bookmarks.html file a browser exports into Excel or CSV: title, URL, folder path and date added in their own columns, with a preview. No upload.' },
     guides: ['online-file-converters-and-privacy'],
-    uses: ['src/csv-excel.js', 'src/bookmarks-sheet.js', 'src/bookmarks/index.js', 'src/bookmarks/guess.js', 'src/bookmarks/entities.js'], // Excel's limits, the sheet name and the formula count (Fix CSV's engine, not changed); the table and its .xlsx and CSV; the bookmarks reader (a copy of bets/webtools/engines/bookmarks/src)
-    limit: { en: 'It reads the bookmarks .html file a browser exports, not PDF bookmarks and not the browser itself. Look over the preview before you save.' }, // one line above the tool
+    uses: ['src/csv-excel.js', 'src/bookmarks-sheet.js', 'src/bookmarks/index.js', 'src/bookmarks/guess.js', 'src/bookmarks/entities.js', 'src/bookmarks-firefox.js', 'src/heavy.js'], // Excel's limits, the sheet name and the formula count (Fix CSV's engine, not changed); the table and its .xlsx and CSV; the bookmarks reader (a copy of bets/webtools/engines/bookmarks/src); Firefox's .jsonlz4 and .json files and the limit on what they unpack to
+    limit: { en: 'It reads the bookmarks .html file a browser exports and Firefox’s own backup and session files (.jsonlz4), not PDF bookmarks and not the browser itself. Look over the preview before you save.' }, // one line above the tool
     jsKeys: ['cxFormula', 'cxNoEngine'], // shared with Fix CSV for Excel
     measured: 'toolMeasuredBookmarks', // measured on a local copy before it was published (research/bookmarks-to-csv)
     strings: { en: {
-      bmSkippedType: 'Skipped, not a bookmarks .html file by its name or type: {files}. Export the bookmarks from the browser to an HTML file and choose that.',
+      bmSkippedType: 'Skipped, not a bookmarks file by its name or type: {files}. Export the bookmarks from the browser to an HTML file, or choose a Firefox backup (.jsonlz4 or .json).',
       bmLeftOut: 'Left out: {why}',
       bmReading: 'Reading {file}…',
       bmOutLabel: 'Save as', bmOutXlsx: 'Excel workbook (.xlsx) with date cells', bmOutCsv: 'CSV (UTF-8 with a byte order mark)',
@@ -1354,8 +1354,21 @@ export const TOOLS = [
       bmDeep: '{file} has folders nested more than 256 levels deep, more than this page reads.',
       bmMany: '{file} holds more than this page reads (1,000,000 bookmarks or 200,000 folders).',
       bmJsonChromium: '{file} is the bookmark file a Chromium-based browser keeps in its profile folder (JSON, named Bookmarks), not an export. Export the bookmarks to an HTML file from the browser and choose that file.',
-      bmJsonFirefox: '{file} is a Firefox bookmark backup (JSON). This page reads the HTML export, not backups.',
-      bmJsonlz4: '{file} is a compressed Firefox bookmark backup (.jsonlz4). This page reads the HTML export, not backups.',
+      bmLz4Big: '{file} says it unpacks to {declared} MiB, more than the {limit} MiB of Firefox backup or session data this page reads.',
+      bmLz4Size: '{file} looks like a compressed Firefox file (.jsonlz4), but its data does not unpack to the size its header gives, so it is damaged or not from Firefox.',
+      bmLz4Broken: '{file} looks like a compressed Firefox file (.jsonlz4), but its data could not be unpacked (it is cut short or damaged).',
+      bmJsonBroken: '{file} is not complete JSON after unpacking, so its bookmarks or tabs could not be read.',
+      bmFxUnknown: '{file} is JSON, but neither a Firefox bookmark backup nor a Firefox session file.',
+      bmManyTabs: '{file} holds more than this page reads (1,000,000 tabs).',
+      bmSessionAlone: '{file} is a Firefox session file (the tabs that were open), which this page reads only when it is the one file chosen.',
+      bmFxBackup: 'Read as a Firefox bookmark backup. Its four top folders are named here as Firefox shows them in English (Bookmarks Menu, Bookmarks Toolbar, Other Bookmarks, Mobile Bookmarks); in the backup they are menu, toolbar, unfiled and mobile.',
+      bmSession: '{file} is a Firefox session file: the tabs that were open in each window, not bookmarks. {tabs} in {windows}.',
+      bmTabOne: '1 tab', bmTabs: '{n} tabs', bmWindowOne: '1 window', bmWindows: '{n} windows',
+      bmClosedWindows: 'Closed windows the file still remembers, not listed: {n}.', bmClosedTabs: 'Closed tabs the file still remembers, not listed: {n}.',
+      bmNoPage: 'Tabs with no page in the file, with Title and URL empty: {n}.',
+      bmNoTabs: 'No open tabs in {file}, so there is nothing to save.',
+      bmDoneTabs: '{out}: {n} open tabs, {cols} columns.', bmDoneTabsOne: '{out}: 1 open tab, {cols} columns.',
+      bmDoneXlsxTabs: 'Last accessed is an Excel date-and-time cell; every other cell is text, and no address is a link.',
       bmJson: '{file} is a JSON file, not a bookmarks .html export.',
       bmPlist: '{file} is a binary property list (the format of a file such as Bookmarks.plist), not a bookmarks .html export.',
       bmZip: '{file} is a ZIP file. Unpack it and choose the bookmarks .html file inside.',
@@ -2278,6 +2291,8 @@ export const UI = {
     cropDropped: 'At the edge, {r} px of the width and {b} px of the height are dropped: those JPG blocks are only partly filled and cannot be turned or flipped without compressing again. Saved size: {w} × {h} px.',
     cropNarrow: 'The selection is too small to keep only its inside: make it reach past the next {gw} × {gh} px grid line, or choose Keep a little more.',
     noteUpright: 'The photo had an orientation tag: it was turned upright as shown, and the tag now says normal.',
+    cropOrientUnread: 'The photo’s orientation tag could not be read (it is damaged), so the picture is shown and saved as stored, not turned.',
+    errCropChoose: '{file} could not be opened for cropping (an unexpected error while reading it). Nothing was changed; try another file.',
     noteGrew: 'The crop kept {l} px more on the left and {t} px more at the top (JPG block grid).', noteShrunk: 'The crop left out {l} px on the left, {t} px at the top, {r} px on the right and {b} px at the bottom of the selection (JPG block grid).',
     noteHidden: 'The file still holds picture data up to {r} px beyond the right edge and {b} px below the bottom edge in its last blocks; viewers do not show it. To cut something away for good, use Keep only what is inside the selection.',
     noteHiddenColour: 'The file still holds picture data up to {r} px beyond the right edge and {b} px below the bottom edge in its last blocks, and the colour (at half size) of up to {cr} px beyond the right edge and {cb} px below the bottom edge; viewers do not show it. To cut something away for good, use Keep only what is inside the selection.',

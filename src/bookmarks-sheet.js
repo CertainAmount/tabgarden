@@ -1,25 +1,44 @@
 // Bookmarks to CSV & Excel: from the rows of the bookmarks reader (src/bookmarks/, a copy of the engine in
-// bets/webtools/engines/bookmarks, not edited here) to one table, and that table to a CSV or an .xlsx.
+// bets/webtools/engines/bookmarks, not edited here) to one table, and that table to a CSV or an .xlsx. Firefox's own
+// files (a .jsonlz4 or .json bookmark backup, a .jsonlz4 session file) are read by src/bookmarks-firefox.js first.
 // No DOM here: the page (src/tools/bookmarks-to-csv.js) and the Node tests (tests/bookmarks.mjs) both use it.
 // Addresses are written as text only: the .xlsx has no hyperlinks, so a javascript:, data: or file: bookmark never
 // becomes something to click. Every text cell of the .xlsx is a text cell (number format 49), so a title that starts
 // with = stays text; dates are Excel date-and-time numbers.
 import { open, merge, LIMITS as READ_LIMITS } from './bookmarks/index.js';
+import { readFirefox, FirefoxError, LimitError } from './bookmarks-firefox.js';
 import { sheetName, formulaLike, LIMITS } from './csv-excel.js';
 
 export const MAX_BYTES = READ_LIMITS.bytes; // 64 MiB: larger files are refused before they are read
 export const SEP = ' / '; // between folder names in Folder path
 const DAY = 86400;
 
+// One chosen file: a Firefox backup or session file (src/bookmarks-firefox.js), else what the engine makes of it.
+// Returns a result, or { error: { code, … } } (never throws: a file that breaks a reader is refused as 'internal').
+export function openOne(bytes, { source } = {}) {
+  try {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    const fx = readFirefox(b, { source });
+    return fx || open(b, { source });
+  } catch (e) {
+    if (e instanceof FirefoxError) return { error: { code: e.code, ...e.info } };
+    if (e instanceof LimitError) return { error: { code: 'jsonlz4-too-large', limit: e.info.limit, declared: e.info.got } };
+    return { error: { code: 'internal', detail: String(e && e.message) } };
+  }
+}
+
 // Reads the chosen files: [{ name, bytes }] -> { docs: [{ name, doc }], refused: [{ name, error }], rows }.
 // With one file the rows are that file's; with several, merge() puts them in one list with a source name on each
-// row and marks addresses that repeat across files.
+// row and marks addresses that repeat across files. A session file (open tabs, not bookmarks) is read only when it is
+// the one file chosen: then { session: { name, doc }, rows: its tabs }.
 export function readAll(files) {
-  const docs = [], refused = [];
+  const docs = [], refused = [], sessions = [];
   for (const f of files) {
-    const doc = open(f.bytes, { source: f.name });
-    if (doc.error) refused.push({ name: f.name, error: doc.error }); else docs.push({ name: f.name, doc });
+    const doc = openOne(f.bytes, { source: f.name });
+    if (doc.error) refused.push({ name: f.name, error: doc.error }); else if (doc.kind === 'session') sessions.push({ name: f.name, doc }); else docs.push({ name: f.name, doc });
   }
+  if (sessions.length === 1 && !docs.length) return { docs, refused, session: sessions[0], rows: sessions[0].doc.rows, duplicateGroups: 0, several: false };
+  for (const x of sessions) refused.push({ name: x.name, error: { code: 'session-with-others' } });
   let rows = [], duplicateGroups = 0;
   if (docs.length === 1) {
     rows = docs[0].doc.rows;
@@ -53,6 +72,7 @@ export const excelDate = (sec, zone) => wall(sec, zone) / DAY + 25569;
 // A cell is a string or { date: seconds }.
 export function table(read, { levels = true, icon = false, zone = 'local', zoneName = 'UTC' } = {}) {
   const rows = read.rows;
+  if (read.session) return tabTable(rows, { zone, zoneName });
   let depth = 0, modified = false, tags = false, keyword = false, description = false;
   for (const r of rows) {
     if (r.folders.length > depth) depth = r.folders.length;
@@ -73,9 +93,21 @@ export function table(read, { levels = true, icon = false, zone = 'local', zoneN
   cols.push(['Duplicate', (r) => (r.duplicate ? `${r.duplicate.nth} of ${r.duplicate.count}` : '')]);
   if (read.several) cols.push(['Source file', (r) => r.source]);
   if (icon) cols.push(['Icon', (r) => (r.hasIcon ? 'yes' : '')]);
+  return tableOf(cols, rows, { depth, zone });
+}
+const tableOf = (cols, rows, { depth = 0, zone, session = false }) => {
   const header = cols.map((c) => c[0]), get = cols.map((c) => c[1]);
   const at = (i) => { const r = rows[i]; return get.map((g) => g(r)); };
-  return { header, length: rows.length, depth, zone, dateCols: header.map((h, i) => (/^(Added|Modified) \(/.test(h) ? i : -1)).filter((i) => i >= 0), at, *rows() { for (let i = 0; i < rows.length; i++) yield at(i); } };
+  return { header, length: rows.length, depth, zone, session, dateCols: header.map((h, i) => (/^(Added|Modified|Last accessed) \(/.test(h) ? i : -1)).filter((i) => i >= 0), at, *rows() { for (let i = 0; i < rows.length; i++) yield at(i); } };
+};
+// The tabs of a Firefox session file: Window and Tab (their order in the file, from 1) first, so the saved copy says
+// what it lists; Pinned only when a tab is pinned.
+function tabTable(rows, { zone, zoneName }) {
+  const when = `(${zone === 'UTC' ? 'UTC' : zoneName})`;
+  const cols = [['Window', (r) => String(r.window)], ['Tab', (r) => String(r.tab)], ['Title', (r) => r.title], ['URL', (r) => r.url], [`Last accessed ${when}`, (r) => (r.lastAccessed === null ? '' : { date: r.lastAccessed })]];
+  if (rows.some((r) => r.pinned)) cols.push(['Pinned', (r) => (r.pinned ? 'yes' : '')]);
+  cols.push(['Type', (r) => TYPE[r.kind] || r.kind]);
+  return tableOf(cols, rows, { zone, session: true });
 }
 export const cellText = (c, zone) => (typeof c === 'string' ? c : dateText(c.date, zone));
 

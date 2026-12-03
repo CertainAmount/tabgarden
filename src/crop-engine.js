@@ -175,12 +175,19 @@ export function cleanExif(payload, w, h) {
   let end = 8; for (const d of keep) { end = Math.max(end, d.nextAt + 4); for (const en of d.e) if (en.size > 4 && t.ok(en.val, en.size)) end = Math.max(end, en.val + en.size); }
   return { bytes: buf.subarray(0, 6 + Math.min(T.length, end)), left };
 }
-export function exifOrientation(b, segs) {
+// The EXIF orientation (1 to 8), or 1 when there is none. An Orientation entry that is not one SHORT of 1 to 8 (TIFF 6.0),
+// or whose value lies outside the EXIF block, is read as no orientation without an exception (the pixels are fine, so
+// the picture can still be cropped) and `seen.unread` is set, for the page to say it (live check 2026-12-03: a count
+// of 3 with its value outside the block threw a RangeError and the page said nothing)
+export function exifOrientation(b, segs, seen = null) {
+  const unread = () => { if (seen) seen.unread = true; return 1; };
   for (const s of segs) {
     if (segKind(b, s) !== 'exif') continue;
     const t = tiff(b.slice(s.data[0] + 6, s.data[1])); if (!t) return 1;
-    const d = t.ifd(t.first); const en = d && d.e.find((x) => x.tag === 0x0112 && x.type === 3);
-    const o = en ? t.u16(en.val) : 1; return o >= 1 && o <= 8 ? o : 1;
+    const d = t.ifd(t.first); const en = d && d.e.find((x) => x.tag === 0x0112);
+    if (!en) return 1;
+    if (en.type !== 3 || en.count !== 1 || !t.ok(en.val, 2)) return unread();
+    const o = t.u16(en.val); return o >= 1 && o <= 8 ? o : unread();
   }
   return 1;
 }
@@ -296,7 +303,7 @@ export const JPEG_MAX_PIXELS = 100e6;
 // The whole JPEG job: bytes in, { bytes, w, h, plan, left } out. op: the user's turns (on the picture as shown).
 export async function cropJpeg(module, bytes, { op = ID, rect = null, fit = 'grow' } = {}) {
   const segs = jpegSegments(bytes); if (!segs) throw new EngineError('notjpeg', 0);
-  const orient = exifOrientation(bytes, segs);
+  const seen = {}, orient = exifOrientation(bytes, segs, seen);
   const fx = jpegFacts(bytes);
   if (fx && fx.w * fx.h > JPEG_MAX_PIXELS) throw new EngineError('bigjpeg', fx.w * fx.h);
   if (fx && (fx.precision !== 8 || fx.arith || fx.lossless)) throw new EngineError('unsupported', fx.precision);
@@ -308,7 +315,7 @@ export async function cropJpeg(module, bytes, { op = ID, rect = null, fit = 'gro
   const r = eng.run(bytes, plan);
   if (r.w !== plan.w || r.h !== plan.h || (plan.crop && (r.x !== plan.ex || r.y !== plan.ey))) throw new EngineError('plan', `${r.x},${r.y} ${r.w}x${r.h} vs ${plan.ex},${plan.ey} ${plan.w}x${plan.h}`);
   const meta = keptMetadata(bytes, segs, r.w, r.h);
-  return { bytes: insertMetadata(r.bytes, meta.segs), w: r.w, h: r.h, plan, orient, header: hd, left: meta.left };
+  return { bytes: insertMetadata(r.bytes, meta.segs), w: r.w, h: r.h, plan, orient, orientUnread: !!seen.unread, header: hd, left: meta.left };
 }
 
 // ---------- PNG: same colour type and bit depth, every pixel the same ----------
@@ -405,15 +412,16 @@ export async function transformPng(b, { op = ID, rect = null } = {}) {
 // runs; tests/crop.mjs checks it against libjpeg's own header read). null when no frame header is found.
 export function jpegFacts(b) {
   const segs = jpegSegments(b); if (!segs) return null;
+  const seen = {};
   for (const s of segs) {
     const m = s.m;
     if (m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC) {
       const d = s.data[0]; if (s.data[1] - d < 6) return null;
-      const n = b[d + 5]; let mh = 1, mv = 1;
+      const n = b[d + 5]; let mh = 1, mv = 1; const orient = exifOrientation(b, segs, seen);
       for (let i = 0; i < n; i++) { const hv = b[d + 6 + 3 * i + 1]; mh = Math.max(mh, hv >> 4); mv = Math.max(mv, hv & 15); }
       return { w: (b[d + 3] << 8) | b[d + 4], h: (b[d + 1] << 8) | b[d + 2], comps: n, gw: n === 1 ? 8 : mh * 8, gh: n === 1 ? 8 : mv * 8,
         precision: b[d], progressive: m === 0xC2 || m === 0xC6 || m === 0xCA || m === 0xCE, arith: m >= 0xC9, lossless: m === 0xC3 || m === 0xC7 || m === 0xCB || m === 0xCF,
-        orient: exifOrientation(b, segs) };
+        orient, orientUnread: !!seen.unread };
     }
   }
   return null;

@@ -7,6 +7,7 @@
 // Exit code 0 when every check holds.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -99,9 +100,10 @@ const CELLS = ['a\r\nb', 'a\rb', '\r', 'tab\tand\nline', 'end\r', '_x0041_', '_x
   // invisible characters a reader skips, before a UNC path or a scheme: taken out before the kind is read
   const INVIS = [['\u200b\\\\host\\share', 'file'], ['\u00ad\\\\host\\share', 'file'], ['\u200c\\\\h\\s', 'file'], ['\u200d\\\\h\\s', 'file'], ['\u200e\\\\h\\s', 'file'], ['\u200f\\\\h\\s', 'file'], ['\u200bhttp://a/', 'web'], ['ht\u00adtps://a/', 'web'], ['mail\u200fto:a', 'web']];
   for (const [v, want] of INVIS) { eq(S.linkKind(v), want, `linkKind ${JSON.stringify(v)} (invisible characters taken out)`); eq(engineLinkKind(v), want, `the .xls engine's copy: ${JSON.stringify(v)}`); }
-  // //host and /\host: a browser reads them as another host, not a place in the file (the .xls engine's copy, not
-  // changed here, still calls them relative: XLS to XLSX keeps such a link as written)
-  for (const v of ['//host/x', '/\\host', '\\/host']) { eq(S.linkKind(v), 'network-path', `linkKind ${JSON.stringify(v)}`); eq(engineLinkKind(v), 'relative', `the .xls engine's copy still: relative ${JSON.stringify(v)}`); let h = null; try { h = new URL(v, 'https://example.org/a/').host; } catch { /* none */ } ok(h === 'host', `the URL parser reads ${JSON.stringify(v)} as host ${h}`); }
+  // //host and /\host: a browser reads them as another host, not a place in the file (the .xls engine's copy says the
+  // same since 2026-12-03: XLS to XLSX counts such a link with the file links)
+  eq([S.linkKind('\u200b//host/x'), engineLinkKind('\u200b//host/x')], ['network-path', 'network-path'], 'a mark of no width before //host is taken out by both');
+  for (const v of ['//host/x', '/\\host', '\\/host']) { eq(S.linkKind(v), 'network-path', `linkKind ${JSON.stringify(v)}`); eq(engineLinkKind(v), 'network-path', `the .xls engine's copy: network-path ${JSON.stringify(v)}`); let h = null; try { h = new URL(v, 'https://example.org/a/').host; } catch { /* none */ } ok(h === 'host', `the URL parser reads ${JSON.stringify(v)} as host ${h}`); }
   for (const [list, want] of [[UNSAFE, 'unsafe'], [WEB, 'web'], [FILE, 'file'], [RELATIVE, 'relative']]) for (const v of list) {
     eq(S.linkKind(v), want, `linkKind ${JSON.stringify(v)}`);
     eq(engineLinkKind(v), want, `the same as the .xls engine's linkKind ${JSON.stringify(v)} (src/sheet-read/xls-formula.js)`);
@@ -181,9 +183,23 @@ const CELLS = ['a\r\nb', 'a\rb', '\r', 'tab\tand\nline', 'end\r', '_x0041_', '_x
   p.push(CASES.map(([v]) => cell(v)).join(',') + '\r\n'); p.end();
   eq(rows[0], CASES.map(([v]) => v), 'the cells read back by the CSV reader as written');
   for (const [i, [v, want]] of CASES.entries()) eq(S.csvFormula(rows[0][i]), want, `csvFormula ${JSON.stringify(v)}`);
+  // one rule (2026-12-03): csv-excel.js formulaLike, used by Fix CSV for Excel, VCF to Excel, ICS to CSV & Excel,
+  // Bookmarks to CSV & Excel, Word Comments to Excel and AT Protocol CAR to CSV, is csvFormula; before, it missed the
+  // forms after white space
   const { formulaLike } = await import(path.join(SITE, 'src/csv-excel.js'));
-  ok(!formulaLike(' =1+1') && !formulaLike('\n=SUM(A1)'), 'formulaLike alone (the check before) misses the forms after white space');
-  said.push(`CSV: ${CASES.length} cells round trip through the CSV reader, formulas after white space counted`);
+  for (const [v, want] of CASES) eq(formulaLike(v), want, `formulaLike ${JSON.stringify(v)} (the same rule as csvFormula)`);
+  // no other copy of the rule in the site's code: a regular expression that tests the first character for = + - @ is
+  // in csv-excel.js only, apart from the two named here with why
+  const OWN_RULE = {
+    'src/csv-excel.js': 'the rule itself',
+    'src/hwp-read.js': 'HWP Viewer writes a quote in front of such a cell (it changes the value), by a rule of its own that also takes a leading tab or CR',
+    'src/bookmarks/index.js': 'the bookmarks engine copied unchanged (rows[].formulaLike, not said on the page; the page counts the cells with csv-excel.js)',
+  };
+  const found = [];
+  const walk = (d) => { for (const e of fs.readdirSync(path.join(SITE, d), { withFileTypes: true })) { const r = `${d}/${e.name}`; if (e.isDirectory()) walk(r); else if (/\.m?js$/.test(e.name) && /\/\^\[(?:\\[trn])*=\+\\?-@/.test(fs.readFileSync(path.join(SITE, r), 'utf8'))) found.push(r); } };
+  walk('src');
+  eq(found.sort(), Object.keys(OWN_RULE).sort(), 'the first-character formula rule is written only where OWN_RULE says');
+  said.push(`CSV: ${CASES.length} cells round trip through the CSV reader, formulas after white space counted; formulaLike is the same rule; ${found.length} files hold a copy of the rule, each named with why`);
 }
 
 console.log(said.join('\n'));

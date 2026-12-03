@@ -247,10 +247,12 @@ export function cellKind(v) {
 // digits, but a number of 12 or more digits can be shown in scientific notation in a General cell [not measured], so
 // those stay text.
 export const plainNumber = (v) => /^-?(?:0|[1-9]\d*)(?:\.\d*[1-9])?$/.test(v) && v !== '-0' && v.replace(/[-.]/g, '').replace(/^0+(?=\d)/, '').length <= 11;
-// A cell a spreadsheet may read as a formula when it opens a CSV: it starts with =, +, - or @ and is not a number
-// (a number needs at least one digit: -e5 is a cell reference to a spreadsheet, so it counts) or a lone - or +.
-// Counted only (the copy keeps it as written); in the .xlsx every such cell is a text string.
-export const formulaLike = (v) => /^[=+\-@]/.test(v) && !/^(?:[-+]|[-+]?(?:\d+(?:,\d+)*(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?)$/.test(v);
+// A cell a spreadsheet may read as a formula when it opens a CSV: it starts with =, +, - or @, also after spaces, tabs
+// and line breaks, and is not a number (a number needs at least one digit: -e5 is a cell reference to a spreadsheet,
+// so it counts) or a lone - or +. Counted only (the copy keeps it as written); in the .xlsx every such cell is a text
+// string. The one rule of the site: src/safe-out.js csvFormula is this function (PDF Comments to Excel review
+// 2026-12-03, F: " =1+1" and "\n=SUM(A1)" were not counted; the tools that used this function missed them too).
+export const formulaLike = (v) => { const t = v.replace(/^[ \t\r\n]+/, ''); return /^[=+\-@]/.test(t) && !/^(?:[-+]|[-+]?(?:\d+(?:,\d+)*(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?)$/.test(t); };
 
 // ---------- preview ----------
 // The first rows as read with the given encoding and separator, from the first 1 MiB.

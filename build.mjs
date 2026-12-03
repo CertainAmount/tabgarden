@@ -57,6 +57,7 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ['src/icalendar-read.js', '/assets/icalendar-read.js'], // ICS to CSV & Excel: the iCalendar reader, repeats, time zones, its .xlsx writer
   ['src/ics-merge.js', '/assets/ics-merge.js'], ['src/ics-merge-worker.js', '/assets/ics-merge-worker.js'], // Merge & Split ICS: reading, merging and splitting calendar files, and the worker that runs it
   ['src/bookmarks-sheet.js', '/assets/bookmarks-sheet.js'], // Bookmarks to CSV & Excel: the table, its .xlsx and CSV
+  ['src/bookmarks-firefox.js', '/assets/bookmarks-firefox.js'], // Bookmarks to CSV & Excel: Firefox's .jsonlz4 and .json backups and session files
   ['src/contacts-sheet.js', '/assets/contacts-sheet.js'], ['src/vcard-write.js', '/assets/vcard-write.js'], // Excel to VCF: columns and rows to contacts; writing vCard
   // Excel to VCF: the workbook reader, a copy of bets/webtools/engines/sheet-read/src, file names and contents unchanged (tests/excel-to-vcf.mjs compares them), fetched when a workbook is chosen
   ...fs.readdirSync(path.join(ROOT, 'src/sheet-read')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/sheet-read/${f}`, `/assets/sheet-read/${f}`]),

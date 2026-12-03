@@ -201,6 +201,23 @@ await assert.rejects(E.cropJpeg(mod, new Uint8Array(fs.readFileSync(path.join(DE
 const cut = new Uint8Array(fs.readFileSync(path.join(DEV, 'p01.png'))).slice(0, 50000);
 await assert.rejects(E.transformPng(cut), (e) => e.kind === 'cut'); checks++;
 out.push('x01 (cut off) and x02 (text) refused, a cut-off PNG refused');
+// an Orientation entry the TIFF rules do not allow (3 SHORTs at an offset outside the EXIF block; a value of 9): read as
+// no orientation, said through orientUnread, and the picture still cropped (live check 2026-12-03: a RangeError on
+// choosing, and nothing on the page)
+{
+  const le16 = (n) => [n & 255, n >> 8], le32 = (n) => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, n >>> 24];
+  const withExif = (src, type, count, val) => { const t = [0x49, 0x49, ...le16(42), ...le32(8), ...le16(1), ...le16(0x0112), ...le16(type), ...le32(count), ...le32(val), ...le32(0)]; const exif = [...Buffer.from('Exif\0\0', 'latin1'), ...t]; return Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, (exif.length + 2) >> 8, (exif.length + 2) & 255, ...exif, ...src.subarray(2)]); };
+  const src = new Uint8Array(fs.readFileSync(path.join(DEV, 'c01-q90-420.jpg')));
+  for (const [what, b] of [['3 SHORTs outside the block', withExif(src, 3, 3, 0xffffff00)], ['a value of 9', withExif(src, 3, 1, 9)], ['a LONG', withExif(src, 4, 1, 6)]]) {
+    const fx = E.jpegFacts(b);
+    ok(fx && fx.orient === 1 && fx.orientUnread === true, `${what}: no orientation, said as unread (${JSON.stringify(fx && [fx.orient, fx.orientUnread])})`);
+    const r = await E.cropJpeg(mod, b, { rect: { x: 0, y: 0, w: 64, h: 64 } });
+    ok(r.orient === 1 && r.orientUnread === true && r.w === 64 && r.h === 64 && r.bytes[0] === 0xff && r.bytes[1] === 0xd8, `${what}: cropped all the same (${r.w} x ${r.h})`);
+  }
+  const good = new Uint8Array(fs.readFileSync(path.join(DEV, 'c02-q75-420-orient6.jpg')));
+  ok(E.jpegFacts(good).orient === 6 && E.jpegFacts(good).orientUnread === false, 'a right orientation (6): read, not said as unread');
+  out.push('orientation entries against the TIFF rules (3 SHORTs outside the block, 9, a LONG): read as none and said, the picture cropped; a right one read');
+}
 
 out.push(`hidden pixels (F4): shown = brought back by a larger header in ${nHidden} results; 0 for keep-inside crops and for turns and flips`);
 fs.rmSync(tmp, { recursive: true, force: true });

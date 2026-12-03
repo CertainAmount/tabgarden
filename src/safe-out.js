@@ -129,5 +129,6 @@ export function uniqueNames(names) {
 
 // ---------- CSV ----------
 // a cell a spreadsheet may take as a formula: = + - @ first, also after spaces, tabs and line breaks (a number such as
-// -5 is not) (PDF Comments to Excel review 2026-12-03, F: " =1+1" and "\n=SUM(A1)" were not counted)
-export const csvFormula = (v) => formulaLike(String(v).replace(/^[ \t\r\n]+/, ''));
+// -5 is not) (PDF Comments to Excel review 2026-12-03, F: " =1+1" and "\n=SUM(A1)" were not counted). The rule is
+// csv-excel.js formulaLike, which every tool that counts such cells uses (one rule since 2026-12-03)
+export const csvFormula = (v) => formulaLike(String(v));

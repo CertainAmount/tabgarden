@@ -95,6 +95,14 @@ export function jpeg(body) {
   parts.push(seg(0xdb, cat([0], new Uint8Array(64).fill(1))), seg(0xc0, [8, 0, 8, 0, 8, 1, 1, 0x11, 0]), seg(0xc4, cat([0], [0, 1], new Uint8Array(14), [0])), seg(0xda, [1, 1, 0, 0, 0x3f, 0]), [0, 0, 0xff, 0xd9]);
   return cat(...parts);
 }
+// JPEG as above with an EXIF block first whose Orientation (0x0112) says 3 SHORTs at an offset outside the block (Crop
+// Image: such a file threw a RangeError on choosing, 2026-12-03); its reader must read on to the body
+export function jpegBadOrientation(body) {
+  const tiffIfd = cat('II', le16(42), le32(8), le16(1), le16(0x0112), le16(3), le32(3), le32(0xffffff00), le32(0));
+  const exif = cat('Exif\0\0', tiffIfd);
+  const rest = jpeg(body);
+  return cat([0xff, 0xd8, 0xff, 0xe1, (exif.length + 2) >> 8, (exif.length + 2) & 255], exif, rest.subarray(2));
+}
 // PDF: one page whose content stream is the body, with a right cross-reference table
 export function pdf(body) {
   const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>'];
@@ -196,4 +204,15 @@ export function ics(body) {
   const out = new Uint8Array(head.length + body.length + tail.length);
   out.set(head, 0); out.set(body, head.length); out.set(tail, head.length + body.length);
   return out;
+}
+
+// ---------- Firefox .jsonlz4: the body as a bookmark title in a backup, packed as one LZ4 block of literals only ----------
+// (mozLz40\0, the unpacked size, then a token of 15 literals and the rest of the length in bytes of 255: the last step of
+// an LZ4 block has literals only)
+export function mozlz4(body) {
+  const parts = []; for (let i = 0; i < body.length; i += 8192) parts.push(String.fromCharCode(...body.subarray(i, i + 8192)));
+  const json = te.encode(JSON.stringify({ type: 'text/x-moz-place-container', root: 'placesRoot', children: [{ type: 'text/x-moz-place-container', root: 'bookmarksMenuFolder', title: 'menu', children: [{ type: 'text/x-moz-place', title: parts.join(''), uri: 'https://example.com/' }] }] }));
+  const len = [];
+  if (json.length >= 15) { let n = json.length - 15; for (; n >= 255; n -= 255) len.push(255); len.push(n); }
+  return cat('mozLz40\0', le32(json.length), [json.length >= 15 ? 0xf0 : json.length << 4], len, json);
 }

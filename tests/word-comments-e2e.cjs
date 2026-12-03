@@ -190,12 +190,17 @@ async function wordCommentsChecks({ browser, base, results, external, errors, ax
       assert.equal(await m(), 0, `${w} px with the preview`);
       if (w < 1000) assert.ok(await pg.$eval('#wc-scroll', (e) => !e.hidden && /scroll it sideways to see all 13 columns/.test(e.textContent)), `${w} px: the sideways-scroll line is shown`);
       assert.equal(await pg.$eval('#wc-scroll', (e) => !e.hidden), await pg.$eval('#wc-list .cx-table', (e) => e.scrollWidth > e.clientWidth + 1), `${w} px: the line is shown exactly when the table is wider than its box`);
+      // a closed select is not cut: each option's text (measured in the select's font) plus its padding and the arrow
+      // (20 px) fits inside the select (as tests/pdf-comments-e2e.cjs)
+      const cut = await pg.$$eval('#options select', (l) => { const c = document.createElement('canvas').getContext('2d'); const out = []; for (const s of l) { const cs = getComputedStyle(s); c.font = cs.font; for (const o of s.options) { const need = c.measureText(o.text).width + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + 20; if (need > s.clientWidth) out.push(`${s.id}: ${o.text} (${Math.round(need)} > ${s.clientWidth})`); } } return out; });
+      assert.deepEqual(cut, [], `${w} px: selects shown whole: ${cut.join("; ")}`);
+      assert.ok((await pg.$$eval('#options select', (l) => l.length)) >= 2, `${w} px: the Save as and Replies choices were measured`);
       if (w < 1000) await pg.tap('#run'); else await pg.click('#run');
       await pg.waitForSelector('#status.ok', { timeout: 30000 });
       assert.equal(await m(), 0, `${w} px after the run`);
       await ctx.close();
     }
-    out.push('360, 320 and 1280 px: no sideways page scroll with the preview and the result; the table scrolls in its box and says so when wider (always at 360 and 320)');
+    out.push('360, 320 and 1280 px: no sideways page scroll with the preview and the result; the table scrolls in its box and says so when wider (always at 360 and 320); each closed select shows its options whole (canvas measureText)');
   }
   { // page text: what it does and its limits; no claims the tests do not back
     const html = await (await fetch(URL_)).text();

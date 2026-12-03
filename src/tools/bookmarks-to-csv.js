@@ -2,8 +2,9 @@ import { T, el, fmt, filePicker, run, addDownload, baseName, preloadZip, importA
 import { readAll, table, cellText, csvBlob, xlsxBlob, longCells, MAX_BYTES, TYPE } from '../bookmarks-sheet.js';
 import { LIMITS } from '../csv-excel.js';
 
-// One or more bookmarks .html files exported by browsers. Choosing reads them at once and shows the first rows of the
-// table with the current choices; Start writes the whole table as one .xlsx or CSV. Every value from a file reaches
+// One or more bookmarks .html files exported by browsers, or Firefox's own backups (.jsonlz4, .json); or one Firefox
+// session file (.jsonlz4: the open tabs, a table of its own). Choosing reads them at once and shows the first rows of
+// the table with the current choices; Start writes the whole table as one .xlsx or CSV. Every value from a file reaches
 // the page as text (textContent through el()), never as HTML, and no address becomes a link.
 preloadZip(); // fflate: writes the .xlsx; fetched when idle after load, so the page still works offline later
 let zipTries = 0, zipLoad = null;
@@ -17,8 +18,9 @@ let current = null; // { files, reading, error, read: readAll() result, skipped:
 
 // a refusal of the reader, in words (codes: README of the engine)
 function refusal(name, e) {
-  const k = { empty: 'bmEmpty', 'too-large': 'bmBig', 'too-deep': 'bmDeep', 'too-many-bookmarks': 'bmMany', 'too-many-folders': 'bmMany', 'json-chromium': 'bmJsonChromium', 'json-firefox': 'bmJsonFirefox', jsonlz4: 'bmJsonlz4', json: 'bmJson', plist: 'bmPlist', zip: 'bmZip', sqlite: 'bmSqlite', 'not-bookmarks': 'bmNot' }[e.code] || 'bmInternal';
-  return fmt(T[k], { file: name, mib: num(MAX_BYTES / 1048576) });
+  const k = { empty: 'bmEmpty', 'too-large': 'bmBig', 'too-deep': 'bmDeep', 'too-many-bookmarks': 'bmMany', 'too-many-folders': 'bmMany', 'too-many-tabs': 'bmManyTabs', 'json-chromium': 'bmJsonChromium', 'json-firefox': 'bmFxUnknown', jsonlz4: 'bmLz4Broken', json: 'bmJson', plist: 'bmPlist', zip: 'bmZip', sqlite: 'bmSqlite', 'not-bookmarks': 'bmNot', 'jsonlz4-too-large': 'bmLz4Big', 'lz4-size': 'bmLz4Size', 'lz4-broken': 'bmLz4Broken', 'json-broken': 'bmJsonBroken', 'firefox-unknown': 'bmFxUnknown', 'session-with-others': 'bmSessionAlone' }[e.code] || 'bmInternal';
+  const mib = (n) => num(Math.ceil(n / 1048576));
+  return fmt(T[k], { file: name, mib: num(MAX_BYTES / 1048576), limit: e.limit ? mib(e.limit) : '', declared: e.declared ? mib(e.declared) : '' });
 }
 const settings = () => ({
   out: document.getElementById('bm-out')?.value || 'xlsx',
@@ -32,6 +34,15 @@ const plural = (n, one, many) => fmt(n === 1 ? one : many, { n: num(n) });
 // The sentences about each file and the table (the same after Start)
 function notesFor(c, t, s) {
   const out = [...c.skipped], several = c.read.docs.length > 1;
+  if (c.read.session) { // a session file: what it remembers and the table leaves out
+    for (const n of c.read.session.doc.notes) {
+      if (n.code === 'closed-windows') out.push(fmt(T.bmClosedWindows, { n: num(n.count) }));
+      else if (n.code === 'closed-tabs') out.push(fmt(T.bmClosedTabs, { n: num(n.count) }));
+      else if (n.code === 'tabs-without-page') out.push(fmt(T.bmNoPage, { n: num(n.count) }));
+    }
+    const bad = c.read.session.doc.notes.filter((x) => x.code === 'dates-invalid' || x.code === 'dates-out-of-range').reduce((m, x) => m + x.count, 0);
+    if (bad) out.push(fmt(T.bmBadDates, { n: num(bad) }));
+  }
   for (const { name, doc } of c.read.docs) {
     const at = several ? fmt(T.bmIn, { file: name }) : '';
     const say = (k, v = {}) => out.push(at + fmt(T[k], { file: name, ...v }));
@@ -51,6 +62,7 @@ function notesFor(c, t, s) {
         case 'separators': say('bmSeparators', { n: num(n.count) }); break;
         case 'icons': say('bmIcons', { n: num(n.count), size: humanSize(n.bytes) }); break;
         case 'unclosed-lists': case 'extra-list-close': case 'unclosed-quote': case 'unclosed-comment': say('bmMarkup'); break;
+        case 'firefox-backup': say('bmFxBackup'); break;
       }
     }
     if (bad) say('bmBadDates', { n: num(bad) });
@@ -72,11 +84,14 @@ function draw() {
   if (c.error) { opts.replaceChildren(el('p', { class: 'cx-err' }, c.error)); return; }
   const out = el('select', { id: 'bm-out' }, el('option', { value: 'xlsx' }, T.bmOutXlsx), el('option', { value: 'csv' }, T.bmOutCsv));
   const zone = el('select', { id: 'bm-zone' }, el('option', { value: 'local' }, here ? fmt(T.bmZoneHere, { tz: here }) : T.bmZoneDevice), el('option', { value: 'UTC' }, T.bmZoneUtc));
+  // (a session file has no folders or icons: only the two lists)
+  const folderChoices = c.read.session ? [] : [
+    el('label', { class: 'cx-check' }, el('input', { id: 'bm-levels', type: 'checkbox', checked: true }), el('span', {}, T.bmLevels)),
+    el('label', { class: 'cx-check' }, el('input', { id: 'bm-icon', type: 'checkbox' }), el('span', {}, T.bmIcon))];
   opts.replaceChildren(
     el('label', { class: 'cx-wrap' }, T.bmOutLabel, ' ', out),
     el('label', { class: 'cx-wrap' }, T.bmZoneLabel, ' ', zone),
-    el('label', { class: 'cx-check' }, el('input', { id: 'bm-levels', type: 'checkbox', checked: true }), el('span', {}, T.bmLevels)),
-    el('label', { class: 'cx-check' }, el('input', { id: 'bm-icon', type: 'checkbox' }), el('span', {}, T.bmIcon)),
+    ...folderChoices,
     el('div', { class: 'cx-list', id: 'bm-list', 'aria-live': 'polite' }));
   list();
 }
@@ -85,10 +100,13 @@ function list() {
   const t = tableOf(c, s), rows = c.read.rows;
   const folders = c.read.docs.reduce((n, d) => n + d.doc.stats.folders, 0);
   const dupRows = rows.filter((r) => r.duplicate).length;
-  const files = c.read.docs.length === 1 ? c.read.docs[0].name : plural(c.read.docs.length, T.bmFileOne, T.bmFiles);
-  const kids = [el('p', { class: 'hint', id: 'bm-summary' }, fmt(T.bmSummary, { files, rows: plural(rows.length, T.bmRowOne, T.bmRowsN), folders: plural(folders, T.bmFolderOne, T.bmFolders) }) + (dupRows ? ' ' + fmt(T.bmDups, { dups: num(c.read.duplicateGroups), duprows: num(dupRows) }) : ''))];
+  const sess = c.read.session;
+  const files = sess ? sess.name : c.read.docs.length === 1 ? c.read.docs[0].name : plural(c.read.docs.length, T.bmFileOne, T.bmFiles);
+  const summary = sess ? fmt(T.bmSession, { file: sess.name, tabs: plural(rows.length, T.bmTabOne, T.bmTabs), windows: plural(sess.doc.windows, T.bmWindowOne, T.bmWindows) })
+    : fmt(T.bmSummary, { files, rows: plural(rows.length, T.bmRowOne, T.bmRowsN), folders: plural(folders, T.bmFolderOne, T.bmFolders) }) + (dupRows ? ' ' + fmt(T.bmDups, { dups: num(c.read.duplicateGroups), duprows: num(dupRows) }) : '');
+  const kids = [el('p', { class: 'hint', id: 'bm-summary' }, summary)];
   for (const x of notesFor(c, t, s)) kids.push(el('p', { class: 'hint' }, x));
-  if (!t.length) { kids.push(el('p', { class: 'cx-err' }, fmt(T.bmNothing, { file: c.read.docs.map((d) => d.name).join(', ') }))); document.getElementById('bm-list').replaceChildren(...kids); return; }
+  if (!t.length) { kids.push(el('p', { class: 'cx-err' }, sess ? fmt(T.bmNoTabs, { file: sess.name }) : fmt(T.bmNothing, { file: c.read.docs.map((d) => d.name).join(', ') }))); document.getElementById('bm-list').replaceChildren(...kids); return; }
   const width = Math.min(COLS, t.header.length);
   const cell = (v) => (v.length > CELL ? v.slice(0, CELL) + '…' : v);
   const shown = [];
@@ -116,7 +134,7 @@ async function choose(files) {
       }
       const read = readAll(list);
       for (const r of read.refused) errs.push(refusal(r.name, r.error));
-      if (!read.docs.length) throw new UserError(errs.join(' '));
+      if (!read.docs.length && !read.session) throw new UserError(errs.join(' '));
       c.read = read; c.skipped = errs.map((x) => fmt(T.bmLeftOut, { why: x }));
     } catch (e) { c.error = e instanceof UserError ? e.message : fmt(T.bmInternal, { file: files.map((f) => f.name).join(', ') }); if (!(e instanceof UserError)) console.warn(e); }
     c.reading = false;
@@ -134,8 +152,10 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   await c.ready;
   if (c.error) throw new UserError(c.error);
   const s = settings(), t = tableOf(c, s);
-  const names = c.read.docs.map((d) => d.name), stem = names.length === 1 ? baseName(names[0]) : 'bookmarks';
-  if (!t.length) throw new UserError(fmt(T.bmNothing, { file: names.join(', ') }));
+  const sess = c.read.session;
+  // a session file's copy is named for what it holds: recovery-open-tabs.xlsx
+  const names = sess ? [sess.name] : c.read.docs.map((d) => d.name), stem = sess ? baseName(sess.name) + '-open-tabs' : names.length === 1 ? baseName(names[0]) : 'bookmarks';
+  if (!t.length) throw new UserError(sess ? fmt(T.bmNoTabs, { file: sess.name }) : fmt(T.bmNothing, { file: names.join(', ') }));
   let blob, name, formulas = 0;
   if (s.out === 'xlsx') {
     if (t.length + 1 > LIMITS.rows) throw new UserError(fmt(T.bmRows, { rows: num(t.length), limit: num(LIMITS.rows) }));
@@ -148,7 +168,8 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
     name = `${stem}.csv`;
   }
   const a = addDownload(blob, name);
-  a.parentElement.append(el('p', { class: 'sl-result' }, fmt(t.length === 1 ? T.bmDoneOne : T.bmDone, { out: name, n: num(t.length), cols: num(t.header.length) }) + ' ' + (s.out === 'xlsx' ? T.bmDoneXlsx : T.bmDoneCsv)));
+  const done = sess ? (t.length === 1 ? T.bmDoneTabsOne : T.bmDoneTabs) : (t.length === 1 ? T.bmDoneOne : T.bmDone);
+  a.parentElement.append(el('p', { class: 'sl-result' }, fmt(done, { out: name, n: num(t.length), cols: num(t.header.length) }) + ' ' + (s.out === 'xlsx' ? (sess ? T.bmDoneXlsxTabs : T.bmDoneXlsx) : T.bmDoneCsv)));
   for (const x of notesFor(c, t, s)) note(x);
   if (formulas) note(fmt(T.cxFormula, { n: num(formulas) }));
 }));

@@ -198,7 +198,9 @@ export async function markedText(index, quads, budget, pace = noPace) {
   const { g, n, start, order, stamp } = index;
   const mark = ++index.mark;
   const picked = [];
-  let empty = 0;
+  // glyphs looked at, counted across quads: a quad can cover every glyph of the page, so the thread is offered by
+  // glyphs looked at, not by quads (1,024 quads over a page of 49,500 glyphs held a tab slowed 4 times for 1,172 ms)
+  let looked = 0, empty = 0;
   for (let q = 0; q < quads.length; q++) {
     if ((q & 1023) === 0) await pace({ what: 'marks', done: q, total: quads.length });
     const { box: [x1, y1, x2, y2], poly } = quads[q];
@@ -208,7 +210,7 @@ export async function markedText(index, quads, budget, pace = noPace) {
     if (budget.checks < 0) return { text: '', quads: quads.length, empty: quads.length, flags: ['text-limit'] };
     const mine = [];
     for (let k = from; k < to; k++) {
-      if (((k - from) & 65535) === 65535) await pace({ what: 'marks', done: q, total: quads.length });
+      if ((++looked & 65535) === 0) await pace({ what: 'marks', done: q, total: quads.length });
       const i = order[k], cx = g.cx[i], cy = g.cy[i];
       if (cy >= y1 && cy <= y2 && cx >= x1 && cx <= x2 && stamp[i] !== mark && (!poly || inPoly(poly, cx, cy))) { stamp[i] = mark; mine.push(i); }
     }

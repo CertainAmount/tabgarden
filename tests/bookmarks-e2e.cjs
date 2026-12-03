@@ -10,7 +10,7 @@ const ROOT = path.join(__dirname, '..');
 const RES = path.join(ROOT, 'research/bookmarks-to-csv');
 const ENGINE_SAMPLES = path.join(ROOT, '../engines/bookmarks/samples');
 const TZ = 'America/New_York';
-const REFUSE = { empty: /is empty \(0 bytes\)/, 'json-chromium': /is the bookmark file a Chromium-based browser keeps in its profile folder/, 'json-firefox': /is a Firefox bookmark backup \(JSON\)/, sqlite: /is a database file/, plist: /is a binary property list/, 'not-bookmarks': /is not a bookmarks export/ };
+const REFUSE = { empty: /is empty \(0 bytes\)/, 'json-chromium': /is the bookmark file a Chromium-based browser keeps in its profile folder/, json: /is a JSON file, not a bookmarks \.html export/, 'lz4-broken': /looks like a compressed Firefox file \(\.jsonlz4\), but its data could not be unpacked/, sqlite: /is a database file/, plist: /is a binary property list/, 'not-bookmarks': /is not a bookmarks export/ };
 
 function samples(big) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-bm-e2e-'));
@@ -156,7 +156,7 @@ async function bookmarksChecks({ browser, base, results, external, errors, axeJs
     await until(pg, () => ((document.getElementById('bm-list') || {}).textContent || '').startsWith('<img'), 'hostile name preview');
     assert.equal(await pg.$$eval('#options img, #output img, #filelist img', (l) => l.length), 0, 'no element from the name or values');
     await pg.setInputFiles('#file', [{ name: 'photo.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('xx') }]);
-    assert.ok(/Skipped, not a bookmarks \.html file by its name or type: photo\.jpg/.test(await pg.$eval('#status', (e) => e.textContent)), 'other types skipped in words');
+    assert.ok(/Skipped, not a bookmarks file by its name or type: photo\.jpg/.test(await pg.$eval('#status', (e) => e.textContent)), 'other types skipped in words');
     // axe with the preview table and a result on screen, light and dark
     await choose(pg, path.join(DEV, 'c01-dates-folders.html')); await start(pg);
     const axeSrc = fs.readFileSync(axeJs, 'utf8');
@@ -167,6 +167,43 @@ async function bookmarksChecks({ browser, base, results, external, errors, axeJs
     }
     await ctx.close();
     out.push('notes in words (dates, folders, slashes, kinds, encoding, no header, Firefox top level, long cell); two files with Source file and duplicates across files; Chrome shape + Firefox export; 26 formula cells said after CSV; bookmarklet never a link (0 "hyperlink" in the .xlsx); markup and file name as text, no dialog; other types skipped; axe 0 light/dark');
+  }
+  { // Firefox's own files (research/bookmarks-to-csv/firefox, packed by liblz4): a session file is a table of tabs said
+    // as such, on screen and in the copy's name and headings; a backup is read as bookmarks; a session file next to
+    // other files and a damaged header are said in words; 320 px without sideways scroll
+    const FX = path.join(RES, 'firefox'), FXP = JSON.parse(fs.readFileSync(path.join(FX, 'expected.json'), 'utf8'));
+    const [ctx, pg] = await open();
+    await choose(pg, path.join(FX, 'recovery-hc.jsonlz4'));
+    const sum = await pg.$eval('#bm-summary', (e) => e.textContent);
+    assert.ok(/recovery-hc\.jsonlz4 is a Firefox session file: the tabs that were open in each window, not bookmarks\. 5 tabs in 2 windows\./.test(sum), 'session summary: ' + sum);
+    const lt = await listText(pg);
+    for (const must of ['Closed windows the file still remembers, not listed: 1.', 'Closed tabs the file still remembers, not listed: 2.', 'Tabs with no page in the file, with Title and URL empty: 1.']) assert.ok(lt.includes(must), 'session note: ' + must + ' in ' + lt);
+    assert.equal(await pg.$('#bm-levels'), null, 'no folder choices for a session file');
+    const pv = await preview(pg);
+    assert.deepEqual(pv.head.slice(0, 4), ['Window', 'Tab', 'Title', 'URL'], 'session headings: ' + pv.head.join(','));
+    assert.equal(pv.rows, FXP.files['recovery-hc.jsonlz4'].rows.length, 'a row per tab');
+    // (the status line shows three notes; the rest and the result sentence are under it, in #output)
+    const said = async () => (await pg.$eval('#status', (e) => e.textContent)) + ' ' + (await pg.$eval('#output', (e) => e.textContent));
+    let [cls] = await start(pg), st = await said();
+    assert.ok(/\bok\b/.test(cls) && /recovery-hc-open-tabs\.xlsx: 5 open tabs, 7 columns\. Last accessed is an Excel date-and-time cell/.test(st), 'session saved: ' + st);
+    assert.equal(await pg.$eval('#output a.dl', (a) => a.download), 'recovery-hc-open-tabs.xlsx', 'the copy is named for open tabs');
+    await choose(pg, path.join(FX, 'bookmarks-2025-12-01_14_default.jsonlz4'));
+    assert.ok((await listText(pg)).includes('Read as a Firefox bookmark backup. Its four top folders are named here as Firefox shows them in English'), 'backup note');
+    assert.ok((await pg.$eval('#bm-summary', (e) => e.textContent)).includes('12 bookmarks'), 'backup summary');
+    await pg.selectOption('#bm-out', 'csv'); await changed(pg);
+    [cls] = await start(pg); st = await said();
+    assert.ok(/\bok\b/.test(cls) && /1 cells start with =, \+, - or @/.test(st), 'backup as CSV, " =1+1" counted: ' + st);
+    await pg.goto(URL_, { waitUntil: 'networkidle' }); await pg.setInputFiles('#file', [path.join(FX, 'bookmarks-2025-12-01_14_backup.json'), path.join(FX, 'recovery-default.jsonlz4')]); await ready(pg);
+    assert.ok((await listText(pg)).includes('recovery-default.jsonlz4 is a Firefox session file (the tabs that were open), which this page reads only when it is the one file chosen.'), 'session next to a backup: said');
+    const lying = path.join(tmp, 'case-size-larger.jsonlz4'); fs.writeFileSync(lying, Buffer.from(FXP.cases['size-larger'].hex, 'hex'));
+    await choose(pg, lying);
+    assert.ok(/case-size-larger\.jsonlz4 looks like a compressed Firefox file \(\.jsonlz4\), but its data does not unpack to the size its header gives/.test(await pg.$eval('#options .cx-err', (e) => e.textContent)), 'a header that lies: said');
+    await ctx.close();
+    const [c2, p2] = await open({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true });
+    await choose(p2, path.join(FX, 'recovery-default.jsonlz4'));
+    assert.equal(await p2.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth), 0, '320 px with the tabs preview: no sideways scroll');
+    await c2.close();
+    out.push('Firefox files: a session file said as open tabs (summary, closed windows and tabs, Window/Tab headings, recovery-hc-open-tabs.xlsx); a .jsonlz4 backup read as bookmarks with its note, " =1+1" counted after CSV; a session file next to a backup said; a header that lies said; 320 px without sideways scroll');
   }
   { // 50,000 bookmarks with icons (58 MiB): the preview shows 50 rows, the copy holds all
     const [ctx, pg] = await open();
@@ -211,11 +248,11 @@ async function bookmarksChecks({ browser, base, results, external, errors, axeJs
   }
   { // page text: what it does and its limits; no claims the tests do not back
     const html = await (await fetch(URL_)).text();
-    assert.ok(html.includes('<p class="tool-limit">It reads the bookmarks .html file a browser exports, not PDF bookmarks and not the browser itself. Look over the preview before you save.</p>'), 'one-line limit above the tool');
+    assert.ok(html.includes('<p class="tool-limit">It reads the bookmarks .html file a browser exports and Firefox’s own backup and session files (.jsonlz4), not PDF bookmarks and not the browser itself. Look over the preview before you save.</p>'), 'one-line limit above the tool');
     const own = [/<p class="lead">([\s\S]*?)<\/p>/, /<p class="tool-limit">([\s\S]*?)<\/p>/, /<article class="article">([\s\S]*?)<\/article>/, /<p class="measured">([\s\S]*?)<\/p>/].map((re) => (html.match(re) || [, ''])[1].replace(/<[^>]+>/g, ' ')).join(' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ');
     assert.ok(own.length > 3000, 'page text found');
     assert.ok(html.includes('href="https://support.google.com/chrome/answer/96816"'), 'links Chrome\'s help page');
-    for (const must of ['Free, no sign-up', 'NETSCAPE-Bookmark-file-1', 'ADD_DATE', 'PDF', 'Firefox 155', 'Safari', 'Edge', 'javascript:', '32,767', 'html.parser'])
+    for (const must of ['Free, no sign-up', 'NETSCAPE-Bookmark-file-1', 'ADD_DATE', 'PDF', 'Firefox 155', 'Safari', 'Edge', 'javascript:', '32,767', 'html.parser', 'Firefox bookmark backup (.jsonlz4)', 'mozLz40', '128 MiB', 'liblz4 1.11.1', 'written by Firefox itself'])
       assert.ok(own.includes(must), `bookmarks-to-csv page: missing "${must}"`);
     const banned = /\b(only tool|the only|unique|unlimited|no (file )?size limit|100 ?%|always|never|best|guarantee[ds]?|safe|perfect|clean|every browser|all browsers|any browser)\b/i;
     assert.ok(!banned.test(own), 'bookmarks-to-csv page: claim not backed by the tests: ' + (own.match(banned) || [])[0]);

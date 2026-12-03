@@ -16,9 +16,9 @@ function heavyCase() {
     progress: '#pc-progress', stop: '#pc-stop', stoppedAt: '#options .cx-err', stopped: /Reading stopped/,
     next: [path.join(dir, 's01-kinds.pdf')], ready: '#pc-list .cx-table',
     over: [H('h-text-9mb.pdf')], limit: '8 MiB', overAt: '#options .cx-err',
-    // (frame gaps with the tab slowed 2 times: at 4 times one stretch of this file's reading held the page 1,083 ms on
-    // 2026-12-03 — a part not yet sliced, said where the tool's own checks are)
-    slow: 10, gapSlow: 2, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }),
+    // (frame gaps with the tab slowed 4 times: the glyphs a mark looks at are sliced by count across its areas since
+    // 2026-12-03; before, 1,024 areas over the whole page ran between two slices: 1,083 and 1,172 ms at 4 times)
+    slow: 10, gapSlow: 4, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }),
   };
 }
 module.exports = { heavyCase };

@@ -48,7 +48,7 @@ const plan = () => (S.kind === 'jpeg' ? planFor(rect) : null);
 
 // choosing reads the header and draws the preview (async); Start waits for the latest choice to be read
 let choosing = Promise.resolve();
-const picker = filePicker({ accept: 'image/jpeg,image/png,image/webp', multiple: false, reorder: false, onChange: (files) => { choosing = choose(files[0]).catch(() => {}); } });
+const picker = filePicker({ accept: 'image/jpeg,image/png,image/webp', multiple: false, reorder: false, onChange: (files) => { choosing = choose(files[0]).catch((e) => { console.warn(e); S = null; wrap.hidden = true; refused = fmt(T.errCropChoose, { file: files[0] ? files[0].name : '' }); setStatus(refused, 'err'); }); } });
 // the worker and the WebAssembly module are fetched once the page has loaded, so the tool also works offline afterwards
 afterLoad(() => startWorker().catch(() => {}));
 async function choose(f) {
@@ -79,11 +79,11 @@ async function choose(f) {
     if (kind === 'webp') { const probe = await createImageBitmap(f, { imageOrientation: 'none' }); w = probe.width; h = probe.height; probe.close(); }
     const k = Math.min(1, 1600 / Math.max(w, h));
     bmp = await createImageBitmap(f, { imageOrientation: 'none', resizeWidth: Math.max(1, Math.round(w * k)), resizeHeight: Math.max(1, Math.round(h * k)), resizeQuality: 'medium' });
-    S = { file: f, kind, w, h, gw: facts.gw || 1, gh: facts.gh || 1, orient: facts.orient || 1, bmp, pscale: bmp.width / w };
+    S = { file: f, kind, w, h, gw: facts.gw || 1, gh: facts.gh || 1, orient: facts.orient || 1, orientUnread: !!facts.orientUnread, bmp, pscale: bmp.width / w };
   } catch {
     // no preview: a PNG or WebP stops here; a JPG can still be turned (and libjpeg says whether it is damaged)
     if (kind !== 'jpeg') { setStatus(fmt(T.errCropPreview, { file: f.name }), 'err'); return; }
-    S = { file: f, kind, w: facts.w, h: facts.h, gw: facts.gw, gh: facts.gh, orient: facts.orient, bmp: null, pscale: 1 };
+    S = { file: f, kind, w: facts.w, h: facts.h, gw: facts.gw, gh: facts.gh, orient: facts.orient, orientUnread: !!facts.orientUnread, bmp: null, pscale: 1 };
   }
   lfit.hidden = kind !== 'jpeg';
   stage.hidden = !S.bmp; wrap.hidden = false; draw(); setRect(null);
@@ -196,6 +196,7 @@ function describe() {
     // PNG and WebP: the other side is rounded to whole pixels (16:9 at 1188 px wide is 1188 x 668), so say so
     const pr = ratioPair(); if (pr && v.w * pr[1] !== v.h * pr[0]) parts.push(fmt(nearText(), { ratio: pr.join(':'), w: v.w, h: v.h }));
   }
+  if (S && S.orientUnread) parts.push(T.cropOrientUnread);
   info.textContent = parts.join(' ');
 }
 for (const [i, k] of [[ix, 'x'], [iy, 'y'], [iw, 'w'], [ih, 'h']]) i.addEventListener('change', () => { if (!S) return; const [W, H] = dims(); const v = { ...(rect || { x: 0, y: 0, w: W, h: H }) }; v[k] = Number(i.value) || 0; setRect(v, k); });
@@ -256,6 +257,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
     const ext = r.blob.type === 'image/jpeg' ? 'jpg' : r.blob.type === 'image/webp' ? 'webp' : 'png';
     if (S.kind === 'jpeg') {
       if (r.orient !== 1) note(T.noteUpright);
+      if (r.orientUnread) note(T.cropOrientUnread);
       if (r.plan.extra[0] || r.plan.extra[1]) note(fmt(T.noteGrew, { l: r.plan.extra[0], t: r.plan.extra[1] }));
       if (r.plan.cut.some(Boolean)) note(fmt(T.noteShrunk, { l: r.plan.cut[0], t: r.plan.cut[1], r: r.plan.cut[2], b: r.plan.cut[3] }));
       // the same two pairs of numbers as the line under the preview before saving (it said 6 and the colour 14, this note

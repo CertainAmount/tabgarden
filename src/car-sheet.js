@@ -209,8 +209,8 @@ export const cellText = (c, zone) => (typeof c === 'string' ? c : timeText(c.tim
 
 // ---------- CSV: UTF-8 with a byte order mark, CRLF after each row ----------
 // Values are written as they are; cells a spreadsheet may take as formulas are counted (the page says how many),
-// also when spaces, tabs or line breaks come before the =, +, - or @ (Fix CSV's formulaLike is not changed for this).
-export const formulaish = (v) => formulaLike(v.replace(/^[ \t\r\n]+/, ''));
+// also when spaces, tabs or line breaks come before the =, +, - or @ (csv-excel.js formulaLike, the site's one rule).
+export const formulaish = formulaLike;
 const csvCell = (s) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
 export function csvBlob(t) {
   const parts = [new Uint8Array([0xef, 0xbb, 0xbf])];

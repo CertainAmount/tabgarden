@@ -141,6 +141,7 @@ for (const [f, x] of Object.entries(EXP)) {
 eq(['1200', '-3.5', '0', '12345678901', '0.25', '7', '-1234567.8901'].map(plainNumber), Array(7).fill(true), 'plain numbers (up to 11 digits)');
 eq(['123456789012', '123456789012345', '1234567890.12'].map(plainNumber), [false, false, false], '12 or more digits stay text');
 eq(['=1+1', '+82 10', '-abc', '@SUM(A1)', '-3.5', '+5', '1e5', '-1,234.5', 'a=b', ''].map(formulaLike), [true, true, true, true, false, false, false, false, false, false], 'formula-like cells');
+eq([' =1+1', '\t@x', '\r\n-a', '\n=SUM(A1)', ' -5', '  ', ' a=b'].map(formulaLike), [true, true, true, true, false, false, false], 'formula-like cells after spaces, tabs and line breaks (since 2026-12-03)');
 eq(['010', '1.50', '1234567890123456', '1e5', '-0', '+5', '1,000', '.5', '5.', ' 5', '1.0'].map(plainNumber), Array(11).fill(false), 'not plain numbers');
 eq(['010', '01234', '1234567812345678', '3-4', '1/2', 'MAR1', '2024-01-05', '1-Mar', '2024.01.05', 'abc', '12', '010-0000-0000', '0', '1.50', '0.25', '3.5'].map(cellKind), ['zero', 'zero', 'long', 'date', 'date', 'date', 'date', 'date', 'date', null, null, null, null, null, null, null], 'cell kinds');
 eq([sheetName('data.csv'), sheetName('a/b:c?.csv'), sheetName("'x'.csv"), sheetName('History.csv'), sheetName('.csv'), sheetName('가'.repeat(40) + '.csv').length], ['data', 'a_b_c_', 'x', 'Sheet1', 'Sheet1', 31], 'sheet names');

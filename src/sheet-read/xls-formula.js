@@ -40,6 +40,8 @@ const BIN = {
 // " javascript:", "java\tscript:" or "java\u200bscript:" are seen as what a browser makes of them):
 //   'web'      http:, https:, mailto:, ftp:
 //   'file'     file:, a drive path (C:\…) or a network share (\\server\…)
+//   'network-path' //host/… or /\host… (a browser reads it as another host, Windows as the share \\host\…: not a
+//              place next to the workbook; the same as src/safe-out.js linkKind of the site)
 //   'relative' no scheme (a file name or path next to the workbook)
 //   'unsafe'   any other scheme (javascript:, vbscript:, data:, ms-…), or an address holding control or invisible
 //              characters (a relationship target cannot carry them as written)
@@ -49,6 +51,7 @@ export function linkKind(target) {
   const bare = t.replace(INVISIBLE, '');
   if (/[\u0000-\u001f\u007f]/.test(t)) return 'unsafe';
   if (/^\\\\/.test(bare) || /^[a-z]:[\\/]/i.test(bare)) return 'file';
+  if (/^[\\/]{2}/.test(bare)) return 'network-path';
   const m = /^([^:/?#]*):/.exec(bare);
   if (!m) return 'relative';
   const scheme = m[1].toLowerCase();

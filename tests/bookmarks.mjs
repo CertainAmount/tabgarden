@@ -163,5 +163,80 @@ for (const p of pairs) for (const s of SETTINGS) { await judge(p, s); copiesN++;
   ok(c.same && c.rows_copy === 50000 && c.cell_kinds.date === 50000, 'big: ' + JSON.stringify(c).slice(0, 500));
   console.log(`big: ${(fs.statSync(src).size / 1048576).toFixed(1)} MiB, 50,000 rows: read ${(t1 - t0).toFixed(0)} ms, .xlsx ${(t2 - t1).toFixed(0)} ms (${(blob.size / 1048576).toFixed(1)} MiB)`);
 }
+// ---------- Firefox's own files (src/bookmarks-firefox.js): backups and a session file ----------
+// research/bookmarks-to-csv/firefox: the same backup packed two ways and a session file packed two ways by liblz4
+// (the reference LZ4 library, through ctypes: make_firefox.py), the backup as plain JSON; expected.json holds the rows
+// Python's json module reads from the same JSON, the SHA-256 of what was packed, and broken and hostile blocks (hex)
+// with what liblz4 made of each.
+const F = await import(path.join(ROOT, 'src/bookmarks-firefox.js'));
+const { CsvParser } = await import(path.join(ROOT, 'src/csv-excel.js'));
+const crypto = await import('node:crypto');
+const FX = path.join(RES, 'firefox'), FXP = JSON.parse(fs.readFileSync(path.join(FX, 'expected.json'), 'utf8'));
+const bytesOf = (f) => new Uint8Array(fs.readFileSync(path.join(FX, f)));
+let fxFiles = 0, fxRows = 0, fxCases = 0;
+{
+  for (const [f, x] of Object.entries(FXP.files)) {
+    if (x.sha256) eq(crypto.createHash('sha256').update(F.unpackMozLz4(bytesOf(f))).digest('hex'), x.sha256, f + ': unpacked = the JSON liblz4 packed (SHA-256)');
+    const r = S.readAll([{ name: f, bytes: bytesOf(f) }]);
+    eq(r.refused, [], f + ': read');
+    const got = r.rows.map((y) => (x.kind === 'session' ? { window: y.window, tab: y.tab, title: y.title, url: y.url, lastAccessed: y.lastAccessed, pinned: y.pinned } : { title: y.title, url: y.url, folders: [...y.folders], added: y.added, modified: y.modified, tags: [...y.tags], keyword: y.keyword }));
+    eq(got, x.rows, f + ': the rows Python json reads');
+    eq(!!r.session, x.kind === 'session', f + ': a session file is told apart from bookmarks');
+    for (const sx of SETTINGS) {
+      const t = tableFor(r, sx);
+      if (x.kind === 'session') eq(t.header.slice(0, 4), ['Window', 'Tab', 'Title', 'URL'], f + ': the copy says it lists tabs');
+      const csv = S.csvBlob(t), back = [];
+      const p = new CsvParser(',', (row) => back.push(row)); p.push(Buffer.from(await csv.blob.arrayBuffer()).toString('utf8').replace(/^\ufeff/, '')); p.end();
+      eq(back, [t.header, ...[...t.rows()].map((row) => row.map((c) => S.cellText(c, t.zone)))], f + ' ' + JSON.stringify(sx) + ': the CSV read back = the table');
+      const z = fflate.unzipSync(new Uint8Array(await (await S.xlsxBlob(t, { fflate, name: f })).arrayBuffer()));
+      const sheet = new TextDecoder().decode(z['xl/worksheets/sheet1.xml']);
+      eq([/<f>/.test(sheet), Object.keys(z).some((k) => /hyperlink|_rels\/sheet/.test(k)), (sheet.match(/<row /g) || []).length], [false, false, t.length + 1], f + ': .xlsx with no formula, no link, a row per tab or bookmark');
+      if (x.kind === 'bookmarks' && sx.kind === 'csv') eq(csv.formulas, 1, f + ': " =1+1" counted as formula-like (the white space before = too)');
+    }
+    fxFiles++; fxRows += x.rows.length;
+  }
+  // the same file next to bookmarks: refused in words, the bookmarks read
+  const both = S.readAll([{ name: 'b.json', bytes: bytesOf('bookmarks-2025-12-01_14_backup.json') }, { name: 'r.jsonlz4', bytes: bytesOf('recovery-hc.jsonlz4') }]);
+  eq([both.docs.length, !!both.session, both.refused.map((y) => y.error.code)], [1, false, ['session-with-others']], 'a session file chosen with a backup: left out, said');
+  // broken and hostile blocks: refused where liblz4 refuses them or unpacks them to another size than the header says;
+  // where liblz4 unpacks to that size, the same bytes
+  for (const [f, x] of Object.entries(FXP.cases)) {
+    const b = Uint8Array.from(Buffer.from(x.hex, 'hex'));
+    let mine = null, code = null;
+    try { mine = F.unpackMozLz4(b); } catch (e) { code = e.code; }
+    if (x.same_size) eq(crypto.createHash('sha256').update(mine || new Uint8Array(0)).digest('hex'), x.sha256, f + ': the bytes liblz4 unpacks');
+    else ok(code === 'lz4-size' || code === 'lz4-broken', f + ': refused (liblz4: ' + x.liblz4 + ' of ' + x.declared + '), here ' + code);
+    const r = S.openOne(b);
+    ok(r.error ? !!r.error.code : !x.same_size || x.declared === 0, f + ': the page gets a reason, not a throw');
+    fxCases++;
+  }
+}
+{ // made here, by hand from the block format (not by a packer): sizes that lie, back-references that blow up, nesting
+  const le = (n) => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, n >>> 24];
+  const moz = (size, block) => Uint8Array.from([...Buffer.from('mozLz40\0'), ...le(size), ...block]);
+  // a match of `len` bytes at offset 1 after one literal, then 5 literals: 1 + len + 5 bytes
+  const bomb = (len) => { const k = len - 19, b = [0x1f, 0x61, 1, 0]; for (let n = k; n >= 0; n -= 255) b.push(n >= 255 ? 255 : n); b.push(0x50, 98, 98, 98, 98, 98); return b; };
+  const over = S.openOne(moz(0x7fffffff, [0x10, 0x61]));
+  eq([over.error.code, over.error.limit], ['jsonlz4-too-large', F.FX_LIMITS.unpacked], 'a header that says 2 GiB: refused with the limit, before anything is unpacked');
+  eq(S.openOne(moz(100 << 20, [0x50, 97, 97, 97, 97, 97])).error.code, 'lz4-size', 'a header that says 100 MiB over 6 bytes of data: refused before memory is taken (more than the data can unpack to)');
+  const big = bomb(200 << 20);
+  eq(S.openOne(moz(1 + (200 << 20) + 5, big)).error.code, 'jsonlz4-too-large', `a back-reference of 200 MiB from ${big.length.toLocaleString('en-US')} bytes: refused by the limit`);
+  eq(S.openOne(moz(1000, big)).error.code, 'lz4-size', 'the same block under a header that says 1,000 bytes: stopped at 1,000 (unpacks to more than the header says)');
+  const okBomb = bomb(8 << 20), un = F.unpackMozLz4(moz(1 + (8 << 20) + 5, okBomb));
+  eq([un.length, un[0], un[1], un[8 << 20], un[(8 << 20) + 1]], [1 + (8 << 20) + 5, 97, 97, 97, 98], 'a back-reference of 8 MiB within the limit unpacks (an overlapping copy)');
+  eq(S.openOne(moz(1 + (8 << 20) + 5, okBomb)).error.code, 'json-broken', 'which is not JSON: said');
+  const deep = (n) => { let j = '{"type":"text/x-moz-place","title":"x","uri":"https://example.com/"}'; for (let i = 0; i < n; i++) j = `{"type":"text/x-moz-place-container","title":"f","children":[${j}]}`; return new TextEncoder().encode(j); };
+  eq(S.openOne(deep(300)).error.code, 'too-deep', 'folders nested 300 deep: refused (limit 256)');
+  eq(S.openOne(deep(200)).rows.length, 1, 'folders nested 200 deep: read');
+  const nest = new TextEncoder().encode('{"windows":' + '['.repeat(200000) + ']'.repeat(200000) + '}');
+  const nr = S.openOne(nest); ok(nr.error || nr.kind === 'session', 'JSON nested 200,000 deep: a reason or a table, not a throw: ' + JSON.stringify(nr.error || nr.stats));
+  eq(S.openOne(new TextEncoder().encode('{"windows":[{"tabs":[{"entries":"x","index":"y"},null,5]}]}')).rows.map((r) => [r.url, r.title]), [['', ''], ['', ''], ['', '']], 'tabs of the wrong shape: rows with Title and URL empty, counted');
+  // linear time: unpacking literals and overlapping matches (tests/timing.mjs, processor time)
+  const { linear } = await import(path.join(ROOT, 'tests/timing.mjs'));
+  await linear(ok, { name: 'unpack literals', sizes: [1000000, 3000000], make: (n) => { const lit = [0xf0]; for (let k = n - 15; k >= 0; k -= 255) lit.push(k >= 255 ? 255 : k); const b = moz(n, [...lit, ...new Uint8Array(n).fill(97)]); return () => F.unpackMozLz4(b); } });
+  await linear(ok, { name: 'unpack a back-reference', sizes: [1000000, 3000000], make: (n) => { const b = moz(n + 6, bomb(n)); return () => F.unpackMozLz4(b); } });
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
+console.log(`bookmarks (node): Firefox files: ${fxFiles} read (${fxRows} rows the same as Python json reads, unpacked bytes = what liblz4 packed, CSV and .xlsx written with 4 choices), ${fxCases} broken or hostile blocks judged as liblz4 judges them, a header over the limit or over what its data can unpack to refused before memory is taken, a back-reference past the header's size stopped there`);
 console.log(`bookmarks (node): ${n} checks; reader = engine files; ${files} files x 4 choices + ${pairs.length} sets of several files = ${copiesN} copies, each the same as check.py (${rows} rows, ${dates} date cells with the defaults); ${refused} files refused with their reason; the judge reports 5 of 5 broken copies; 50,000 rows the same`);
