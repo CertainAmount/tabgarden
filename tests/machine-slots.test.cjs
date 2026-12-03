@@ -198,9 +198,9 @@ let n = 0; const said = [];
     }
     { // research/_harness.cjs: open() takes a slot before the browser and close() gives it back; a script that holds one
       // already (tests/paths.cjs) does not take a second; a copy of the harness without tests/ next to it takes none.
-      // A stand-in for playwright-core (PW_CORE): no browser
+      // A stand-in for playwright-core (PW_CORE): no browser (a context with addInitScript() and route(), for the ad block of tests/ad-block.cjs)
       const fakePw = path.join(tmp, 'fake-pw.cjs');
-      fs.writeFileSync(fakePw, `exports.chromium = { launch: async () => ({ newPage: async () => ({ goto: async () => {} }), version: () => 'fake', close: async () => {} }) };\n`);
+      fs.writeFileSync(fakePw, `const page = { goto: async () => {} }; exports.chromium = { launch: async () => ({ newContext: async () => ({ addInitScript: async () => {}, route: async () => {}, newPage: async () => page }), newPage: async () => page, version: () => 'fake', close: async () => {} }) };\n`);
       const count = `require(${JSON.stringify(CLI)}).readSlots({ dir: process.env.MACHINE_SLOTS_DIR }).length`;
       const script = (harness, pre = '') => `${pre}const h = require(${JSON.stringify(harness)});
 (async () => { const a = ${count}; const o = await h.open(); const b = ${count}; await o.close(); process.stdout.write([a, b, ${count}].join(' ')); })();\n`;

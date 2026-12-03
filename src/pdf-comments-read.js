@@ -22,6 +22,7 @@
 
 import { Doc, DEFAULT_LIMITS } from './pdf-append/doc.js';
 import { get, Parser } from './pdf-append/parse.js';
+import { pacer, StopError, noPace } from './heavy.js';
 
 export const MARKUP = ['Text', 'FreeText', 'Line', 'Square', 'Circle', 'Polygon', 'PolyLine', 'Highlight', 'Underline', 'Squiggly', 'StrikeOut', 'Stamp', 'Caret', 'Ink', 'FileAttachment', 'Sound', 'Redact'];
 export const TEXT_MARKUP = ['Highlight', 'Underline', 'Squiggly', 'StrikeOut'];
@@ -61,25 +62,10 @@ export function pdfDate(raw) {
 }
 
 // ---------- giving the thread back, stopping, saying how far ----------
-// A long loop calls pace() every few thousand steps: when it has run for a slice (16 ms) it waits for a timer, so the
-// page draws and takes clicks (Stop) in between; then it reports progress (onProgress, with the step it was given)
-// and stops with StopError when the caller's signal says so. Without a signal and a callback (the Node tests' direct
-// calls) it does nothing.
-export class StopError extends Error { constructor() { super('stopped'); this.name = 'StopError'; } }
-export const noPace = async () => {};
-export function pacer(signal, onProgress, slice = 16) {
-  let last = Date.now();
-  const pace = async (step) => {
-    if (signal && signal.aborted) throw new StopError();
-    if (Date.now() - last < slice) return;
-    if (onProgress && step) onProgress(step);
-    await new Promise((r) => setTimeout(r, 0));
-    last = Date.now();
-    if (signal && signal.aborted) throw new StopError();
-  };
-  pace.tell = (step) => { if (onProgress) onProgress(step); }; // at once (each new page)
-  return pace;
-}
+// pace(step) in the long loops: the shared slice pacer (src/heavy.js): every 16 ms the thread is given back, progress
+// is reported and Stop is checked (StopError). Without a signal and a callback (the Node tests' direct calls) it does
+// nothing.
+export { pacer, StopError, noPace };
 
 // ---------- text of the page ----------
 const mul = (m, n) => [m[0] * n[0] + m[1] * n[2], m[0] * n[1] + m[1] * n[3], m[2] * n[0] + m[3] * n[2], m[2] * n[1] + m[3] * n[3], m[4] * n[0] + m[5] * n[2] + n[4], m[4] * n[1] + m[5] * n[3] + n[5]];

@@ -982,7 +982,7 @@ export const TOOLS = [
     description: { en: 'Extract PDF comments and highlights to Excel or CSV: page, author, date, note, highlighted text, replies and status. Several PDFs in one table, no upload.' },
     guides: ['online-file-converters-and-privacy', 'what-merging-pdfs-keeps-and-loses'],
     // the PDF engine (loading, font data, the encryption check); the reader; the annotation entries PDF.js does not hand over, read with Sign PDF's engine (copied from engines/pdf-append/src unchanged); the table, .xlsx and CSV; Excel's limits, the formula check and the sheet name (Fix CSV's engine)
-    uses: ['src/pdf-preview.js', 'src/pdf-comments-read.js', 'src/pdf-comments-sheet.js', 'src/pdf-append/doc.js', 'src/pdf-append/parse.js', 'src/pdf-append/flate.js', 'src/pdf-append/filters.js', 'src/csv-excel.js'],
+    uses: ['src/pdf-preview.js', 'src/pdf-comments-read.js', 'src/pdf-comments-sheet.js', 'src/pdf-append/doc.js', 'src/pdf-append/parse.js', 'src/pdf-append/flate.js', 'src/pdf-append/filters.js', 'src/csv-excel.js', 'src/heavy.js', 'src/safe-out.js'],
     limit: { en: 'Highlighted text is read from the text of the page: a scanned page without a text layer gives an empty cell, said in a note. Encrypted PDFs are not opened.' },
     jsKeys: ['cxFormula', 'cxNoEngine', 'unlockLink'],
     measured: 'toolMeasuredPdfComments',
@@ -1204,7 +1204,7 @@ export const TOOLS = [
     title: { en: 'Merge & Split ICS Calendar Files, No Upload' },
     description: { en: 'Combine .ics calendar files into one to import once, or split a big .ics by year, event count or size. Copies and time zones are listed. No upload.' },
     guides: ['online-file-converters-and-privacy'],
-    uses: ['src/ics-merge.js', 'src/ics-merge-worker.js', 'src/icalendar-read.js', 'src/csv-excel.js'], // how files are read, merged and split, and the worker that runs it; the date and time zone parts of ICS to CSV & Excel's reader (not changed), which imports Fix CSV's engine
+    uses: ['src/ics-merge.js', 'src/ics-merge-worker.js', 'src/icalendar-read.js', 'src/csv-excel.js', 'src/heavy.js', 'src/safe-out.js'], // how files are read, merged and split, and the worker that runs it; the date and time zone parts of ICS to CSV & Excel's reader (not changed), which imports Fix CSV's engine
     limit: { en: 'It works on .ics files you have, not on calendar links or accounts. Each event is copied as it is; read the notes on copies and time zones before you import.' }, // one line above the tool
     measured: 'toolMeasuredMergeIcs', // measured on a local copy before it was published (research/merge-split-ics)
     strings: { en: {
@@ -1287,8 +1287,9 @@ export const TOOLS = [
       mxZipEmpty: '{file} is a ZIP file with no .ics file in it.',
       mxRead: '{file} could not be read by the browser. Choose it again.',
       mxMemory: 'The browser ran out of memory with {file}. Close other tabs, or merge fewer files at once.',
-      mxTime: 'Reading or writing took longer than 5 minutes and was stopped.',
+      mxTime: 'Reading or writing showed no progress for 5 minutes and was stopped.',
       mxEngine: 'The part of this page that reads calendars could not start. Reload the page and try again.',
+      mxCrashed: 'The part of this page that reads calendars stopped while it was working on {file}. Nothing was saved. Choose the files again; if it stops again, try fewer or smaller files.',
       mxTooManyParts: 'That would make {parts} parts, and this tool makes at most {limit} at a time. Enter a larger number.',
       mxInternal: 'Something went wrong while reading {file}. Nothing was saved.',
       mxZipTotal: '{file} would unpack to {mb} MB of calendar files; with the files chosen before it, that passes the {mib} MB this tool reads at once, so it was not unpacked.',

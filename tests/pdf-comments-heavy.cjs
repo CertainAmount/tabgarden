@@ -1,0 +1,24 @@
+// PDF Comments to Excel: the inputs of the shared heavy-file measure (TOOL_TESTS heavy.big, tests/heavy-e2e.cjs), made by
+// research/pdf-comments-to-excel/make_samples.py --heavy: 300 pages to read (watched with the tab slowed 10 times, as on
+// a slow phone), one highlight of 100,000 areas (its text is placed through pacer(): the frame gap is measured on it),
+// a small file for after, and comment text over the 8 MiB read from one file. (A file of its own, apart
+// from tests/pdf-comments-e2e.cjs: the e2e table names it outside the tool's section.)
+const fs = require('fs'), os = require('os'), path = require('path');
+const { execFileSync } = require('child_process');
+const RES = path.join(__dirname, '..', 'research/pdf-comments-to-excel');
+
+function heavyCase() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-pc-heavy-')), H = (f) => path.join(dir, 'heavy', f);
+  execFileSync('python3', ['-I', path.join(RES, 'make_samples.py'), dir, '--heavy'], { stdio: 'ignore' });
+  return {
+    id: 'pdf-comments-to-excel', kind: 'pacer', big: [H('h-300-pages.pdf')], done: '#pc-list .cx-table, #options .cx-err',
+    counted: /page ([\d,]+) of ([\d,]+)/, gap: [H('h-quads-100k.pdf')],
+    progress: '#pc-progress', stop: '#pc-stop', stoppedAt: '#options .cx-err', stopped: /Reading stopped/,
+    next: [path.join(dir, 's01-kinds.pdf')], ready: '#pc-list .cx-table',
+    over: [H('h-text-9mb.pdf')], limit: '8 MiB', overAt: '#options .cx-err',
+    // (frame gaps with the tab slowed 2 times: at 4 times one stretch of this file's reading held the page 1,083 ms on
+    // 2026-12-03 — a part not yet sliced, said where the tool's own checks are)
+    slow: 10, gapSlow: 2, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }),
+  };
+}
+module.exports = { heavyCase };

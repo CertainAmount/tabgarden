@@ -6,8 +6,14 @@
 // fails the check: Pages turns <link rel=modulepreload> into such headers (Early Hints), which is what made
 // the browser fetch modules before the import map and caused that error; build.mjs asks Pages not to send them.
 // Every sitemap page must also answer 200 at its own address.
+// Ad, ad measurement and visit-statistics requests are stopped (tests/ad-block.cjs: listed hosts resolve to nothing,
+// service workers blocked, listed URLs aborted; list in tests/ad-hosts.json), so these loads show no ads and count no
+// visits. Chromium's console message about such a stopped request (ERR_BLOCKED_BY_CLIENT at a URL this context aborted,
+// ERR_NAME_NOT_RESOLVED for a listed host) is not an error of the page and is counted apart; every other console
+// error still fails the page.
 // Usage: node tests/live-console.cjs [base URL] (RUNS=3 by default; test tool paths: tests/paths.cjs)
 const { chromium } = require(require('./paths.cjs').pwCore);
+const adBlock = require('./ad-block.cjs');
 const BASE = process.argv[2] || 'https://tabgarden.com';
 const RUNS = Number(process.env.RUNS || 3);
 (async () => {
@@ -15,13 +21,13 @@ const RUNS = Number(process.env.RUNS || 3);
   const sm = await (await fetch(BASE + '/sitemap.xml')).text();
   const urls = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
   if (!urls.length) { console.log('no pages in the sitemap'); process.exit(1); }
-  const b = await chromium.launch({ executablePath: require('./paths.cjs').chromeBin, args: ['--no-sandbox'] });
-  let bad = 0, loads = 0;
+  const b = await chromium.launch({ executablePath: require('./paths.cjs').chromeBin, args: ['--no-sandbox', ...adBlock.launchArgs()] });
+  let bad = 0, loads = 0, adRequests = 0;
   for (const u of urls) {
     const msgs = [];
     for (let run = 1; run <= RUNS; run++) {
-      const ctx = await b.newContext(); const p = await ctx.newPage();
-      p.on('console', (m) => { if (m.type() === 'error') msgs.push(`load ${run}: ${m.text()}`); });
+      const ctx = await b.newContext(); const ads = await adBlock.blockAds(ctx); const p = await ctx.newPage();
+      p.on('console', (m) => { if (m.type() === 'error' && !ads.isBlockedConsole(m)) msgs.push(`load ${run}: ${m.text()}`); });
       p.on('pageerror', (e) => msgs.push(`load ${run}: pageerror: ${e.message}`));
       // header checks are collected and awaited before the context closes, so none is lost or left pending
       const checks = [];
@@ -36,12 +42,12 @@ const RUNS = Number(process.env.RUNS || 3);
         await p.waitForTimeout(1000);
       } catch (e) { msgs.push(`load ${run}: ${String(e).slice(0, 200)}`); }
       await Promise.all(checks);
-      loads++;
+      loads++; adRequests += ads.blocked.length;
       await ctx.close();
     }
     if (msgs.length) { bad++; console.log('ERRORS', u, msgs); }
   }
   await b.close();
-  console.log(`${urls.length} pages x ${RUNS} loads (${loads}), ${bad} pages with console errors, page errors, Link headers or a status other than 200`);
+  console.log(`${urls.length} pages x ${RUNS} loads (${loads}), ${bad} pages with console errors, page errors, Link headers or a status other than 200; ads blocked: ${adBlock.said()}, ${adRequests} requests stopped`);
   process.exit(bad ? 1 : 0);
 })();

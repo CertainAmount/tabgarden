@@ -1,45 +1,28 @@
 import { T, el, fmt, filePicker, run, addDownload, afterLoad, preloadZip, zipAndDownload, progress, setStatus, UserError } from '../common.js';
+import { workerJobs, progressLine, newest } from '../heavy.js';
+import { oneLine } from '../safe-out.js';
 
 // Merge & Split ICS. The person picks one or more .ics files (or Google Calendar's export ZIP); a worker
 // (src/ics-merge-worker.js, with src/ics-merge.js) reads them, and the page shows what each file holds, what the new
 // file or files will hold, and every note about what is left out or changed. Start asks the worker for the bytes: one
 // .ics, or one .ics per part with a ZIP of them all. Every value from a file reaches this page through el() as text.
+// The worker, its progress line and Stop are the shared ones (src/heavy.js).
 preloadZip(); // fflate for the ZIP of the parts; fetched when idle after load, so the page still works offline later
 const num = (n) => Number(n).toLocaleString('en-US');
 const ROWS = 50;
-const QUIET = 300000; // a job that has not answered after this long is stopped (ms)
+const QUIET = 300000; // a job that has sent nothing for this long is stopped (ms)
 const MB = 1048576;
 const opts = document.getElementById('options');
 const saveData = !!(navigator.connection && navigator.connection.saveData);
 let current = null; // { files, reading, error, skipped: [sentences], view, asked }
 
 // ---------- the worker ----------
-let worker = null, seq = 0;
-const waiting = new Map();
-function getWorker() {
-  if (worker) return worker;
-  const w = new Worker(import.meta.resolve('../ics-merge-worker.js'), { type: 'module' });
-  w.onmessage = (e) => { const d = e.data || {}; const p = waiting.get(d.id); if (!p) return; if (d.progress) { if (p.onProgress) p.onProgress(d.progress); return; } waiting.delete(d.id); clearTimeout(p.timer); p.done(d); };
-  w.onerror = (e) => { e.preventDefault(); for (const [id, p] of waiting) { waiting.delete(id); clearTimeout(p.timer); p.done({ id, error: { code: 'engine' } }); } drop(w); };
-  return (worker = w);
-}
-function drop(w) { if (worker === w) worker = null; try { w.terminate(); } catch { /* gone */ } }
-// onProgress({ phase, done, total, file, index, count }): how far the job is, as the worker counts it
-function work(job, onProgress) {
-  const w = getWorker(), id = ++seq;
-  return new Promise((done) => {
-    const timer = setTimeout(() => { if (waiting.delete(id)) { drop(w); done({ id, error: { code: 'time' } }); } }, QUIET);
-    waiting.set(id, { done, timer, onProgress });
-    w.postMessage({ id, job });
-  });
-}
-// Stop: the worker is ended (whatever it was doing stops at once), every job waiting on it ends with 'stopped', and the
-// next file chosen starts a new worker
-function stopWork() {
-  const w = worker; if (!w) return;
-  for (const [id, p] of waiting) { waiting.delete(id); clearTimeout(p.timer); p.done({ id, error: { code: 'stopped' } }); }
-  drop(w);
-}
+// onProgress({ phase, done, total, file, index, count }): how far the job is, as the worker counts it. Stop ends the
+// worker (whatever it was doing stops at once), every job waiting on it ends with 'stopped', and a new worker is made.
+const jobs = workerJobs(import.meta.resolve('../ics-merge-worker.js'), { quiet: QUIET });
+const work = (job, onProgress) => jobs.work(job, { onProgress });
+const stopWork = () => jobs.stop();
+const asks = newest(); // the plan asked last is the one drawn
 // how far a job is, in words: MB read of which file, items compared, files written (1 MB = 1,048,576 bytes)
 const mb = (n) => (n / MB).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 function said(pr) {
@@ -47,29 +30,32 @@ function said(pr) {
   if (pr.phase === 'compare') return fmt(T.mxProgressCompare, { done: num(pr.done), total: num(pr.total) });
   return fmt(T.mxProgressWrite, { done: num(pr.done), total: num(pr.total) });
 }
-// the line and the Stop button shown while the worker works on something that takes a while
-function busy(text) {
-  let box = document.getElementById('mx-busy');
-  if (!box) {
-    box = el('div', { class: 'mx-busy', id: 'mx-busy' }, el('p', { class: 'hint', id: 'mx-progress', 'aria-live': 'polite' }), el('button', { type: 'button', class: 'btn', id: 'mx-stop', onclick: () => { stopWork(); } }, T.mxStop));
-    opts.prepend(box);
+// the counted line and the Stop button shown while the worker works on something that takes a while; a step's last
+// count (done = total) is shown at once, so it is never replaced unseen by the next step's first
+let line = null;
+const done = (pr) => pr.total > 0 && pr.done >= pr.total;
+function busy(text, now = false) {
+  if (!line || !line.box.isConnected) {
+    if (line) line.end(); // (drawn over by the page: its waiting text is dropped)
+    line = progressLine({ id: 'mx-progress', stopId: 'mx-stop', stopLabel: T.mxStop, onStop: stopWork, boxClass: 'mx-busy' });
+    line.box.id = 'mx-busy';
+    opts.prepend(line.box);
+    line.say(text, true);
+    return;
   }
-  document.getElementById('mx-progress').textContent = text;
+  line.say(text, now);
 }
-const idle = () => { const b = document.getElementById('mx-busy'); if (b) b.remove(); };
+const idle = () => { if (line) { line.end(); line = null; } };
 // the worker and its imports are fetched when the page is idle, so it still works after the connection drops
 let warmed = false;
-const warm = () => { if (!warmed) { warmed = true; getWorker(); } };
+const warm = () => { if (!warmed) { warmed = true; jobs.warm(); } };
 if (!saveData) afterLoad(warm);
 
-const REFUSE = { stopped: 'mxStopped', empty: 'mxEmpty', big: 'mxBig', total: 'mxTotalBig', notIcs: 'mxNotIcs', vcal: 'mxVcal', zip: 'mxZip', zipEmpty: 'mxZipEmpty', read: 'mxRead', memory: 'mxMemory', time: 'mxTime', engine: 'mxEngine', tooManyParts: 'mxTooManyParts', zipTotal: 'mxZipTotal', zipNothing: 'mxZipNothing', outBig: 'mxOutBig' };
+const REFUSE = { stopped: 'mxStopped', empty: 'mxEmpty', big: 'mxBig', total: 'mxTotalBig', notIcs: 'mxNotIcs', vcal: 'mxVcal', zip: 'mxZip', zipEmpty: 'mxZipEmpty', read: 'mxRead', memory: 'mxMemory', time: 'mxTime', engine: 'mxEngine', crashed: 'mxCrashed', tooManyParts: 'mxTooManyParts', zipTotal: 'mxZipTotal', zipNothing: 'mxZipNothing', outBig: 'mxOutBig' };
 // a ZIP whose calendar files were all refused: each file's reason after the sentence
 const refusal = (name, e) => (e.reasons && e.reasons.length ? zipReasons(name, e) : refusalOne(name, e));
 const zipReasons = (name, e) => [refusalOne(name, e), ...e.reasons.map((r) => refusalOne(r.entry, { code: r.code, file: r.entry, limit: r.limit }))].join(' ');
 const refusalOne = (name, e) => fmt(T[REFUSE[e.code] || 'mxInternal'], { file: e.file || name, mib: num((e.limit || 0) / MB), parts: num(e.parts || 0), limit: num(e.limit || 0), mb: num(Math.ceil((e.bytes || 0) / MB)) });
-// one line of text: line ends (CR, LF, NEL, U+2028, U+2029) and other control characters as spaces (the same set as
-// src/ics-merge.js oneLine, kept here so the page does not load the reader)
-const oneLine = (t) => String(t).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ');
 const plural = (n, one, many) => fmt(n === 1 ? one : many, { n: num(n) });
 
 // the choices; null and a sentence when a number is not one this tool takes
@@ -141,10 +127,10 @@ async function list() {
   const r0 = settings();
   if (r0.error) { box.replaceChildren(el('p', { class: 'cx-err' }, r0.error)); return; }
   const s = r0.s; s.names = c.names; // the worker makes the file names from these (src/ics-merge.js stemFor)
-  const ask = ++c.asked;
-  const r = await work({ type: 'plan', settings: s }, (pr) => { if (current === c && ask === c.asked) busy(said(pr)); });
+  const ask = asks(); c.asked++;
+  const r = await work({ type: 'plan', settings: s }, (pr) => { if (current === c && ask()) busy(said(pr), done(pr)); });
+  if (current !== c || !ask()) return;
   idle();
-  if (current !== c || ask !== c.asked) return;
   if (r.error && r.error.code === 'stopped') { c.stopped = true; box.replaceChildren(el('p', { class: 'cx-err' }, T.mxStopped)); return; }
   if (r.error) { box.replaceChildren(el('p', { class: 'cx-err' }, refusal(c.names[0], r.error))); return; }
   c.view = r.view;
@@ -182,12 +168,14 @@ opts.addEventListener('change', (e) => { if (current && current.view !== undefin
 opts.addEventListener('input', (e) => { if (current && /^mx-(count|mb)$/.test(e.target.id)) { clearTimeout(typing); typing = setTimeout(() => list(), 250); } });
 
 function choose(files) {
+  stopWork(); // other files: the job on the files before ends (a reading or a plan), not only its drawing
+  idle();
   if (!files.length) { current = null; draw(); return null; }
   warm();
   const c = { files: files.slice(), reading: true, skipped: [], asked: 0, names: [] };
   current = c; draw();
   c.ready = (async () => {
-    const r = await work({ type: 'open', files: c.files }, (pr) => { if (current === c && c.reading) busy(said(pr)); });
+    const r = await work({ type: 'open', files: c.files }, (pr) => { if (current === c && c.reading) busy(said(pr), done(pr)); });
     if (r.error && r.error.code === 'stopped') { c.error = T.mxStopped; c.stopped = true; }
     else if (r.error) c.error = refusal(c.files[0].name, r.error);
     else {
@@ -212,7 +200,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   const r0 = settings();
   if (r0.error) throw new UserError(r0.error);
   const s = r0.s; s.names = c.names;
-  const r = await work({ type: 'save', settings: s }, (pr) => { busy(said(pr)); setStatus(said(pr)); if (pr.phase === 'write') progress(pr.done, pr.total); });
+  const r = await work({ type: 'save', settings: s }, (pr) => { busy(said(pr), done(pr)); setStatus(said(pr)); if (pr.phase === 'write') progress(pr.done, pr.total); });
   idle();
   if (r.error && r.error.code === 'stopped') { c.stopped = true; throw new UserError(T.mxStopped); }
   if (r.error) throw new UserError(refusal(c.names[0], r.error));

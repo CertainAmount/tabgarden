@@ -1,0 +1,117 @@
+{
+  "about": "Requests that automated browser runs of this site's tests and measuring scripts must not send: ad serving, ad measurement and visit statistics. AdSense program policies forbid a publisher to inflate ad impressions or clicks by automated means, testing on live ads included (https://support.google.com/adsense/answer/2660562). Read by tests/ad-block.cjs. A host pattern is an exact host name; *.example.com also matches example.com and every subdomain of it; name.* matches name. followed by any ending (every Google country domain). A path pattern matches that path and everything under it, on its host when one is given, otherwise on any host (this site included); the path of a URL is compared after percent-decoding and in lower case. Entries with check: true could not be confirmed in a first-party document on 2026-12-03 and are blocked anyway.",
+  "hosts": [
+    {
+      "pattern": "pagead2.googlesyndication.com",
+      "what": "AdSense ad code (adsbygoogle.js)",
+      "source": "https://support.google.com/adsense/answer/9274516 (Where to place AdSense code in your HTML); https://developers.google.com/tag-platform/security/guides/csp"
+    },
+    {
+      "pattern": "*.googlesyndication.com",
+      "what": "other ad serving hosts of the same domain (the source lists ade.googlesyndication.com)",
+      "source": "https://developers.google.com/tag-platform/security/guides/csp"
+    },
+    {
+      "pattern": "googleads.g.doubleclick.net",
+      "what": "Google Ads",
+      "source": "https://developers.google.com/tag-platform/security/guides/csp"
+    },
+    {
+      "pattern": "*.doubleclick.net",
+      "what": "other ad serving and measurement hosts of the same domain (the source lists *.g.doubleclick.net, ad.doubleclick.net, *.fls.doubleclick.net; the Google Publisher Tag loads from securepubads.g.doubleclick.net)",
+      "source": "https://developers.google.com/tag-platform/security/guides/csp; https://developers.google.com/publisher-tag/guides/content-security-policy"
+    },
+    {
+      "pattern": "www.googleadservices.com",
+      "what": "Google Ads conversion measurement",
+      "source": "https://developers.google.com/tag-platform/security/guides/csp"
+    },
+    {
+      "pattern": "partner.googleadservices.com",
+      "what": "ad code loader of Google ad products",
+      "source": "none found",
+      "check": true
+    },
+    {
+      "pattern": "adservice.google.com",
+      "what": "Google Ads",
+      "source": "https://developers.google.com/tag-platform/security/guides/csp"
+    },
+    {
+      "pattern": "adservice.google.*",
+      "what": "the same host under other Google country domains",
+      "source": "none found",
+      "check": true
+    },
+    {
+      "pattern": "*.adtrafficquality.google",
+      "what": "ad traffic quality checks loaded with AdSense ads",
+      "source": "none found",
+      "check": true
+    },
+    {
+      "pattern": "fundingchoicesmessages.google.com",
+      "what": "consent messages shown with Google ads",
+      "source": "none found",
+      "check": true
+    },
+    {
+      "pattern": "*.google-analytics.com",
+      "what": "Google Analytics (not ads; a test visit would count as a visit)",
+      "source": "https://developers.google.com/tag-platform/security/guides/csp"
+    },
+    {
+      "pattern": "*.analytics.google.com",
+      "what": "Google Analytics 4 (not ads; a test visit would count as a visit)",
+      "source": "https://developers.google.com/tag-platform/security/guides/csp"
+    },
+    {
+      "pattern": "www.googletagmanager.com",
+      "what": "Google tag loader for Analytics and Ads",
+      "source": "https://developers.google.com/tag-platform/security/guides/csp"
+    },
+    {
+      "pattern": "www.googletagservices.com",
+      "what": "ad tag loader of Google ad products",
+      "source": "none found",
+      "check": true
+    },
+    {
+      "pattern": "csi.gstatic.com",
+      "what": "page timing reports sent by Google ad scripts",
+      "source": "none found",
+      "check": true
+    },
+    {
+      "pattern": "static.cloudflareinsights.com",
+      "what": "Cloudflare Web Analytics script (beacon.min.js); this site's visit statistics",
+      "source": "https://developers.cloudflare.com/web-analytics/faq/"
+    },
+    {
+      "pattern": "cloudflareinsights.com",
+      "what": "Cloudflare Web Analytics report endpoint when the script is added by hand",
+      "source": "https://developers.cloudflare.com/web-analytics/faq/"
+    }
+  ],
+  "paths": [
+    {
+      "pattern": "/cdn-cgi/rum",
+      "what": "Cloudflare Web Analytics report endpoint on the site's own domain (automatic setup); this site's script reports to https://tabgarden.com/cdn-cgi/rum",
+      "source": "https://developers.cloudflare.com/web-analytics/faq/"
+    },
+    {
+      "host": "www.google.com",
+      "pattern": "/adsense",
+      "what": "AdSense requests on www.google.com (the rest of that host stays open)",
+      "source": "none found",
+      "check": true
+    },
+    {
+      "host": "www.google.com",
+      "pattern": "/pagead",
+      "what": "ad measurement requests on www.google.com (the CSP guide lists the host www.google.com for Google Ads, not this path; the rest of that host stays open)",
+      "source": "none found for the path",
+      "check": true
+    }
+  ]
+}

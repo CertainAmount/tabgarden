@@ -219,7 +219,7 @@ async function pdfCommentsChecks({ browser, base, results, external, errors, axe
     await pg.click('#pc-stop');
     await until(pg, () => /Reading stopped/.test(document.querySelector('#options .cx-err')?.textContent || ''), 'the stop sentence', 30000);
     await slow2.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-    assert.equal(await pg.$eval('#options', (e) => [e.dataset.pcActive, e.dataset.pcStopped].join('/')), '0/1', 'one reading, ended by Stop');
+    assert.equal(await pg.evaluate(() => [document.documentElement.dataset.heavyActive, document.documentElement.dataset.heavyStopped].join('/')), '0/1', 'one reading, ended by Stop (src/heavy.js begun())');
     await choose(pg, D('s01-kinds.pdf')); assert.ok(await pg.$('#pc-list .cx-table'), 'after Stop the next file opens');
     // (3) choosing other files ends the reading before (it ends as stopped, not by reading all 300 pages)
     await pg.goto(URL_, { waitUntil: 'networkidle' });
@@ -229,8 +229,8 @@ async function pdfCommentsChecks({ browser, base, results, external, errors, axe
     await pg.setInputFiles('#file', D('s03-columns.pdf'));
     await slow2.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     await ready(pg);
-    await until(pg, () => document.getElementById('options').dataset.pcActive === '0', 'no reading left', 60000);
-    assert.ok(+await pg.$eval('#options', (e) => e.dataset.pcStopped) >= 1, 'the first reading ended as stopped');
+    await until(pg, () => document.documentElement.dataset.heavyActive === '0', 'no reading left', 60000);
+    assert.ok(+await pg.evaluate(() => document.documentElement.dataset.heavyStopped) >= 1, 'the first reading ended as stopped');
     // (3) Stop while saving (the page made 20 times slower, so saving 20,000 rows lasts long enough to press Stop)
     await choose(pg, D('big-20000.pdf'));
     const cdp = await ctx.newCDPSession(pg);

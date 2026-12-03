@@ -91,6 +91,27 @@ export function indepProblem(id, v) {
   return null;
 }
 
+// heavy: the four rules for heavy files (operator 2026-12-03: the tab does not freeze, progress is counted and keeps
+// moving, it can be stopped, an input over a limit is said with the limit and the next file is taken), measured on the
+// tool by tests/heavy-e2e.cjs. A tool that takes files says one of:
+//   { big: 'tests/<file>.cjs#<function>' }  the function makes its big input and says where its page shows the work
+//   'debt: <what is missing>'                not there yet (their number may only shrink: tests/harness.test.mjs)
+//   'none: <why>'                            no heavy input at all (in tests/tool-exemptions.json none.heavy, after a judge)
+export function heavyProblem(id, v, { site = SITE } = {}) {
+  if (v === undefined) return `TOOL_TESTS ${id}: no heavy field. Say how the tool keeps the four rules for heavy files (tests/heavy-e2e.cjs): heavy: { big: 'tests/<file>.cjs#<function>' } (the function makes its big input and names the progress line, Stop and the limit case), 'debt: <what is missing>' or 'none: <why>' (tests/tool-tests.mjs)`;
+  if (typeof v === 'string') return /^(debt|none): \S.{7,}$/.test(v) ? null : `TOOL_TESTS ${id}: heavy '${v}' is not { big: … }, 'debt: <what is missing>' or 'none: <why>'`;
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return `TOOL_TESTS ${id}: heavy is not { big: … } or a string`;
+  const extra = Object.keys(v).filter((k) => k !== 'big');
+  if (extra.length) return `TOOL_TESTS ${id}: heavy has unknown fields ${extra.join(', ')}`;
+  let r;
+  try { r = ref(v.big, `TOOL_TESTS ${id} heavy.big`); } catch (e) { return e.message; }
+  if (!/^tests\/.+\.cjs$/.test(r.file)) return `TOOL_TESTS ${id}: heavy.big '${v.big}' is not in a tests/*.cjs file`;
+  let text = '';
+  try { text = fs.readFileSync(path.join(site, r.file), 'utf8'); } catch { return `TOOL_TESTS ${id}: heavy.big: no file ${r.file}`; }
+  if (!new RegExp(`^(?:async )?function ${r.name.replace(/\$/g, '\\$')}\\s*\\(`, 'm').test(text) || !new RegExp(`module\\.exports\\s*=\\s*\\{[^}]*\\b${r.name}\\b`).test(text)) return `TOOL_TESTS ${id}: heavy.big: ${r.file} has no exported function ${r.name}`;
+  return null;
+}
+
 // The fields beyond their form (2026-12-02 judge: a made-up reason, library or sample set passed):
 //  - every none: reason must be in tests/tool-exemptions.json word for word (added there only after a judge reads it)
 //  - library:<name>@<version>: the name (and the version, unless 'unrecorded') written in research/*/SOURCES.md or in a
@@ -114,7 +135,7 @@ export async function exemptionProblems(tests, { site = SITE, exemptions = null,
   // the tests that read samples (not the rules about paths, nor this check's own test), whole-line comments left out
   const testText = fs.readdirSync(path.join(site, 'tests')).filter((f) => /\.(mjs|cjs)$/.test(f) && !/^(scope|harness)/.test(f)).map((f) => read(path.join(site, 'tests', f)).split('\n').filter((l) => !/^\s*(\/\/|\*)/.test(l)).join('\n')).join('\n');
   for (const [id, t] of Object.entries(tests)) {
-    for (const k of ['notes', 'hostile', 'indep']) {
+    for (const k of ['notes', 'hostile', 'indep', 'heavy']) {
       const v = t[k];
       if (typeof v !== 'string' || !v.startsWith('none: ')) continue;
       const want = ex.none && ex.none[k] && ex.none[k][id];
@@ -138,9 +159,11 @@ export async function exemptionProblems(tests, { site = SITE, exemptions = null,
       if (hits.length && !(ex.byteReadsWithoutHostile || {})[id]) out.push(`TOOL_TESTS ${id}: hostile none, but ${hits.join(', ')} read bytes themselves: declare hostile { read: … } for that reader, or give the reason in tests/tool-exemptions.json byteReadsWithoutHostile`);
     }
   }
-  for (const k of ['notes', 'hostile', 'indep']) for (const id of Object.keys((ex.none || {})[k] || {})) if (!tests[id] || tests[id][k] !== 'none: ' + ex.none[k][id]) out.push(`tests/tool-exemptions.json none.${k}.${id}: the tool no longer says it: take it out`);
+  for (const k of ['notes', 'hostile', 'indep', 'heavy']) for (const id of Object.keys((ex.none || {})[k] || {})) if (!tests[id] || tests[id][k] !== 'none: ' + ex.none[k][id]) out.push(`tests/tool-exemptions.json none.${k}.${id}: the tool no longer says it: take it out`);
   for (const id of Object.keys(ex.byteReadsWithoutHostile || {})) if (!tests[id] || typeof tests[id].hostile !== 'string') out.push(`tests/tool-exemptions.json byteReadsWithoutHostile.${id}: the tool declares hostile now (or is gone): take it out`);
   return out;
 }
+// every debt: of heavy, for the e2e summary
+export const heavyDebts = (tests) => Object.entries(tests).filter(([, t]) => typeof t.heavy === 'string' && t.heavy.startsWith('debt: ')).map(([id, t]) => `${id}: ${t.heavy.slice(6)}`);
 // every none: reason, for the e2e summary and --survey
-export const noneReasons = (tests) => Object.entries(tests).flatMap(([id, t]) => ['notes', 'hostile', 'indep'].filter((k) => typeof t[k] === 'string' && t[k].startsWith('none: ')).map((k) => `${id} ${k}: ${t[k].slice(6)}`));
+export const noneReasons = (tests) => Object.entries(tests).flatMap(([id, t]) => ['notes', 'hostile', 'indep', 'heavy'].filter((k) => typeof t[k] === 'string' && t[k].startsWith('none: ')).map((k) => `${id} ${k}: ${t[k].slice(6)}`));

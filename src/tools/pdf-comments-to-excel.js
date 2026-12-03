@@ -1,44 +1,34 @@
 import { T, el, fmt, filePicker, run, addDownload, baseName, preloadZip, importAgain, UserError, unlockLink } from '../common.js';
 import { loadPdfjs, unloadPdfjs, docOptions, hasEncrypt, onFontMissing } from '../pdf-preview.js';
-import { readComments, pacer, StopError, LIMITS as READ } from '../pdf-comments-read.js';
+import { readComments, LIMITS as READ } from '../pdf-comments-read.js';
+import { pacer, StopError, progressLine, begun, clip } from '../heavy.js';
 import { table, summary, cellText, csvBlob, xlsxBlob, longCells, SAY_FLAGS, SAY_COUNTS, MARKED_HEAD } from '../pdf-comments-sheet.js';
 import { LIMITS } from '../csv-excel.js';
 
 // One or more PDFs. Choosing reads their comments at once (PDF.js parses in its worker; the text under each mark is
 // placed on this thread from PDF.js's drawing list, only for pages with such marks, a slice at a time so the page keeps
 // drawing and Stop answers) and shows the first rows of the table with the current choices; Start writes the whole
-// table as one .xlsx or CSV. While reading and saving, a line counts how far it is and Stop ends the work. Every value
-// from a file reaches the page as text (textContent through el()), never as HTML.
+// table as one .xlsx or CSV. While reading and saving, a line counts how far it is and Stop ends the work (the shared
+// line, Stop and slice pacer of src/heavy.js). Every value from a file reaches the page as text (textContent through
+// el()), never as HTML.
 preloadZip();
 let zipTries = 0, zipLoad = null;
 const loadFflate = () => (zipLoad ||= importAgain('../../vendor/fflate.mjs', import.meta, zipTries++).catch((e) => { zipLoad = null; throw e; }));
 if (window.requestIdleCallback) requestIdleCallback(() => loadPdfjs().catch(() => {}), { timeout: 4000 }); else setTimeout(() => loadPdfjs().catch(() => {}), 200);
 
-const ROWS = 50, CELL = 160, MAX_BYTES = 256 << 20, TIME = 180000, SAY_EVERY = 100;
+const ROWS = 50, CELL = 160, MAX_BYTES = 256 << 20, TIME = 180000;
 const num = (n) => Number(n).toLocaleString('en-US');
 const opts = document.getElementById('options');
-let current = null; // { files, reading, error, docs: [{ name, read }], skipped: [sentences], fonts, ctrl, stopped }
+let current = null; // { files, reading, error, docs: [{ name, read }], skipped: [sentences], fonts, ctrl, stopped, line }
 let fontsMissing = false;
 onFontMissing(() => { fontsMissing = true; });
 // The glyphs of the 14 standard fonts are not needed to place letters (PDF.js has their widths built in), so their font
 // files are not fetched; character maps (for CJK fonts) still are, from this site.
 class NoFontData { async fetch() { throw new Error('standard font files are not needed to read text'); } }
-// how many readings are running and how many ended by Stop or by choosing other files (read by the tests)
-let active = 0, stoppedReads = 0;
 // the AbortController of the copy being written (choosing other files stops it too); declared before filePicker, which
 // can call choose() while this module is still running (a file chosen before the script loaded)
 let saving = null;
-const mark = () => { opts.dataset.pcActive = String(active); opts.dataset.pcStopped = String(stoppedReads); };
-
-// the line that counts how far reading or saving is: at most every SAY_EVERY ms, and the latest count is shown when that
-// time is up (none is dropped for good)
-let saidAt = 0, later = null, waiting = null;
-function say(id, text, now = false) {
-  const show = () => { saidAt = Date.now(); later = null; const p = document.getElementById(id); if (p) p.textContent = text; };
-  waiting = { id, text };
-  if (now || Date.now() - saidAt >= SAY_EVERY) { clearTimeout(later); show(); return; }
-  if (!later) later = setTimeout(() => { const w = waiting; later = null; if (w) say(w.id, w.text, true); }, SAY_EVERY - (Date.now() - saidAt));
-}
+// (readings and savings running, and those ended by Stop or by choosing other files: src/heavy.js begun(), read by the tests)
 const readingLine = (f, i, n, s) => {
   if (!s.pages) return fmt(T.pcProgressOpen, { file: f.name, i: num(i + 1), n: num(n) });
   const at = fmt(T.pcProgress, { file: f.name, i: num(i + 1), n: num(n), page: num(s.page || 0), pages: num(s.pages || 0) });
@@ -60,9 +50,9 @@ async function readOne(f, i, n, c) {
     if (await hasEncrypt(f)) return { refuse: fmt(T.errEncrypted, { file: f.name }), locked: true };
     let lib;
     try { lib = await loadPdfjs(); } catch (e) { return { refuse: T.pcEngine }; }
-    say('pc-progress', readingLine(f, i, n, { page: 0, pages: 0 }), true);
+    if (current === c && c.line) c.line.say(readingLine(f, i, n, { page: 0, pages: 0 }), true);
     const read = await readComments(lib.pdfjs, bytes, { worker: lib.worker, ...docOptions(true), StandardFontDataFactory: NoFontData }, READ,
-      { signal: ctrl.signal, onProgress: (s) => { if (current === c) say('pc-progress', readingLine(f, i, n, s)); } });
+      { signal: ctrl.signal, onProgress: (s) => { if (current === c && c.line) c.line.say(readingLine(f, i, n, s), s.what === 'page' && s.pages > 0 && s.page === s.pages); } }); // (the last page's line at once)
     if (read.error && read.error.code === 'stopped') {
       if (timedOut) { await unloadPdfjs(); return { refuse: fmt(T.pcTime, { file: f.name }) }; }
       return { stopped: true };
@@ -109,15 +99,14 @@ function notesFor(c, t, s) {
   return { first: [...new Set(first)], rest: [...new Set(rest)] };
 }
 
-const stopButton = (id, onClick) => { const b = el('button', { type: 'button', class: 'btn small', id }, T.pcStop); b.addEventListener('click', onClick); return b; };
 function draw() {
   const c = current;
   if (!c) { opts.replaceChildren(); return; }
+  if (!c.reading && c.line) { c.line.end(); c.line = null; }
   if (c.reading) {
-    opts.replaceChildren(
-      el('p', { class: 'hint' }, fmt(T.pcReading, { file: c.files.map((f) => f.name).join(', ') })),
-      el('p', { class: 'hint', id: 'pc-progress' }, ''),
-      stopButton('pc-stop', () => { if (current === c) c.ctrl.abort(); }));
+    if (c.line) c.line.end();
+    c.line = progressLine({ id: 'pc-progress', stopId: 'pc-stop', stopLabel: T.pcStop, stopClass: 'btn small', onStop: () => { if (current === c) c.ctrl.abort(); } });
+    opts.replaceChildren(el('p', { class: 'hint' }, fmt(T.pcReading, { file: c.files.map((f) => f.name).join(', ') })), c.line.box);
     return;
   }
   if (c.error) { opts.replaceChildren(el('p', { class: 'cx-err' }, c.error)); return; }
@@ -140,7 +129,7 @@ function list() {
   kids.push(el('p', { class: 'hint', id: 'pc-summary' }, fmt(T.pcSummary, { files, total: num(sum.total), replies: sum.replies === 1 ? T.pcReplyOne : fmt(T.pcReplies, { n: num(sum.replies) }), marks: num(sum.marks), status: num(sum.status), authors: sum.authors.length === 1 ? T.pcAuthorOne : fmt(T.pcAuthors, { n: num(sum.authors.length) }) })));
   for (const x of rest) kids.push(el('p', { class: 'hint' }, x));
   if (!t.length) { kids.push(el('p', { class: 'cx-err' }, fmt(T.pcNothing, { file: c.docs.map((d) => d.name).join(', ') }))); document.getElementById('pc-list').replaceChildren(...kids); return; }
-  const cell = (v) => (v.length > CELL ? v.slice(0, CELL) + '…' : v);
+  const cell = (v) => clip(v, CELL).text;
   const shown = t.rows.slice(0, ROWS).map((r) => r.map(cellText));
   kids.push(el('div', { class: 'cx-table', role: 'region', 'aria-labelledby': 'pc-cap', tabindex: '0', 'data-result-preview': 'table' }, el('table', {},
     el('caption', { id: 'pc-cap' }, fmt(t.length > ROWS ? T.pcCaptionMore : T.pcCaption, { n: num(Math.min(ROWS, t.length)), total: num(t.length) })),
@@ -164,7 +153,7 @@ async function choose(files) {
   const c = { files: files.slice(), reading: true, skipped: [], ctrl: new AbortController() };
   current = c; draw();
   c.ready = (async () => {
-    active++; mark();
+    const end = begun();
     try {
       const docs = [], errs = [];
       fontsMissing = false;
@@ -179,8 +168,8 @@ async function choose(files) {
       c.docs = docs; c.skipped = errs.map((x) => fmt(T.pcLeftOut, { why: x })); c.fonts = fontsMissing;
     } catch (e) { c.error = e instanceof UserError ? e.message : fmt(T.errBadPdf, { file: files.map((f) => f.name).join(', ') }); if (!(e instanceof UserError)) console.warn(e); }
     c.reading = false;
-    active--; if (c.stopped) stoppedReads++; mark();
-    if (current === c) draw();
+    end(!!c.stopped);
+    if (current === c) draw(); else if (c.line) { c.line.end(); c.line = null; }
   })();
   return c.ready;
 }
@@ -197,12 +186,12 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   const names = c.docs.map((d) => d.name), stem = names.length === 1 ? baseName(names[0]) : 'pdf', out = names.length === 1 ? `${stem}-comments` : 'pdf-comments';
   if (!t.length) throw new UserError(fmt(T.pcNothing, { file: names.join(', ') }));
   let blob, name, formulas = 0;
-  const ctrl = (saving = new AbortController());
+  const ctrl = (saving = new AbortController()), end = begun();
   // the line and Stop are there only while saving (a .btn shows even when hidden)
-  const line = el('p', { class: 'hint', id: 'pc-save-progress' }, fmt(T.pcSaving, { done: '0', total: num(t.length) }));
-  const stop = stopButton('pc-save-stop', () => ctrl.abort());
-  document.getElementById('pc-list')?.append(line, stop);
-  const pace = pacer(ctrl.signal, (p) => say('pc-save-progress', fmt(T.pcSaving, { done: num(p.done || 0), total: num(t.length) })));
+  const line = progressLine({ id: 'pc-save-progress', stopId: 'pc-save-stop', stopLabel: T.pcStop, stopClass: 'btn small', onStop: () => ctrl.abort() });
+  line.say(fmt(T.pcSaving, { done: '0', total: num(t.length) }), true);
+  document.getElementById('pc-list')?.append(line.box);
+  const pace = pacer(ctrl.signal, (p) => line.say(fmt(T.pcSaving, { done: num(p.done || 0), total: num(t.length) })));
   try {
     if (s.out === 'xlsx') {
       if (t.length + 1 > LIMITS.rows) throw new UserError(fmt(T.pcRows, { rows: num(t.length), limit: num(LIMITS.rows) }));
@@ -219,7 +208,8 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
     throw e;
   } finally {
     saving = null;
-    line.remove(); stop.remove();
+    end(ctrl.signal.aborted);
+    line.end();
   }
   const a = addDownload(blob, name);
   a.parentElement.append(el('p', { class: 'sl-result' }, fmt(t.length === 1 ? T.pcDoneOne : T.pcDone, { out: name, n: num(t.length), cols: num(t.header.length) }) + ' ' + (s.out === 'xlsx' ? T.pcDoneXlsx : s.bom ? T.pcDoneCsvBom : T.pcDoneCsv)));
@@ -228,4 +218,3 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   if (formulas) note(fmt(T.cxFormula, { n: num(formulas) }));
   if (t.header.includes(MARKED_HEAD)) note(T.pcMarkedSaid);
 }));
-mark();

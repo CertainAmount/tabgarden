@@ -1,0 +1,146 @@
+// src/heavy.js parts that run without a page: tally (totals refused before they pass the limit, with the limit in the
+// error), clip (preview text cut without splitting a UTF-16 pair), pacer (Stop between slices), newest (a newer ask
+// wins), workerJobs with a stand-in Worker (Stop, the quiet timer, late answers). The counted line and the real worker
+// are measured in the browser (tests/heavy-e2e.cjs). Exit code 0 when
+// every check holds.
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const H = await import(path.join(SITE, 'src/heavy.js'));
+
+let n = 0;
+const ok = (c, m) => { assert.ok(c, m); n++; };
+const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
+
+{ // tally: four totals, each refused before it passes, with what, limit and the total it would have been
+  const t = H.tally({ input: { limit: 100, code: 'total' }, unpacked: { limit: 1000 }, items: { limit: 3 }, out: { limit: 50, code: 'outBig' } });
+  eq(t.add('input', 60), 60, 'input 60 of 100');
+  let e = null; try { t.add('input', 41, { file: 'b.ics' }); } catch (x) { e = x; }
+  ok(e instanceof H.LimitError && e.code === 'total', 'over the input limit: LimitError with the limit\'s code');
+  eq(e.info, { file: 'b.ics', what: 'input', limit: 100, got: 101 }, 'the error holds the limit and the total');
+  ok(/101 over the limit of 100/.test(e.message), 'the message says both numbers');
+  eq([t.used('input'), t.left('input'), t.fits('input', 40), t.fits('input', 41)], [60, 40, true, false], 'nothing added when refused');
+  t.add('items', 3); assert.throws(() => t.add('items', 1), /items: 4 over the limit of 3/); n++;
+  assert.throws(() => t.add('nothing', 1), /no limit for nothing/); n++;
+  assert.throws(() => t.add('out', -1), /not a count/); n++;
+  // only finite numbers 0 and up are counts ('5' twice would join to '055')
+  for (const bad of ['5', null, true, NaN, Infinity, undefined, {}]) { assert.throws(() => t.add('unpacked', bad), /not a count/, 'not a count: ' + String(bad)); n++; }
+  eq([t.used('unpacked'), t.fits('unpacked', '5'), t.fits('unpacked', NaN)], [0, false, false], 'nothing added by what is not a count');
+  class Own extends Error { constructor(code, info) { super(code); this.code = code; this.info = info; } }
+  const t2 = H.tally({ out: { limit: 10, code: 'outBig' } }, { error: (code, info) => new Own(code, info) });
+  let e2 = null; try { t2.add('out', 11, { parts: 2, bytes: 11 }); } catch (x) { e2 = x; }
+  ok(e2 instanceof Own && e2.code === 'outBig' && e2.info.parts === 2 && e2.info.limit === 10, 'a tool\'s own error type, with its fields');
+}
+{ // clip
+  eq(H.clip('abc', 5), { text: 'abc', cut: false }, 'short text as it is');
+  eq(H.clip('abcdef', 3), { text: 'abc…', cut: true }, 'cut with …');
+  eq(H.clip('ab😀cd', 3), { text: 'ab…', cut: true }, 'a pair of UTF-16 halves is not split');
+  eq(H.clip(null, 3), { text: '', cut: false }, 'nothing');
+  eq(H.clip('x'.repeat(32767), 200).text.length, 201, '32,767 characters to 200 and …');
+  eq([H.clip('abc', -1), H.clip('abc', 0), H.clip('', 0), H.clip('abc', NaN).text], [{ text: '…', cut: true }, { text: '…', cut: true }, { text: '', cut: false }, 'abc'], 'n of 0 or less: only …');
+}
+{ // pacer: gives the thread back after a slice, stops on the signal, says how far
+  const ctrl = new AbortController(), seen = [];
+  const pace = H.pacer(ctrl.signal, (s) => seen.push(s.done), 0);
+  await pace({ done: 1 }); await pace({ done: 2 });
+  eq(seen, [1, 2], 'progress after each slice (slice 0 ms)');
+  ctrl.abort();
+  await assert.rejects(pace({ done: 3 }), H.StopError); n++;
+  const quiet = H.pacer(null, null);
+  await quiet({ done: 1 }); ok(true, 'no signal, no callback: nothing happens');
+  await H.noPace(); n++;
+  // the slice decides how often the thread is given back: a made-up clock moving 5 ms a step, default slice 16 -> a yield at
+  // 20, 40, 60, 80, 100 ms (a slice of 0 or 160 gives other steps)
+  let t = 0; const at = [];
+  const p16 = H.pacer(null, (s) => at.push(s.t), undefined, () => t); // (the default slice: the one every caller gets)
+  for (t = 5; t <= 100; t += 5) await p16({ t });
+  eq(at, [20, 40, 60, 80, 100], 'slice 16: a yield after each 16 ms or more of work, not before');
+  // Stop is seen before the slice is up (the first check) …
+  const c1 = new AbortController(); let t1 = 0; const pa = H.pacer(c1.signal, null, 16, () => t1);
+  c1.abort(); await assert.rejects(pa({}), H.StopError); n++;
+  // … and while the thread was given back (the second check)
+  const c2 = new AbortController(); let t2 = 0; const pb = H.pacer(c2.signal, null, 16, () => t2);
+  t2 = 50; const r = pb({}); c2.abort();
+  await assert.rejects(r, H.StopError); n++;
+}
+{ // newest: only the last ask is current
+  const ask = H.newest();
+  const a = ask(); ok(a(), 'the first ask is current');
+  const b = ask(); ok(!a() && b(), 'a later ask makes the first one old');
+}
+{ // workerJobs with a stand-in Worker (no thread, no page): answers, progress, Stop, the quiet timer, late answers
+  const made = [];
+  globalThis.Worker = class { constructor(url) { this.url = url; this.ended = false; this.jobs = []; made.push(this); } postMessage(m) { this.jobs.push(m); } terminate() { this.ended = true; } };
+  const say = (w, data) => w.onmessage({ data });
+  const j = H.workerJobs('w.js', { quiet: 40 });
+  // an answer, and progress for its job only
+  const seen = [], a = j.work({ t: 1 }, { onProgress: (p) => seen.push(p.n) }), w1 = made[0];
+  say(w1, { id: 1, progress: { n: 1 } }); say(w1, { id: 99, progress: { n: 2 } }); say(w1, { progress: { n: 3 } }); say(w1, { id: 1, ok: true });
+  eq([await a, seen, j.busy], [{ id: 1, ok: true }, [1, 3], false], 'answer; progress of its id, and progress without an id, reach the job');
+  // Stop: the waiting jobs end as stopped, the worker is ended, a new one is ready; what the old one still sends is dropped
+  const b = j.work({ t: 2 }), c = j.work({ t: 3 });
+  ok(j.stop() === true && made.length === 2 && w1.ended && !made[1].ended, 'Stop ends the worker and makes a new one');
+  eq([await b, await c], [{ id: 2, error: { code: 'stopped' } }, { id: 3, error: { code: 'stopped' } }], 'every waiting job ends as stopped');
+  say(w1, { id: 2, ok: 'late' }); ok(!j.busy, 'a late answer of the ended worker is dropped');
+  ok(j.stop() === false && made.length === 2, 'Stop with nothing waiting does nothing (an idle worker keeps what it holds)');
+  // the quiet timer: progress starts it again; silence ends every job on that worker as 'time'
+  const d = j.work({ t: 4 }), e = j.work({ t: 5 }), w2 = made[1];
+  for (let k = 0; k < 4; k++) { await new Promise((r) => setTimeout(r, 25)); say(w2, { id: 4, progress: { k } }); }
+  ok(j.busy, 'a job that keeps reporting is not cut at the quiet time');
+  eq([await d, await e], [{ id: 4, error: { code: 'time' } }, { id: 5, error: { code: 'time' } }], 'silence: both jobs end as time');
+  ok(w2.ended, 'the silent worker is ended');
+  // a worker that fails before it answered: engine; after it answered: crashed
+  const f = j.work({ t: 6 }), w3 = made.at(-1); w3.onerror({ preventDefault() {} });
+  eq(await f, { id: 6, error: { code: 'engine' } }, 'a worker that never answered: engine');
+  const g = j.work({ t: 7 }), w4 = made.at(-1); say(w4, { id: 7, progress: { n: 1 } }); w4.onerror({ preventDefault() {} });
+  eq(await g, { id: 7, error: { code: 'crashed' } }, 'a worker that failed after answering: crashed');
+  delete globalThis.Worker;
+}
+{ // workerJobs on a made-up clock (setTimeout replaced here): silence, an ended worker's late messages, its error, a
+  // worker that cannot be made
+  const real = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
+  const clock = { t: 0, q: [], id: 0 };
+  globalThis.setTimeout = (fn, ms) => { const id = ++clock.id; clock.q.push({ id, at: clock.t + (ms || 0), fn }); return id; };
+  globalThis.clearTimeout = (id) => { clock.q = clock.q.filter((x) => x.id !== id); };
+  const advance = async (ms) => { const end = clock.t + ms; for (;;) { clock.q.sort((a, b) => a.at - b.at); const x = clock.q[0]; if (!x || x.at > end) break; clock.q.shift(); clock.t = x.at; x.fn(); await null; } clock.t = end; await null; };
+  const made = [];
+  globalThis.Worker = class { constructor() { this.ended = false; made.push(this); } postMessage() {} terminate() { this.ended = true; } };
+  const say = (w, data) => w.onmessage({ data });
+  const settled = (pr) => { const box = { v: undefined }; pr.then((v) => { box.v = v; }); return box; };
+  try {
+    const j = H.workerJobs('w.js', { quiet: 1000 });
+    // a worker that never sends anything: its one job ends as time after `quiet` (the count started by work() itself)
+    const a = settled(j.work({ t: 1 })), w1 = made[0];
+    await advance(999); ok(a.v === undefined && j.busy, 'a silent job waits up to the quiet time');
+    await advance(2); eq(a.v, { id: 1, error: { code: 'time' } }, 'then ends as time'); ok(w1.ended, 'and the silent worker is ended');
+    // Stop, then the ended worker still sends: nothing of it reaches the new job, and it does not start the count again
+    const seen = [], b = settled(j.work({ t: 2 })), w2 = made.at(-1);
+    j.stop(); const w3 = made.at(-1);
+    ok(w2.ended && w3 !== w2, 'Stop ends the worker and makes a new one');
+    const c = settled(j.work({ t: 3 }, { onProgress: (p) => seen.push(p) }));
+    say(w2, { progress: { n: 1 } }); say(w2, { id: 3, progress: { n: 2 } });
+    eq(seen, [], 'progress of the ended worker (with or without an id) does not reach the new job');
+    await advance(990); say(w2, { progress: { n: 3 } }); await advance(20);
+    eq([b.v && b.v.error.code, c.v], ['stopped', { id: 3, error: { code: 'time' } }], 'the ended worker\'s messages do not start the quiet count again: the new job ends as time');
+    // an error of an ended worker does not end the new worker's jobs
+    const d = settled(j.work({ t: 4 })); const w4 = made.at(-1);
+    w2.onerror({ preventDefault() {} }); await null;
+    ok(d.v === undefined && j.busy && !w4.ended, 'an ended worker\'s error leaves the current job alone');
+    say(w4, { id: 4, ok: 1 }); await null; eq(d.v, { id: 4, ok: 1 }, 'which ends with its answer');
+    // new Worker throws (a browser that refuses it): the job ends as engine, warm() does not throw, the next job works
+    globalThis.Worker = class { constructor() { throw new Error('refused'); } };
+    const j2 = H.workerJobs('w.js', { quiet: 1000 });
+    let threw = false; try { j2.warm(); } catch { threw = true; }
+    ok(!threw, 'warm() does not throw when the worker cannot be made');
+    eq(await j2.work({ t: 5 }), { id: 1, error: { code: 'engine' } }, 'work() ends as engine instead of throwing');
+    ok(!j2.busy, 'and nothing waits');
+    globalThis.Worker = class { constructor() { made.push(this); } postMessage() {} terminate() {} };
+    const e = settled(j2.work({ t: 6 })); say(made.at(-1), { id: 2, ok: 2 }); await null;
+    eq(e.v, { id: 2, ok: 2 }, 'the next job, once a worker can be made, works');
+  } finally { globalThis.setTimeout = real.setTimeout; globalThis.clearTimeout = real.clearTimeout; delete globalThis.Worker; }
+}
+{ // begun: counts without a page (no document): end once, a second end does nothing
+  const end = H.begun(); end(true); end(true); ok(true, 'end twice');
+}
+console.log(`heavy: ${n} checks (tally, clip, pacer with its slice and both Stop checks, newest, workerJobs with a stand-in worker and a made-up clock)`);

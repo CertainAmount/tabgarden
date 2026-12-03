@@ -3,8 +3,9 @@
 // and the Node tests (tests/pdf-comments.mjs) both use it. Writing gives the thread back every few thousand rows and
 // stops on the page's Stop (pace, from src/pdf-comments-read.js). Every text cell of the .xlsx is a text cell (number format 49), so a
 // comment that starts with = stays text; the UTC dates are Excel date-and-time cells; nothing becomes a link or a formula.
-import { sheetName, formulaLike, LIMITS } from './csv-excel.js';
+import { sheetName, LIMITS } from './csv-excel.js';
 import { noPace } from './pdf-comments-read.js';
+import { xlsxText, xlsxAttr, csvFormula } from './safe-out.js';
 
 export const cellText = (c) => (typeof c === 'string' ? c : typeof c === 'number' ? String(c) : c.text);
 // Rows of the Comments sheet (2 = the first comment) that hold a cell longer than an Excel cell holds
@@ -14,8 +15,8 @@ export function longCells(t) {
   return at;
 }
 // CSV: UTF-8 (byte order mark optional), CRLF after each row; formulas: cells a spreadsheet may take as formulas
-// (counted), also when spaces, tabs or line breaks come before the =, +, - or @ (Fix CSV's formulaLike is not changed)
-export const formulaish = (v) => formulaLike(v.replace(/^[ \t\r\n]+/, ''));
+// (counted), also when spaces, tabs or line breaks come before the =, +, - or @ (src/safe-out.js csvFormula)
+export const formulaish = csvFormula;
 const csvCell = (s) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
 export async function csvBlob(t, { bom = true, pace = noPace } = {}) {
   const enc = new TextEncoder(), parts = bom ? [new Uint8Array([0xef, 0xbb, 0xbf])] : [];
@@ -176,9 +177,8 @@ const XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PKG_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
-const xmlText = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const xmlAttr = (s) => xmlText(s).replace(/"/g, '&quot;');
-const xText = (s) => xmlText(s.replace(/_(?=x[0-9A-Fa-f]{4}_)/g, '_x005F_').replace(/[\u0000-\u0008\u000b-\u001f\ufffe\uffff]/g, (c) => `_x${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}_`));
+// cell text and the sheet name: src/safe-out.js (ST_Xstring: CR as &#13;, what XML cannot hold as _xHHHH_)
+const xmlAttr = xlsxAttr, xText = xlsxText;
 const colName = (i) => { let s = ''; for (i++; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s; return s; };
 const STYLES = `${XML_HEAD}<styleSheet xmlns="${NS}"><numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy\\-mm\\-dd\\ hh:mm:ss"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="49" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 const fit = (v) => { if (v.length <= LIMITS.cell) return v; let n = LIMITS.cell; if (/[\ud800-\udbff]/.test(v[n - 1])) n--; return v.slice(0, n); };

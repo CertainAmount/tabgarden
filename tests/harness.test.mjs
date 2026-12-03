@@ -1,14 +1,15 @@
 // The shared test helpers on made-up cases: tests/timing.mjs (a square cost is caught, a linear one passes, too short
 // is not compared, the ceiling holds), tests/stats-notes.mjs (a count never said fails, said or quiet passes, codes),
 // tests/hostile.mjs and tests/tool-tests.mjs (a tool line without the fields fails with a sentence that says what to
-// write). Exit code 0 when every case holds.
+// write; heavy: the four rules for heavy files, debts that may only shrink). Exit code 0 when every case holds.
 import assert from 'node:assert/strict';
 import { linear, cpu } from './timing.mjs';
 import { check, countsOf, codesOf, reads, names } from './stats-notes.mjs';
 import { checkDeclaration, input } from './hostile.mjs';
-import { toolTestsOf, indepProblem, definitionOf, ref, exemptionProblems, toolTests } from './tool-tests.mjs';
+import { toolTestsOf, indepProblem, definitionOf, ref, exemptionProblems, toolTests, heavyProblem, heavyDebts } from './tool-tests.mjs';
 
 let n = 0;
+let liveScan = '';
 const ok = (c, m) => { assert.ok(c, m); n++; };
 const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
 
@@ -139,6 +140,27 @@ const indep = [];
   void ex;
 }
 
+// ---------- heavy: every tool says how it keeps the four rules for heavy files (operator 2026-12-03) ----------
+{
+  ok(/no heavy field/.test(heavyProblem('t', undefined)) && /heavy: \{ big: 'tests\/<file>\.cjs#<function>' \}/.test(heavyProblem('t', undefined)), 'no heavy field: a sentence that says what to write');
+  eq([heavyProblem('t', 'debt: no Stop on this page yet'), heavyProblem('t', 'none: it reads no file at all')], [null, null], 'debt: and none: with a reason');
+  for (const v of ['debt: x', 'none:', 'later', 'debt:no space', 7, null, ['x']]) ok(heavyProblem('t', v), 'heavy refused: ' + JSON.stringify(v));
+  ok(/unknown fields x/.test(heavyProblem('t', { big: 'tests/merge-split-ics-heavy.cjs#heavyCase', x: 1 })), 'heavy: unknown field');
+  ok(/not in a tests\/\*\.cjs file/.test(heavyProblem('t', { big: 'src/heavy.js#tally' })), 'heavy.big: a source file is not a test helper');
+  ok(/has no exported function nothere/.test(heavyProblem('t', { big: 'tests/merge-split-ics-heavy.cjs#nothere' })), 'heavy.big: a function that is not there');
+  ok(/has no exported function heavyCase/.test(heavyProblem('t', { big: 'tests/merge-split-ics-heavy.cjs#heavyCase' })) === false, 'heavy.big: an exported function passes the form check');
+  ok(/no file/.test(heavyProblem('t', { big: 'tests/none-such.cjs#f' })), 'heavy.big: a file that is not there');
+  const real = toolTests();
+  eq(Object.entries(real).map(([id, t]) => heavyProblem(id, t.heavy)).filter(Boolean), [], 'TOOL_TESTS as it is: every tool says heavy');
+  // the tools still on debt (2026-12-03: 37 of 39; Merge & Split ICS and PDF Comments to Excel measured): this number
+  // may only shrink — a new tool comes with heavy.big, an old one leaves the list when it is moved to src/heavy.js
+  const HEAVY_DEBT_MAX = 37, debts = heavyDebts(real);
+  ok(debts.length <= HEAVY_DEBT_MAX, `TOOL_TESTS heavy: ${debts.length} tools on debt, more than ${HEAVY_DEBT_MAX}: the list may only shrink`);
+  ok(Object.values(real).filter((t) => typeof t.heavy === 'object').length >= 2, 'at least the two tools moved to src/heavy.js are measured');
+  const none = await exemptionProblems({ 'merge-pdf': { ...real['merge-pdf'], heavy: 'none: a reason no judge has read' } });
+  ok(none.some((p) => /heavy 'none: a reason no judge has read' is not in tests\/tool-exemptions.json none.heavy/.test(p)), 'heavy none: only with a reason a judge read (tests/tool-exemptions.json)');
+}
+
 // ---------- the hostile harness on a reader from before a fix: it must fail ----------
 // Fix MP3 Tag Encoding's engine before 94ccac0a made an object per NUL of a text frame (250 MiB for 3 MB, 2026-12-02
 // judge): with that engine in place of src/id3, tests/hostile.mjs must report the memory of seed-nul. Skipped (said)
@@ -189,8 +211,8 @@ const indep = [];
   ok(listed <= TIME_CALLS_MAX, `tests/time-calls.json lists ${listed} calls, more than ${TIME_CALLS_MAX}: the list may only shrink`);
   {
     const ex = JSON.parse(fs.readFileSync(path.join(here, 'tool-exemptions.json'), 'utf8'));
-    const MAX = { 'none.notes': 16, 'none.hostile': 16, 'none.indep': 27, byteReadsWithoutHostile: 2, hostileNotReached: 1 };
-    const has = { 'none.notes': Object.keys(ex.none.notes).length, 'none.hostile': Object.keys(ex.none.hostile).length, 'none.indep': Object.keys(ex.none.indep).length, byteReadsWithoutHostile: Object.keys(ex.byteReadsWithoutHostile || {}).length, hostileNotReached: Object.keys(ex.hostileNotReached || {}).length };
+    const MAX = { 'none.notes': 16, 'none.hostile': 16, 'none.indep': 27, 'none.heavy': 0, byteReadsWithoutHostile: 2, hostileNotReached: 1 };
+    const has = { 'none.notes': Object.keys(ex.none.notes).length, 'none.hostile': Object.keys(ex.none.hostile).length, 'none.indep': Object.keys(ex.none.indep).length, 'none.heavy': Object.keys(ex.none.heavy || {}).length, byteReadsWithoutHostile: Object.keys(ex.byteReadsWithoutHostile || {}).length, hostileNotReached: Object.keys(ex.hostileNotReached || {}).length };
     for (const k of Object.keys(MAX)) ok(has[k] <= MAX[k], `tests/tool-exemptions.json ${k}: ${has[k]} entries, more than ${MAX[k]}: a new exemption is added only after a judge reads it, and this number with it`);
   }
   eq(extra, [], 'a clock read in a test outside tests/timing.mjs: time the work with linear() (assert) or elapsed() (report)');
@@ -199,5 +221,67 @@ const indep = [];
   for (const l of ['const took = Date.now() - t0; ok(took < 500);', 'ok(performance.now() - t1 < 500)', 'const t = process.hrtime.bigint();']) ok(clock.test(l), 'seen: ' + l);
 }
 
+// ---------- a browser that opens the live site blocks ad and statistics requests (tests/ad-block.cjs) ----------
+// AdSense program policies forbid inflating ad impressions by automated means, testing on live ads included. A script
+// in tests/ or research/ that names the live address (https://tabgarden.com, *.tabgarden.pages.dev) and opens a browser
+// (chromium.launch(, newContext(, launchPersistentContext() must require tests/ad-block.cjs, call blockAds( at
+// least once per newContext(, and pass launchArgs( to chromium.launch( (listed hosts resolve to nothing: WebSocket,
+// service worker and redirect requests that context.route does not see). Not counted: whole-line comments, and the
+// address given to build.mjs as SITE_URL (written into the pages, not opened). The list of scripts let through starts
+// with one, each with its reason; it may only shrink.
+// Limits: the address is found as written. A script that gets it only from its arguments or a data file, or builds it
+// from pieces ('https://tab' + 'garden.com', a template, a join), is not seen here.
+{
+  const fs = await import('node:fs'), path = await import('node:path'), { fileURLToPath } = await import('node:url');
+  const site = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const UNBLOCKED = {
+    // the published copy of the 2026-11-28 measuring script behind offline-font-data.csv (SOURCES.md: only paths and
+    // the header changed); its fixtures/ folder is not published, so it does not run from here; a new run of that
+    // measurement is a new script that uses tests/ad-block.cjs
+    'research/site-measurements/offline-font-data.cjs': 'published record of a past run',
+  };
+  const UNBLOCKED_MAX = 1;
+  const LIVE = /https?:\/\/(?:[a-z0-9-]+\.)?tabgarden\.(?:com|pages\.dev)\b|\b[a-z0-9-]+\.tabgarden\.pages\.dev\b/i;
+  const BROWSER = /chromium\.launch\(|launchPersistentContext\(|newContext\(/;
+  const problem = (text) => {
+    const code = text.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n').replace(/SITE_URL:\s*'https:\/\/tabgarden\.com'/g, '');
+    if (!LIVE.test(code) || !BROWSER.test(code)) return null;
+    if (!/require\((['"])(?:\.\/|\.\.\/tests\/)ad-block\.cjs\1\)/.test(code)) return 'opens the live site in a browser without tests/ad-block.cjs';
+    const calls = (code.match(/blockAds\(/g) || []).length, contexts = (code.match(/newContext\(/g) || []).length;
+    if (!calls || calls < contexts) return `blockAds( ${calls} times for ${contexts} newContext( calls`;
+    if (/chromium\.launch\(/.test(code) && !/launchArgs\(/.test(code)) return 'chromium.launch( without launchArgs( (the listed hosts would still resolve)';
+    return null;
+  };
+  // made-up scripts
+  const launch = "const { chromium } = require('playwright-core'); const b = await chromium.launch();";
+  ok(problem(`${launch} const c = await b.newContext(); await (await c.newPage()).goto('https://tabgarden.com/en/');`), 'made-up: live address and a browser, no blocking -> fails');
+  ok(problem(`${launch} const p = await b.newPage(); await p.goto('https://abc123.tabgarden.pages.dev/');`), 'made-up: a deployment address -> fails');
+  ok(problem(`const ads = require('./ad-block.cjs'); ${launch} const c = await b.newContext(); await ads.blockAds(c); const d = await b.newContext(); await (await d.newPage()).goto('https://tabgarden.com/');`), 'made-up: a second context without blockAds -> fails');
+  ok(problem(`const ads = require('./ad-block.cjs'); ${launch} const c = await b.newContext(); await ads.blockAds(c); await (await c.newPage()).goto('https://tabgarden.com/');`), 'made-up: every context blocked but no launchArgs -> fails');
+  ok(!problem(`const ads = require('./ad-block.cjs'); const { chromium } = require('playwright-core'); const b = await chromium.launch({ args: ads.launchArgs() }); const c = await b.newContext(); await ads.blockAds(c); await (await c.newPage()).goto('https://tabgarden.com/');`), 'made-up: launchArgs and every context blocked -> passes');
+  ok(!problem(`${launch} const p = await b.newPage(); await p.goto('https://tab' + 'garden.com/');`), 'made-up, a known limit: an address built from pieces is not seen');
+  ok(!problem(`${launch} spawnSync('node', ['build.mjs'], { env: { SITE_URL: 'https://tabgarden.com' } });`), 'made-up: SITE_URL for build.mjs only -> passes');
+  ok(!problem(`// opens https://tabgarden.com\nconst r = await fetch('https://tabgarden.com/sitemap.xml');`), 'made-up: plain HTTP without a browser -> passes');
+  // this checkout
+  const files = [];
+  for (const f of fs.readdirSync(path.join(site, 'tests'))) if (/\.(c|m)?js$/.test(f)) files.push('tests/' + f);
+  const walk = (d) => { for (const e of fs.readdirSync(path.join(site, d), { withFileTypes: true })) {
+    if (e.isDirectory()) { if (e.name !== 'node_modules') walk(d + '/' + e.name); } else if (/\.(c|m)?js$/.test(e.name)) files.push(d + '/' + e.name);
+  } };
+  walk('research');
+  const bad = [], allowedSeen = [];
+  for (const f of files) {
+    if (f === 'tests/harness.test.mjs') continue; // this file's made-up scripts
+    const why = problem(fs.readFileSync(path.join(site, f), 'utf8'));
+    if (!why) continue;
+    if (UNBLOCKED[f]) allowedSeen.push(f); else bad.push(`${f}: ${why}`);
+  }
+  eq(bad, [], 'a script opens the live site in a browser without blocking ad and statistics requests: use require(\'./ad-block.cjs\').blockAds(context) on each context');
+  eq(Object.keys(UNBLOCKED).filter((f) => !allowedSeen.includes(f)), [], 'a script let through no longer needs it: take it off UNBLOCKED');
+  ok(Object.keys(UNBLOCKED).length <= UNBLOCKED_MAX, `UNBLOCKED lists ${Object.keys(UNBLOCKED).length} scripts, more than ${UNBLOCKED_MAX}: the list may only shrink`);
+  liveScan = `${files.length} scripts scanned for the live address, ${allowedSeen.length} let through`;
+}
+
 console.log(`square forms caught: ${indep.join('; ')}`);
-console.log(`harness.test: ${n} checks (timing ratios and ceilings, counts said, hostile and indep declarations, TOOL_TESTS read as data)`);
+console.log(liveScan);
+console.log(`harness.test: ${n} checks (timing ratios and ceilings, counts said, hostile and indep declarations, TOOL_TESTS read as data, live-site browsers block ads)`);

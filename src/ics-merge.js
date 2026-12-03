@@ -18,6 +18,8 @@
 //    time zone definitions written once, items grouped by UID so a repeating event and its changed dates stay together.
 // 3. write(): the bytes of each output file, built from the original bytes of each item.
 import { parseLine, parseDT, vtimezone, toUtc, knownZone } from './icalendar-read.js';
+import { tally } from './heavy.js';
+import { oneLine, icsText, fileStem } from './safe-out.js';
 
 export class MergeError extends Error {
   constructor(code, info = {}) { super(code); this.code = code; this.info = info; }
@@ -583,8 +585,8 @@ export function plan(files, settings = {}, { onProgress } = {}) {
   }
   // all the new files together, before any byte is written: a split puts the time zone definitions in every part, so a
   // small file can ask for far more (1,500 zone changes and 500 events in parts of one item: 178 KB in, 69.9 MB out)
-  const outTotal = parts.reduce((n, p) => n + p.bytes, 0), outLimit = settings.maxOut || MAX_TOTAL;
-  if (outTotal > outLimit) throw new MergeError('outBig', { bytes: outTotal, limit: outLimit, parts: parts.length });
+  const outTotal = parts.reduce((n, p) => n + p.bytes, 0);
+  tally({ out: { limit: settings.maxOut || MAX_TOTAL, code: 'outBig' } }, { error: (code, info) => new MergeError(code, { bytes: info.got, limit: info.limit, parts: info.parts }) }).add('out', outTotal, { parts: parts.length });
   if (settings.split && settings.split.by === 'size') notes.overSize = parts.filter((p) => p.bytes > settings.split.bytes).map((p) => ({ name: p.name, bytes: p.bytes }));
   // repeating items and their changed dates stay in one part
   for (const g of groups) { if (g.some((x) => x.repeats && !x.rid)) notes.repeatingInYear++; notes.movedWithSeries += g.filter((x) => x.rid).length; }
@@ -653,14 +655,12 @@ function splitGroups(groups, split, zones, wrZone, headBytes, notes, stem) {
 const ascii = (s) => enc.encode(s);
 function headerBytes(header) {
   const own = ascii(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:${PRODID}\r\nCALSCALE:GREGORIAN\r\n${header.publish ? 'METHOD:PUBLISH\r\n' : ''}`);
-  const notes = (header.notes || []).map((t) => refold(enc.encode('X-TABGARDEN-NOTE:' + escText(t))));
+  const notes = (header.notes || []).map((t) => refold(enc.encode('X-TABGARDEN-NOTE:' + icsText(t))));
   return concatBytes([own, ...header.lines.map(({ h, file }) => h.fixed || normalized(file.bytes, h.s, h.e)), ...notes]);
 }
-// TEXT as RFC 5545 3.3.11 writes it: backslash, semicolon, comma and line breaks escaped
-// Every character a reader may take for a line end (CR, LF, NEL, U+2028, U+2029) and every other control character
-// (C0 with tab, DEL, C1) becomes a space first: a file name or TZID from the input must not start a line of its own
-export const oneLine = (t) => String(t).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ');
-const escText = (t) => oneLine(t).replace(/[\\;,]/g, (c) => '\\' + c);
+// The notes are TEXT values (RFC 5545 3.3.11) of one line each: src/safe-out.js icsText (a file name or TZID from the
+// input must not start a line of its own); oneLine is kept here for the tests and the page
+export { oneLine };
 // the sentences put in the merged file (English, plain): one per time zone that may move items, one for items kept twice
 export function fileNotes(n) {
   const out = [];
@@ -714,19 +714,11 @@ export function write(p, { onPart } = {}) {
 
 // The stem of the new file names: the chosen file's name (with -merged for a merge), or merged-calendar for several
 export const stemFor = (names, split) => (names.length === 1 ? stemOf(names[0]) + (split ? '' : '-merged') : 'merged-calendar');
-// A file name stem from a chosen file's name: no folder, no characters Windows or macOS refuse, no control characters
-// or invisible direction marks, at most 80 characters; a name Windows keeps for a device (CON, NUL, COM1 …) gets a "_".
-const RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/i;
-export function stemOf(name, fallback = 'calendar') {
-  let s = String(name || '').replace(/^.*[\\/]/, '').replace(/\.(ics|ical|ifb|icalendar|zip)$/i, '');
-  s = [...s.slice(0, 400)].slice(0, 80).join('');
-  s = s.replace(/[­؜᠎​-‏‪-‮⁠-⁤⁦-⁩﻿]/g, '').replace(/[\\/:*?"<>|\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '_').replace(/^[\s.]+|[\s.]+$/g, '');
-  if (!s) return fallback;
-  if (RESERVED.test(s.split('.')[0].trim())) s = '_' + s;
-  // at most 200 bytes of UTF-8, so with a suffix (-no-date.ics, -parts.zip) a name stays under the 255 bytes file systems allow
-  while (enc.encode(s).length > 200) s = [...s].slice(0, -1).join('');
-  return s;
-}
+// A file name stem from a chosen file's name (src/safe-out.js fileStem): no folder, no characters Windows or macOS
+// refuse, no control characters or invisible direction marks, at most 80 characters and 200 bytes of UTF-8 (so with a
+// suffix, -no-date.ics or -parts.zip, a name stays under the 255 bytes file systems allow); a name Windows keeps for a
+// device (CON, NUL, COM1 …) gets a "_".
+export const stemOf = (name, fallback = 'calendar') => fileStem(name, { fallback, ext: /\.(ics|ical|ifb|icalendar|zip)$/i });
 
 // ---------- what the page shows ----------
 // The plan as plain data for the page (no Map, Set or bytes): the files, the output files, and the notes. A note is
