@@ -496,6 +496,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .options label.cx-wrap { flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .options label.cx-check { flex-wrap: nowrap; min-width: 0; max-width: 100%; } /* the box stays beside its words, which wrap */
 .options label.cx-check > span { min-width: 0; }
+.options label.pf-check > input { flex: none; width: 24px; height: 24px; } /* PDF Form Data to Excel: the box keeps its size beside words that wrap on a narrow screen */
 #cx-numbers, #vc-other { flex-shrink: 0; }
 .options label.cx-wrap select { min-width: 0; max-width: 100%; }
 .options .cx-list { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
