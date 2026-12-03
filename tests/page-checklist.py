@@ -7,7 +7,10 @@
 #      <main>, normalised: lower case, no punctuation, digits -> N, tool names -> TOOL; similarity 1 - edit distance /
 #      longer length) between pages of the same type (tool x tool, guide x guide): <= 0.35 (docs/FLOW.md)
 #      The tool names are the baseline's list plus every current tool name (the baseline had 7 tools).
-# Usage: python3 -I tests/page-checklist.py <dist> <tools.json>   (tools.json: [{"id":…, "name":…}, …])
+#   Korean tool pages (/ko/<id>/, 2026-12-03) are their own type, 'tool-ko': 4 and 5 compare them as the other pages
+#   (words are runs of Unicode letters and digits in Python, so Korean text counts; their common UI lines are found
+#   among the Korean tool pages; headings are compared Korean x Korean, with the Korean tool names as TOOL too).
+# Usage: python3 -I tests/page-checklist.py <dist> <tools.json>   (tools.json: [{"id":…, "name":…, "name_ko":…}, …])
 # Prints one JSON object: pages, limits, every pair over a limit, the largest pair of each measure.
 import re, html, itertools, collections, json, sys, os
 from html.parser import HTMLParser
@@ -57,7 +60,7 @@ class P(HTMLParser):
         if s.cur: s.hbuf += d
         s.words += len(re.findall(r"\w+", d))
 BASE_NAMES = ['images to pdf', 'pdf to images', 'merge pdf', 'split pdf', 'organize pdf', 'compress image', 'resize image', 'compress pdf', 'rotate pdf pages', 'ocr pdf', 'pdf24']
-NAMES = BASE_NAMES + sorted({re.sub(r'\s+', ' ', re.sub(r'[^\w\s]', ' ', t['name'].lower())).strip() for t in TOOLS} - set(BASE_NAMES), key=len, reverse=True)
+NAMES = BASE_NAMES + sorted({re.sub(r'\s+', ' ', re.sub(r'[^\w\s]', ' ', n.lower())).strip() for t in TOOLS for n in [t['name']] + ([t['name_ko']] if t.get('name_ko') else [])} - set(BASE_NAMES), key=len, reverse=True)
 def norm(h):
     x = h.lower()
     x = re.sub(r'[^\w\s]', ' ', x)
@@ -82,18 +85,20 @@ def typ(p):
     m = re.fullmatch(r'/en/([a-z0-9-]+)/', p)
     if m and m.group(1) in IDS: return 'tool'
     if re.fullmatch(r'/en/guides/[^/]+/', p): return 'guide'
+    m = re.fullmatch(r'/ko/([a-z0-9-]+)/', p)
+    if m and m.group(1) in IDS: return 'tool-ko'
     return 'other'
 T = {p: typ(p) for p in paths}
 SRC = {p: open(os.path.join(DIST, p.strip('/'), 'index.html') if p != '/' else os.path.join(DIST, 'index.html'), encoding='utf-8').read() for p in paths}
 L = {p: lines(SRC[p]) for p in paths}
 LA = {p: lines(SRC[p], True) for p in paths}
 common = {}
-for ty in ('tool', 'guide', 'other'):
+for ty in ('tool', 'guide', 'other', 'tool-ko'):
     us = [p for p in paths if T[p] == ty]; c = collections.Counter(l for p in us for l in set(key(x) for x in L[p]))
     thr = 0.8*len(us); common[ty] = [l for l, n in c.items() if n >= thr]
 LIA = {p: [l for l in LA[p] if key(l) not in set(common[T[p]])] for p in paths}
 G = {'full': {p: grams(words(L[p])) for p in paths}, 'noui_aside': {p: grams(words(LIA[p])) for p in paths}}
-cmp = [p for p in paths if T[p] in ('tool', 'guide')]
+cmp = [p for p in paths if T[p] in ('tool', 'guide', 'tool-ko')]
 over, top = {'A': [], 'B': [], 'H': []}, {}
 def note(k, v, a, b, lim):
     if v is None: return

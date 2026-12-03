@@ -22,6 +22,19 @@ const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'o
 // and have their own checks (calcChecks) instead of the file runs that loop over TOOL_IDS.
 const CALC_IDS = ['car-depreciation'];
 const PAGE_IDS = [...TOOL_IDS, ...CALC_IDS];
+// Korean pages (2026-12-03, tools.mjs LANGS): these tools have a Korean page (content/ko/<id>.md), and /ko/ is the Korean
+// home. Every other page is English only; a Korean page links it as the English page, marked "(영어)" (build.mjs langMark).
+const KO_IDS = ['fix-zip-file-names', 'fix-mp3-tag-encoding', 'fix-csv-for-excel', 'hwp-viewer'];
+const KO_PAGES = ['/ko/', ...KO_IDS.map((id) => `/ko/${id}/`)];
+// pages with both versions: the English one and its Korean one (hreflang pairs)
+const PAIRED = ['/', '/ko/', ...KO_IDS.flatMap((id) => [`/en/${id}/`, `/ko/${id}/`])];
+const langOf = (p) => (p.startsWith('/ko/') ? 'ko' : 'en');
+// where a page in a language links a page: its own version, or the English one (with hreflang="en" and the mark)
+const hrefIn = (lang, slug) => { const l = lang === 'en' || slug === '' || KO_IDS.includes(slug) ? lang : 'en'; return slug === '' ? (l === 'en' ? '/' : `/${l}/`) : `/${l}/${slug}/`; };
+// Title and description length on Korean pages: the English pages' limits (title 40 to 60, description 110 to 155
+// characters) in display width, a Hangul or other full-width character counted as 2 (it takes about twice the width of
+// an average Latin letter in a result line; an operating value, not a published limit, like the English one)
+const koWidth = (s) => [...s].reduce((a, c) => a + (/[\u1100-\u11ff\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(c) ? 2 : 1), 0);
 const { serve } = require('./serve.cjs'); // Pages-like: _redirects, 404.html, directory index
 // A second ZIP reader that is not fflate (the site writes ZIPs with fflate; reading them back only with fflate
 // would not catch a fault both sides share): Python's zipfile checks every CRC and returns names and SHA-256s.
@@ -706,6 +719,12 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.ok(desc.length >= 110 && desc.length <= 155, `${p} description length ${desc.length}`);
         /* calculators: no guide of their kind yet (none of the file guides is about them) */ if (!CALC_IDS.some((id) => p === `/en/${id}/`)) assert.ok((html.match(/href="\/en\/guides\/[^"]+\/"/g) || []).length >= 2, p + ' related guides');
       }
+      if (KO_PAGES.includes(p)) { // Korean pages: html lang, og:locale, the same JSON-LD as their English page, lengths by display width (koWidth)
+        assert.ok(/<html lang="ko">/.test(html) && html.includes('<meta property="og:locale" content="ko_KR">'), p + ': lang ko, og:locale ko_KR');
+        assert.deepEqual(types, p === '/ko/' ? ['WebSite', 'Organization'] : ['WebPage', 'BreadcrumbList'], p);
+        assert.ok(koWidth(title) >= 40 && koWidth(title) <= 60, `${p} title display width ${koWidth(title)}: ${title}`);
+        assert.ok(koWidth(desc) >= 110 && koWidth(desc) <= 155, `${p} description display width ${koWidth(desc)}: ${desc}`);
+      } else assert.ok(/<html lang="en">/.test(html) && html.includes('<meta property="og:locale" content="en_US">'), p + ': lang en, og:locale en_US');
     }
     { // sitemap: every loc answers 200 itself, is the page's canonical, not noindex, listed once; every public page
       // is listed (no orphans); laid out for reading (indented, fixed order); hreflang only with 2+ languages;
@@ -717,14 +736,14 @@ PDFDocument.prototype.copyPages = function (...a) {
       // layout: declaration, a comment pointing people to the HTML site map, urlset, then one element per line
       const lines = sm.split('\n');
       assert.ok(/^<!-- TabGarden: \d+ pages\. A list for people: https?:\/\/[^ ]+\/en\/sitemap\/ -->$/.test(lines[1]), 'comment line: ' + lines[1]);
-      assert.equal(lines[2], '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">', 'urlset without the xhtml namespace (one language)');
-      const LINE = [/^  <url>$/, /^  <\/url>$/, /^    <loc>[^<]+<\/loc>$/, /^    <lastmod>[^<]+<\/lastmod>$/];
+      assert.equal(lines[2], '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">', 'urlset with the xhtml namespace (pages in two languages)');
+      const LINE = [/^  <url>$/, /^  <\/url>$/, /^    <loc>[^<]+<\/loc>$/, /^    <lastmod>[^<]+<\/lastmod>$/, /^    <xhtml:link rel="alternate" hreflang="(en|ko|x-default)" href="[^"]+"\/>$/];
       const bad = lines.slice(3, -2).filter((l) => !LINE.some((re) => re.test(l)));
       assert.deepEqual(bad, [], 'sitemap lines not in the indented layout'); assert.deepEqual(lines.slice(-2), ['</urlset>', '']);
-      assert.ok(!/changefreq|priority|hreflang|xhtml/.test(sm), 'no changefreq/priority (Google ignores them), no hreflang with one language');
+      assert.ok(!/changefreq|priority/.test(sm), 'no changefreq/priority (Google ignores them)');
       const guideSlugs = fs.readdirSync(path.join(ROOT, 'content/en/guides')).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3)).sort();
-      const order = ['/', ...PAGE_IDS.map((id) => `/en/${id}/`), '/en/guides/', ...guideSlugs.map((g) => `/en/guides/${g}/`), ...['how-we-measure', 'about', 'contact', 'terms', 'privacy', 'sitemap'].map((x) => `/en/${x}/`)];
-      assert.deepEqual(locs, order, 'sitemap order: home, tools, guide list, guides, method, about, contact, terms, privacy, site map');
+      const order = ['/', '/ko/', ...PAGE_IDS.flatMap((id) => [`/en/${id}/`, ...(KO_IDS.includes(id) ? [`/ko/${id}/`] : [])]), '/en/guides/', ...guideSlugs.map((g) => `/en/guides/${g}/`), ...['how-we-measure', 'about', 'contact', 'terms', 'privacy', 'sitemap'].map((x) => `/en/${x}/`)];
+      assert.deepEqual(locs, order, 'sitemap order: home, tools, guide list, guides, method, about, contact, terms, privacy, site map; a Korean page right after its English one');
       // dates: W3C datetime to the second with a time zone; a commit time of a source (or the build time for
       // uncommitted sources); never before the last commit of the page's own files
       const { execFileSync: ex } = require('child_process');
@@ -739,7 +758,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       // a tool page's files include the shared scripts its tools.mjs entry declares in `uses` (checked against the
       // imports in sourceChecks), the same rule as build.mjs
       const usesOf = (id) => TOOLS.find((x) => x.id === id)?.uses || [];
-      const ownFiles = (p) => p === '/' ? ['content/en/_home.md'] : PAGE_IDS.some((id) => p === `/en/${id}/`) ? [`content/en/${p.split('/')[2]}.md`, `src/tools/${p.split('/')[2]}.js`, ...usesOf(p.split('/')[2])]
+      const ownFiles = (p) => p === '/' ? ['content/en/_home.md'] : p === '/ko/' ? ['content/ko/_home.md'] : PAGE_IDS.some((id) => p === `/${langOf(p)}/${id}/`) ? [`content/${langOf(p)}/${p.split('/')[2]}.md`, `src/tools/${p.split('/')[2]}.js`, ...usesOf(p.split('/')[2])]
         : /^\/en\/guides\/[^/]+\/$/.test(p) ? [`content/en/guides/${p.split('/')[3]}.md`] : /^\/en\/(how-we-measure|about|contact|terms|privacy)\/$/.test(p) ? [`content/en/_${p.split('/')[2]}.md`] : [];
       // upper bound, worked out here on its own: the newest commit of everything a page is made from (whole files,
       // folders whose files were added or removed, and the tools.mjs lines it shows, without the "{" / "}," lines
@@ -747,13 +766,16 @@ PDFDocument.prototype.copyPages = function (...a) {
       // tool block).
       const headT = ex('git', ['show', 'HEAD:./tools.mjs'], { cwd: ROOT, encoding: 'utf8' }).split('\n'), workT = fs.readFileSync(path.join(ROOT, 'tools.mjs'), 'utf8');
       const find = (re, from = 0) => headT.findIndex((l, i) => i >= from && re.test(l));
-      const enAt = headT.indexOf('  en: {');
+      const enAt = headT.indexOf('  en: {'), koAt = headT.indexOf('  ko: {');
       const R = {
         // 'missing': the lines are not in HEAD yet (a tool or text added and not committed), so the page counts as uncommitted
         tool: (id) => { const i = find(new RegExp(`id: '${id}'`)); return i < 0 ? 'missing' : [i + 1, find(/^  \},$/, i) ]; },
         key: (id, k) => { const i = find(new RegExp(`id: '${id}'`)); if (i < 0) return 'missing'; const n = find(new RegExp(`^\\s+${k}: `), i); return [n + 1, n + 1]; },
         ui: (re) => { const n = find(re, enAt); return n < 0 ? 'missing' : [n + 1, n + 1]; },
+        uiKo: (re) => { const n = find(re, koAt); return n < 0 ? 'missing' : [n + 1, n + 1]; },
         inner: (re, end) => { const i = find(re); return [i + 2, find(end, i)]; },
+        // a tool's entry in TOOLS_KO ("  '<id>': {" … "  },"), the lines inside its braces
+        koTool: (id) => { const a = find(/^export const TOOLS_KO = \{$/); const i = a < 0 ? -1 : find(new RegExp(`^  '${id}': \\{$`), a); return i < 0 ? 'missing' : [i + 2, find(/^  \},$/, i)]; },
       };
       const MEAS = R.inner(/^export const MEASURED = \{$/, /^\};$/);
       // The same dates worked out with the build's rule (scripts/line-dates.mjs linesDate: in tools.mjs a commit that
@@ -779,6 +801,11 @@ PDFDocument.prototype.copyPages = function (...a) {
       const gfiles = guideSlugs.map((g) => `content/en/guides/${g}.md`);
       const sourcesOf = (p) => {
         if (p === '/') return bound(['content/en/_home.md'], ['content/en/guides', 'src/tools'], [R.ui(/^\s+siteName: .*tagline: /), R.inner(/^export const GROUPS = \[$/, /^\];$/), R.ui(/^\s+navGroups: /), R.ui(/^\s+comingNext: /), R.inner(/^ {4}homeMeasured: \{$/, /^ {4}\},$/), R.ui(/^\s+measuredData: /), MEAS, ...TOOLS.flatMap((x) => [R.key(x.id, 'name'), R.key(x.id, 'short')])], gfiles.map((f) => [f, 1, 1]));
+        // the Korean home: its intro, the Korean lines it shows (build.mjs: the same sources as the English home, read in
+        // UI.ko, and its own lines: the "(영어)" note, title, headings, tool names) and the Korean pages added or removed
+        if (p === '/ko/') return bound(['content/ko/_home.md'], ['content/ko/guides', 'src/tools', 'content/ko'], [R.uiKo(/^\s+siteName: .*tagline: /), R.inner(/^export const GROUPS = \[$/, /^\];$/), R.uiKo(/^\s+navGroups: /), R.uiKo(/^\s+comingNext: /), R.inner(/^ {4}homeMeasured: \{$/, /^ {4}\},$/), R.uiKo(/^\s+measuredData: /), MEAS, ...TOOLS.flatMap((x) => [R.key(x.id, 'name'), R.key(x.id, 'short')]), R.uiKo(/^\s+inEnglish: /), R.uiKo(/^\s+homeTitle: /), R.uiKo(/^\s+homeKoTools: /), R.uiKo(/^\s+toolNames: /), ...KO_IDS.map((id) => R.koTool(id))]);
+        const koTool = TOOLS.find((x) => p === `/ko/${x.id}/`);
+        if (koTool) return bound([`content/ko/${koTool.id}.md`, `src/tools/${koTool.id}.js`, ...usesOf(koTool.id)], [], [R.tool(koTool.id), R.koTool(koTool.id), R.uiKo(new RegExp(`^\\s+${koTool.measured || 'toolMeasured'}: `)), R.uiKo(/^\s+measuredData: /)]);
         if (p === '/en/guides/') return bound(['content/en/_guide-list.md'], ['content/en/guides'], [R.ui(/guidesIntro: /), R.ui(/rawData: /), R.ui(/^\s+guidesTitle: /)], gfiles.map((f) => [f, 1, 2]));
         const tool = TOOLS.find((x) => p === `/en/${x.id}/`);
         if (tool) return bound([`content/en/${tool.id}.md`, `src/tools/${tool.id}.js`, ...usesOf(tool.id)], [], [R.tool(tool.id), R.ui(new RegExp(`^\\s+${tool.measured || 'toolMeasured'}: `)), R.ui(/^\s+measuredData: /), tool.id === 'pdf-to-images' ? R.ui(/^\s+toolMeasuredFonts: /) : null]);
@@ -792,8 +819,9 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal(r.status, 200, p + ' status'); assert.equal(r.headers.get('x-robots-tag'), null, p + ' X-Robots-Tag');
         assert.ok(!/<meta name="robots" content="noindex">/.test(html), p + ' noindex');
         assert.equal(sel(html, /<link rel="canonical" href="([^"]+)"/), loc, p + ' canonical = loc');
-        assert.ok(!/<link rel="alternate" hreflang=/.test(html) && !/class="langs"/.test(html), p + ': no hreflang links or language menu with one language');
-        assert.ok(html.includes(p === '/en/sitemap/' ? '<a href="/en/sitemap/" aria-current="page">Site map</a>' : '<a href="/en/sitemap/">Site map</a>'), p + ': footer links the site map'); // on the site map itself, marked as the current page
+        // hreflang links and the language menu only on a page with an English and a Korean version (PAIRED)
+        assert.equal(/<link rel="alternate" hreflang=/.test(html) && /class="langs"/.test(html), PAIRED.includes(p), p + (PAIRED.includes(p) ? ': hreflang links and language menu (two versions)' : ': no hreflang links or language menu (one version)'));
+        assert.ok(html.includes(p === '/en/sitemap/' ? '<a href="/en/sitemap/" aria-current="page">Site map</a>' : langOf(p) === 'ko' ? '<a href="/en/sitemap/" hreflang="en">사이트맵 (영어)</a>' : '<a href="/en/sitemap/">Site map</a>'), p + ': footer links the site map'); // on the site map itself, marked as the current page; from a Korean page, the English one marked
         const lm = (u.match(/<lastmod>([^<]+)<\/lastmod>/) || [])[1]; lastmods[p] = lm;
         assert.ok(W3C.test(lm) && Date.parse(lm) <= Date.now() + 60e3, p + ' lastmod ' + lm);
         const own = ownFiles(p);
@@ -810,59 +838,64 @@ PDFDocument.prototype.copyPages = function (...a) {
           const g = gitT('log', '-1', '--format=%cI', '--', own[0])[0];
           assert.ok(lm === g && lm === ldm && html.includes(`<time datetime="${lm}">`), `${p}: lastmod ${lm}, git ${g}, dateModified ${ldm}, visible date`); exact++;
         }
-        if (PAGE_IDS.some((id) => p === `/en/${id}/`)) { // tool pages show the same date as their lastmod
+        if (PAGE_IDS.some((id) => p === `/${langOf(p)}/${id}/`)) { // tool pages show the same date as their lastmod (Korean: 마지막 수정, a ko-KR date)
           const ld0 = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
-          assert.ok(ld0['@type'] === 'WebPage' && ld0.dateModified === lm && ld0.url === loc, `${p}: WebPage dateModified ${ld0.dateModified} = lastmod ${lm}`);
-          const vis = html.match(/<p class="meta">[^]*?Last updated: <time datetime="([^"]+)">([^<]+)<\/time><\/p>/);
-          assert.ok(vis && vis[1] === lm && vis[2] === new Date(lm.slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }), `${p}: visible Last updated = lastmod ${lm}`); toolDated++;
+          assert.ok(ld0['@type'] === 'WebPage' && ld0.dateModified === lm && ld0.url === loc && ld0.inLanguage === langOf(p), `${p}: WebPage dateModified ${ld0.dateModified} = lastmod ${lm}, inLanguage ${ld0.inLanguage}`);
+          const vis = html.match(langOf(p) === 'ko' ? /<p class="meta">[^]*?마지막 수정: <time datetime="([^"]+)">([^<]+)<\/time><\/p>/ : /<p class="meta">[^]*?Last updated: <time datetime="([^"]+)">([^<]+)<\/time><\/p>/);
+          assert.ok(vis && vis[1] === lm && vis[2] === new Date(lm.slice(0, 10) + 'T00:00:00Z').toLocaleDateString(langOf(p) === 'ko' ? 'ko-KR' : 'en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }), `${p}: visible date = lastmod ${lm}`); toolDated++;
         }
       }
       // the site map page lists every other sitemap page once, in the same order, each with its lastmod as its date
       const smPage = (await get('/en/sitemap/')).text;
       const items = [...smPage.match(/<main[\s\S]*<\/main>/)[0].matchAll(/<li><a href="([^"]+)">([^<]+)<\/a><span>([^<]+)<\/span><span class="meta">[^<]*<time datetime="([^"]+)">[^<]+<\/time><\/span><\/li>/g)].map((m) => ({ p: m[1], name: m[2], desc: m[3], t: m[4] }));
-      assert.deepEqual(items.map((x) => x.p), locs.filter((p) => p !== '/en/sitemap/'), 'site map page lists the other sitemap pages in order: ' + items.map((x) => x.p).join(' '));
+      const enLocs = locs.filter((p) => !KO_PAGES.includes(p));
+      assert.deepEqual(items.map((x) => x.p), enLocs.filter((p) => p !== '/en/sitemap/'), 'site map page lists the other English sitemap pages in order: ' + items.map((x) => x.p).join(' '));
       for (const x of items) { assert.equal(x.t, lastmods[x.p], x.p + ': date on the site map page = lastmod'); assert.ok(x.desc.length >= 40, x.p + ': one-line summary on the site map page'); }
       assert.equal(new Set(items.map((x) => x.desc)).size, items.length, 'site map summaries differ');
-      const newest = Object.values(lastmods).reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+      const newest = enLocs.map((p) => lastmods[p]).reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
       assert.ok(Date.parse(lastmods['/en/sitemap/']) >= Date.parse(newest), 'site map page lastmod is the newest date it shows');
       assert.ok(/<a href="\/sitemap\.xml">sitemap\.xml<\/a>/.test(smPage), 'site map page links sitemap.xml');
       const orphans = [];
       (function walk(dir, rel) { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { if (e.isDirectory()) walk(path.join(dir, e.name), rel + e.name + '/'); else if (e.name === 'index.html' && !/noindex/.test(fs.readFileSync(path.join(dir, e.name), 'utf8').match(/<meta name="robots"[^>]*>/)?.[0] || '') && !locs.includes('/' + rel) && !(rel === 'en/')) orphans.push('/' + rel); } })(DIST, '');
       assert.deepEqual(orphans, [], 'public pages missing from the sitemap');
       const robots = (await get('/robots.txt')).text; assert.ok(robots.split('\n').includes(`Sitemap: ${new URL(sm.match(/<loc>([^<]+)/)[1]).origin}/sitemap.xml`), 'robots.txt Sitemap line');
-      { // two languages (TEST_LANGS=en,ko, built into a temp folder): hreflang appears, every set is reciprocal,
-        // lists itself, has x-default = the English page, points only at listed pages, and equals the page's <head>
-        const os = require('os'); const ml = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-ml-'));
-        ex('node', [path.join(ROOT, 'build.mjs')], { env: { ...process.env, TEST_LANGS: 'en,ko', OUT_DIR: ml }, stdio: 'pipe' });
-        const x = fs.readFileSync(path.join(ml, 'sitemap.xml'), 'utf8');
-        assert.ok(x.includes('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">'), 'two languages: xhtml namespace');
+      { // two languages (Korean pages since 2026-12-03, LANGS en and ko): hreflang on exactly the pages with both versions
+        // (PAIRED); every set lists itself and the other version, one x-default = the English page, points only at pages
+        // in the sitemap, is reciprocal and equals the page's <head> (Google: "Each language version must list itself as
+        // well as all other language versions", developers.google.com/search/docs/specialty/international/localized-versions)
         const set = {}; const all = [];
-        for (const u of [...x.matchAll(/<url>([\s\S]*?)<\/url>/g)].map((m) => m[1])) {
+        for (const u of urls) {
           const loc = u.match(/<loc>([^<]+)<\/loc>/)[1]; all.push(loc);
           set[loc] = [...u.matchAll(/^    <xhtml:link rel="alternate" hreflang="([^"]+)" href="([^"]+)"\/>$/gm)].map((m) => m[1] + ' ' + m[2]).sort();
-          const file = path.join(ml, new URL(loc).pathname, 'index.html');
-          const head = [...fs.readFileSync(file, 'utf8').matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)">/g)].map((m) => m[1] + ' ' + m[2]).sort();
+          const head = [...(await get(new URL(loc).pathname)).text.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)">/g)].map((m) => m[1] + ' ' + m[2]).sort();
           assert.deepEqual(set[loc], head, loc + ': sitemap hreflang = page <head>');
         }
         let paired = 0;
         for (const [loc, alts] of Object.entries(set)) {
-          if (!alts.length) { assert.ok(!all.some((o) => o !== loc && new URL(o).pathname.replace(/^\/(en|ko)\//, '/') === new URL(loc).pathname.replace(/^\/(en|ko)\//, '/') && new URL(loc).pathname !== '/'), loc + ' has a translation but no hreflang'); continue; }
+          const p = new URL(loc).pathname;
+          assert.equal(alts.length > 0, PAIRED.includes(p), `${p}: hreflang ${alts.length ? 'on a page with one version' : 'missing on a page with two versions'}`);
+          if (!alts.length) continue;
           paired++;
+          assert.equal(alts.length, 3, p + ': en, ko and x-default');
           assert.ok(alts.some((a) => a.endsWith(' ' + loc)) && alts.filter((a) => a.startsWith('x-default ')).length === 1, loc + ': lists itself and one x-default');
-          const xd = alts.find((a) => a.startsWith('x-default ')).split(' ')[1]; assert.ok(alts.includes('en ' + xd), loc + ': x-default is the English page');
+          const xd = alts.find((a) => a.startsWith('x-default ')).split(' ')[1]; assert.ok(alts.includes('en ' + xd) && langOf(new URL(xd).pathname) === 'en', loc + ': x-default is the English page');
+          assert.ok(alts.some((a) => a.startsWith('ko ') && langOf(new URL(a.split(' ')[1]).pathname) === 'ko'), loc + ': ko is the Korean page');
           for (const a of alts) { const h = a.split(' ')[1]; assert.ok(all.includes(h), `${loc}: alternate ${h} not in the sitemap`); assert.deepEqual(set[h], alts, `${loc} <-> ${h} not reciprocal`); }
+          // the language menu: the other version linked with its hreflang, this one shown as text
+          const html = (await get(p)).text, menu = html.match(/<nav class="langs" aria-label="([^"]+)">([\s\S]*?)<\/nav>/);
+          const other = alts.find((a) => a.startsWith(langOf(p) === 'en' ? 'ko ' : 'en ')).split(' ')[1];
+          assert.ok(menu && menu[1] === (langOf(p) === 'ko' ? '언어' : 'Language') && menu[2].includes(`<strong>${langOf(p).toUpperCase()}</strong>`) && menu[2].includes(`<a href="${new URL(other).pathname}" hreflang="${langOf(p) === 'en' ? 'ko' : 'en'}">`), p + ': language menu ' + (menu && menu[0]));
         }
-        assert.ok(paired >= 2 * (PAGE_IDS.length + 3), 'two languages: tools, home, guide list and site map carry hreflang (' + paired + ')');
+        assert.equal(paired, PAIRED.length, 'pages with hreflang: the English and Korean home and the ' + KO_IDS.length + ' tools with a Korean page');
         assert.ok(set[all.find((l) => /\/en\/guides\/[^/]+\/$/.test(l))].length === 0, 'an untranslated guide carries no hreflang');
-        fs.rmSync(ml, { recursive: true, force: true });
-        results.push(`sitemap with two test languages: ${paired} URLs with reciprocal hreflang (+x-default) equal to their <head>, untranslated pages without`);
+        results.push(`sitemap with two languages: ${paired} URLs with reciprocal hreflang (en, ko, x-default = English) equal to their <head> and a language menu, all other pages without`);
       }
       // a release build refuses commit dates it cannot vouch for (here: no git repository at all)
       const { spawnSync } = require('child_process'); const os = require('os');
       const r = spawnSync('node', [path.join(ROOT, 'build.mjs'), '--release'], { env: { ...process.env, SITE_URL: 'https://tabgarden.com', CONTACT_EMAIL: 'contact@example.com', OUT_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-nogit-')), GIT_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-nogitdir-')), SITEMAP_ALLOW_UNCOMMITTED: '' }, encoding: 'utf8' });
       assert.ok(r.status !== 0 && /sitemap lastmod cannot be trusted/.test(r.stderr), 'release without git history must fail: ' + r.status + ' ' + r.stderr.slice(0, 200));
       results.push(`sitemap dates: ${gitAsked} git questions, ${memo.size} asked of git (the rest answered from this section's own earlier answers)`);
-      results.push(`sitemap: ${urls.length} URLs, indented, in menu order, all 200 / canonical / indexable / unique, no orphan pages, no hreflang (one language); lastmod W3C datetime on all, ${bounded} with committed sources = the date by the build's comment rule worked out here, between their own files' last commit and the newest commit of all their sources, ${exact} guides = git = dateModified = visible date, ${toolDated} tool pages lastmod = WebPage dateModified = visible date; site map page lists all with the same dates; robots.txt line; release without git history refused`);
+      results.push(`sitemap: ${urls.length} URLs, indented, in menu order, all 200 / canonical / indexable / unique, no orphan pages, hreflang only on the pages with two versions; lastmod W3C datetime on all, ${bounded} with committed sources = the date by the build's comment rule worked out here, between their own files' last commit and the newest commit of all their sources, ${exact} guides = git = dateModified = visible date, ${toolDated} tool pages lastmod = WebPage dateModified = visible date; site map page lists all with the same dates; robots.txt line; release without git history refused`);
     }
     const contact = (await get('/en/contact/')).text;
     if (!/contact address pending/.test(contact)) assert.ok(/href="mailto:/.test(contact), 'contact mailto link');
@@ -954,7 +987,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const ctx = await browser.newContext({ colorScheme: scheme, ...(phone ? PHONE : {}) });
       // every built page (all tools, guides, legal pages) plus the 404 page
       const pages = ['/', '/this-page-does-not-exist-zz9'];
-      (function walk(dir, rel) { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { if (e.isDirectory()) walk(path.join(dir, e.name), rel + e.name + '/'); else if (e.name === 'index.html' && rel.startsWith('en/') && rel !== 'en/') pages.push('/' + rel); } })(DIST, '');
+      (function walk(dir, rel) { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { if (e.isDirectory()) walk(path.join(dir, e.name), rel + e.name + '/'); else if (e.name === 'index.html' && (rel.startsWith('en/') && rel !== 'en/' || rel.startsWith('ko/'))) pages.push('/' + rel); } })(DIST, '');
       for (const p of pages) {
         const pg = await ctx.newPage();
         // every page opens (200; the 404 page 404) without a script error or console error before axe is put in (axe's
@@ -1492,7 +1525,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     }
     { // every built page at 360 and 320 px: no sideways page scroll (a long unbroken link is enough to cause it)
       const pages = ['/'];
-      (function walk(dir, rel) { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { if (e.isDirectory()) walk(path.join(dir, e.name), rel + e.name + '/'); else if (e.name === 'index.html' && rel.startsWith('en/') && rel !== 'en/') pages.push('/' + rel); } })(DIST, '');
+      (function walk(dir, rel) { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { if (e.isDirectory()) walk(path.join(dir, e.name), rel + e.name + '/'); else if (e.name === 'index.html' && (rel.startsWith('en/') && rel !== 'en/' || rel.startsWith('ko/'))) pages.push('/' + rel); } })(DIST, '');
       for (const width of [360, 320]) {
         const ctx = await browser.newContext({ viewport: { width, height: 740 }, isMobile: true }); const pg = await ctx.newPage();
         for (const p of pages) {
@@ -1628,7 +1661,8 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.deepEqual([...NAV_IDS].sort(), [...PAGE_IDS].sort(), 'every page in PAGE_IDS is in one group');
       assert.deepEqual(Object.fromEntries(['fix-csv-for-excel', 'hwp-viewer', 'fix-zip-file-names', 'repair-wav', 'car-depreciation'].map((id) => [id, TT.find((x) => x.id === id).group])),
         { 'fix-csv-for-excel': 'data', 'hwp-viewer': 'doc', 'fix-zip-file-names': 'archive', 'repair-wav': 'archive', 'car-depreciation': 'calc' }, 'groups of the former file tools (ROADMAP.md)');
-      const wantGroups = GG.map((g) => [UU.en.navGroups[g.id].replace(/&/g, '&amp;'), NAV_IDS.filter((id) => TT.find((x) => x.id === id).group === g.id).map((id) => `/en/${id}/`), g.coming.length ? `${UU.en.comingNext}: ${g.coming.join(', ')}`.replace(/&/g, '&amp;') : null]);
+      const wantGroupsIn = (lang) => GG.map((g) => [UU[lang].navGroups[g.id].replace(/&/g, '&amp;'), NAV_IDS.filter((id) => TT.find((x) => x.id === id).group === g.id).map((id) => hrefIn(lang, id)), g.coming.length ? `${UU[lang].comingNext}: ${g.coming.join(', ')}`.replace(/&/g, '&amp;') : null]);
+      const wantGroups = wantGroupsIn('en');
       { const home = await html('/'); // home page: a section per group, its h2, its cards, its coming line
         const secs = [...home.matchAll(/<section class="home-group" aria-labelledby="g-([a-z]+)"><h2 id="g-\1">([^<]+)<\/h2><ul class="cards">((?:(?!<\/ul>).)*)<\/ul>(?:<p class="coming">([^<]*)<\/p>)?<\/section>/g)];
         assert.deepEqual(secs.map((m) => [m[2], [...m[3].matchAll(/<li class="card"><a href="([^"]+)"/g)].map((x) => x[1]), m[4] ?? null]), wantGroups, 'home: one section per group, in GROUPS order, with its tools and coming names');
@@ -1636,16 +1670,24 @@ PDFDocument.prototype.copyPages = function (...a) {
       let indexed = 0;
       for (const u of [...locs, '/404.html']) {
         const h = await html(u), m = h.match(indexRe);
-        if (u === '/') { assert.equal(m, null, 'home: no tool list above the footer'); continue; }
+        if (u === '/' || u === '/ko/') { assert.equal(m, null, u + ': home: no tool list above the footer'); continue; }
         assert.ok(m, u + ': tool list above the footer');
+        const lang = langOf(u);
+        if (lang === 'ko') { // a Korean page: one sentence says where the other links go; every link to an English page has hreflang="en" and ends in "(영어)", the others none
+          assert.ok(m[2].startsWith(`<p class="lang-note">${UU.ko.inEnglishNote}</p>`), u + ': tool list says that links without a Korean page go to the English page');
+          // (the language menu names the languages; links written in an article say "(영어)" in their text)
+          const art = (h.match(/<article class="article">([\s\S]*?)<\/article>/) || [, ''])[1], rest = h.replace(/<nav class="langs"[\s\S]*?<\/nav>/, '').replace(art, '');
+          for (const [, href, attrs, text] of rest.matchAll(/<a href="([^"]+)"([^>]*)>([^<]*)<\/a>/g)) if (href.startsWith('/en/') || href === '/') assert.ok(/hreflang="en"/.test(attrs) && text.endsWith(' (영어)'), `${u}: link to the English page ${href} marked: ${attrs} ${text}`); else if (href.startsWith('/ko/')) assert.ok(!/hreflang/.test(attrs) && !text.endsWith('(영어)'), `${u}: link ${href} to a Korean page not marked as English`);
+          for (const [, href, attrs, text] of art.matchAll(/<a href="(\/en\/[^"]*|\/)"([^>]*)>([^<]*)<\/a>/g)) assert.ok(/hreflang="en"/.test(attrs) && /\(영어\)$/.test(text), `${u}: article link to the English page ${href} has hreflang="en" and says so: ${attrs} ${text}`);
+        }
         assert.ok(h.indexOf('</main>') < h.indexOf(m[0]) && h.indexOf(m[0]) < h.indexOf('<footer>') && /<\/main>\s*$/.test(h.slice(0, h.indexOf(m[0]))) && /^\s*<footer>/.test(h.slice(h.indexOf(m[0]) + m[0].length)), u + ': tool list right after </main> and before <footer>');
         const hrefs = [...m[2].matchAll(/<a href="([^"]+)"/g)].map((x) => x[1]);
-        assert.deepEqual(hrefs, NAV_IDS.map((id) => `/en/${id}/`), u + `: tool list links = the ${PAGE_IDS.length} tools once each, in group order`);
+        assert.deepEqual(hrefs, NAV_IDS.map((id) => hrefIn(lang, id)), u + `: tool list links = the ${PAGE_IDS.length} tools once each, in group order (from a Korean page: the Korean page where there is one)`);
         const groups = [...m[2].matchAll(/<section><h3>([^<]+)<\/h3><ul>((?:(?!<\/ul>).)*)<\/ul>(?:<p class="coming">([^<]*)<\/p>)?<\/section>/g)].map((g) => [g[1], [...g[2].matchAll(/href="([^"]+)"/g)].map((x) => x[1]), g[3] ?? null]);
-        assert.deepEqual(groups, wantGroups.map((g) => [g[0], g[1], null]), u + ': tool list groups = GROUPS; planned names are on the home page only');
+        assert.deepEqual(groups, wantGroupsIn(lang).map((g) => [g[0], g[1], null]), u + ': tool list groups = GROUPS; planned names are on the home page only');
         assert.deepEqual(groups.map((g) => g.slice(0, 2)), headerGroups(h), u + ': tool list groups = header menu groups');
         const own = [...m[2].matchAll(/<a href="([^"]+)" aria-current="page">/g)].map((x) => x[1]);
-        assert.deepEqual(own, PAGE_IDS.some((id) => u === `/en/${id}/`) ? [u] : [], u + ': aria-current in the tool list only on its own link');
+        assert.deepEqual(own, PAGE_IDS.some((id) => u === `/${lang}/${id}/`) ? [u] : [], u + ': aria-current in the tool list only on its own link');
         const names = [...h.matchAll(/<nav [^>]*aria-label(?:ledby)?="([^"]+)"/g)].map((x) => x[1] === 'tool-index-h' ? m[1] : x[1]);
         assert.equal(new Set(names).size, names.length, u + ': navigation landmark names unique ' + JSON.stringify(names));
         indexed++;
@@ -1656,8 +1698,8 @@ PDFDocument.prototype.copyPages = function (...a) {
         const href = (cur[0][0].match(/href="([^"]+)"/) || [])[1];
         if (u.startsWith('/en/guides/') && u !== '/en/guides/') assert.deepEqual([href, cur[0][1]], ['/en/guides/', 'true'], u + ': guide marks Guides');
         else assert.deepEqual([href, cur[0][1]], [u, 'page'], u + ': aria-current on its own link');
-        const tool = PAGE_IDS.find((id) => u === `/en/${id}/`);
-        if (tool) assert.ok(new RegExp(`<details class="nav-all here"[^>]*><summary>(?:(?!</summary>).)+</summary><div class="nav-panel">(?:(?!</details>).)*href="/en/${tool}/" aria-current="page"`).test(h), u + ': Tools is marked');
+        const tool = PAGE_IDS.find((id) => u === `/${langOf(u)}/${id}/`);
+        if (tool) assert.ok(new RegExp(`<details class="nav-all here"[^>]*><summary>(?:(?!</summary>).)+</summary><div class="nav-panel">(?:(?!</details>).)*href="${u}" aria-current="page"`).test(h), u + ': Tools is marked');
         else assert.ok(!/nav-all here/.test(h), u + ': Tools not marked');
       }
       for (const js of [true, false]) {
@@ -5163,7 +5205,92 @@ PDFDocument.prototype.copyPages = function (...a) {
       results.push('en/merge-pdf: .pdf with odd reported type accepted');
     }
     }
-    async function pageChecklistChecks() {
+    // Korean pages (2026-12-03): the Korean home and the Korean page of each tool in KO_IDS. Each tool runs its 360 px
+  // phone files (TOOL_TESTS mobile) on its Korean page at 360 and 320 px wide: a result, no sideways scroll, controls and
+  // download links >= 48 px at 360, the header one row; axe with the result on screen. No English left on the page: no
+  // value of the English page's strings (and of UI.en and the tools' English texts) appears in the Korean page's text,
+  // labels, title or description, before or after the run, and no Korean string is the English one (KO_ENGLISH_OK:
+  // names kept in English on purpose). The Korean home: its tool cards are the Korean pages, every other tool is a link
+  // to its English page marked "(영어)", and the privacy and contact pages are reached from it.
+  async function koPagesChecks() {
+    const { UI: UU, TOOLS: TT } = await import(path.join(ROOT, 'tools.mjs'));
+    assert.deepEqual(fs.readdirSync(path.join(ROOT, 'content/ko')).filter((f) => f.endsWith('.md') && !f.startsWith('_')).map((f) => f.slice(0, -3)).sort(), [...KO_IDS].sort(), 'content/ko tool pages = KO_IDS');
+    // English that a Korean page may show (each with why): a paper size and a word of an English document title the page links, marked (영어)
+    const KO_ENGLISH_OK = { 'US Letter': 'the paper size name', Opening: 'title of the Microsoft article "Opening CSV UTF-8 files correctly in Excel", linked as (영어) on the CSV page' };
+    const strings = []; const walk = (v) => { if (typeof v === 'string') strings.push(v); else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
+    walk(UU.en); for (const t of TT) { for (const f of ['name', 'short', 'title', 'description', 'limit', 'run', 'runAgain', 'startDisabled']) if (t[f]?.en) strings.push(t[f].en); if (t.strings?.en) walk(t.strings.en); }
+    // an English fragment: a piece between {placeholders} with a word of 4+ Latin letters and a small letter, several words or one capitalised word
+    const frags = [...new Set(strings.flatMap((v) => v.split(/\{\w+\}/)).map((f) => f.replace(/^[\s.,:;()—–-]+|[\s.,:;()—–-]+$/g, '')).filter((x) => /[A-Za-z]{4,}/.test(x) && /[a-z]/.test(x) && (x.includes(' ') || /^[A-Z][a-z]{3,}$/.test(x)) && !(x in KO_ENGLISH_OK)))];
+    const res = frags.map((f) => [f, new RegExp(`(^|[^A-Za-z0-9_])${f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^A-Za-z0-9_]|$)`)]);
+    assert.ok(frags.length > 500, 'English fragments to look for: ' + frags.length);
+    // (the file's own content is left out: table cells and the paragraphs of an HWP document hold what the test file says)
+    const shown = (pg) => pg.evaluate(() => { const b = document.body.cloneNode(true); b.querySelectorAll('script, style, td, .hv-p').forEach((e) => e.remove()); return [document.title, document.querySelector('meta[name="description"]').content, b.textContent,
+      ...[...document.querySelectorAll('[aria-label], [title], [alt], [placeholder], [aria-valuetext]')].flatMap((e) => ['aria-label', 'title', 'alt', 'placeholder', 'aria-valuetext'].map((a) => e.getAttribute(a)).filter(Boolean))].join('\n'); });
+    const noEnglish = (text, where) => {
+      const hits = res.filter(([, re]) => re.test(text)).map(([f]) => f);
+      assert.deepEqual(hits, [], `${where}: English strings on a Korean page`);
+      assert.ok(!/\bundefined\b|\{[a-z][A-Za-z]*\}/.test(text), `${where}: a missing string or an unfilled {placeholder}: ${(text.match(/.{0,40}(\bundefined\b|\{[a-z][A-Za-z]*\}).{0,40}/) || [''])[0]}`);
+    };
+    const axeSrc = fs.readFileSync(AXE, 'utf8');
+    // header: one row (<= 60 px) at 360, as the header menu check asks of English pages; at 320 at most two rows: with the
+    // language menu (EN · KO) the header of any page with two versions, English ones too, wraps there (79 px, 2026-12-03)
+    const HEADER_MAX = { 360: 60, 320: 100 };
+    let ran = 0;
+    for (const [w, h] of [[360, 740], [320, 640]]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true, deviceScaleFactor: 1, acceptDownloads: true });
+      for (const id of KO_IDS) {
+        const pg = await ctx.newPage();
+        pg.on('pageerror', (e) => errors.push(`ko/${id} ${w}: ${e}`));
+        pg.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', ''].includes(u.hostname) && !/^(blob|data):/.test(r.url())) external.push(r.url()); });
+        await pg.goto(`${base}/ko/${id}/`, { waitUntil: 'networkidle' });
+        const en = JSON.parse((await (await fetch(`${base}/en/${id}/`)).text()).match(/<script id="ui-strings" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+        const ko = JSON.parse(await pg.$eval('#ui-strings', (e) => e.textContent));
+        const same = Object.keys(ko).filter((k) => !(k in en) || (ko[k] === en[k] && /[a-z]{4,}/.test(String(ko[k]).replace(/\{\w+\}/g, '')) && !Object.keys(KO_ENGLISH_OK).some((x) => ko[k] === x)));
+        assert.deepEqual(same, [], `ko/${id}: strings the English page has the same (or does not have)`);
+        if (w === 360) noEnglish(await shown(pg), `ko/${id} before a file`);
+        await pg.setInputFiles('#file', toolFiles(id, 'mobile'));
+        await toolSetup(pg, id);
+        await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 60000 });
+        await pg.waitForSelector('#output a.dl');
+        const m = await pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, header: Math.round(document.querySelector('header.top').getBoundingClientRect().height), links: document.querySelectorAll('#output a.dl').length,
+          small: innerWidth > 340 ? [...document.querySelectorAll('.tools-nav a, .picker, #run, .options label, .options select, .options input:not([type=checkbox]):not([type=radio]):not([type=range]), .filelist button, #output a.dl')].filter((e) => e.getClientRects().length && e.checkVisibility()).map((e) => [(e.getAttribute('aria-label') || e.textContent).trim().slice(0, 25), e.getBoundingClientRect()]).filter(([, r]) => r.height < 47.5 || r.width < 47.5).map(([n, r]) => `${n} ${Math.round(r.width)}x${Math.round(r.height)}`) : [] }));
+        assert.ok(m.hscroll === 0 && m.header <= HEADER_MAX[w] && m.links >= 1 && !m.small.length, `ko/${id} at ${w} px after the run: ${JSON.stringify(m)}`);
+        noEnglish(await shown(pg), `ko/${id} at ${w} px after the run`);
+        if (w === 360) {
+          await pg.addScriptTag({ content: axeSrc }).catch(async () => pg.evaluate(axeSrc));
+          const v = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target.join(' ')}`)));
+          assert.deepEqual(v, [], `axe 360px ko/${id} with the result: ${v.join(' | ')}`);
+        }
+        ran++;
+        await pg.close();
+      }
+      { // the Korean home at this width: no sideways scroll, header one row, no English strings
+        const pg = await ctx.newPage(); await pg.goto(`${base}/ko/`, { waitUntil: 'load' });
+        const m = await pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, header: Math.round(document.querySelector('header.top').getBoundingClientRect().height) }));
+        assert.ok(m.hscroll === 0 && m.header <= HEADER_MAX[w], `/ko/ at ${w} px: ${JSON.stringify(m)}`);
+        noEnglish(await shown(pg), `/ko/ at ${w} px`);
+        await pg.close();
+      }
+      await ctx.close();
+    }
+    { // the Korean home: cards = the Korean tool pages (TOOLS order); every other tool once, as its English page, marked;
+      // the privacy policy and contact page reached from the footer (English pages, marked)
+      const h = await (await fetch(`${base}/ko/`)).text();
+      const cards = [...h.matchAll(/<li class="card"><a href="([^"]+)">/g)].map((x) => x[1]);
+      assert.deepEqual(cards, TT.filter((x) => KO_IDS.includes(x.id)).map((x) => `/ko/${x.id}/`), '/ko/: cards are the Korean tool pages');
+      const other = (h.match(/<section class="home-other"[\s\S]*?<\/section>/) || [''])[0];
+      const links = [...other.matchAll(/<a href="([^"]+)" hreflang="en">([^<]+)<\/a>/g)];
+      assert.deepEqual(links.map((x) => x[1]).sort(), PAGE_IDS.filter((id) => !KO_IDS.includes(id)).map((id) => `/en/${id}/`).sort(), '/ko/: every other tool once, as its English page');
+      assert.ok(links.every((x) => x[2].endsWith(' (영어)')), '/ko/: links to English pages say (영어)');
+      // every link from a Korean page to an English page (/en/… or /), the language menu's EN aside: hreflang="en" and "(영어)" at the end of its text
+      let enLinked = 0;
+      for (const p of KO_PAGES) for (const [, href, attrs, text] of (await (await fetch(base + p)).text()).replace(/<nav class="langs"[\s\S]*?<\/nav>/, '').matchAll(/<a href="(\/en\/[^"]*|\/)"([^>]*)>([^<]*)<\/a>/g)) { assert.ok(/hreflang="en"/.test(attrs) && /\(영어\)$/.test(text), `${p}: link to the English page ${href}: ${attrs} ${text}`); enLinked++; }
+      assert.ok(enLinked > 100, 'links from Korean pages to English pages checked: ' + enLinked);
+      for (const [slug, label] of [['privacy', UU.ko.privacyPolicy], ['contact', UU.ko.contact]]) for (const p of KO_PAGES) assert.ok((await (await fetch(base + p)).text()).includes(`<a href="/en/${slug}/" hreflang="en">${label} (영어)</a>`), `${p}: footer links the ${slug} page (English, marked)`);
+    }
+    results.push(`Korean pages: ${KO_PAGES.length} (${KO_PAGES.join(' ')}); ${ran} runs of the 360 px phone files at 360 and 320 px with a result, no sideways scroll, header one row (<= 60 px) at 360 and at most two rows (<= 100 px) at 320, controls >= 48 px at 360, axe 0 at 360 with the result; no English string (${res.length} fragments looked for, ${Object.keys(KO_ENGLISH_OK).length} allowed) and no missing string before or after the run; home cards, every link to an English page with hreflang="en" and (영어), privacy and contact from every Korean page`);
+  }
+  async function pageChecklistChecks() {
       // ---------- page checklist (bets/webtools/improve/2026-11-29-page-checklist.md, 25 items) ----------
       // The items a machine can judge that no other section covers, on every sitemap page of the built site:
       //   3  no empty page: <main> has text and a paragraph (word counts are recorded, not judged: no official minimum)
@@ -5197,7 +5324,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, '\u00a0').replace(/&amp;/g, '&');
       const text = (h) => unesc(h.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
       const fails = [], seen = { title: new Map(), desc: new Map() }, links = new Map(), crumbNames = {};
-      const types = Object.fromEntries(paths.map((p) => [p, PAGE_IDS.some((id) => p === `/en/${id}/`) ? 'tool' : /^\/en\/guides\/[^/]+\/$/.test(p) ? 'guide' : 'other']));
+      const types = Object.fromEntries(paths.map((p) => [p, PAGE_IDS.some((id) => p === `/en/${id}/` || p === `/ko/${id}/`) ? 'tool' : /^\/en\/guides\/[^/]+\/$/.test(p) ? 'guide' : 'other']));
       const check = (item, p, ok, value) => { if (!ok) fails.push(`${item} ${p}: ${value}`); };
       let minWords = Infinity, minAt = '';
       for (const p of paths) {
@@ -5208,7 +5335,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         const h1s = [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => text(m[1]));
         check('9-h1', p, h1s.length === 1 && h1s[0].length > 0, `${h1s.length} h1 (${h1s.join(' | ')})`);
         const main = (html.match(/<main\b[^>]*>([\s\S]*)<\/main>/) || [, ''])[1].replace(/<(script|style|noscript|template)\b[\s\S]*?<\/\1>/g, '');
-        const words = (text(main).match(/\w+/g) || []).length;
+        const words = (text(main).match(KO_PAGES.includes(p) ? /[\p{L}\p{N}_]+/gu : /\w+/g) || []).length; // Korean pages: words of Unicode letters (\w is ASCII only)
         check('3-empty', p, words > 0 && /<p\b/.test(main), `${words} words in <main>`);
         if (words < minWords) { minWords = words; minAt = p; }
         const lds = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
@@ -5246,7 +5373,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       fails.push(...adModeDeadEnds);
       // 4 and 5: the baseline scripts' measures (python3, as the other checks of this file)
       const tj = path.join(require('os').tmpdir(), `tg-pc-${process.pid}.json`);
-      fs.writeFileSync(tj, JSON.stringify(TOOLS.map((t) => ({ id: t.id, name: t.name.en }))));
+      fs.writeFileSync(tj, JSON.stringify(TOOLS.map((t) => ({ id: t.id, name: t.name.en, ...(t.name.ko ? { name_ko: t.name.ko } : {}) }))));
       const pc = JSON.parse(require('child_process').execFileSync('python3', ['-I', path.join(__dirname, 'page-checklist.py'), DIST, tj], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 120000 }));
       fs.rmSync(tj, { force: true });
       assert.equal(Object.keys(pc.pages).length, paths.length, 'page-checklist.py read every sitemap page');
@@ -5365,6 +5492,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       { name: 'site', tools: ['@pages'], run: siteChecks },
       { name: 'site-builds', tools: ['@pages'], run: siteBuildChecks },
       { name: 'page-checklist', tools: ['@pages'], run: pageChecklistChecks },
+      { name: 'ko-pages', tools: ['@pages', 'fix-zip-file-names', 'fix-mp3-tag-encoding', 'fix-csv-for-excel', 'hwp-viewer'], run: koPagesChecks }, // Korean pages (KO_IDS)
       { name: 'a11y', tools: ['@pages'], run: a11yChecks },
       { name: 'scope-rules', tools: ['@pages'], run: scopeRuleChecks },
     ]; // SECTIONS-END

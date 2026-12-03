@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
-import { LANGS as PUBLIC_LANGS, ALL_LANGS, TOOLS, GROUPS, UI, MEASURED, RESULTS, FILE_TYPES } from './tools.mjs';
+import { LANGS as PUBLIC_LANGS, ALL_LANGS, TOOLS, TOOLS_KO, GROUPS, UI, MEASURED, RESULTS, FILE_TYPES } from './tools.mjs';
 import * as notices from './scripts/notices.mjs';
 import { linesDate } from './scripts/line-dates.mjs';
 import { fileTypesJson } from './scripts/file-types.mjs';
@@ -206,9 +206,23 @@ function readContent(lang, name) {
 const homePath = (lang) => (lang === 'en' ? '/' : `/${lang}/`);
 const relPath = (lang, slug = '') => (slug ? `/${lang}/${slug}/` : homePath(lang));
 const url = (lang, slug = '') => SITE_URL + relPath(lang, slug);
-// Which language versions of a page exist: every public language has the home page, the guide list, the site map
-// and each tool page; a legal page needs its label in UI[lang]; a guide needs content/<lang>/guides/<slug>.md.
+// Which language versions of a page exist: English has the home page, the guide list, the site map and each tool
+// page; a legal page needs its label in UI[lang]; a guide needs content/<lang>/guides/<slug>.md.
+// Another language (Korean, 2026-12-03) has only the pages written for it, page by page: the home page and a tool page
+// when content/<lang>/_home.md or <id>.md exists, a legal page when its label and content/<lang>/_<slug>.md exist, the
+// guide list when it has a guide, no site map page. Its other links go to the English page and say so (langLink).
+const contentExists = (lang, name) => fs.existsSync(path.join(ROOT, 'content', lang, name + '.md'));
 function hasVersion(lang, slug) {
+  if (lang !== 'en') {
+    if (slug === '') return contentExists(lang, '_home');
+    if (TOOLS.some((x) => x.id === slug)) return contentExists(lang, slug);
+    if (slug === 'sitemap') return false;
+    if (slug === 'guides') return fs.existsSync(path.join(ROOT, 'content', lang, 'guides')) && fs.readdirSync(path.join(ROOT, 'content', lang, 'guides')).some((f) => f.endsWith('.md'));
+    const key = { about: 'about', privacy: 'privacyPolicy', contact: 'contact', terms: 'terms', 'how-we-measure': 'howWeMeasure' }[slug];
+    if (key) return !!UI[lang][key] && contentExists(lang, '_' + slug);
+    const g = slug.match(/^guides\/(.+)$/);
+    return !!g && contentExists(lang, 'guides/' + g[1]);
+  }
   if (['', 'guides', 'sitemap'].includes(slug) || TOOLS.some((x) => x.id === slug)) return true;
   const legal = { about: 'about', privacy: 'privacyPolicy', contact: 'contact', terms: 'terms', 'how-we-measure': 'howWeMeasure' }[slug];
   if (legal) return !!UI[lang][legal];
@@ -222,6 +236,17 @@ function hasVersion(lang, slug) {
 // ("The three methods are equivalent from Google's perspective"); each version lists itself and every other
 // version, x-default is the English page. tests/e2e.cjs builds with TEST_LANGS=en,ko to check the two-language case.
 const altList = (slug) => { const v = LANGS.filter((l) => hasVersion(l, slug)); return v.length < 2 ? [] : [...v.map((l) => [l, url(l, slug)]), ...(v.includes('en') ? [['x-default', url('en', slug)]] : [])]; };
+// A link from a page in `lang` to `slug`: its own version when there is one, else the English page with hreflang="en"
+// and "(English)" in the language of the page (UI[lang].inEnglish) in the link text, so a reader sees where it goes.
+// For English pages both are what they always were: href="/en/<slug>/" (or "/") and no mark.
+const langHref = (lang, slug) => (lang === 'en' || hasVersion(lang, slug) ? relPath(lang, slug) : relPath('en', slug));
+const langAttr = (lang, slug) => `href="${langHref(lang, slug)}"${lang === 'en' || hasVersion(lang, slug) ? '' : ' hreflang="en"'}`;
+const langMark = (lang, slug) => (lang === 'en' || hasVersion(lang, slug) ? '' : ` (${esc(UI[lang].inEnglish)})`);
+// a tool's name in a language: its own name, else UI[lang].toolNames (tools whose entry has no name in that language), else English
+// links written in an article of a page in another language that go to an English page (/en/… or /): hreflang="en", and
+// "(English)" in that language at the end of the link text unless the text says it already
+const enLinks = (lang, html) => (lang === 'en' ? html : html.replace(/<a href="(\/en\/[^"]*|\/)">([\s\S]*?)<\/a>/g, (m, u, t) => `<a href="${u}" hreflang="en">${t.endsWith(`(${esc(UI[lang].inEnglish)})`) ? t : `${t} (${esc(UI[lang].inEnglish)})`}</a>`));
+const nameIn = (lang, x) => x.name[lang] || UI[lang].toolNames?.[x.id] || x.name.en;
 function alternates(slug) {
   return altList(slug).map(([l, u]) => `<link rel="alternate" hreflang="${l}" href="${u}">\n`).join('');
 }
@@ -270,6 +295,8 @@ const lineRange = {
   head: (n) => (lines) => [1, Math.min(n, lines.length)],
 };
 const MEASURED_LINES = lineRange.block(/^export const MEASURED = \{$/, '};');
+// a tool's Korean texts (tools.mjs TOOLS_KO, an entry "  '<id>': {" … "  },"), the lines inside its braces
+const koToolLines = (id) => (lines) => { const a = lines.indexOf('export const TOOLS_KO = {'); if (a < 0) return null; const i = lines.findIndex((l, k) => k > a && l === `  '${id}': {`); if (i < 0) return null; const j = lines.findIndex((l, k) => k > i && l === '  },'); return j < 0 ? null : [i + 2, j]; };
 // sources: 'path' (whole file, renames followed), { file, ranges: [fn] } (only those lines), { set: 'dir' } (files
 // added to or removed from a folder: a list page's links). Returns UTC times; published = the first commit.
 function sourceDates(sources) {
@@ -355,7 +382,7 @@ let FILE_TYPES_JSON;
 try { FILE_TYPES_JSON = fileTypesJson({ FILE_TYPES, TOOLS, toolsSource: fs.readFileSync(path.join(ROOT, 'tools.mjs'), 'utf8'), commonSource: fs.readFileSync(path.join(ROOT, 'src/common.js'), 'utf8') }); } catch (e) { console.error(e.message); process.exit(1); }
 // [group, its tools in TOOLS order]: the order of the header menu, the home page sections and the list above the footer
 const GROUPED = GROUPS.map((g) => [g, TOOLS.filter((x) => x.group === g.id)]);
-const toolLink = (lang, slug) => (x) => `<li><a href="/${lang}/${x.id}/"${x.id === slug ? ' aria-current="page"' : ''}>${esc(x.name[lang])}</a></li>`;
+const toolLink = (lang, slug) => (x) => `<li><a ${langAttr(lang, x.id)}${x.id === slug ? ' aria-current="page"' : ''}>${esc(nameIn(lang, x))}${langMark(lang, x.id)}</a></li>`;
 const comingLine = (lang, g) => (g.coming.length ? `<p class="coming">${esc(UI[lang].comingNext)}: ${esc(g.coming.join(', '))}</p>` : '');
 
 // Header menu (redesign 2026-11-30, regrouped the same day): "Tools", one disclosure that opens every tool under its
@@ -370,7 +397,7 @@ function siteNav(lang, slug) {
   const t = UI[lang], link = toolLink(lang, slug), here = TOOLS.some((x) => x.id === slug);
   const all = `<details class="nav-all${here ? ' here' : ''}" name="site-nav"><summary>${esc(t.navTools)}</summary><div class="nav-panel"><div class="nav-cols">${GROUPED.map(([g, tools]) => `<div class="nav-sec${tools.length > 10 ? ' nav-wide' : ''}"><p class="nav-h" id="nh-${g.id}">${esc(t.navGroups[g.id])}</p><ul aria-labelledby="nh-${g.id}">${tools.map(link).join('')}</ul></div>`).join('')}</div></div></details>`;
   const inGuides = slug === 'guides' || String(slug).startsWith('guides/');
-  return `${all}<a class="nav-guides${inGuides ? ' here' : ''}" href="/${lang}/guides/"${slug === 'guides' ? ' aria-current="page"' : inGuides ? ' aria-current="true"' : ''}>${esc(t.guides)}</a>`;
+  return `${all}<a class="nav-guides${inGuides ? ' here' : ''}" ${langAttr(lang, 'guides')}${slug === 'guides' ? ' aria-current="page"' : inGuides ? ' aria-current="true"' : ''}>${esc(t.guides)}${langMark(lang, 'guides')}</a>`;
 }
 // Every tool by group, above the footer of every page but the home page (whose cards are the same list), so a visitor
 // who arrived on one page from search sees the other groups' tools without opening the header menu (research
@@ -379,7 +406,7 @@ function siteNav(lang, slug) {
 function toolIndex(lang, slug) {
   const t = UI[lang];
   const groups = GROUPED.map(([g, tools]) => `<section><h3>${esc(t.navGroups[g.id])}</h3><ul>${tools.map(toolLink(lang, slug)).join('')}</ul></section>`).join('');
-  return `<nav class="tool-index" aria-labelledby="tool-index-h"><h2 id="tool-index-h">${esc(t.toolIndex)}</h2>${groups}</nav>`;
+  return `<nav class="tool-index" aria-labelledby="tool-index-h"><h2 id="tool-index-h">${esc(t.toolIndex)}</h2>${lang === 'en' ? '' : `<p class="lang-note">${esc(t.inEnglishNote)}</p>`}${groups}</nav>`;
 }
 
 // AD_FREE: pages that never carry the ad script, even in ad mode: the site map is a list of links for finding pages,
@@ -445,7 +472,7 @@ ${adHead}${verifyHead}
 <a class="skip" href="#main">${esc(t.skip)}</a>
 <header class="top"><a class="brand" href="${homePath(lang)}"${cur('')}>${esc(SITE_NAME)}</a><nav class="tools-nav" aria-label="${esc(t.allTools)}">${nav}</nav>${langLinks}</header>
 <main id="main" tabindex="-1">${body}</main>
-${slug === '' && !noindex ? '' : toolIndex(lang, noindex ? null : slug) + '\n'}<footer><a href="/${lang}/about/"${cur('about')}>${t.about}</a> · <a href="/${lang}/privacy/"${cur('privacy')}>${t.privacyPolicy}</a> · <a href="/${lang}/contact/"${cur('contact')}>${t.contact}</a> · <a href="/${lang}/terms/"${cur('terms')}>${t.terms}</a>${t.howWeMeasure ? ` · <a href="/${lang}/how-we-measure/"${cur('how-we-measure')}>${t.howWeMeasure}</a>` : ''} · <a href="/${lang}/sitemap/"${cur('sitemap')}>${t.siteMap}</a> · <a href="${SOURCE_URL}">${t.sourceCode}</a><p>${esc(t.tagline)}</p></footer>
+${slug === '' && !noindex ? '' : toolIndex(lang, noindex ? null : slug) + '\n'}<footer><a ${langAttr(lang, 'about')}${cur('about')}>${t.about}${langMark(lang, 'about')}</a> · <a ${langAttr(lang, 'privacy')}${cur('privacy')}>${t.privacyPolicy}${langMark(lang, 'privacy')}</a> · <a ${langAttr(lang, 'contact')}${cur('contact')}>${t.contact}${langMark(lang, 'contact')}</a> · <a ${langAttr(lang, 'terms')}${cur('terms')}>${t.terms}${langMark(lang, 'terms')}</a>${t.howWeMeasure ? ` · <a ${langAttr(lang, 'how-we-measure')}${cur('how-we-measure')}>${t.howWeMeasure}${langMark(lang, 'how-we-measure')}</a>` : ''} · <a ${langAttr(lang, 'sitemap')}${cur('sitemap')}>${t.siteMap}${langMark(lang, 'sitemap')}</a> · <a href="${SOURCE_URL}">${t.sourceCode}</a><p>${esc(t.tagline)}</p></footer>
 <script type="module" src="${hashedUrl('/assets/nav.js')}"></script>${script ? `\n<script type="module" src="${hashedUrl(script)}"></script>` : ''}
 </body>
 </html>
@@ -512,7 +539,37 @@ const JS_KEYS = ['a4', 'letter', 'orientation', 'portrait', 'landscape', 'orient
 // a tool can name its main button differently (Organize PDF Pages: Save PDF); the hint and the label after a run that name it go along
 // a tool's own strings (`jsKeys` in its tools.mjs entry) go into its page only, so other tool pages do not grow;
 // `strings` holds sentences of one tool that are not in UI at all (Compress Image's PNG labels)
-const jsStrings = (t, tool, lang) => tool.kind === 'calc' ? (tool.strings[lang] || tool.strings.en) : ({ ...Object.fromEntries([...JS_KEYS, ...(tool.jsKeys || [])].map((k) => { if (!(k in UI.en)) { console.error(`tools.mjs: ${tool.id} names a string ${k} that UI.en does not have`); process.exit(1); } return [k, t[k]]; })), ...(tool.startDisabled?.[lang] ? { startDisabled: tool.startDisabled[lang] } : {}), ...(tool.runAgain?.[lang] ? { runAgain: tool.runAgain[lang] } : {}), ...(tool.strings ? tool.strings[lang] || tool.strings.en : {}) });
+const jsStrings = (t, tool, lang) => tool.kind === 'calc' ? (tool.strings[lang] || tool.strings.en) : ({ ...Object.fromEntries([...JS_KEYS, ...(tool.jsKeys || [])].filter((k) => lang === 'en' || k in t).map((k) => { if (!(k in UI.en)) { console.error(`tools.mjs: ${tool.id} names a string ${k} that UI.en does not have`); process.exit(1); } return [k, t[k]]; })), ...(tool.startDisabled?.[lang] ? { startDisabled: tool.startDisabled[lang] } : {}), ...(tool.runAgain?.[lang] ? { runAgain: tool.runAgain[lang] } : {}), ...(tool.strings ? tool.strings[lang] || tool.strings.en : {}) });
+// A tool page in another language than English (Korean, 2026-12-03) must not show an English sentence where the
+// English page shows one of its strings. The build stops when, for that page:
+// - its tools.mjs entry has no text in that language for name, short, title, description, limit, run, runAgain or
+//   startDisabled where it has an English one, or its `strings` have no block in that language with exactly the
+//   English keys;
+// - a UI key of JS_KEYS or its jsKeys whose name appears in the page's scripts (its own and what they import, followed
+//   as for modulepreload) has no value in UI[lang] (keys no script of the page names are left out of the page);
+// - a value has other {placeholders} than the English one (the script fills in the English names).
+const placeholders = (v) => [...String(v).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
+function langStrings(lang, tool) {
+  if (lang === 'en') return;
+  const bad = [], t = UI[lang];
+  for (const f of ['name', 'short', 'title', 'description', 'limit', 'run', 'runAgain', 'startDisabled']) if (tool[f]?.en && !tool[f][lang]) bad.push(`${f}.${lang} missing`);
+  for (const f of ['run', 'runAgain', 'startDisabled']) if (tool[f]?.en && tool[f][lang] && placeholders(tool[f].en) !== placeholders(tool[f][lang])) bad.push(`${f}: placeholders differ`);
+  if (tool.strings) {
+    const en = tool.strings.en, own = tool.strings[lang];
+    if (!own) bad.push(`strings.${lang} missing`);
+    else {
+      const a = Object.keys(en).sort().join(' '), b = Object.keys(own).sort().join(' ');
+      if (a !== b) bad.push(`strings.${lang} keys differ from strings.en: missing ${Object.keys(en).filter((k) => !(k in own)).join(' ') || '-'}; extra ${Object.keys(own).filter((k) => !(k in en)).join(' ') || '-'}`);
+      for (const k of Object.keys(en)) if (k in own && placeholders(en[k]) !== placeholders(own[k])) bad.push(`strings.${lang}.${k}: placeholders {${placeholders(own[k])}}, English {${placeholders(en[k])}}`);
+    }
+  }
+  const script = `/assets/tools/${tool.id}.js`, text = [script, ...staticDeps(script)].map((p) => fs.readFileSync(path.join(ROOT, ASSETS[p].file), 'utf8')).join('\n');
+  for (const k of [...JS_KEYS, ...(tool.jsKeys || [])]) {
+    if (!(k in t)) { if (new RegExp(`\\b${k}\\b`).test(text)) bad.push(`UI.${lang}.${k} missing (the page's scripts name it)`); continue; }
+    if (placeholders(UI.en[k]) !== placeholders(t[k])) bad.push(`UI.${lang}.${k}: placeholders {${placeholders(t[k])}}, English {${placeholders(UI.en[k])}}`);
+  }
+  if (bad.length) { console.error(`tools.mjs: the ${lang} page of ${tool.id} would show English or wrong text:\n  ` + bad.join('\n  ')); process.exit(1); }
+}
 // The guide list says under each guide what its test measured, with a link to the raw data.
 // The lines live in content/<lang>/_guide-list.md ("slug: text", one per guide) and not in the guides, so a change
 // to them dates the list page, not the guides. Every guide needs a line and every line a guide.
@@ -545,7 +602,7 @@ function withToc(lang, html) {
   // landmark's name): as page text it ran into the line before it ("raw data On this page") and added shared 7-grams
   return { html: out, toc: `<nav class="page-toc" aria-label="${esc(UI[lang].onThisPage)}"><ol>${items.join('')}</ol></nav>` };
 }
-const madeLine = (lang, modified) => { const t = UI[lang]; return `<p class="meta">${t.madeBy ? `${esc(t.madeBy)} <a href="/${lang}/about/">${esc(t.madeByAbout)}</a>${t.howWeMeasure ? `, <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure.toLowerCase())}</a>` : ''}. ` : ''}${esc(t.updated)}: <time datetime="${modified}">${esc(longDate(modified, lang))}</time></p>`; };
+const madeLine = (lang, modified) => { const t = UI[lang]; return `<p class="meta">${t.madeBy ? `${esc(t.madeBy)} <a ${langAttr(lang, 'about')}>${esc(t.madeByAbout)}${langMark(lang, 'about')}</a>${t.howWeMeasure ? `, <a ${langAttr(lang, 'how-we-measure')}>${esc(t.howWeMeasure.toLowerCase())}${langMark(lang, 'how-we-measure')}</a>` : ''}. ` : ''}${esc(t.updated)}: <time datetime="${modified}">${esc(longDate(modified, lang))}</time></p>`; };
 
 // A calculator (tools.mjs kind 'calc', Korea Car Depreciation Chart): no file input, so not the file tool box. The form,
 // the summary, the chart and the table are drawn here for the first row of the table with no price and no date, with
@@ -583,9 +640,11 @@ for (const lang of LANGS) {
   const homeCrumb = [t.home, url(lang)];
   // the site-wide measurements (offline, requests, page weight, Lighthouse, axe) have their own raw data folder; the
   // method page lists its files and the measured lines on the home and tool pages link its SOURCES.md
-  const siteData = t.measuredData && t.howWeMeasure ? (researchLinks('site-measurements', `/${lang}/how-we-measure/`), ` · <a href="/research/site-measurements/SOURCES.md">${esc(t.measuredData)}</a>`) : '';
+  const siteData = t.measuredData && t.howWeMeasure ? (researchLinks('site-measurements', `/${lang}/how-we-measure/`), ` · <a href="/research/site-measurements/SOURCES.md"${lang === 'en' ? '' : ' hreflang="en"'}>${esc(t.measuredData)}${lang === 'en' ? '' : ` (${esc(t.inEnglish)})`}</a>`) : '';
   // tool pages
   for (const tool of TOOLS) {
+    if (!hasVersion(lang, tool.id)) continue; // a page in another language only where content/<lang>/<id>.md exists
+    langStrings(lang, tool);
     // a tool article links its own measurement files with {{RESEARCH:slug}} (guides use {{RESEARCH}})
     const article = readContent(lang, tool.id)?.replace(/\{\{RESEARCH:([a-z0-9-]+)\}\}/g, (m, slug) => researchLinks(slug, `/${lang}/${tool.id}/`));
     const others = TOOLS.filter((x) => x.id !== tool.id);
@@ -597,7 +656,7 @@ for (const lang of LANGS) {
     const group = TOOLS.filter((x) => x.group === tool.group), gi = group.indexOf(tool);
     const ring = [1, -1, 2, -2].map((d) => group[(gi + d + group.length * 2) % group.length]).filter((x, i, arr) => x !== tool && arr.indexOf(x) === i);
     const same = group.length - 1 <= 4 ? others.filter((x) => x.group === tool.group) : ring, near = GROUPS.find((g) => g.id === tool.group).near.flatMap((n) => others.filter((x) => x.group === n));
-    const related = [...same, ...near].slice(0, Math.max(3, same.length)).map((x) => `<li><a href="/${lang}/${x.id}/">${esc(x.name[lang])}</a> — ${esc(x.short[lang])}</li>`).join('');
+    const related = [...same, ...near].slice(0, Math.max(3, same.length)).map((x) => `<li><a ${langAttr(lang, x.id)}>${esc(nameIn(lang, x))}${langMark(lang, x.id)}</a>${x.short[lang] ? ` — ${esc(x.short[lang])}` : ''}</li>`).join('');
     const tg = (tool.guides || []).map((s) => { if (guides.length && !guideBySlug[s]) { console.error(`tools.mjs: ${tool.id} links missing guide ${s}`); process.exit(1); } return guideBySlug[s]; }).filter(Boolean);
     const relatedGuides = tg.length ? `<aside class="related" aria-labelledby="related-guides"><h2 id="related-guides">${esc(t.relatedGuides)}</h2><ul>${tg.map((g) => `<li><a href="/${lang}/guides/${g.slug}/">${esc(g.title)}</a> — ${esc(g.description)}</li>`).join('')}</ul></aside>` : '';
     // a tool page's date (sitemap lastmod, the visible date and dateModified): its article, its script, the shared
@@ -605,9 +664,9 @@ for (const lang of LANGS) {
     // its own entry in tools.mjs (name, lead, title, related guides) and its measured sentence; not the rest of
     // tools.mjs, so a new tool or a button label elsewhere does not move it
     for (const u of tool.uses || []) if (!fs.existsSync(path.join(ROOT, u))) { console.error(`tools.mjs: ${tool.id} uses missing ${u}`); process.exit(1); }
-    const modified = sourceDates([`content/${lang}/${tool.id}.md`, `src/tools/${tool.id}.js`, ...(tool.uses || []), { file: 'tools.mjs', ranges: [lineRange.tool(tool.id),
+    const modified = sourceDates([`content/${lang}/${tool.id}.md`, `src/tools/${tool.id}.js`, ...(tool.uses || []), { file: 'tools.mjs', ranges: [lineRange.tool(tool.id), ...(lang === 'ko' && TOOLS_KO[tool.id] ? [koToolLines(tool.id)] : []),
       lineRange.ui(lang, new RegExp(`^\\s+${tool.measured || 'toolMeasured'}: `)), lineRange.ui(lang, /^\s+measuredData: /), ...(tool.id === 'pdf-to-images' ? [lineRange.ui(lang, /^\s+toolMeasuredFonts: /)] : [])] }]).modified;
-    const art = withToc(lang, article ? md(article) : '');
+    const art = withToc(lang, article ? enLinks(lang, md(article)) : '');
     const body = `
 <h1>${esc(tool.name[lang])}</h1>
 ${madeLine(lang, modified)}
@@ -624,7 +683,7 @@ ${tool.limit?.[lang] ? `<p class="tool-limit">${esc(tool.limit[lang])}</p>\n` : 
   <div id="output" class="output"></div>
   <noscript>${esc(t.noJs)}</noscript>
 </section>`}
-${tool.credit?.ko ? `<p class="credit"><span lang="ko">${esc(tool.credit.ko)}</span>${lang === 'ko' ? '' : ' ' + esc(tool.credit[lang] || tool.credit.en)}</p>\n` : ''}${t.toolMeasured ? `<p class="measured">${esc(tool.measured ? t[tool.measured] : t.toolMeasured)}${tool.id === 'pdf-to-images' && t.toolMeasuredFonts ? ' ' + esc(t.toolMeasuredFonts) : ''} <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure)}</a>${siteData}</p>` : ''}
+${tool.credit?.ko ? `<p class="credit"><span lang="ko">${esc(tool.credit.ko)}</span>${lang === 'ko' ? '' : ' ' + esc(tool.credit[lang] || tool.credit.en)}</p>\n` : ''}${t.toolMeasured ? `<p class="measured">${esc(tool.measured ? t[tool.measured] : t.toolMeasured)}${tool.id === 'pdf-to-images' && t.toolMeasuredFonts ? ' ' + esc(t.toolMeasuredFonts) : ''} <a ${langAttr(lang, 'how-we-measure')}>${esc(t.howWeMeasure)}${langMark(lang, 'how-we-measure')}</a>${siteData}</p>` : ''}
 ${art.toc}<article class="article">${art.html}</article>
 ${relatedGuides}
 ${related ? `<aside class="related" aria-labelledby="related-tools"><h2 id="related-tools">${esc(t.related)}</h2><ul>${related}</ul></aside>` : ''}
@@ -639,20 +698,24 @@ ${staticDeps(`/assets/tools/${tool.id}.js`).has('/assets/common.js') ? `<script 
   // home: one section per tool group (GROUPS order), its heading, its cards and its coming names
   const cards = GROUPED.map(([g, tools]) => `<section class="home-group" aria-labelledby="g-${g.id}"><h2 id="g-${g.id}">${esc(t.navGroups[g.id])}</h2><ul class="cards">${tools.map((x) => `<li class="card"><a href="/${lang}/${x.id}/"><strong>${esc(x.name[lang])}</strong><span>${esc(x.short[lang])}</span></a></li>`).join('')}</ul>${comingLine(lang, g)}</section>`).join('');
   const intro = readContent(lang, '_home');
-  write(lang === 'en' ? 'index.html' : `${lang}/index.html`, page({ lang, slug: '', title: t.homeTitle || `${SITE_NAME} — ${t.tagline}`, description: t.homeDescription || t.tagline,
-    body: `<h1>${esc(SITE_NAME)}</h1><p class="lead">${esc(t.tagline)}</p>${cards}${t.homeMeasured ? `<section class="measured" aria-labelledby="measured-h"><h2 id="measured-h">${esc(t.homeMeasured.title)}</h2><ul>${t.homeMeasured.items.map(([b, x]) => `<li><strong>${esc(b)}</strong> ${esc(x)}</li>`).join('')}</ul><p>${esc(t.homeMeasured.note)} <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure)}</a>${siteData}</p></section>` : ''}<div class="home-more"><article class="article">${intro ? md(intro) : ''}</article>${guides.length ? `<section class="home-guides"><h2>${esc(t.guides)}</h2><p>${esc(t.guidesIntro)}</p><ul>${guides.map((g) => `<li><a href="/${lang}/guides/${g.slug}/">${esc(g.title)}</a></li>`).join('')}</ul></section>` : ''}</div>`,
+  // the home page of another language (Korean, 2026-12-03): its own tool pages as cards, its intro, then every other tool
+  // by group as a plain link to the English page, marked as such (no tool list above its footer, as on the English home)
+  const ownTools = TOOLS.filter((x) => hasVersion(lang, x.id));
+  const otherHome = lang === 'en' ? '' : `<h1>${esc(SITE_NAME)}</h1><p class="lead">${esc(t.tagline)}</p><section class="home-group" aria-labelledby="g-own"><h2 id="g-own">${esc(t.homeKoTools)}</h2><ul class="cards">${ownTools.map((x) => `<li class="card"><a href="/${lang}/${x.id}/"><strong>${esc(x.name[lang])}</strong><span>${esc(x.short[lang])}</span></a></li>`).join('')}</ul></section><div class="home-more"><article class="article">${intro ? enLinks(lang, md(intro)) : ''}</article></div><section class="home-other" aria-labelledby="g-other"><h2 id="g-other">${esc(t.homeOtherTools)}</h2><p>${esc(t.inEnglishNote)}</p>${GROUPED.map(([g, tools]) => [g, tools.filter((x) => !hasVersion(lang, x.id))]).filter(([, l]) => l.length).map(([g, l]) => `<h3>${esc(t.navGroups[g.id])}</h3><ul>${l.map((x) => `<li><a ${langAttr(lang, x.id)}>${esc(nameIn(lang, x))}${langMark(lang, x.id)}</a></li>`).join('')}</ul>`).join('')}</section>`;
+  if (hasVersion(lang, '')) write(lang === 'en' ? 'index.html' : `${lang}/index.html`, page({ lang, slug: '', title: t.homeTitle || `${SITE_NAME} — ${t.tagline}`, description: t.homeDescription || t.tagline,
+    body: lang !== 'en' ? otherHome : `<h1>${esc(SITE_NAME)}</h1><p class="lead">${esc(t.tagline)}</p>${cards}${t.homeMeasured ? `<section class="measured" aria-labelledby="measured-h"><h2 id="measured-h">${esc(t.homeMeasured.title)}</h2><ul>${t.homeMeasured.items.map(([b, x]) => `<li><strong>${esc(b)}</strong> ${esc(x)}</li>`).join('')}</ul><p>${esc(t.homeMeasured.note)} <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure)}</a>${siteData}</p></section>` : ''}<div class="home-more"><article class="article">${intro ? md(intro) : ''}</article>${guides.length ? `<section class="home-guides"><h2>${esc(t.guides)}</h2><p>${esc(t.guidesIntro)}</p><ul>${guides.map((g) => `<li><a href="/${lang}/guides/${g.slug}/">${esc(g.title)}</a></li>`).join('')}</ul></section>` : ''}</div>`,
     jsonld: [{ '@type': 'WebSite', name: SITE_NAME, url: url(lang), inLanguage: lang }, ORG_FULL] }));
   // the home page's lastmod: its intro, its own lines in tools.mjs (lead, measured block and the figures in it, each
   // tool card's name and line, the group headings and coming names over and under the cards: GROUPS and its UI names)
   // and the guide links it lists (each guide's title line, guides added or removed).
   // Google (2023 lastmod post) allows leaving lastmod out for a page that "just aggregates the other pages", but it
   // also counts changed links as significant, so the date of the last change to those links is a real date.
-  addUrl(lang, '', sourceDates([`content/${lang}/_home.md`, { set: `content/${lang}/guides` }, { set: 'src/tools' },
+  if (hasVersion(lang, '')) addUrl(lang, '', sourceDates([`content/${lang}/_home.md`, { set: `content/${lang}/guides` }, { set: 'src/tools' }, ...(lang === 'en' ? [] : [{ set: `content/${lang}` }, { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+inEnglish: /), lineRange.ui(lang, /^\s+homeTitle: /), lineRange.ui(lang, /^\s+homeKoTools: /), lineRange.ui(lang, /^\s+toolNames: /), ...(lang === 'ko' ? Object.keys(TOOLS_KO).map(koToolLines) : [])] }]),
     { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+siteName: .*tagline: /), lineRange.block(/^export const GROUPS = \[$/, '];'), lineRange.ui(lang, /^\s+navGroups: /), lineRange.ui(lang, /^\s+comingNext: /), lineRange.block(new RegExp(`^ {4}homeMeasured: \\{$`), '    },'), lineRange.ui(lang, /^\s+measuredData: /), MEASURED_LINES, ...TOOLS.flatMap((x) => [lineRange.toolKey(x.id, 'name'), lineRange.toolKey(x.id, 'short')])] },
     ...guides.map((g) => ({ file: `content/${lang}/guides/${g.slug}.md`, ranges: [lineRange.head(1)] }))]).modified);
   // legal pages
   for (const [slug, key] of [['about', 'about'], ['privacy', 'privacyPolicy'], ['contact', 'contact'], ['terms', 'terms'], ['how-we-measure', 'howWeMeasure']]) {
-    if (!t[key]) continue;
+    if (!t[key] || !hasVersion(lang, slug)) continue;
     const c = readContent(lang, '_' + slug)?.replace(/\{\{RESEARCH:([a-z0-9-]+)\}\}/g, (m, r) => researchLinks(r, `/${lang}/${slug}/`));
     write(`${lang}/${slug}/index.html`, page({ lang, slug, title: `${t[key]} — ${SITE_NAME}`, description: t.pageDescriptions?.[slug] || `${t[key]} — ${SITE_NAME}`, body: ((a) => `<h1>${esc(t[key])}</h1>${a.toc}<article class="article">${a.html}</article>`)(withToc(lang, c ? md(c) : '')) }));
     addUrl(lang, slug, sourceDates([`content/${lang}/_${slug}.md`]).modified);
@@ -669,12 +732,12 @@ ${staticDeps(`/assets/tools/${tool.id}.js`).has('/assets/common.js') ? `<script 
       ] }));
     addUrl(lang, `guides/${g.slug}`, g.modified);
   }
-  const guideLines = guideListLines(lang, guides);
-  write(`${lang}/guides/index.html`, page({ lang, slug: 'guides', title: t.guidesTitle ? `${t.guidesTitle} — ${SITE_NAME}` : `${t.guides} — ${SITE_NAME}`, description: t.guidesDescription ? t.guidesDescription.replace('{n}', guides.length) : t.guidesIntro, body: `<h1>${esc(t.guides)}</h1><p class="lead">${esc(t.guidesIntro)}</p><ul class="cards guide-cards">${guideCards(lang, guides, guideLines)}</ul>`,
+  const guideLines = hasVersion(lang, 'guides') ? guideListLines(lang, guides) : null;
+  if (guideLines) write(`${lang}/guides/index.html`, page({ lang, slug: 'guides', title: t.guidesTitle ? `${t.guidesTitle} — ${SITE_NAME}` : `${t.guides} — ${SITE_NAME}`, description: t.guidesDescription ? t.guidesDescription.replace('{n}', guides.length) : t.guidesIntro, body: `<h1>${esc(t.guides)}</h1><p class="lead">${esc(t.guidesIntro)}</p><ul class="cards guide-cards">${guideCards(lang, guides, guideLines)}</ul>`,
     jsonld: [breadcrumbs([homeCrumb, [t.guides, url(lang, 'guides')]])] }));
   // the guide list shows each guide's title and description (the first two lines of its file), its lead and the
   // "what we measured" lines (_guide-list.md) with their link label (rawData)
-  addUrl(lang, 'guides', sourceDates([{ set: `content/${lang}/guides` }, ...(fs.existsSync(path.join(ROOT, `content/${lang}/_guide-list.md`)) ? [`content/${lang}/_guide-list.md`] : []), { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+.*guidesIntro: /), lineRange.ui(lang, /^\s+.*rawData: /), lineRange.ui(lang, /^\s+guidesTitle: /)] },
+  if (guideLines) addUrl(lang, 'guides', sourceDates([{ set: `content/${lang}/guides` }, ...(fs.existsSync(path.join(ROOT, `content/${lang}/_guide-list.md`)) ? [`content/${lang}/_guide-list.md`] : []), { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+.*guidesIntro: /), lineRange.ui(lang, /^\s+.*rawData: /), lineRange.ui(lang, /^\s+guidesTitle: /)] },
     ...guides.map((g) => ({ file: `content/${lang}/guides/${g.slug}.md`, ranges: [lineRange.head(2)] }))]).modified);
   // Site map for people. Browsers drop XSLT, so sitemap.xml cannot be styled into a
   // page: Chrome's deprecation page (developer.chrome.com/docs/web-platform/deprecating-xslt, 2025-10-29) says
@@ -682,6 +745,7 @@ ${staticDeps(`/assets/tools/${tool.id}.js`).has('/assets/common.js') ? `<script 
   // sitemap format you can submit" but a page linking the important pages helps visitors (build-sitemap). So every
   // page is listed here with a one-line summary and the date it last changed (the same value as its lastmod), and
   // the footer links it. Its own lastmod is the latest of those dates, which it shows, and its own text.
+  if (!hasVersion(lang, 'sitemap')) continue; // (the pages after this one in the loop: the site map page only)
   const dates = sitemapDates[lang];
   const smItem = (slug, name, desc) => `<li><a href="${relPath(lang, slug)}">${esc(name)}</a><span>${esc(desc)}</span><span class="meta">${esc(t.updated)}: <time datetime="${dates[slug]}">${esc(longDate(dates[slug], lang))}</time></span></li>`;
   const legalOrder = [['how-we-measure', 'howWeMeasure'], ['about', 'about'], ['contact', 'contact'], ['terms', 'terms'], ['privacy', 'privacyPolicy']].filter(([, k]) => t[k]);
@@ -929,4 +993,4 @@ function checkCacheRules() {
 }
 checkCacheRules();
 if (RELEASE) { for (const f of fs.readdirSync(OUT, { recursive: true })) { if (String(f).endsWith('.html') && /contact address pending|\{\{[A-Z_]+\}\}/.test(fs.readFileSync(path.join(OUT, String(f)), 'utf8'))) { console.error('placeholder left in ' + f); process.exit(1); } } }
-console.log(`built ${TOOLS.length * LANGS.length} tool pages, ${LANGS.length} languages -> ${path.relative(ROOT, OUT) || '.'}/ (${RELEASE ? 'release' : 'preview'}${ADSENSE ? ', ads on' : ''})`);
+console.log(`built ${LANGS.map((l) => TOOLS.filter((x) => hasVersion(l, x.id)).length).reduce((a, b) => a + b, 0)} tool pages, ${LANGS.length} languages -> ${path.relative(ROOT, OUT) || '.'}/ (${RELEASE ? 'release' : 'preview'}${ADSENSE ? ', ads on' : ''})`);
