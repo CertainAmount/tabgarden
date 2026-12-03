@@ -63,7 +63,8 @@
    "xml-xslt-viewer": "no check on record",
    "email-file-viewer": "no check on record",
    "split-csv-for-excel": "no check on record",
-   "excel-to-vcf": "no check on record"
+   "excel-to-vcf": "no check on record",
+   "trello-json-to-excel": "no Trello export is public or made by a library; made-up boards written from the official API schema and judged by a Python script apart from the page (research/trello-json-to-excel)"
   }
  },
  "byteReadsWithoutHostile": {
