@@ -9,7 +9,29 @@
 /* one container (header inside, main, tool list, footer): same left and right lines at every width, up to --wrap;
    side margin 16 px on phones (as before) to 40 px. --measure: body lines of about 80 characters */
 :root { --wrap: 1200px; --pad: clamp(16px, 3.2vw, 40px); --measure: 38rem; }
-body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; color: var(--fg); background: var(--bg); accent-color: var(--accent); }
+/* typography: research-growth/2026-12-04-typography.md. Kept, the sources agree: body 16px/1.6 (T9 T19 T20), --measure
+   38rem (T9: 80 Latin / 40 CJK characters), 14 px secondary and 13 px smallest text (T17 T19 T22), headings 28/22/18 at
+   1.25 (custom), no web font file (0 bytes, no outside request: T1 T7). Font stacks per language (T4 T5 T6): a Korean
+   page names Hangul fonts before system-ui (T5), with Malgun Gothic for Windows (T4); installed fonts only */
+:root { --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
+  --font-ko: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; } /* a phone turned sideways keeps the text size */
+body { margin: 0; font: 16px/1.6 var(--font-sans); color: var(--fg); background: var(--bg); accent-color: var(--accent); }
+body:lang(ko), body [lang|=ko] { font-family: var(--font-ko); } /* a Korean page, and Korean words marked lang="ko" in an English one (not on every element: code keeps its monospace) */
+/* Korean: lines break between words, not inside one (klreq allows either, T23; keep-all T25: custom); a long run without
+   spaces still wraps. :where() gives no weight, so every rule below that sets overflow-wrap (file names, tables) wins.
+   Not inside the tool box: its heights are measured for the reserved space (--o), and documents shown there keep their own breaks */
+:where(:lang(ko)) :where(p, li, dt, dd, h1, h2, h3, figcaption, .card a, .btn, th, td):not(:where(.tool *)) { word-break: keep-all; overflow-wrap: anywhere; }
+:where(:lang(ko)) :where(th, td):not(:where(.tool *)) { overflow-wrap: break-word; } /* a table keeps its column widths and scrolls, as before */
+/* headings balanced, article text without a lone last word (T24, Baseline 2024; older browsers wrap as before) */
+h1, h2, h3, .card a { text-wrap: balance; } .card a span { text-wrap: wrap; }
+.article p, .article li { text-wrap: pretty; }
+/* article text 17 px from 768 px (T19 KRDS 17, T17 Apple Body 17, T18 GOV.UK 19; T13 is a slide summary: a
+   recommendation). Phones, the tool box, header, footer and cards stay at 16 */
+@media (min-width: 768px) { .article p, .article li { font-size: 17px; } }
+/* figures that change while one looks at them line up (custom) */
+.progress, .filelist .fmeta, .rp-meta, .article table, .pd-preview table, .cd-table { font-variant-numeric: tabular-nums; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; } /* every control, the same ring (WCAG 2.4.13: 2 px perimeter, 3:1) */
 a { color: var(--accent); }
 .top { position: relative; display: flex; flex-wrap: wrap; gap: 0 16px; align-items: center; padding: 4px max(var(--pad), calc((100% - var(--wrap)) / 2)); border-bottom: 1px solid var(--line); }
@@ -554,7 +576,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .hv-tblock { margin: 12px 0; } .hv-tbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 4px; font-size: 14px; color: var(--muted); }
 .hv-wrap { max-width: 100%; overflow-x: auto; } .hv-table { border-collapse: collapse; font-size: 14px; } .hv-table td { min-width: 2em; padding: 4px 6px; border: 1px solid var(--control); vertical-align: top; overflow-wrap: break-word; } /* not anywhere: a long word widens the table, which then scrolls in .hv-wrap */ .hv-table td .hv-p:last-child { margin: 0; }
 .hv-pic { max-width: 100%; height: auto; vertical-align: middle; } .hv-gap { display: inline-block; padding: 0 6px; border: 1px dashed var(--control); color: var(--muted); font-size: 14px; }
-.hv-eq { padding: 0 4px; border-radius: 4px; background: var(--soft); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; } .hv-ref { font-size: .75em; } .hv-notes { font-size: 14px; }
+.hv-eq { padding: 0 4px; border-radius: 4px; background: var(--soft); font-family: var(--font-mono); white-space: pre-wrap; } .hv-ref { font-size: .75em; } .hv-notes { font-size: 14px; }
 .output .hv-view { margin: 8px 0; padding: 0; border: 0; min-width: 0; } .hv-view legend { padding: 0; } .hv-view label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-right: 16px; }
 /* the pages: white sheets on a grey desk. Each sheet's width, height and margins come from the file (set by the script,
    in px); a sheet wider than the room there is is drawn smaller with zoom. Paragraph, character and border rules come
@@ -689,7 +711,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .xv-frame { display: block; width: 100%; height: min(75vh, 900px); border: 1px solid var(--line); background: #fff; color-scheme: light; }
 .xv-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .xv-text { max-height: 75vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
-.xv-tree { max-height: 75vh; overflow: auto; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.xv-tree { max-height: 75vh; overflow: auto; font: 13px/1.5 var(--font-mono); overflow-wrap: anywhere; }
 .xv-tree ul { list-style: none; margin: 0; padding-left: 16px; }
 .xv-tree > ul { padding-left: 0; }
 .xv-tree summary { cursor: pointer; }
@@ -714,7 +736,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .ev-att-name { display: block; font-weight: 600; } .ev-att-meta { display: block; font-size: 14px; color: var(--muted); }
 .ev-warn { margin: 4px 0 0; font-size: 14px; color: var(--err); }
 .ev-pics > summary, .ev-allh > summary { cursor: pointer; min-height: 24px; padding: 8px 0; }
-.ev-all { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 2px 12px; margin: 4px 0 8px; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.ev-all { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 2px 12px; margin: 4px 0 8px; font: 13px/1.45 var(--font-mono); }
 .ev-all dt { font-weight: 600; } .ev-all dd { margin: 0; white-space: pre-wrap; }
 .ev-switch { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; margin: 12px 0 0; padding: 0; border: 0; }
 .ev-switch legend { float: left; margin-right: 8px; font-weight: 600; }
