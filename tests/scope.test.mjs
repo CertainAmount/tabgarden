@@ -106,7 +106,8 @@ for (const [what, list, want] of cases) {
   const sc = (p) => scopeOf([{ path: p }], ctx()).scope;
   assert.equal(sc('bets/webtools/fixtures/public-samples/ics/a.ics'), T('ics-to-csv', 'merge-split-ics'), 'ICS public samples: tests/icalendar.mjs (ics-node) and tests/ics-merge.mjs (section merge-split-ics)'); n++;
   assert.equal(sc('bets/webtools/fixtures/public-samples/vcard/a.vcf'), T('vcf-to-excel'), 'vCard public samples: tests/vcard.mjs (vcf-node)'); n++;
-  assert.equal(sc('bets/webtools/fixtures/public-samples/motion-photo/a.jpg'), 'pages', 'a public sample folder no test reads'); n++;
+  assert.equal(sc('bets/webtools/fixtures/public-samples/motion-photo/a.jpg'), T('add-photo-date-from-filename'), 'motion photo public samples: tests/name-dates.mjs (photo-date-node)'); n++;
+  assert.equal(sc('bets/webtools/fixtures/public-samples/nobody-reads-these/a.jpg'), 'pages', 'a public sample folder no test reads'); n++;
   // HEIC samples: the heic section, and tests/heic-chrome.cjs, which no test runs (Google Chrome, by hand)
   assert.equal(sc('bets/webtools/fixtures/public-samples/heic/a.heic'), T(...sectionsOf(E2E).find((x) => x.name === 'heic').tools), 'HEIC public samples'); n++;
   assert.equal(sc('bets/webtools/improve/2026-12-01-anything.md'), 'pages', 'a note'); n++;

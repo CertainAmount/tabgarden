@@ -143,4 +143,22 @@ const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
 { // begun: counts without a page (no document): end once, a second end does nothing
   const end = H.begun(); end(true); end(true); ok(true, 'end twice');
 }
-console.log(`heavy: ${n} checks (tally, clip, pacer with its slice and both Stop checks, newest, workerJobs with a stand-in worker and a made-up clock)`);
+{ // zipCounted: the bytes written counted up to the total, Stop ends it at the next piece (a stand-in for zipBlob that
+  // reads each file in 8-byte pieces through slice(), twice a piece, as src/common.js zipBlob does)
+  const zip = async (files) => { const parts = []; for (const f of files) for (let o = 0; o < f.blob.size; o += 8) { const e = Math.min(f.blob.size, o + 8); await f.blob.slice(o, e).arrayBuffer(); parts.push(f.blob.slice(o, e)); } return new Blob(parts); };
+  const files = [{ name: 'a', blob: new Blob([new Uint8Array(100)]) }, { name: 'b', blob: new Blob([new Uint8Array(37)]) }, { name: 'c', blob: new Blob([]) }];
+  const seen = [];
+  const z = await H.zipCounted(zip, files, { onProgress: (d, t) => seen.push([d, t]) });
+  eq(z.size, 137, 'the ZIP stand-in got every byte');
+  ok(seen.every(([, t]) => t === 137) && seen.every((x, k) => k === 0 || x[0] >= seen[k - 1][0]), 'counts go up to one total');
+  eq([seen[0], seen.at(-1)], [[0, 137], [137, 137]], 'from 0 to the total');
+  ok(new Set(seen.map((x) => x[0])).size > 10, 'many counts between');
+  const ctl = new AbortController(); let k = 0, e = null;
+  try { await H.zipCounted(zip, files, { signal: ctl.signal, onProgress: () => { if (++k === 5) ctl.abort(); } }); } catch (x) { e = x; }
+  ok(e instanceof H.StopError, 'Stop: StopError'); ok(k < 10, 'Stop: ended at the next piece (' + k + ' counts)');
+  const ctl2 = new AbortController(); e = null;
+  try { await H.zipCounted(async (f) => { ctl2.abort(); return new Blob([]); }, files, { signal: ctl2.signal }); } catch (x) { e = x; }
+  ok(e instanceof H.StopError, 'Stop pressed after the last piece: StopError');
+  let thrown = null; try { await H.zipCounted(async () => { throw new Error('disk'); }, files); } catch (x) { thrown = x; } ok(thrown && thrown.message === 'disk', 'another error passes through');
+}
+console.log(`heavy: ${n} checks (tally, clip, pacer with its slice and both Stop checks, newest, workerJobs with a stand-in worker and a made-up clock, zipCounted with a stand-in ZIP writer)`);

@@ -11,6 +11,8 @@
 //   tally(limits)                        totals of input bytes, unpacked bytes, items and output, checked before a result
 //                                        is made; over a limit: an error that holds the limit
 //   clip(text, n)                        a preview cell's text cut to n characters, with … and a mark that it was cut
+//   zipCounted(zip, files, { signal, onProgress })  a ZIP of results written with counted bytes and Stop (zip: the
+//                                        page's src/common.js zipBlob)
 //   begun()                              counts the jobs running and the jobs ended by Stop; pacer() counts the times it
 //                                        gave the thread back (both read by tests/heavy-e2e.cjs)
 
@@ -211,4 +213,35 @@ export function clip(text, n = 200) {
   const c = s.charCodeAt(k - 1);
   if (c >= 0xd800 && c <= 0xdbff) k--;
   return { text: s.slice(0, k) + '…', cut: true };
+}
+
+// ---------- a ZIP written with its count and Stop ----------
+// zipCounted(zip, files, { signal, onProgress }) -> the ZIP (or what zip gives: null when it would be too large)
+// zip: src/common.js zipBlob (passed in: this module touches no page code), which reads each file in pieces through
+// blob.slice() and keeps a second slice of the same piece as the ZIP's part. Each file's blob is wrapped so those calls
+// count the bytes written (onProgress(done, total), bytes of the files, each piece counted once over its two slices) and
+// so a Stop (signal aborted) ends the writing at the next piece with StopError. The job counts as running while it
+// writes and as stopped when Stop ended it (begun()). Taken from the wrappers Webarchive Viewer and PDF Comments to Excel
+// each wrote around zipBlob (Photo Date from Filename review 2026-12-03: 4.5 s of ZIP with no line and no Stop).
+export async function zipCounted(zip, files, { signal = null, onProgress = null } = {}) {
+  const total = files.reduce((n, f) => n + f.blob.size, 0);
+  let done = 0, stopped = false;
+  const end = begun();
+  const check = () => { if (signal && signal.aborted) { stopped = true; throw new StopError(); } };
+  const wrap = (blob) => ({ size: blob.size, type: blob.type, slice: (a, b) => {
+    check();
+    done += (Math.min(b, blob.size) - a) / 2;
+    if (onProgress) onProgress(Math.min(Math.round(done), total), total);
+    return blob.slice(a, b);
+  } });
+  try {
+    if (onProgress) onProgress(0, total);
+    const z = await zip(files.map((f) => ({ ...f, blob: wrap(f.blob) })));
+    check(); // (Stop pressed while the last piece was written)
+    if (onProgress) onProgress(total, total);
+    return z;
+  } catch (e) {
+    if (signal && signal.aborted) { stopped = true; throw e instanceof StopError ? e : new StopError(); }
+    throw e;
+  } finally { end(stopped); }
 }

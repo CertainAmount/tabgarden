@@ -17,6 +17,9 @@
 //             measured (emulation, not load: no other program is run; a slow phone does the same work over a longer time)
 //   engineAt, engineSaid  (worker) where and what the page says when the browser refuses to make the worker
 //   workerScript, quiet, timeSaid  (worker) the worker script's URL pattern, the tool's quiet time (ms) and its sentence
+//   stages    (optional) the steps of a whole run, in order, each [name, RegExp with (\d…) of (\d…)] on the progress line:
+//             read when chosen, then those after run (the Start button's selector) until runDone; zipStop: [selector,
+//             RegExp] of the sentence when Stop is pressed while the last stage runs (a tool that writes a ZIP)
 // What is measured, with no limit on the total time:
 //   (1) the longest gap between two frames while the work runs, the tab slowed (the times requestAnimationFrame gives its
 //       callback); for 'pacer' the work must have gone through pacer() (<html data-heavy-yields> grew)
@@ -26,6 +29,9 @@
 //       other files while working ends the work before in the same way
 //   (4) an input over a limit is said with the limit's number, and the next file opens
 //   (5) ('worker') a browser that refuses to make the worker: the page says so and takes the next file
+//   (7) (stages) every step of a whole run has its counted line: at least 2 different counts in each, going up, the steps in
+//       their order, the last step's last count its total; and Stop during the last step ends it (the job counted as
+//       stopped, its sentence, no result link)
 //   (6) ('worker') a worker that never answers: still waiting just before the quiet time, the sentence just after (the
 //       page's clock moved on by Playwright's page.clock, the worker script replaced by a silent one)
 // No clock is read here: waits count rounds of 50 ms, the frame gap is the page's own frame times.
@@ -143,6 +149,48 @@ async function heavyCheck({ browser, base, made, external, errors }) {
     await until(pg, has, 'the next file after the limit', 2400, d.ready);
     await ctx.close();
   }
+  if (d.stages) { // (7) every step of a whole run has its counted line, the tab slowed
+    const [ctx, pg] = await open();
+    await watchLines(pg);
+    const slow = await slowDown(ctx, pg, d.slow);
+    await pg.setInputFiles('#file', d.big);
+    await until(pg, has, 'the end of reading', 12000, d.done);
+    await pg.click(d.run);
+    await until(pg, has, 'the end of the run', 12000, d.runDone);
+    await speedUp(slow);
+    const lines = await pg.evaluate(() => window.__lines), nums = (x) => Number(x.replace(/,/g, ''));
+    const per = d.stages.map(([name, re]) => {
+      const at = lines.map((t, k) => (re.test(t) ? k : -1)).filter((k) => k >= 0);
+      const steps = at.map((k) => re.exec(lines[k])).map((m) => [nums(m[1]), nums(m[2])]);
+      assert.ok(new Set(steps.map((x) => x[0])).size >= 2, `${id} (7): step ${name} has fewer than 2 different counts on its line (${steps.map((x) => x.join('/')).join(' ') || 'no line'})`);
+      assert.ok(steps.every((x, k) => x[1] === steps[0][1] && (k === 0 || x[0] >= steps[k - 1][0]) && x[0] <= x[1]), `${id} (7): step ${name}: the counts do not go up to one total: ${steps.map((x) => x.join('/')).join(' ')}`);
+      return { name, first: at[0], steps };
+    });
+    for (let k = 1; k < per.length; k++) assert.ok(per[k].first > per[k - 1].first, `${id} (7): step ${per[k].name} came before ${per[k - 1].name}`);
+    const last = per.at(-1).steps.at(-1);
+    assert.equal(last[0], last[1], `${id} (7): the last step's last count is not its total: ${last.join('/')}`);
+    out.stages = per.map((x) => `${x.name} ${new Set(x.steps.map((y) => y[0])).size}`).join(', ');
+    await ctx.close();
+  }
+  if (d.zipStop) { // (7) Stop during the last step: the work ends as stopped, its sentence, no result link
+    const [ctx, pg] = await open();
+    await watchLines(pg);
+    const slow = await slowDown(ctx, pg, d.slow);
+    await pg.setInputFiles('#file', d.big);
+    await until(pg, has, 'the end of reading', 12000, d.done);
+    const b = await counts(pg), re = d.stages.at(-1)[1];
+    await pg.click(d.run);
+    await until(pg, (src) => window.__lines.some((t) => new RegExp(src).test(t)), 'the last step under way', 12000, re.source);
+    await pg.click(d.stop);
+    await until(pg, said, 'the sentence after Stop in the last step', 2400, [d.zipStop[0], d.zipStop[1].source]);
+    await until(pg, () => document.documentElement.dataset.heavyActive === '0', 'no job left after Stop in the last step');
+    await speedUp(slow);
+    const c = await counts(pg);
+    assert.ok(c.stopped >= b.stopped + 1, `${id} (7): Stop in the last step did not end a job as stopped (stopped ${b.stopped} -> ${c.stopped})`);
+    assert.equal(await pg.$$eval('#output a.dl', (l) => l.length), 0, `${id} (7): a result link after Stop in the last step`);
+    out.zipStop = true;
+    await ctx.close();
+  }
   if (d.kind === 'worker') {
     { // (5) a browser that refuses to make the worker: a sentence, and the next file is taken (no page error)
       const [ctx, pg] = await open({ init: () => { window.Worker = function () { throw new Error('this test refuses to make workers'); }; } });
@@ -165,7 +213,7 @@ async function heavyCheck({ browser, base, made, external, errors }) {
       await ctx.close();
     }
   }
-  return `${id}: longest frame gap ${out.gap} ms while working (tab slowed ${d.gapSlow || 1} times${out.yields !== undefined ? `, ${out.yields} yields through pacer()` : ''}); ${out.steps} counts going up to the total; Stop ${d.kind === 'worker' ? 'ended the worker' : 'stopped the loop'} and the next file opened; other files chosen ended the work before; over the limit: "${out.over}", then the next file opened${d.kind === 'worker' ? `; no worker made: said, next file taken; silent worker: waiting at ${(d.quiet - 1000) / 1000} s, said at ${(d.quiet + 1000) / 1000} s` : ''}`;
+  return `${id}: longest frame gap ${out.gap} ms while working (tab slowed ${d.gapSlow || 1} times${out.yields !== undefined ? `, ${out.yields} yields through pacer()` : ''}); ${out.steps} counts going up to the total; Stop ${d.kind === 'worker' ? 'ended the worker' : 'stopped the loop'} and the next file opened; other files chosen ended the work before; over the limit: "${out.over}", then the next file opened${d.kind === 'worker' ? `; no worker made: said, next file taken; silent worker: waiting at ${(d.quiet - 1000) / 1000} s, said at ${(d.quiet + 1000) / 1000} s` : ''}${out.stages ? `; counts on every step (different values): ${out.stages}${out.zipStop ? ', Stop in the last step ended it' : ''}` : ''}`;
 }
 
 // e2e section heavy-files: every tool of the scope whose TOOL_TESTS line has heavy.big

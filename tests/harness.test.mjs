@@ -133,7 +133,15 @@ const indep = [];
   ok((await one({ indep: 'library:madeup@9.9.9' })).some((p) => /madeup is in no research/.test(p)), 'a library no record names fails');
   ok((await one({ indep: 'library:python-docx@9.9.9' })).some((p) => /version 9.9.9 is in no record/.test(p)), 'a version no record names fails');
   ok((await one({ indep: 'public:/does/not/exist' })).some((p) => /no sample set/.test(p)), 'a sample set that is not there fails');
-  ok((await one({ indep: 'public:motion-photo' })).some((p) => /no test under tests\/ reads/.test(p)), 'a sample set no test reads fails');
+  { // a sample set no test reads: a folder made here, beside a site with no tests (every real set is read by a test now;
+    // motion-photo, the set used here before, is read by tests/name-dates.mjs since 2026-12-03)
+    const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-harness-set-'));
+    fs.mkdirSync(path.join(d, 'site/tests'), { recursive: true }); fs.mkdirSync(path.join(d, 'fixtures/public-samples/unread-set'), { recursive: true });
+    const p = await exemptionProblems({ 'merge-pdf': { ...real['merge-pdf'], notes: 'none: x reason here', hostile: 'none: y reason here', indep: 'public:unread-set' } }, { site: path.join(d, 'site'), tools: [], exemptions: { none: { notes: { 'merge-pdf': 'x reason here' }, hostile: { 'merge-pdf': 'y reason here' }, indep: {} }, byteReadsWithoutHostile: {} } });
+    fs.rmSync(d, { recursive: true, force: true });
+    ok(p.some((x) => /no test under tests\/ reads/.test(x)), 'a sample set no test reads fails');
+  }
   const crop = await exemptionProblems({ 'crop-image': { ...real['crop-image'], hostile: 'none: the browser decodes it' } }, { exemptions: { none: { hostile: { 'crop-image': 'the browser decodes it' } }, byteReadsWithoutHostile: {} } });
   ok(crop.some((p) => /hostile none, but src\/crop-engine.js/.test(p)), 'hostile none on a tool whose scripts read bytes fails');
   eq(await exemptionProblems(real), [], 'TOOL_TESTS as it is: every none: listed, libraries and sets found');

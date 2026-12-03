@@ -770,3 +770,10 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .mx-check { font-size: 14px; margin: 8px 0; }
 .mx-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .mx-busy p { margin: 0; min-width: 0; flex: 1 1 14em; }
+/* Photo Date from Filename: the counted line with its Stop button, the table of files below the button */
+.pfn-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.pfn-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
+.tool .pfn-view { margin: 12px 0 0; } .pfn-view > p { overflow-wrap: anywhere; }
+.pfn-view .cx-err { color: var(--err); }
+.pfn-table tbody th { min-width: 11em; } /* a file name is not folded one letter a line on a phone: the table scrolls sideways */
+.options label.pfn-check input[type=checkbox] { width: 24px; height: 24px; min-width: 24px; flex: none; margin: 0; } /* the box keeps a 24 px target beside its words on a phone (360 and 320 px) */
