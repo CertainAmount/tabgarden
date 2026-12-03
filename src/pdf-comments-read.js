@@ -21,7 +21,7 @@
 // not markup (Table 169/170) are counted, not listed.
 
 import { Doc, DEFAULT_LIMITS } from './pdf-append/doc.js';
-import { get, Parser } from './pdf-append/parse.js';
+import { get, Parser, PdfError } from './pdf-append/parse.js';
 import { pacer, StopError, noPace } from './heavy.js';
 
 export const MARKUP = ['Text', 'FreeText', 'Line', 'Square', 'Circle', 'Polygon', 'PolyLine', 'Highlight', 'Underline', 'Squiggly', 'StrikeOut', 'Stamp', 'Caret', 'Ink', 'FileAttachment', 'Sound', 'Redact'];
@@ -312,6 +312,76 @@ const strOf = (o) => (o && typeof o.str === 'string' ? o.str : '');
 const clean = (s) => s.replace(/\r\n?/g, '\n').replace(/\u0000/g, '');
 
 // ---------- what PDF.js does not hand over: the annotation's own dictionary ----------
+// The engine's parser reads a whole object at once: a mark of 190,000 areas is an array of 1.52 million numbers, and
+// reading its object held a tab slowed 4 times for 1,383 ms (review 2026-12-03, a page of few letters). So the
+// annotations are read here by the same rules (src/pdf-append/parse.js: each value but arrays and dictionaries is the
+// engine's own parseValue) with the thread given back every 4,096 entries, and put in the engine's cache of objects,
+// where its getObj finds them. Anything this reading does not take (a stream, an object not where the cross-reference
+// says, a broken one) is left to the engine's getObj, which reads or refuses it as before.
+const MAX_DEPTH = 64; // as src/pdf-append/parse.js
+class PacedParser extends Parser {
+  async valueAsync(depth, pace) {
+    if (depth > MAX_DEPTH) throw new PdfError('too-deep', 'objects nested too deeply');
+    this.skipWs();
+    const b = this.buf, s = this.pos;
+    if (s >= this.end) throw new PdfError('syntax', 'unexpected end of data');
+    if (b[s] === 91) {
+      this.pos++;
+      const items = [];
+      for (;;) {
+        this.skipWs();
+        if (this.pos >= this.end) throw new PdfError('syntax', 'unterminated array');
+        if (b[this.pos] === 93) { this.pos++; break; }
+        items.push(await this.valueAsync(depth + 1, pace));
+        if ((items.length & 4095) === 0) await pace();
+      }
+      return { t: 'arr', v: items, buf: b, s, e: this.pos };
+    }
+    if (b[s] === 60 && b[s + 1] === 60) {
+      this.pos += 2;
+      const map = new Map(), keys = [];
+      for (;;) {
+        this.skipWs();
+        if (this.pos >= this.end) throw new PdfError('syntax', 'unterminated dictionary');
+        if (b[this.pos] === 62 && b[this.pos + 1] === 62) { this.pos += 2; break; }
+        if (b[this.pos] !== 47) throw new PdfError('syntax', `dictionary key is not a name at byte ${this.pos}`);
+        const k = this.parseName();
+        const v = await this.valueAsync(depth + 1, pace);
+        if (!map.has(k.v)) keys.push(k);
+        map.set(k.v, v);
+      }
+      return { t: 'dict', v: map, keys, buf: b, s, e: this.pos };
+    }
+    return this.parseValue(depth);
+  }
+}
+// d.getObj(n, g) with the reading above first (d: the engine's Doc; bytes: the file)
+async function pacedObj(d, bytes, n, g, pace) {
+  if (d.cache.has(n)) return d.getObj(n, g);
+  const e = d.xref.get(n);
+  try {
+    if (e && e.type === 1 && e.gen === g && e.off > 0 && e.off < bytes.length) {
+      const p = new PacedParser(bytes, e.off);
+      if (p.readUint() === n && p.readUint() === e.gen) {
+        p.expectWord('obj');
+        const value = await p.valueAsync(0, pace);
+        p.skipWs();
+        if (!(value.t === 'dict' && p.peekWord() === 'stream')) { d.cache.set(n, { g: e.gen, value }); return value; }
+      }
+    } else if (e && e.type === 2 && g === 0) {
+      await d.objFromStream(e.stm, 0, -1); // the object stream decoded and kept by the engine (no object read: -1 is no number)
+      const os = d.stmCache.get(e.stm);
+      let i = os ? e.idx : -1;
+      if (os && (i >= os.nums.length || os.nums[i] !== n)) i = os.nums.indexOf(n);
+      if (i >= 0 && os.first + os.offs[i] < os.data.length) {
+        const value = await new PacedParser(os.data, os.first + os.offs[i]).valueAsync(0, pace);
+        d.cache.set(n, { g: 0, value });
+        return value;
+      }
+    }
+  } catch (err) { if (err instanceof StopError) throw err; }
+  return d.getObj(n, g);
+}
 const DEVICE = (c) => (c.length === 1 ? [c[0], c[0], c[0]] : c.length === 3 ? c : c.length === 4 ? [0, 1, 2].map((i) => (1 - c[i]) * (1 - c[3])) : null);
 async function rawReader(bytes, pace) {
   const d = new Doc(bytes, { ...DEFAULT_LIMITS, maxFileBytes: 1 << 30 });
@@ -333,7 +403,7 @@ async function rawReader(bytes, pace) {
   const read = async (id) => {
     const m = /^(\d+)R(\d*)$/.exec(id || '');
     if (!m) return null;
-    const o = await d.getObj(+m[1], m[2] ? +m[2] : 0);
+    const o = await pacedObj(d, bytes, +m[1], m[2] ? +m[2] : 0, pace);
     if (!o || o.t !== 'dict') return null;
     const ic = await nums(o, 'IC'), qp = await nums(o, 'QuadPoints'), name = await d.resolve(get(o, 'Name'));
     const rgb = ic && ic.length ? DEVICE([...ic].map((v) => Math.max(0, Math.min(1, v)))) : null;
@@ -402,7 +472,7 @@ async function rawReader(bytes, pace) {
         total += Math.max(0, (await span(a)) - FREE);
         if (total > limit) return total;
         // the values it points to (read only now: the annotation's own size is under the limit)
-        const o = await d.getObj(a.n, a.g);
+        const o = await pacedObj(d, bytes, a.n, a.g, pace);
         if (!o || o.t !== 'dict') continue;
         for (const k of ['Contents', 'RC', 'T']) { const v = get(o, k); if (v && v.t === 'ref') total += await span(v); }
         if (total > limit) return total;

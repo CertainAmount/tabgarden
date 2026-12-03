@@ -71,6 +71,6 @@
   "heic-to-jpg": "readHeif (src/heic-decode.js) is a reader of its own, but that module loads src/common.js, which needs the page (document), so tests/hostile.mjs cannot load it in Node; its location step (src/location-meta.js) runs there through Remove Location"
  },
  "hostileNotReached": {
-  "atproto-car-to-csv": "no CAR writer in tests/hostile-seeds.mjs yet: a repository the reader opens needs a commit block and a tree of hashed blocks; its own tests (tests/car-read.mjs) cover cut and flipped files"
+  "atproto-car-to-csv": "no CAR writer in tests/hostile-seeds/ yet: a repository the reader opens needs a commit block and a tree of hashed blocks; its own tests (tests/car-read.mjs) cover cut and flipped files"
  }
 }

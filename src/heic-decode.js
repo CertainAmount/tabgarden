@@ -14,6 +14,7 @@
 // too; pictures the browser decodes itself come out in sRGB and get none (see convert).
 import { makeCanvas, freeCanvas, canvasToBlob, canvasFits, CanvasLimitError } from './common.js';
 import { stripLocation, LocError } from './location-meta.js';
+import { tiffOrientation } from './exif-orientation.js';
 
 // ---------- engine ----------
 export class HeicError extends Error {
@@ -387,14 +388,9 @@ export async function pngWithMeta(png, tiff, icc) {
   return new Blob(out, { type: 'image/png' });
 }
 
-// Exif orientation (IFD0 0x0112) of a TIFF block, 1 when there is none
-export function orientationOf(t) {
-  if (!t) return 1;
-  const le = t[0] === 0x49, r16 = (o) => (le ? t[o] | (t[o + 1] << 8) : (t[o] << 8) | t[o + 1]), r32 = (o) => (le ? (t[o] | (t[o + 1] << 8) | (t[o + 2] << 16) | (t[o + 3] << 24)) >>> 0 : u32(t, o));
-  const ifd = r32(4); if (ifd + 2 > t.length) return 1;
-  for (let i = 0, n = r16(ifd); i < n && ifd + 14 + 12 * i <= t.length; i++) { const e = ifd + 2 + 12 * i; if (r16(e) === 0x0112) { const v = r16(e + 8); return v >= 1 && v <= 8 ? v : 1; } }
-  return 1;
-}
+// Exif orientation (IFD0 0x0112) of a TIFF block, 1 when there is none or it is not one SHORT of 1 to 8 inside the
+// block (src/exif-orientation.js: the rule Crop & Rotate Image reads by)
+export const orientationOf = (t) => tiffOrientation(t).o;
 // Exif orientation as the turns and mirrors of geometry(): 2 left-right, 3 half turn, 4 top-bottom, 5 transpose,
 // 6 quarter turn clockwise, 7 transverse, 8 quarter turn anti-clockwise
 export const EXIF_OPS = { 1: [], 2: [{ op: 'mir', axis: 1 }], 3: [{ op: 'rot', k: 2 }], 4: [{ op: 'mir', axis: 0 }], 5: [{ op: 'rot', k: 1 }, { op: 'mir', axis: 0 }],

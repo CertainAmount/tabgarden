@@ -100,7 +100,15 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
     const total = out.reduce((n, o) => n + o.blob.size, 0);
     busy(zsaid(0, total), true);
     try {
-      zip = await zipCounted(zipBlob, out, { signal: ctl.signal, onProgress: (done, all) => { busy(zsaid(done, all), done >= all); progress(Math.max(1, Math.round((done / Math.max(all, 1)) * 1000)), 1000); } });
+      // the counted line takes every count (progressLine shows one at most every 100 ms); the bar under Start moves by
+      // twentieths (moved with every count, it gave the ZIP step of 1,000 photos 2.4 s more main-thread work on a tab
+      // slowed 4 times, 2026-12-03)
+      let bar = -1;
+      zip = await zipCounted(zipBlob, out, { signal: ctl.signal, onProgress: (done, all) => {
+        busy(zsaid(done, all), done >= all);
+        const at = Math.floor((done / Math.max(all, 1)) * 20);
+        if (at !== bar) { bar = at; progress(Math.max(1, Math.round((done / Math.max(all, 1)) * 1000)), 1000); }
+      } });
       if (!zip) zipNote = T.zipTooBig;
     } catch (e) {
       if (e instanceof StopError) throw new UserError(T.pfnZipStopped);
@@ -115,4 +123,6 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   note(out.length > 1 ? T.pfnZipDates : T.pfnFileDate);
 }));
 // MB with one decimal (1 MB = 1,048,576 bytes)
-const mbs = (n) => (n / MB).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+// (one formatter made once: toLocaleString with options makes a new one at each call, and the ZIP line asks often)
+const MBF = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const mbs = (n) => MBF.format(n / MB);

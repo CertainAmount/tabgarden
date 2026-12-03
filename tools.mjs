@@ -43,7 +43,7 @@ export const TOOLS = [
     title: { en: 'Images to PDF: Combine JPG, PNG and WebP Without Uploading' },
     description: { en: 'Turn JPG, PNG, WebP, GIF, BMP or AVIF images into one PDF, one image per page, on image-sized, A4 or US Letter pages. Files stay on your device.' },
     guides: ['scan-documents-to-pdf-with-phone-photos', 'phone-photos-sideways-exif-orientation', 'pdf-page-size-and-dpi'],
-    uses: ['src/pdf-preview.js', 'src/reorder.js', 'src/result-preview.js'], // the result preview under the links (pictures, PDF pages), with the PDF engine and lazy drawing it uses; the pictures in the list, dragging
+    uses: ['src/pdf-preview.js', 'src/reorder.js', 'src/result-preview.js', 'src/exif-orientation.js'], // the result preview under the links (pictures, PDF pages), with the PDF engine and lazy drawing it uses; the pictures in the list, dragging; which JPEGs are turned by their Exif orientation
     jsKeys: ['rpTitle', 'rpSome', 'rpFirst', 'rpMore', 'rpPx', 'rpOf', 'rpPageOf', 'rpPlay', 'rpStop', 'rpLength', 'rpNoScript', 'mgPages', 'mgPagesOne', 'mgNoPreview', 'mgOffline', 'mgNoEngine', 'fileMoved'], // the result preview and the pictures in the list (src/result-preview.js)
   },
   {
@@ -78,6 +78,8 @@ export const TOOLS = [
     measured: 'toolMeasuredSplit', // live site November 28 (round6-live); the page pictures (2026-12-01) only on a local copy so far
     jsKeys: ['unlockLink', 'spOverlap', 'spPerRange', 'spErrRange', 'spCutHelp', 'spCut', 'spPlanOne', 'spPlan', 'spPlanEach', 'spFile', 'spFiles', 'spOut', 'spGrid', 'spPlanPage', 'spCutOff', 'spCutNone', 'pagesLoading', // strings only this page's script reads
       'rpTitle', 'rpSome', 'rpFirst', 'rpMore', 'rpPx', 'rpOf', 'rpPageOf', 'rpPlay', 'rpStop', 'rpLength', 'rpNoScript', 'mgPages', 'mgPagesOne', 'mgNoPreview', 'mgOffline', 'mgNoEngine'], // the page pictures and the result preview (src/result-preview.js)
+    // a radio button or check box whose chosen button was on a page left out of a saved file (src/pdf-pages.js copied.cleared)
+    strings: { en: { formClearedOne: 'In the form field {fields}, the option that was chosen is on a page that a saved file leaves out, so that file has no option chosen there.', formCleared: 'In {n} form fields ({fields}), the option that was chosen is on a page that a saved file leaves out, so that file has no option chosen there.' } },
   },
   {
     id: 'organize-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,
@@ -91,6 +93,8 @@ export const TOOLS = [
     // this tool's main button saves the arranged PDF, so it says so (other tools: Start)
     run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
     jsKeys: ['unlockLink'], // the link under an encrypted-file message
+    // a radio button or check box whose chosen button was on a page you removed (src/pdf-pages.js copied.cleared)
+    strings: { en: { formClearedOne: 'In the form field {fields}, the option that was chosen is on a page you removed, so the saved file has no option chosen there.', formCleared: 'In {n} form fields ({fields}), the option that was chosen is on a page you removed, so the saved file has no option chosen there.' } },
   },
   {
     id: 'compress-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,
@@ -440,7 +444,7 @@ export const TOOLS = [
     title: { en: 'HEIC to JPG: Convert iPhone Photos Without Uploading Them' },
     description: { en: 'Convert iPhone HEIC photos, or AVIF, WebP and PNG pictures, to JPG or PNG with the decoders of your browser and device. GPS left out by default.' },
     guides: ['phone-photos-sideways-exif-orientation', 'online-file-converters-and-privacy', 'jpg-png-webp'],
-    uses: ['src/pdf-preview.js', 'src/reorder.js', 'src/location-meta.js', 'src/heic-decode.js', 'src/result-preview.js'], // the result preview's helpers; how the location is taken out of the copied Exif; how pictures are decoded, put together and what is kept; the result preview
+    uses: ['src/pdf-preview.js', 'src/reorder.js', 'src/location-meta.js', 'src/heic-decode.js', 'src/result-preview.js', 'src/exif-orientation.js'], // which PNG and WebP Exif orientations are applied (exif-orientation.js); the result preview's helpers; how the location is taken out of the copied Exif; how pictures are decoded, put together and what is kept; the result preview
     limit: { en: 'Needs a browser that can decode HEIC: Safari, or a browser that can use the HEVC video decoder of your device. Others get a message instead.' }, // one line above the tool
     run: { en: 'Convert', ko: '바꾸기' }, runAgain: { en: 'Convert again', ko: '다시 바꾸기' }, startDisabled: { en: 'Convert is available once you have chosen a file.', ko: '파일을 고르면 바꾸기 버튼을 누를 수 있습니다.' },
     jsKeys: ['hjNoLocation', 'hjKeepAll', 'hjMeta', 'hjMetaHint', 'hjSkipped', 'hjWorking', 'hjDoneDevice', 'hjDoneBrowser', 'hjMetaNoLoc', 'hjMetaRemoved', 'hjMetaAll', 'hjMetaNone', 'hjIcc',

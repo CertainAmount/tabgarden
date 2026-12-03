@@ -285,13 +285,18 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   const idx = groups.flat();
   if (!idx.length) throw new UserError(fmt(T.errNoPages, { text: ranges.value.trim() })); // e.g. only commas: no empty PDF
   const stem = baseName(file.name);
+  // radio buttons and check boxes whose chosen button is on a page a saved file leaves out: no option chosen there
+  // (src/pdf-pages.js copied.cleared), said once after the files are made
+  const cleared = new Set();
+  const copy = async (d, g) => { const ps = await withFile(file, 'pdfRead', () => copyPagesClean(PL, src, d, g)); for (const f of ps.cleared || []) cleared.add(f); return ps; };
+  const sayCleared = () => { if (cleared.size) note(fmt(cleared.size === 1 ? T.formClearedOne : T.formCleared, { n: cleared.size, fields: listNames([...cleared]) })); };
   if (groups.length > 1 && !each.checked) {
     const out = [], w = String(groups.length).length;
     for (const [k, g] of groups.entries()) {
       progress(k + 1, groups.length);
       // one new PDF at a time: it is saved to a Blob and dropped before the next one is made
       const d = await PDFDocument.create();
-      (await withFile(file, 'pdfRead', () => copyPagesClean(PL, src, d, g))).forEach((p) => d.addPage(p));
+      (await copy(d, g)).forEach((p) => d.addPage(p));
       dropUnreachable(PL, d);
       const blob = new Blob([await d.save()], { type: 'application/pdf' });
       const name = `${stem}-part${String(k + 1).padStart(w, '0')}.pdf`;
@@ -300,6 +305,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
     }
     const twice = overlap(groups);
     if (twice) note(fmt(T.spOverlap, { pages: twice }));
+    sayCleared();
     await zipAndDownload(out, `${stem}-parts.zip`, note);
     await previewFiles(out);
   } else if (all || each.checked) {
@@ -310,7 +316,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       // the file ('pdfRead'); creating and saving the new PDF are ours, so their failures are not called a bad file
       const d = await PDFDocument.create();
       // copyPagesClean: no other page of the file comes along through links, notes or form fields (pdf-pages.js)
-      const [p] = await withFile(file, 'pdfRead', () => copyPagesClean(PL, src, d, [i]));
+      const [p] = await copy(d, [i]);
       d.addPage(p);
       dropUnreachable(PL, d);
       const blob = new Blob([await d.save()], { type: 'application/pdf' });
@@ -318,18 +324,22 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       out.push({ name, blob });
       addDownload(blob, name);
     }
+    sayCleared();
     if (out.length > 1) await zipAndDownload(out, `${stem}-pages.zip`, note);
     await previewFiles(out);
   } else {
     const d = await PDFDocument.create();
-    (await withFile(file, 'pdfRead', () => copyPagesClean(PL, src, d, idx))).forEach((p) => d.addPage(p));
+    (await copy(d, idx)).forEach((p) => d.addPage(p));
     dropUnreachable(PL, d);
     const blob = new Blob([await d.save()], { type: 'application/pdf' });
     addDownload(blob, `${stem}-extract.pdf`);
+    sayCleared();
     const show = await loadPreview();
     if (show) show.pdf(blob, `${stem}-extract.pdf`, idx.length);
   }
 }));
+// field names in a sentence: the first five, then (+ the rest counted)
+const listNames = (names) => names.slice(0, 5).join(', ') + (names.length > 5 ? ` (+${names.length - 5})` : '');
 // the first page and page count of each file made, under the links (one file: its pages)
 async function previewFiles(out) {
   const show = await loadPreview();

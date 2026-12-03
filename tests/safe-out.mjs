@@ -199,7 +199,16 @@ const CELLS = ['a\r\nb', 'a\rb', '\r', 'tab\tand\nline', 'end\r', '_x0041_', '_x
   const walk = (d) => { for (const e of fs.readdirSync(path.join(SITE, d), { withFileTypes: true })) { const r = `${d}/${e.name}`; if (e.isDirectory()) walk(r); else if (/\.m?js$/.test(e.name) && /\/\^\[(?:\\[trn])*=\+\\?-@/.test(fs.readFileSync(path.join(SITE, r), 'utf8'))) found.push(r); } };
   walk('src');
   eq(found.sort(), Object.keys(OWN_RULE).sort(), 'the first-character formula rule is written only where OWN_RULE says');
-  said.push(`CSV: ${CASES.length} cells round trip through the CSV reader, formulas after white space counted; formulaLike is the same rule; ${found.length} files hold a copy of the rule, each named with why`);
+  // and no file takes formulaLike from anywhere but csv-excel.js (2026-12-03: src/bookmarks-firefox.js imported the
+  // bookmarks engine's own copy, which the regular expression check above cannot see); the engine itself, which
+  // defines and uses its own, is the one exception named in OWN_RULE
+  const imports = [];
+  const walk2 = (d) => { for (const e of fs.readdirSync(path.join(SITE, d), { withFileTypes: true })) { const r = `${d}/${e.name}`; if (e.isDirectory()) walk2(r); else if (/\.m?js$/.test(e.name)) for (const m of fs.readFileSync(path.join(SITE, r), 'utf8').matchAll(/^\s*(?:import|export)\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/gm)) if (/\bformulaLike\b/.test(m[1])) imports.push([r, m[2]]); } };
+  walk2('src');
+  const elsewhere = imports.filter(([r, from]) => !from.endsWith('/csv-excel.js') && !OWN_RULE[r]);
+  eq(elsewhere, [], 'formulaLike is imported from csv-excel.js only');
+  eq(imports.length > 5, true, `formulaLike imports found (${imports.length}): the check reads the imports`);
+  said.push(`CSV: ${CASES.length} cells round trip through the CSV reader, formulas after white space counted; formulaLike is the same rule; ${found.length} files hold a copy of the rule, each named with why; ${imports.length} imports of formulaLike, all from csv-excel.js`);
 }
 
 console.log(said.join('\n'));

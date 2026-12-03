@@ -160,5 +160,18 @@ const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
   try { await H.zipCounted(async (f) => { ctl2.abort(); return new Blob([]); }, files, { signal: ctl2.signal }); } catch (x) { e = x; }
   ok(e instanceof H.StopError, 'Stop pressed after the last piece: StopError');
   let thrown = null; try { await H.zipCounted(async () => { throw new Error('disk'); }, files); } catch (x) { thrown = x; } ok(thrown && thrown.message === 'disk', 'another error passes through');
+  // the count is handed on by steps of the work (1 % of the total, at most 1 MiB), not at every piece, and always at the
+  // end (2026-12-03: a call at every piece of 1,000 photos tripled the ZIP step's work on a slowed tab); Stop is still
+  // seen at the next piece, between two counts
+  const many = Array.from({ length: 50 }, (_, i) => ({ name: 'f' + i, blob: new Blob([new Uint8Array(800)]) })); // 40,000 bytes, 5,000 pieces
+  const calls = [];
+  await H.zipCounted(zip, many, { onProgress: (d, t) => calls.push([d, t]) });
+  ok(calls.length >= 50 && calls.length <= 103, `5,000 pieces: ${calls.length} counts handed on (one per 1 %, the start and the end)`);
+  eq(calls.at(-1), [40000, 40000], 'the last count is the total');
+  ok(calls.every((x, j) => j === 0 || x[0] >= calls[j - 1][0]), 'counts go up');
+  const ctl3 = new AbortController(); let pieces = 0, after = 0; e = null;
+  const zip3 = async (fs3) => { for (const f of fs3) for (let o = 0; o < f.blob.size; o += 8) { pieces++; if (pieces === 30) ctl3.abort(); if (ctl3.signal.aborted) after++; f.blob.slice(o, o + 8); f.blob.slice(o, o + 8); } return new Blob([]); };
+  try { await H.zipCounted(zip3, many, { signal: ctl3.signal, onProgress: () => {} }); } catch (x) { e = x; }
+  ok(e instanceof H.StopError && after === 1, `Stop between two counts: ended at the next piece (${after} piece after Stop)`);
 }
 console.log(`heavy: ${n} checks (tally, clip, pacer with its slice and both Stop checks, newest, workerJobs with a stand-in worker and a made-up clock, zipCounted with a stand-in ZIP writer)`);

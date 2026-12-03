@@ -369,6 +369,56 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     if (!thrown) { fails++; lines.push('restore: no injected throw reached copyPagesClean'); }
     lines.push(`restore: ${notRestored ? 'source NOT put back in some runs' : 'source put back in every run'} (${thrown} runs threw part way, ${notRestored} not put back)`);
   }
+  { // a radio group's (and a check box pair's) value in each form a file may hold it: the name /Small, the text strings (Small) and (/Small)
+    // (the slash some writers put in), and (/Small) as UTF-16 hex. Widgets on pages 1 (state Small, on) and 2 (Large).
+    // Keeping page 1: the value is unchanged (it was /Off for the text with a slash: review 2026-12-03); keeping page 2:
+    // /Off, and copied.cleared names the field. Read back by a second reader too, PDF.js getFieldObjects (an AcroForm
+    // that lists the field is put in a copy of the result for it: the tools do not copy /AcroForm).
+    const { PDFString, PDFHexString } = PL;
+    const pdfjs = await import(pathToFileURL(path.join(HERE, '..', 'node_modules/pdfjs-dist/legacy/build/pdf.mjs')).href);
+    const make = async (V, Ff) => {
+      const d = await PDFDocument.create(), ctx = d.context, pg = [d.addPage([200, 200]), d.addPage([200, 200])];
+      const xo = () => ctx.register(ctx.stream('', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 10, 10] }));
+      const g = ctx.nextRef();
+      const w = (p, st, on) => { const r = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', Rect: [10, 10, 20, 20], Parent: g, P: p.ref, AS: N(on ? st : 'Off'), AP: ctx.obj({ N: ctx.obj({ [st]: xo(), Off: xo() }) }) })); p.node.set(N('Annots'), ctx.obj([r])); return r; };
+      const kids = [w(pg[0], 'Small', true), w(pg[1], 'Large', false)];
+      ctx.assign(g, ctx.obj({ T: PDFString.of('size'), FT: 'Btn', Ff, V, Kids: kids }));
+      d.catalog.set(N('AcroForm'), ctx.obj({ Fields: [g] }));
+      return d.save({ useObjectStreams: false });
+    };
+    const fieldOf = (d) => { for (const [r, o] of d.context.enumerateIndirectObjects()) if (o instanceof PDFDict && o.get(N('FT')) === N('Btn')) return [r, o]; return [null, null]; };
+    const viaPdfjs = async (bytes) => { // the value PDF.js reads with each button: { Small: …, Large: … }
+      const d = await PDFDocument.load(bytes, { updateMetadata: false });
+      const [r] = fieldOf(d);
+      if (r && !d.catalog.get(N('AcroForm'))) d.catalog.set(N('AcroForm'), d.context.obj({ Fields: [r] }));
+      const doc = await pdfjs.getDocument({ data: await d.save({ useObjectStreams: false }), verbosity: 0 }).promise;
+      try { const f = await doc.getFieldObjects(); return Object.fromEntries(((f && f.size) || []).filter((x) => x.exportValues !== undefined).map((x) => [x.exportValues, String(x.value)])); } finally { await doc.destroy(); }
+    };
+    const forms = [['name', N('Small')], ['text', PDFString.of('Small')], ['text-slash', PDFString.of('/Small')], ['hex-slash', PDFHexString.fromText('/Small')]];
+    for (const [kind, Ff] of [['radio', 49152], ['check box', 0]]) for (const [form, V] of forms) {
+      const srcBuf = await make(V, Ff), bad = [];
+      const before = await viaPdfjs(srcBuf);
+      for (const idx of [[0], [1]]) {
+        const src = await PDFDocument.load(srcBuf, { updateMetadata: false }), out = await PDFDocument.create();
+        const ps = await copyPagesClean(PL, src, out, idx);
+        ps.forEach((p) => out.addPage(p)); dropUnreachable(PL, out);
+        const bytes = await out.save();
+        const [, f] = fieldOf(await PDFDocument.load(bytes));
+        const v = f && f.get(N('V')), after = await viaPdfjs(bytes);
+        if (idx[0] === 0) {
+          if (!v || v.toString() !== V.toString()) bad.push(`keep p1: /V ${v} (source ${V})`);
+          if (after.Small !== before.Small) bad.push(`keep p1: PDF.js reads ${after.Small}, source ${before.Small}`);
+          if ((ps.cleared || []).length) bad.push('keep p1: cleared ' + ps.cleared.join(','));
+        } else {
+          if (v !== N('Off')) bad.push(`keep p2: /V ${v}, not /Off`);
+          if (after.Large !== 'Off') bad.push(`keep p2: PDF.js reads ${after.Large}`);
+          if ((ps.cleared || []).join(',') !== 'size') bad.push('keep p2: cleared ' + JSON.stringify(ps.cleared));
+        }
+      }
+      if (bad.length) fails++;
+      lines.push(`${kind.padEnd(9)} /V ${form.padEnd(10)} keep p1 stays, keep p2 /Off + said: ${bad.length ? 'FAIL ' + bad.join('; ') : 'ok'} (PDF.js reads the source as ${before.Small})`);
+    }
+  }
   console.log(lines.join('\n'));
   console.log(`\n${fails} failing, control (pdf-lib copyPages alone) leaked in ${leaksCtl} runs`);
   if (!leaksCtl) { console.log('control leaked nowhere: the check cannot see a leak'); process.exit(2); }

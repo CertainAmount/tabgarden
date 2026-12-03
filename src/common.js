@@ -323,24 +323,52 @@ export function filePicker({ accept, multiple, reorder, onChange, skipped: skipp
   let files = [];
   // Row buttons carry the file name in their accessible name ("Remove: two.pdf"). After a move or removal,
   // focus goes back to the matching button so keyboard users do not lose their place.
+  // The list is not drawn again as a whole on each change (2026-12-03: with 5,000 files chosen, each Remove held a tab
+  // slowed 4 times for up to 3 s): each file keeps its row, a change takes out the rows of files gone, puts rows in the
+  // new order where they moved, and adds or takes away Up and Down where the count crosses one. New rows are made
+  // ROWS_AT_ONCE at a time, the rest after the page has drawn (a choice of 5,000 files: a first part of the list at
+  // once, then the rest in steps). A row's buttons act on the row's place in the list when pressed. The name is shown
+  // in <bdi> (its own direction): a name with a right-to-left mark (U+202E) is not shown backwards with the size.
+  const ROWS_AT_ONCE = 200;
+  const rowsOf = new Map(); // File -> its rows, in list order (a File chosen twice has two)
+  let later = 0;
+  const at = (li) => Array.prototype.indexOf.call(list.children, li);
+  const makeRow = (f) => {
+    const name = el('span', { class: 'fname' }, el('bdi', {}, f.name), ` · ${humanSize(f.size)}`);
+    const d = decorate && decorate(f);
+    const li = d ? el('li', {}, d.thumb, el('span', { class: 'ftext' }, name, d.meta)) : el('li', {}, name);
+    const btns = d ? el('span', { class: 'fbtns' }) : li;
+    if (d) li.append(btns);
+    const remove = rowButton(f, T.remove, 'remove', () => { const i = at(li); if (i < 0) return; files.splice(i, 1); changed({ index: Math.min(i, files.length - 1), action: 'remove' }); });
+    btns.append(remove);
+    return { li, remove, moves: null };
+  };
+  const rowButton = (f, label, action, fn) => el('button', { type: 'button', class: 'btn small', 'data-action': action, 'aria-label': `${label}: ${f.name}`, onclick: fn }, label);
+  const setMoves = (r, f, on) => {
+    if (!!r.moves === on) return;
+    if (!on) { for (const b of r.moves) b.remove(); r.moves = null; return; }
+    r.moves = [rowButton(f, T.moveUp, 'up', () => { const i = at(r.li); move(i, i - 1, 'up'); }), rowButton(f, T.moveDown, 'down', () => { const i = at(r.li); move(i, i + 1, 'down'); })];
+    r.remove.before(...r.moves);
+  };
   const render = (focus) => {
-    list.replaceChildren();
-    files.forEach((f, i) => {
-      const name = el('span', { class: 'fname' }, `${f.name} · ${humanSize(f.size)}`);
-      const d = decorate && decorate(f);
-      const row = d ? el('li', {}, d.thumb, el('span', { class: 'ftext' }, name, d.meta)) : el('li', {}, name);
-      const btns = d ? el('span', { class: 'fbtns' }) : row;
-      if (d) row.append(btns);
-      const btn = (label, action, fn) => el('button', { type: 'button', class: 'btn small', 'data-action': action, 'aria-label': `${label}: ${f.name}`, onclick: fn }, label);
-      if (reorder && files.length > 1) {
-        btns.append(
-          btn(T.moveUp, 'up', () => move(i, i - 1, 'up')),
-          btn(T.moveDown, 'down', () => move(i, i + 1, 'down')),
-        );
+    clearTimeout(later); later = 0;
+    const count = new Map();
+    for (const f of files) count.set(f, (count.get(f) || 0) + 1);
+    for (const [f, rs] of rowsOf) { const keep = count.get(f) || 0; while (rs.length > keep) rs.pop().li.remove(); if (!rs.length) rowsOf.delete(f); }
+    const moves = !!reorder && files.length > 1, seen = new Map();
+    let next = list.firstChild, made = 0;
+    for (const f of files) {
+      const k = seen.get(f) || 0; seen.set(f, k + 1);
+      let rs = rowsOf.get(f);
+      if (!rs) rowsOf.set(f, (rs = []));
+      if (k >= rs.length) {
+        if (made >= ROWS_AT_ONCE) { later = setTimeout(() => render(null), 0); break; }
+        rs.push(makeRow(f)); made++;
       }
-      btns.append(btn(T.remove, 'remove', () => { files.splice(i, 1); changed({ index: Math.min(i, files.length - 1), action: 'remove' }); }));
-      list.append(row);
-    });
+      const r = rs[k];
+      setMoves(r, f, moves);
+      if (r.li !== next) list.insertBefore(r.li, next); else next = next.nextSibling;
+    }
     if (focus) {
       const rows = list.children;
       const target = focus.index >= 0 && rows[focus.index] && (rows[focus.index].querySelector(`[data-action="${focus.action}"]`) || rows[focus.index].querySelector('[data-action="remove"]'));

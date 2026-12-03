@@ -87,6 +87,32 @@ for (const [what, list, want] of cases) {
   assert.equal(got.scope, want, `${what}: got ${got.scope} (${JSON.stringify(got.why)})`);
   n++;
 }
+// ---------- 2026-12-03: hostile seeds, one file per tool ----------
+{ // before, every seed sat in tests/hostile-seeds.mjs, named by the TOOL_TESTS lines outside any section: a seed added for
+  // a new tool made the deploy run full. Now tests/hostile-seeds/<id>.mjs -> that tool (and the tools whose seed files
+  // import it); common.mjs -> the tools whose seed files import it
+  const sc = (list, over) => scopeOf(list.map((p) => ({ path: p })), ctx(over)).scope;
+  const seedFiles = files.filter((g) => /^tests\/hostile-seeds\/[a-z0-9-]+\.mjs$/.test(g));
+  assert.ok(seedFiles.includes('tests/hostile-seeds/crop-image.mjs') && seedFiles.includes('tests/hostile-seeds/common.mjs'), 'the seed files are in this checkout'); n++;
+  assert.equal(sc([S('tests/hostile-seeds/crop-image.mjs')]), 'tools:crop-image', "a tool's own seed file: that tool"); n++;
+  assert.equal(sc([S('tests/hostile-seeds/xls-to-xlsx.mjs')]), 'tools:xls-to-xlsx', 'another one'); n++;
+  const importers = seedFiles.filter((g) => /from '\.\/common\.mjs'/.test(read(g) || '')).map((g) => path.basename(g, '.mjs'));
+  assert.equal(sc([S('tests/hostile-seeds/common.mjs')]), T(...importers), 'common.mjs: the tools whose seed files import it'); n++;
+  assert.ok(importers.length >= 10 && importers.length < TOOLS.length, 'common.mjs: several tools, not all'); n++;
+  // a new tool brings its seed file and its TOOL_TESTS line: its own file -> the new tool only
+  const added = 'tests/hostile-seeds/new-tool.mjs', withNew = { ids: [...TOOLS.map((t) => t.id), 'new-tool'], headFiles: [...files, added], added: [added], headText: (p) => (p === added ? "import { cat } from './common.mjs';\nexport const x = (b) => cat(b);\n" : read(p)) };
+  assert.equal(sc([S(added)], withNew), 'tools:new-tool', "a new tool's seed file: the new tool only"); n++;
+  // an old tool that had none gets one
+  const car = 'tests/hostile-seeds/atproto-car-to-csv.mjs';
+  assert.equal(sc([S(car)], { headFiles: [...files, car], headText: (p) => (p === car ? "export const car = (b) => b;\n" : read(p)) }), 'tools:atproto-car-to-csv', 'a seed file added for an old tool: that tool'); n++;
+  // a seed file of one tool imported by another's: both
+  const imp = { headText: (p) => (p === 'tests/hostile-seeds/sign-pdf.mjs' ? read(p) + "export { ics } from './merge-split-ics.mjs';\n" : read(p)) };
+  assert.equal(sc([S('tests/hostile-seeds/merge-split-ics.mjs')], imp), T('merge-split-ics', 'sign-pdf'), 'imported by another seed file: that tool too'); n++;
+  // no tool's and imported by none, or named by a test outside the folder: full
+  const stray = 'tests/hostile-seeds/stray.mjs';
+  assert.equal(sc([S(stray)], { headFiles: [...files, stray], headText: (p) => (p === stray ? 'export const a = 1;\n' : read(p)) }), 'full', 'a seed file of no tool, imported by none: full'); n++;
+  assert.equal(sc([S('tests/hostile-seeds/crop-image.mjs')], { headText: (p) => (p === 'tests/crop.mjs' ? read(p) + "\nimport './hostile-seeds/crop-image.mjs';\n" : read(p)) }), 'full', 'a seed file a test outside the folder imports: full'); n++;
+}
 // ---------- 2026-12-01: what the build leaves out, tools.mjs by parts, sections by name ----------
 { // research/<tool>/: what build.mjs publishes (RESEARCH_EXT, top level, RESEARCH_MAX) -> the tool; samples -> only by the tests
   const rule = researchRuleOf(read('build.mjs'));

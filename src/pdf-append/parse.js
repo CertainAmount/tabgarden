@@ -161,66 +161,100 @@ export class Parser {
     return { t: 'name', v: out, buf: b, s, e: this.pos };
   }
 
+  // A literal string is read twice: once to find where it ends and how many bytes it holds (nothing kept, so a
+  // string over MAX_STRING is refused before any memory is taken for it), then into one array of that size. Before,
+  // the bytes went one by one into a growing array: a 17 MiB string took about 400 MB before it was refused.
   parseLiteral() {
     const b = this.buf;
     const s = this.pos;
+    const n = this.literalLength(); // throws as the one-pass reader did, at the same place
+    const e = this.pos;
+    const out = new Uint8Array(n);
+    let k = 0;
+    let p = s + 1;
+    for (; p < e - 1; ) {
+      let c = b[p++];
+      if (c === 92) { // backslash
+        c = b[p++];
+        if (c === 110) out[k++] = 10;
+        else if (c === 114) out[k++] = 13;
+        else if (c === 116) out[k++] = 9;
+        else if (c === 98) out[k++] = 8;
+        else if (c === 102) out[k++] = 12;
+        else if (c === 13) { if (b[p] === 10) p++; }
+        else if (c === 10) { /* line continuation */ }
+        else if (c >= 48 && c <= 55) {
+          let v = c - 48;
+          for (let j = 0; j < 2 && p < this.end && b[p] >= 48 && b[p] <= 55; j++) v = v * 8 + (b[p++] - 48);
+          out[k++] = v & 255;
+        } else out[k++] = c;
+      } else if (c === 13) { out[k++] = 10; if (b[p] === 10) p++; }
+      else out[k++] = c;
+    }
+    return { t: 'str', v: out, buf: b, s, e };
+  }
+
+  // The first reading of a literal string: moves past its closing parenthesis and returns the number of bytes it
+  // holds; PdfError 'too-large' once that passes MAX_STRING, 'syntax' when it does not end.
+  literalLength() {
+    const b = this.buf;
     this.pos++;
-    const out = [];
+    let n = 0;
     let depth = 1;
     while (this.pos < this.end) {
       let c = b[this.pos++];
       if (c === 92) { // backslash
         if (this.pos >= this.end) break;
         c = b[this.pos++];
-        if (c === 110) out.push(10);
-        else if (c === 114) out.push(13);
-        else if (c === 116) out.push(9);
-        else if (c === 98) out.push(8);
-        else if (c === 102) out.push(12);
-        else if (c === 13) { if (b[this.pos] === 10) this.pos++; }
+        if (c === 13) { if (b[this.pos] === 10) this.pos++; }
         else if (c === 10) { /* line continuation */ }
-        else if (c >= 48 && c <= 55) {
-          let v = c - 48;
-          for (let k = 0; k < 2 && this.pos < this.end && b[this.pos] >= 48 && b[this.pos] <= 55; k++) {
-            v = v * 8 + (b[this.pos++] - 48);
-          }
-          out.push(v & 255);
-        } else out.push(c);
-      } else if (c === 40) { depth++; out.push(c); }
+        else {
+          if (c >= 48 && c <= 55) for (let k = 0; k < 2 && this.pos < this.end && b[this.pos] >= 48 && b[this.pos] <= 55; k++) this.pos++;
+          n++;
+        }
+      } else if (c === 40) { depth++; n++; }
       else if (c === 41) {
         depth--;
-        if (depth === 0) return { t: 'str', v: Uint8Array.from(out), buf: b, s, e: this.pos };
-        out.push(c);
-      } else if (c === 13) { out.push(10); if (b[this.pos] === 10) this.pos++; }
-      else out.push(c);
-      if (out.length > MAX_STRING) throw new PdfError('too-large', 'string too long');
+        if (depth === 0) return n;
+        n++;
+      } else {
+        if (c === 13 && b[this.pos] === 10) this.pos++;
+        n++;
+      }
+      if (n > MAX_STRING) throw new PdfError('too-large', 'string too long');
     }
     throw new PdfError('syntax', 'unterminated string');
   }
 
+  // A hex string, read the same two ways: its length first (refused over MAX_STRING before memory is taken), then
+  // the bytes into one array.
   parseHex() {
     const b = this.buf;
     const s = this.pos;
     this.pos++;
-    const out = [];
-    let hi = -1;
-    while (this.pos < this.end) {
+    let digits = 0;
+    for (;;) {
+      if (this.pos >= this.end) throw new PdfError('syntax', 'unterminated hex string');
       const c = b[this.pos++];
-      if (c === 62) {
-        if (hi >= 0) out.push(hi << 4);
-        return { t: 'str', v: Uint8Array.from(out), hex: true, buf: b, s, e: this.pos };
-      }
+      if (c === 62) break;
       if (WS[c]) continue;
-      let v;
-      if (c >= 48 && c <= 57) v = c - 48;
-      else if (c >= 65 && c <= 70) v = c - 55;
-      else if (c >= 97 && c <= 102) v = c - 87;
-      else throw new PdfError('syntax', `bad hex string at byte ${this.pos - 1}`);
-      if (hi < 0) hi = v;
-      else { out.push((hi << 4) | v); hi = -1; }
-      if (out.length > MAX_STRING) throw new PdfError('too-large', 'string too long');
+      if (!((c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102))) throw new PdfError('syntax', `bad hex string at byte ${this.pos - 1}`);
+      digits++;
+      if (digits >> 1 > MAX_STRING) throw new PdfError('too-large', 'string too long');
     }
-    throw new PdfError('syntax', 'unterminated hex string');
+    const e = this.pos;
+    const out = new Uint8Array((digits + 1) >> 1);
+    let hi = -1;
+    let k = 0;
+    for (let p = s + 1; p < e - 1; p++) {
+      const c = b[p];
+      if (WS[c]) continue;
+      const v = c <= 57 ? c - 48 : c <= 70 ? c - 55 : c - 87;
+      if (hi < 0) hi = v;
+      else { out[k++] = (hi << 4) | v; hi = -1; }
+    }
+    if (hi >= 0) out[k] = hi << 4;
+    return { t: 'str', v: out, hex: true, buf: b, s, e };
   }
 
   parseDict(depth) {

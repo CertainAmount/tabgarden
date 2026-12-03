@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { linear, cpu } from './timing.mjs';
 import { check, countsOf, codesOf, reads, names } from './stats-notes.mjs';
-import { checkDeclaration, input } from './hostile.mjs';
+import { checkDeclaration, input, casesOf, seedsOf } from './hostile.mjs';
 import { toolTestsOf, indepProblem, definitionOf, ref, exemptionProblems, toolTests, heavyProblem, heavyDebts } from './tool-tests.mjs';
 
 let n = 0;
@@ -111,6 +111,15 @@ const indep = [];
   ok(/open/.test(checkDeclaration('t', { read: 'src/a.js#f', arg: 'bytes' })), 'hostile: open is required');
   ok(/arg/.test(checkDeclaration('t', { read: 'src/a.js#f', arg: 'stream', open: '<' })), 'hostile: arg kinds');
   ok(/is not/.test(checkDeclaration('t', { read: '../x.js#f', arg: 'bytes', open: '<' })), 'hostile: a path out of the site');
+  // seeds (2026-12-03): one reference or a list, each in the tool's own file tests/hostile-seeds/<id>.mjs
+  ok(/own file tests\/hostile-seeds\/t\.mjs/.test(checkDeclaration('t', { read: 'src/a.js#f', arg: 'bytes', open: '<', seed: 'tests/hostile-seeds/u.mjs#jpeg' })), "hostile.seed in another tool's file: refused");
+  ok(/one reference or a list/.test(checkDeclaration('t', { read: 'src/a.js#f', arg: 'bytes', open: '<', seed: [] })), 'hostile.seed: an empty list refused');
+  ok(/one reference or a list/.test(checkDeclaration('t', { read: 'src/a.js#f', arg: 'bytes', open: '<', seed: ['tests/hostile-seeds/t.mjs#a', 'tests/hostile-seeds/t.mjs#a'] })), 'hostile.seed: the same seed twice refused');
+  eq(seedsOf({ seed: 'x' }), ['x'], 'one seed'); eq(seedsOf({ seed: ['x', 'y'] }), ['x', 'y'], 'a list of seeds'); eq(seedsOf('none: x'), [], 'no seed');
+  eq(casesOf({ seed: ['x', 'y'] }).filter((c) => c.startsWith('seed')), ['seed-open', 'seed-line', 'seed-nul', 'seed-deep', 'seed2-open', 'seed2-line', 'seed2-nul', 'seed2-deep'], 'two seeds: the bodies inside each');
+  eq(casesOf({ seed: 'x' }).length, casesOf({}).length, 'one seed or none: the same cases as before');
+  const two = [(b) => Uint8Array.from([1, ...b]), (b) => Uint8Array.from([2, ...b])];
+  eq([[...input({ open: 'a' }, 'seed-open', 2, two)], [...input({ open: 'a' }, 'seed2-open', 2, two)], input({ open: 'a' }, 'seed3-open', 2, two), [...input({ open: 'a' }, 'seed-open', 2, two[0])]], [[1, 97, 97], [2, 97, 97], null, [1, 97, 97]], 'seed-… takes the first seed, seed2-… the second; a third that is not there: no input');
   const h = { open: 'hex:ff00', deep: '[', lie: 'AB' };
   eq([input(h, 'empty', 5).length, [...input(h, 'one', 5)], [...input(h, 'open', 5)], new TextDecoder().decode(input(h, 'deep', 3)), new TextDecoder().decode(input(h, 'lie', 4)), input({ open: 'a' }, 'lie', 4)], [0, [255], [255, 0, 255, 0, 255], '[[[', 'ABaa', null], 'hostile inputs from the marks');
   ok(/no indep field/.test(indepProblem('t', undefined)), 'no indep field: a sentence');

@@ -9,7 +9,10 @@
 // No DOM here: the page (src/tools/bookmarks-to-csv.js, through src/bookmarks-sheet.js) and the Node tests
 // (tests/bookmarks.mjs) both use it.
 import { tally, LimitError } from './heavy.js';
-import { classify, markDuplicates, formulaLike } from './bookmarks/index.js';
+import { classify, markDuplicates } from './bookmarks/index.js';
+// the site's one rule for a cell a spreadsheet may take as a formula (also after spaces and line breaks), not the
+// bookmarks engine's own first-character test: rows[].formulaLike holds the same answer as the counts the page says
+import { formulaLike } from './csv-excel.js';
 
 export const FX_LIMITS = {
   unpacked: 128 * 1048576, // bytes of JSON a .jsonlz4 may unpack to (the text is then parsed whole, in this tab)

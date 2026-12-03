@@ -29,9 +29,11 @@
 //       other files while working ends the work before in the same way
 //   (4) an input over a limit is said with the limit's number, and the next file opens
 //   (5) ('worker') a browser that refuses to make the worker: the page says so and takes the next file
-//   (7) (stages) every step of a whole run has its counted line: at least 2 different counts in each, going up, the steps in
-//       their order, the last step's last count its total; and Stop during the last step ends it (the job counted as
-//       stopped, its sentence, no result link)
+//   (7) (stages) every step of a whole run has its counted line: in each, at least 3 different counts between 0 and its
+//       total (fewer only when the total is that small; a start and an end alone are not a count going on: 2026-12-03, a
+//       ZIP step that said only 0 and the total passed "2 different counts"), going up, the steps in their order, the last
+//       step's last count its total; and Stop during the last step ends it at the next piece (no count after Stop goes on
+//       past one more piece, the count never reaches the total, the job counted as stopped, its sentence, no result link)
 //   (6) ('worker') a worker that never answers: still waiting just before the quiet time, the sentence just after (the
 //       page's clock moved on by Playwright's page.clock, the worker script replaced by a silent one)
 // No clock is read here: waits count rounds of 50 ms, the frame gap is the page's own frame times.
@@ -162,7 +164,8 @@ async function heavyCheck({ browser, base, made, external, errors }) {
     const per = d.stages.map(([name, re]) => {
       const at = lines.map((t, k) => (re.test(t) ? k : -1)).filter((k) => k >= 0);
       const steps = at.map((k) => re.exec(lines[k])).map((m) => [nums(m[1]), nums(m[2])]);
-      assert.ok(new Set(steps.map((x) => x[0])).size >= 2, `${id} (7): step ${name} has fewer than 2 different counts on its line (${steps.map((x) => x.join('/')).join(' ') || 'no line'})`);
+      const total = steps.length ? steps[0][1] : 0, between = new Set(steps.map((x) => x[0]).filter((v) => v > 0 && v < total)), want = Math.min(3, Math.max(0, Math.ceil(total) - 1));
+      assert.ok(steps.length && between.size >= want, `${id} (7): step ${name} has ${between.size} different counts between 0 and its total ${total} on its line (at least ${want}: ${steps.map((x) => x.join('/')).join(' ') || 'no line'})`);
       assert.ok(steps.every((x, k) => x[1] === steps[0][1] && (k === 0 || x[0] >= steps[k - 1][0]) && x[0] <= x[1]), `${id} (7): step ${name}: the counts do not go up to one total: ${steps.map((x) => x.join('/')).join(' ')}`);
       return { name, first: at[0], steps };
     });
@@ -180,12 +183,23 @@ async function heavyCheck({ browser, base, made, external, errors }) {
     await until(pg, has, 'the end of reading', 12000, d.done);
     const b = await counts(pg), re = d.stages.at(-1)[1];
     await pg.click(d.run);
-    await until(pg, (src) => window.__lines.some((t) => new RegExp(src).test(t)), 'the last step under way', 12000, re.source);
+    await until(pg, (src) => window.__lines.some((t) => new RegExp(src).test(t) && !/^\D*0(\.0+)?\D/.test(t)), 'the last step under way', 12000, re.source);
+    const atStop = await pg.evaluate(() => window.__lines.length);
     await pg.click(d.stop);
     await until(pg, said, 'the sentence after Stop in the last step', 2400, [d.zipStop[0], d.zipStop[1].source]);
     await until(pg, () => document.documentElement.dataset.heavyActive === '0', 'no job left after Stop in the last step');
     await speedUp(slow);
     const c = await counts(pg);
+    { // the count after Stop: at most one more piece, never the total (a writing that went on to its end, its Stop checked
+      // only at the end, passed the checks below: 2026-12-03)
+      const all = await pg.evaluate(() => window.__lines), nums = (x) => Number(x.replace(/,/g, ''));
+      const vals = (from, to) => all.slice(from, to).map((t) => re.exec(t)).filter(Boolean).map((m) => [nums(m[1]), nums(m[2])]);
+      const before = vals(0, atStop), after = vals(atStop), last = before.length ? before.at(-1)[0] : 0;
+      const grew = [...new Set(after.map((x) => x[0]).filter((v) => v > last))];
+      assert.ok(grew.length <= 1, `${id} (7): the last step's count went on after Stop: ${last} -> ${grew.join(', ')}`);
+      assert.ok(![...before, ...after].some((x) => x[0] >= x[1]), `${id} (7): the last step's count reached its total although Stop was pressed`);
+      out.zipStopAt = `${last} of ${before.length ? before.at(-1)[1] : '?'}`;
+    }
     assert.ok(c.stopped >= b.stopped + 1, `${id} (7): Stop in the last step did not end a job as stopped (stopped ${b.stopped} -> ${c.stopped})`);
     assert.equal(await pg.$$eval('#output a.dl', (l) => l.length), 0, `${id} (7): a result link after Stop in the last step`);
     out.zipStop = true;

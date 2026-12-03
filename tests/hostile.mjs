@@ -4,15 +4,17 @@
 //
 // Each tool's line in TOOL_TESTS has a field `hostile`:
 //   hostile: { read: '<src file>#<function>', arg: 'bytes' | 'blob' | 'file:<name>' | 'text', rest: [<more arguments>],
-//              source: '<src file>#<function>', errors: '<src file>#<error class>', seed: 'tests/hostile-seeds.mjs#<fn>',
+//              source: '<src file>#<function>', errors: '<src file>#<error class>', seed: 'tests/hostile-seeds/<id>.mjs#<fn>' (or a list),
 //              open: '<the format's opening mark>', deep: '<a nesting mark>', lie: '<a start with a false length>' }
 //     read    the function the tool gives a chosen file to (it may be async); arg: how it takes the file (Uint8Array,
 //             Blob, File with that name, or decoded text); rest: the arguments after it; source: a function the page
 //             puts the file through first (a byte source), when it does
 //     errors  the error class the reader refuses a file with (the page turns it into a sentence); a throw of anything
 //             else fails. A returned object with an `error` counts as refused
-//     seed    a function of tests/hostile-seeds.mjs that puts a body inside a valid small file of the format (an MP3
-//             tag frame, a WAV chunk, a ZIP's names …), so the inputs reach past the first bytes of the file
+//     seed    a function of the tool's own file tests/hostile-seeds/<tool id>.mjs (helpers shared by several in
+//             tests/hostile-seeds/common.mjs) that puts a body inside a valid small file of the format (an MP3 tag frame,
+//             a WAV chunk, a ZIP's names …), so the inputs reach past the first bytes of the file. One file per tool
+//             (2026-12-03): a seed added or changed runs that tool's e2e sections only (tests/scope.mjs seedScope)
 //     open    the mark a file of the format starts with ('<', 'BEGIN:VCARD\r\n', 'hex:ffd8'); deep and lie as wanted
 //   hostile: 'none: <why>'   a tool without a reader of its own; the reason must be in tests/tool-exemptions.json
 // A tool line without the field fails (tests/e2e.cjs file-types section).
@@ -20,7 +22,7 @@
 // Inputs: empty (0 bytes), one byte, then at 1,000,000 and 3,000,000 bytes (at 100,000 and 300,000 most readers took
 // under 20 ms, too little to compare a time; 2026-12-02): the opening mark repeated (open), one line
 // without a line end (line), NUL bytes (nul), the nesting mark repeated (deep), the false length followed by filler
-// (lie); and, with a seed, the bodies open, line, nul and deep put inside a valid file (seed-…). Each input runs in its
+// (lie); and, with a seed, the bodies open, line, nul and deep put inside a valid file (seed-…, and seed2-… for a second seed). Each input runs in its
 // own Node process. For each: (c, first, before anything else runs in that process) the input at MEM_SIZE (3,000,000)
 // bytes grows the process's peak resident size by at most RSS_BASE + RSS_PER_BYTE x MEM_SIZE; (a) it ends with a result
 // or the declared error, never another throw; (b) the time at 3,000,000 is under RATIO (6.5) times the time at 1,000,000
@@ -49,6 +51,11 @@ export const RATIO = 6.5;
 export const RSS_BASE = 32 * 1048576, RSS_PER_BYTE = 40;
 export const RAW = ['empty', 'one', 'open', 'line', 'nul', 'deep', 'lie'], SEEDED = ['seed-open', 'seed-line', 'seed-nul', 'seed-deep'];
 export const CASES = [...RAW, ...SEEDED];
+// the seeds a declaration names (hostile.seed: one reference or a list; 2026-12-03: Crop & Rotate Image's broken
+// orientation tag had taken the place of its plain JPEG); the cases of a tool: the bodies inside each seed, seed-… for
+// the first, seed2-…, seed3-… for the others
+export const seedsOf = (h) => (h && typeof h === 'object' && h.seed ? (Array.isArray(h.seed) ? h.seed : [h.seed]) : []);
+export const casesOf = (h) => [...RAW, ...seedsOf(h).slice(1).reduce((a, _, k) => a.concat(SEEDED.map((c) => c.replace(/^seed-/, `seed${k + 2}-`))), [...SEEDED])];
 export const KNOWN = {
   'vcf-to-excel': ['deep'],
 };
@@ -56,9 +63,11 @@ const KNOWN_MAX = 1;                                    // the number of entries
 
 const mark = (s) => (s.startsWith('hex:') ? Uint8Array.from(s.slice(4).match(/../g) || [], (h) => parseInt(h, 16)) : new TextEncoder().encode(s));
 const repeat = (u, n) => { const o = new Uint8Array(n); if (!u.length) return o; for (let i = 0; i < n; i += u.length) o.set(u.subarray(0, Math.min(u.length, n - i)), i); return o; };
-// the input of a case at size n (null: the declaration has no mark or seed for it); seed: the declared seed function
+// the input of a case at size n (null: the declaration has no mark or seed for it); seed: the declared seed function,
+// or the list of them (seed-… takes the first, seed2-… the second …)
 export function input(h, c, n, seed = null) {
-  if (c.startsWith('seed-')) { if (!seed) return null; const body = input(h, c.slice(5), n); return body && seed(body); }
+  const sm = /^seed(\d*)-(.+)$/.exec(c);
+  if (sm) { const k = sm[1] ? +sm[1] - 1 : 0, fn = Array.isArray(seed) ? seed[k] : k === 0 ? seed : null; if (!fn) return null; const body = input(h, sm[2], n); return body && fn(body); }
   const open = mark(h.open);
   if (c === 'empty') return new Uint8Array(0);
   if (c === 'one') return open.subarray(0, 1);
@@ -70,7 +79,7 @@ export function input(h, c, n, seed = null) {
   throw new Error('no case ' + c);
 }
 export function checkDeclaration(id, h) {
-  if (h === undefined) return `TOOL_TESTS ${id}: no hostile field. Name the function the tool gives a chosen file to, so the shared hostile inputs run through it: hostile: { read: 'src/<file>.js#<function>', arg: 'bytes', errors: 'src/<file>.js#<ErrorClass>', seed: 'tests/hostile-seeds.mjs#<a valid file around a body>', open: '<opening mark of the format>' }, or hostile: 'none: <why the tool has no reader of its own>' (tests/hostile.mjs)`;
+  if (h === undefined) return `TOOL_TESTS ${id}: no hostile field. Name the function the tool gives a chosen file to, so the shared hostile inputs run through it: hostile: { read: 'src/<file>.js#<function>', arg: 'bytes', errors: 'src/<file>.js#<ErrorClass>', seed: 'tests/hostile-seeds/<tool id>.mjs#<a valid file around a body>', open: '<opening mark of the format>' }, or hostile: 'none: <why the tool has no reader of its own>' (tests/hostile.mjs)`;
   if (typeof h === 'string') return /^none: \S.{7,}$/.test(h) ? null : `TOOL_TESTS ${id}: hostile '${h}' — write 'none: <why>' (a reason of a few words) or { read, arg, open, … }`;
   const extra = Object.keys(h).filter((k) => !['read', 'arg', 'source', 'rest', 'errors', 'seed', 'open', 'deep', 'lie'].includes(k));
   if (extra.length) return `TOOL_TESTS ${id}: hostile has unknown fields ${extra.join(', ')}`;
@@ -78,7 +87,8 @@ export function checkDeclaration(id, h) {
     ref(h.read, `TOOL_TESTS ${id} hostile.read`);
     if (h.errors) ref(h.errors, `TOOL_TESTS ${id} hostile.errors`);
     if (h.source) ref(h.source, `TOOL_TESTS ${id} hostile.source`);
-    if (h.seed && ref(h.seed, `TOOL_TESTS ${id} hostile.seed`).file !== 'tests/hostile-seeds.mjs') return `TOOL_TESTS ${id}: hostile.seed is a function of tests/hostile-seeds.mjs`;
+    if (h.seed !== undefined && (Array.isArray(h.seed) ? !h.seed.length || new Set(h.seed).size !== h.seed.length : typeof h.seed !== 'string')) return `TOOL_TESTS ${id}: hostile.seed is one reference or a list of different ones`;
+    for (const sd of seedsOf(h)) if (ref(sd, `TOOL_TESTS ${id} hostile.seed`).file !== `tests/hostile-seeds/${id}.mjs`) return `TOOL_TESTS ${id}: hostile.seed is a function of the tool's own file tests/hostile-seeds/${id}.mjs`;
   } catch (e) { return e.message; }
   if (!/^(bytes|blob|text|file:[^/\\]+)$/.test(h.arg || '')) return `TOOL_TESTS ${id}: hostile.arg must be bytes, blob, text or file:<name>`;
   if (typeof h.open !== 'string' || !h.open) return `TOOL_TESTS ${id}: hostile.open (the opening mark of the format) is required`;
@@ -95,7 +105,7 @@ async function child(id, c) {
   const Err = h.errors ? await load(h.errors, 'errors') : null;
   if (h.errors && typeof Err !== 'function') throw new Error(`${h.errors}: not an exported class`);
   const through = h.source ? await load(h.source, 'source') : (x) => x;
-  const seed = h.seed ? await load(h.seed, 'seed') : null;
+  const seed = await Promise.all(seedsOf(h).map((sd) => load(sd, 'seed')));
   const wrap = (u) => {
     if (h.arg === 'bytes') return through(u);
     if (h.arg === 'blob') return through(new Blob([u]));
@@ -153,9 +163,10 @@ export async function main(argv) {
     const p = checkDeclaration(id, t.hostile);
     if (p) problems.push(p); else if (typeof t.hostile === 'string') none.push(id); else if (!only || only.includes(id)) declared.push(id);
   }
-  const queue = declared.flatMap((id) => CASES.map((c) => [id, c])), results = [];
+  const caseList = Object.fromEntries(declared.map((id) => [id, casesOf(tests[id].hostile)]));
+  const queue = declared.flatMap((id) => caseList[id].map((c) => [id, c])), results = [];
   await Promise.all(Array.from({ length: Math.max(1, jobs) }, async () => { for (let j; (j = queue.shift());) results.push(await runChild(...j)); }));
-  results.sort((a, b) => declared.indexOf(a.id) - declared.indexOf(b.id) || CASES.indexOf(a.case) - CASES.indexOf(b.case));
+  results.sort((a, b) => declared.indexOf(a.id) - declared.indexOf(b.id) || caseList[a.id].indexOf(a.case) - caseList[a.id].indexOf(b.case));
   const failed = [], knownSeen = [];
   for (const r of results) {
     if (!r.problems.length) continue;
@@ -166,7 +177,7 @@ export async function main(argv) {
   const reached = Object.fromEntries(declared.map((id) => [id, results.filter((r) => r.id === id && !r.skipped && r.case !== 'empty' && r.case !== 'one' && r.outcomes.length === 2 && r.outcomes.every((o) => o === 'result')).length]));
   const compared = results.filter((r) => r.ms && r.ms[0] >= 20).length;
   for (const id of declared) {
-    if (!reached[id] && !notReached[id]) problems.push(`${id}: none of its sized inputs came back as a result (all refused at the start): declare hostile.seed (tests/hostile-seeds.mjs), or give the reason in tests/tool-exemptions.json hostileNotReached`);
+    if (!reached[id] && !notReached[id]) problems.push(`${id}: none of its sized inputs came back as a result (all refused at the start): declare hostile.seed (tests/hostile-seeds/<id>.mjs), or give the reason in tests/tool-exemptions.json hostileNotReached`);
     if (reached[id] && notReached[id]) problems.push(`tests/tool-exemptions.json hostileNotReached.${id}: ${reached[id]} inputs reach it now: take it out`);
   }
   for (const [id, l] of Object.entries(known)) {

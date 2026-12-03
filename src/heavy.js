@@ -225,13 +225,19 @@ export function clip(text, n = 200) {
 // each wrote around zipBlob (Photo Date from Filename review 2026-12-03: 4.5 s of ZIP with no line and no Stop).
 export async function zipCounted(zip, files, { signal = null, onProgress = null } = {}) {
   const total = files.reduce((n, f) => n + f.blob.size, 0);
-  let done = 0, stopped = false;
+  // the count is handed on each time it has grown by a step: 1 % of the total, at most 1 MiB (so at most about a
+  // hundred calls, and one every MiB of a small ZIP), and always at the end. Before, every piece of every file called
+  // onProgress: 1,000 photos of 105 KB took the tab slowed 4 times 13.3 s of main-thread work for the ZIP step instead
+  // of 4.1 s (2026-12-03, Photo Date from Filename; the page's sentence for each call). Stop is still checked at every
+  // piece.
+  const step = Math.max(1, Math.min(total / 100, 1048576));
+  let done = 0, told = 0, stopped = false;
   const end = begun();
   const check = () => { if (signal && signal.aborted) { stopped = true; throw new StopError(); } };
   const wrap = (blob) => ({ size: blob.size, type: blob.type, slice: (a, b) => {
     check();
     done += (Math.min(b, blob.size) - a) / 2;
-    if (onProgress) onProgress(Math.min(Math.round(done), total), total);
+    if (onProgress && done - told >= step) { told = done; onProgress(Math.min(Math.round(done), total), total); }
     return blob.slice(a, b);
   } });
   try {

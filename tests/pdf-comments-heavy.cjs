@@ -12,7 +12,11 @@ function heavyCase() {
   execFileSync('python3', ['-I', path.join(RES, 'make_samples.py'), dir, '--heavy'], { stdio: 'ignore' });
   return {
     id: 'pdf-comments-to-excel', kind: 'pacer', big: [H('h-300-pages.pdf')], done: '#pc-list .cx-table, #options .cx-err',
-    counted: /page ([\d,]+) of ([\d,]+)/, gap: [H('h-quads-100k.pdf')],
+    // the frame gap over both inputs that grow, letters on the page and areas of a mark, at their four corners (each file
+    // read in turn): many letters x 100,000 areas (read by PDF.js), few x 190,000 and many x 190,000 (read from the file's
+    // own objects too), many (1.9 million) x one area, few x few (2026-12-03: 190,000 areas over a page of few letters
+    // held a tab slowed 4 times for 1,217 ms, the mark's object read in one go)
+    counted: /page ([\d,]+) of ([\d,]+)/, gap: [H('h-quads-100k.pdf'), H('h-quads-190k-few-letters.pdf'), H('h-quads-190k-many-letters.pdf'), H('h-letters-1900k.pdf'), path.join(dir, 's01-kinds.pdf')],
     progress: '#pc-progress', stop: '#pc-stop', stoppedAt: '#options .cx-err', stopped: /Reading stopped/,
     next: [path.join(dir, 's01-kinds.pdf')], ready: '#pc-list .cx-table',
     over: [H('h-text-9mb.pdf')], limit: '8 MiB', overAt: '#options .cx-err',

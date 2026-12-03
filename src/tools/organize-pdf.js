@@ -371,5 +371,8 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   // bookmarks and fields of the saved pages only (one that points at a left-out page would not be there anyway)
   const savedPages = new Set(keep.map((p) => p.orig));
   if (size) sizeNotes(note, done.expect, await PS.readBack(PL, bytes), done.changed, { outline: PS.countOutline(PL, src, savedPages), fields: PS.countFields(PL, src, savedPages), signatures: PS.countSignatures(PL, src, savedPages), shared: done.shared, offBox: done.offBox });
+  // a radio button or check box whose chosen button was on a removed page: no option chosen in the saved file
+  const cleared = copied.cleared || [];
+  if (cleared.length) note(fmt(cleared.length === 1 ? T.formClearedOne : T.formCleared, { n: cleared.length, fields: cleared.slice(0, 5).join(', ') + (cleared.length > 5 ? ` (+${cleared.length - 5})` : '') }));
   addDownload(new Blob([bytes], { type: 'application/pdf' }), `${baseName(file.name)}-organized.pdf`);
 }));

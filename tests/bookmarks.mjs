@@ -231,6 +231,24 @@ let fxFiles = 0, fxRows = 0, fxCases = 0;
   const nest = new TextEncoder().encode('{"windows":' + '['.repeat(200000) + ']'.repeat(200000) + '}');
   const nr = S.openOne(nest); ok(nr.error || nr.kind === 'session', 'JSON nested 200,000 deep: a reason or a table, not a throw: ' + JSON.stringify(nr.error || nr.stats));
   eq(S.openOne(new TextEncoder().encode('{"windows":[{"tabs":[{"entries":"x","index":"y"},null,5]}]}')).rows.map((r) => [r.url, r.title]), [['', ''], ['', ''], ['', '']], 'tabs of the wrong shape: rows with Title and URL empty, counted');
+  { // what a session file holds besides the open pages (typed form text, cookies, add-on data, closed tabs and windows,
+    // the back list of a tab) is not in the table, the CSV or the .xlsx: the page says the table has titles, addresses
+    // and times only (2026-12-03). Each such place holds a word of its own, looked for in every copy.
+    const MARKS = ['FORMTEXT', 'COOKIEVAL', 'EXTDATA', 'CLOSEDTAB', 'CLOSEDWIN', 'BACKPAGE', 'SCROLLPOS'];
+    const tab = { entries: [{ url: 'https://example.com/BACKPAGE', title: 'back BACKPAGE' }, { url: 'https://example.com/open', title: 'Open page', formdata: { id: { q: 'FORMTEXT' } }, scroll: { scroll: '0,SCROLLPOS' } }], index: 2, lastAccessed: 1700000000000, extData: { k: 'EXTDATA' }, formdata: { xpath: { '//input': 'FORMTEXT' } } };
+    const sess = { version: ['sessionrestore', 1], windows: [{ tabs: [tab], selected: 1, _closedTabs: [{ state: { entries: [{ url: 'https://example.com/CLOSEDTAB', title: 'CLOSEDTAB' }], index: 1 } }], cookies: [{ host: 'example.com', name: 'sid', value: 'COOKIEVAL' }] }],
+      _closedWindows: [{ tabs: [{ entries: [{ url: 'https://example.com/CLOSEDWIN', title: 'CLOSEDWIN' }], index: 1 }] }], cookies: [{ host: 'example.com', name: 'sid', value: 'COOKIEVAL' }] };
+    const r = S.readAll([{ name: 'recovery.json', bytes: new TextEncoder().encode(JSON.stringify(sess)) }]);
+    eq([!!r.session, r.rows.map((y) => [y.url, y.title])], [true, [['https://example.com/open', 'Open page']]], 'a session with form text, cookies and closed tabs: one row, the open page');
+    for (const sx of SETTINGS) {
+      const t = tableFor(r, sx);
+      const csv = Buffer.from(await S.csvBlob(t).blob.arrayBuffer()).toString('utf8');
+      const z = fflate.unzipSync(new Uint8Array(await (await S.xlsxBlob(t, { fflate, name: 'recovery.json' })).arrayBuffer()));
+      const xl = Object.values(z).map((b) => new TextDecoder().decode(b)).join('\n');
+      eq([csv.includes('https://example.com/open'), xl.includes('https://example.com/open')], [true, true], `session ${JSON.stringify(sx)}: the open page's address is found in both copies (the search sees what is there)`);
+      eq(MARKS.filter((m) => csv.includes(m) || xl.includes(m)), [], `session ${JSON.stringify(sx)}: no form text, cookie, add-on data, closed tab or window, back page or scroll place in the CSV or .xlsx`);
+    }
+  }
   // linear time: unpacking literals and overlapping matches (tests/timing.mjs, processor time)
   const { linear } = await import(path.join(ROOT, 'tests/timing.mjs'));
   await linear(ok, { name: 'unpack literals', sizes: [1000000, 3000000], make: (n) => { const lit = [0xf0]; for (let k = n - 15; k >= 0; k -= 255) lit.push(k >= 255 ? 255 : k); const b = moz(n, [...lit, ...new Uint8Array(n).fill(97)]); return () => F.unpackMozLz4(b); } });

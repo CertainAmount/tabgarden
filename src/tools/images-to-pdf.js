@@ -1,5 +1,9 @@
 import { T, el, fmt, filePicker, run, addDownload, importAgain, baseName, loadImage, canvasToBlob, makeCanvas, freeCanvas, sniff, isCutOff, isAnimated, withFile, progress, UserError } from '../common.js';
 import { PDFDocument } from '../../vendor/pdf-lib.esm.min.js';
+// EXIF orientation of a JPEG (1 = upright). Phones often store rotated pixels plus this tag. Read by the rule Crop &
+// Rotate Image uses: only one SHORT with a value 1 to 8, inside its APP1; anything else (offsets past the end, odd
+// values, another type or count) counts as upright, as browsers still show such files.
+import { jpegOrientation } from '../exif-orientation.js';
 
 // Page sizes in PDF points (1/72 inch), portrait. A4 = 210 × 297 mm, US Letter = 8.5 × 11 in.
 export const PAPER = { a4: [595.28, 841.89], letter: [612, 792] };
@@ -64,31 +68,6 @@ function listChanged(files) {
   });
 }
 const picker = filePicker({ accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true, reorder: true, decorate: entry, onChange: (files) => listChanged(files) });
-
-// EXIF orientation of a JPEG (1 = upright). Phones often store rotated pixels plus this tag.
-// A damaged EXIF block (offsets past the end, odd values) counts as upright: browsers still show such files.
-export function jpegOrientation(buf) {
-  try {
-    const v = new DataView(buf);
-    if (v.byteLength < 4 || v.getUint16(0) !== 0xffd8) return 1;
-    let off = 2;
-    while (off + 4 < v.byteLength) {
-      const marker = v.getUint16(off), len = v.getUint16(off + 2);
-      if (marker === 0xffe1 && off + 10 <= v.byteLength && v.getUint32(off + 4) === 0x45786966) { // "Exif"
-        const t = off + 10, le = v.getUint16(t) === 0x4949;
-        const ifd = t + v.getUint32(t + 4, le), n = v.getUint16(ifd, le);
-        for (let i = 0; i < n; i++) {
-          const e = ifd + 2 + i * 12;
-          if (v.getUint16(e, le) === 0x0112) { const o = v.getUint16(e + 8, le); return o >= 1 && o <= 8 ? o : 1; }
-        }
-        return 1;
-      }
-      if ((marker & 0xff00) !== 0xff00 || marker === 0xffda) break;
-      off += 2 + len;
-    }
-  } catch { /* RangeError: offsets outside the file */ }
-  return 1;
-}
 
 // Let the browser decode the image (any format it can show, EXIF rotation applied), then embed it as PNG.
 // asJpeg: for photos (JPG sources), so a cut-off or rotated photo does not turn into a much larger PNG.

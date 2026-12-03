@@ -95,6 +95,7 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   // Crop & Rotate Image: the engine (also imported by the page), its worker, and the WebAssembly build of IJG
   // libjpeg's lossless transform, built by src/jpegtran/build.sh and committed (src/jpegtran/README.md)
   ['src/crop-engine.js', '/assets/crop-engine.js'], ['src/crop-worker.js', '/assets/crop-worker.js'], ['src/jpegtran/jpegtran.wasm', '/assets/jpegtran/jpegtran.wasm'],
+  ['src/exif-orientation.js', '/assets/exif-orientation.js'], // Images to PDF and HEIC to JPG: the Exif orientation of a picture, read by Crop & Rotate Image's rule
   // Compress Image's two PNG formats, fetched only when one is chosen: module, worker, and the WebAssembly files
   // built from src/png/ (Rust) by src/png/build.sh and committed, so this build needs no Rust (src/png/README.md)
   ['src/png-compress.js', '/assets/png-compress.js'], ['src/png-worker.js', '/assets/png-worker.js'],

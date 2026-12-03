@@ -703,6 +703,11 @@ export function scopeOf(changes, ctx) {
       if (w.r !== FULL) { add(p, w.r); continue; }
       why.push([p, 'e2e-jobs.cjs: ' + w.why]);
     }
+    // a tool's hostile seeds (2026-12-03): tests/hostile-seeds/<id>.mjs -> that tool (tests/hostile.mjs holds each tool's
+    // TOOL_TESTS hostile.seed to its own file), and the tools whose seed files import it; a file there that no tool's
+    // file imports and that is no tool's -> the rule below (full). Every scope runs tests/hostile.mjs itself (section
+    // tool-harness, '@pages').
+    if ((m = /^tests\/hostile-seeds\/([a-z0-9-]+)\.mjs$/.exec(f))) { add(p, seedScope(f, ctx)); continue; }
     if (f.startsWith('tests/') && f !== 'tests/serve.cjs' && f !== 'tests/paths.cjs' && f !== 'tests/scope.mjs') {
       const d = /^tests\/[^/]+/.exec(f)[0]; const r = refOr(d.slice('tests/'.length), FULL, true);
       // a test file the new tool brought (it did not exist before): it tests the new tool; where e2e.cjs reads it outside a
@@ -840,6 +845,26 @@ function refScope(needle, info, ctx, nowhere, helper = false, opts = {}) {
   }
   if (!rs.length) return nowhere;
   return merge(rs);
+}
+// a hostile seed file (tests/hostile-seeds/<name>.mjs): its own tool when <name> is one, plus the tools whose seed files
+// import it (followed through imports between seed files, at head and at base, so a file taken out still names its
+// importers); 'full' when that gives no tool, or when a file outside the folder names it (only tests/hostile.mjs reads
+// the folder, through the TOOL_TESTS declarations)
+export function seedScope(f, ctx) {
+  const dir = 'tests/hostile-seeds/', owners = new Set(), seen = new Set();
+  const files = [...new Set([...ctx.headFiles, ...(ctx.baseFiles || [])])].filter((g) => g.startsWith(dir) && g.endsWith('.mjs'));
+  const outside = ctx.headFiles.filter((g) => /\.(m?js|cjs)$/.test(g) && !g.startsWith(dir) && !['tests/hostile.mjs', 'tests/e2e.cjs', 'tests/scope.mjs', 'tests/scope.test.mjs', 'tests/harness.test.mjs'].includes(g));
+  const base = path.posix.basename(f);
+  if (outside.some((g) => (ctx.headText(g) || '').includes('hostile-seeds/' + base))) return 'full';
+  const walk = (file) => {
+    if (seen.has(file)) return; seen.add(file);
+    const id = path.posix.basename(file, '.mjs');
+    if (ctx.ids.includes(id)) owners.add(id);
+    const name = path.posix.basename(file), re = new RegExp(`from\\s*['"]\\./${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"]`);
+    for (const g of files) if (g !== file && [ctx.headText(g), ctx.baseText ? ctx.baseText(g) : null].some((t) => t && re.test(t))) walk(g);
+  };
+  walk(f);
+  return owners.size ? ctx.ids.filter((id) => owners.has(id)) : 'full';
 }
 // a shared script: the tools whose `uses` name it, plus the tools whose scripts reach it through others by name
 function srcScope(f, ctx) {

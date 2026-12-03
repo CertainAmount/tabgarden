@@ -27,6 +27,7 @@ export async function copyPagesClean(L, src, out, indices) {
   const nonce = Math.random().toString(36).slice(2, 10);
   const mark = (i) => N(`TgPage-${nonce}-${i}`); // i = page number in src, or -1 for a node of the page tree
   const undo = []; // changes to the source, undone after copying (also when something throws on the way)
+  const cleared = new Set(); // radio button / check box fields whose chosen button was on a left-out page (value now /Off)
   const cut = N(`TgCut-${nonce}`);
   const asDict = (o) => (o instanceof PDFDict ? o : o instanceof PDFStream ? o.dict : null);
   let copied;
@@ -134,6 +135,9 @@ export async function copyPagesClean(L, src, out, indices) {
     // those as export values. A choice field's /Opt (/Ch) is the field's list of choices, not one per widget, and is
     // not touched. A value inherited from a parent field: the field gets its own /V (/DV) when its value changes, and
     // the parent's goes to /Off when no kept button under it, inheriting it, shows that state.
+    // A value written as a text string, (Small) or (/Small) with the slash some writers put in, is read as the state
+    // name Small; a value that has to change is written as a name. A value that becomes /Off this way is listed in
+    // copied.cleared, so the tool can say that the saved file has no choice there.
     // Not covered: a state name that a left-out button shares with a kept one (one /AP dictionary for both, or the
     // same name such as /Yes) stays, as the kept button needs it; a parent value inherited by fields that are not
     // buttons is not changed.
@@ -150,7 +154,9 @@ export async function copyPagesClean(L, src, out, indices) {
       return null;
     };
     const inherited = (d, key) => holderOf(d, N(key))?.lookup(N(key));
-    const nameText = (v) => (v instanceof PDFName || v instanceof PDFString || v instanceof PDFHexString ? v.decodeText() : null);
+    // a button field's value as a state name: a name as it is; a text string with the "/" some writers put before it
+    // taken off (/V (/Small) means the state /Small: review 2026-12-03, a kept button that was on came out /Off)
+    const nameText = (v) => (v instanceof PDFName ? v.decodeText() : v instanceof PDFString || v instanceof PDFHexString ? v.decodeText().replace(/^\//, '') : null);
     const asText = (w) => { const as = w.lookup(N('AS')); return as instanceof PDFName ? as.decodeText() : null; };
     const isGone = (r) => {
       if (!(r instanceof PDFRef)) return false;
@@ -162,6 +168,8 @@ export async function copyPagesClean(L, src, out, indices) {
     const setU = (d, k, v) => { const o = d.get(k); if (v === undefined) d.delete(k); else d.set(k, v); undo.push(() => (o === undefined ? d.delete(k) : d.set(k, o))); };
     const plans = [];
     const parents = new Map(); // parent field whose value a changed field inherited -> keys
+    // the full name of a field (its /T and its parents', joined by "."), for the sentence about cleared choices
+    const fullName = (d) => { const parts = []; for (let x = d, n = 0, at = new Set(); x instanceof PDFDict && n < 100 && !at.has(x); n++) { at.add(x); const t = x.lookup(N('T')); if (t instanceof PDFString || t instanceof PDFHexString) parts.unshift(t.decodeText()); x = x.lookup(N('Parent')); } return parts.join('.'); };
     // 1: decide everything from the file as it is (no change yet)
     for (const [fk, fr] of fieldRef) {
       const f = src.context.lookup(fr);
@@ -196,8 +204,9 @@ export async function copyPagesClean(L, src, out, indices) {
         const on = keptAt.some((i) => states[i].has(t) && (!anyAs || asText(ws[i]) === t));
         const t2 = on ? rename?.get(t) ?? t : 'Off';
         if (t2 === t) continue;
-        const v = h.lookup(key);
-        values.push([key, t2 === 'Off' || v instanceof PDFName ? N(t2) : PDFString.of(t2)]);
+        // written as a name, as the format has a button's value (a value only read as text is not written back as text)
+        values.push([key, N(t2)]);
+        if (key === N('V') && t2 === 'Off') cleared.add(fullName(f));
         if (h !== f) { if (!parents.has(h)) parents.set(h, new Set()); parents.get(h).add(key); }
       }
       plans.push({ f, ws, keptAt, rename, optTo, values });
@@ -245,7 +254,7 @@ export async function copyPagesClean(L, src, out, indices) {
       }
       for (const [key, v] of values) setU(f, key, v);
     }
-    for (const [h, key] of parentTo) setU(h, key, N('Off'));
+    for (const [h, key] of parentTo) { setU(h, key, N('Off')); if (key === N('V')) cleared.add(fullName(h)); }
     const seen = new Set();
     const handle = (v, set) => {
       if (v instanceof PDFRef) {
@@ -359,6 +368,8 @@ export async function copyPagesClean(L, src, out, indices) {
       gone = next;
     }
   }
+  // the fields whose choice was cleared, for the tool to say so (copied.cleared: their full names, [] when none)
+  copied.cleared = [...cleared];
   return copied;
 }
 export function dropUnreachable(L, doc) {
