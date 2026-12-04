@@ -57,6 +57,7 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ['src/icalendar-read.js', '/assets/icalendar-read.js'], // ICS to CSV & Excel: the iCalendar reader, repeats, time zones, its .xlsx writer
   ['src/ics-merge.js', '/assets/ics-merge.js'], ['src/ics-merge-worker.js', '/assets/ics-merge-worker.js'], // Merge & Split ICS: reading, merging and splitting calendar files, and the worker that runs it
   ['src/name-dates.js', '/assets/name-dates.js'], ['src/name-dates-worker.js', '/assets/name-dates-worker.js'], ['src/name-dates-text.js', '/assets/name-dates-text.js'], // Photo Date from Filename: the date in a file name into the photo's Exif, and the worker that runs it
+  ['src/rename-dates.js', '/assets/rename-dates.js'], ['src/rename-plan.js', '/assets/rename-plan.js'], ['src/rename-photos-worker.js', '/assets/rename-photos-worker.js'], // Rename Photos by Date Taken: the date reader, the names and the list, and the worker that runs the reader
   ['src/bookmarks-sheet.js', '/assets/bookmarks-sheet.js'], // Bookmarks to CSV & Excel: the table, its .xlsx and CSV
   ['src/bookmarks-firefox.js', '/assets/bookmarks-firefox.js'], // Bookmarks to CSV & Excel: Firefox's .jsonlz4 and .json backups and session files
   ['src/contacts-sheet.js', '/assets/contacts-sheet.js'], ['src/vcard-write.js', '/assets/vcard-write.js'], // Excel to VCF: columns and rows to contacts; writing vCard

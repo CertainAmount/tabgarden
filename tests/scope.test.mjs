@@ -17,6 +17,12 @@ const lineOf = (text, re, from = 0) => { const i = text.split('\n').findIndex((l
 const hunk = (l, n = 1) => ({ oldStart: l, oldCount: n, newStart: l, newCount: n });
 const S = (p) => `${site}/${p}`;
 const T = (...ids) => 'tools:' + TOOLS.map((t) => t.id).filter((id) => ids.includes(id)).join(',');
+// TIFF to PDF stands for "a new tool" below (the base without its entry and lines): its FILE_TYPES line (.tif, .tiff as
+// image/tiff) then reaches the old tools whose script or entry takes image/tiff (Rename Photos by Date Taken, 2026-12-04),
+// found here as scope.mjs finds them, so the cases follow the tools of this checkout
+const entryOf = (id) => toolBlocksOf(TM).filter((b) => b.id === id).map((b) => TM.split('\n').slice(b.start - 1, b.end).join('\n')).join('');
+const TIFF_TAKERS = TOOLS.filter((t) => t.id !== 'tiff-to-pdf' && /(^|[^A-Za-z0-9.+\/_-])image\/tiff($|[^A-Za-z0-9.+\/_-])/.test((read(`src/tools/${t.id}.js`) || '') + entryOf(t.id))).map((t) => t.id);
+const TIFF_NEW = T('tiff-to-pdf', ...TIFF_TAKERS) + ';sections:errors-and-lists';
 const zipFn = functionsOf(E2E).find((f) => f.name === 'zipNameChecks');
 const toolFn = functionsOf(E2E).find((f) => f.name === 'tool');
 const siteFn = functionsOf(E2E).find((f) => f.name === 'siteChecks');
@@ -132,10 +138,10 @@ for (const [what, list, want] of cases) {
   const sc = (p) => scopeOf([{ path: p }], ctx()).scope;
   assert.equal(sc('bets/webtools/fixtures/public-samples/ics/a.ics'), T('ics-to-csv', 'merge-split-ics'), 'ICS public samples: tests/icalendar.mjs (ics-node) and tests/ics-merge.mjs (section merge-split-ics)'); n++;
   assert.equal(sc('bets/webtools/fixtures/public-samples/vcard/a.vcf'), T('vcf-to-excel'), 'vCard public samples: tests/vcard.mjs (vcf-node)'); n++;
-  assert.equal(sc('bets/webtools/fixtures/public-samples/motion-photo/a.jpg'), T('add-photo-date-from-filename'), 'motion photo public samples: tests/name-dates.mjs (photo-date-node)'); n++;
+  assert.equal(sc('bets/webtools/fixtures/public-samples/motion-photo/a.jpg'), T('add-photo-date-from-filename', 'rename-photos-by-date-taken'), 'motion photo public samples: tests/name-dates.mjs (photo-date-node) and tests/rename-photos.mjs (rename-photos-node)'); n++;
   assert.equal(sc('bets/webtools/fixtures/public-samples/nobody-reads-these/a.jpg'), 'pages', 'a public sample folder no test reads'); n++;
-  // HEIC samples: the heic section, and tests/heic-chrome.cjs, which no test runs (Google Chrome, by hand)
-  assert.equal(sc('bets/webtools/fixtures/public-samples/heic/a.heic'), T(...sectionsOf(E2E).find((x) => x.name === 'heic').tools), 'HEIC public samples'); n++;
+  // HEIC samples: the heic section, tests/rename-photos.mjs (rename-photos-node), and tests/heic-chrome.cjs, which no test runs (Google Chrome, by hand)
+  assert.equal(sc('bets/webtools/fixtures/public-samples/heic/a.heic'), T(...sectionsOf(E2E).find((x) => x.name === 'heic').tools, 'rename-photos-by-date-taken'), 'HEIC public samples'); n++;
   assert.equal(sc('bets/webtools/improve/2026-12-01-anything.md'), 'pages', 'a note'); n++;
   assert.equal(sc('notes/log.md'), 'pages', 'outside bets/'); n++;
 }
@@ -152,8 +158,9 @@ for (const [what, list, want] of cases) {
     ['a line inside one tool entry', edit((l) => { l[zip.start] += ' // x'; }), 'tools:fix-zip-file-names'],
     ['a line removed inside one entry', edit((l) => { l.splice(crop.start + 1, 0, "    extra: 'x',"); }), 'tools:crop-image'],
     ['two entries', edit((l) => { l[zip.start] += ' '; l[crop.start] += ' '; }), T('crop-image', 'fix-zip-file-names')],
-    // a new tool (the base without TIFF to PDF's entry): its sections + the lists over every tool (32nd deploy)
-    ['a new tool', edit((l) => { for (let r = l.length - 1; r >= 0; r--) if (l[r].startsWith("  'tiff-to-pdf': {")) l.splice(r, 1); l.splice(tiff.start - 1, tiff.end - tiff.start + 1); }), 'tools:tiff-to-pdf;sections:errors-and-lists'],
+    // a new tool (the base without TIFF to PDF's entry): its sections + the lists over every tool (32nd deploy) + the old
+    // tools that take a type of its FILE_TYPES line (TIFF_TAKERS)
+    ['a new tool', edit((l) => { for (let r = l.length - 1; r >= 0; r--) if (l[r].startsWith("  'tiff-to-pdf': {")) l.splice(r, 1); l.splice(tiff.start - 1, tiff.end - tiff.start + 1); }), TIFF_NEW],
     ['a removed tool', TM, 'full', edit((l) => { l.splice(tiff.start - 1, tiff.end - tiff.start + 1); })],
     ['two tools swapped', edit((l) => { const a = l.slice(zip.start - 1, zip.end), b = l.slice(crop.start - 1, crop.end); l.splice(zip.start - 1, a.length, ...b); l.splice(crop.start - 1, b.length, ...a); }), 'full'],
     // GROUPS coming names only (37th deploy: a name with &): the sections that read them all run in every scope
@@ -253,7 +260,7 @@ for (const [what, list, want] of cases) {
   const CSS = read('src/style.css'), BUILD = read('build.mjs'), COMMON = read('src/common.js');
   const nctx = (over = {}, added = []) => { const h = over.head || {}, b = over.base || {}; return ctx({ headText: (p) => (p in h ? h[p] : read(p)), baseText: (p) => (p === 'tools.mjs' ? baseTM : p in b ? b[p] : read(p)), added }); };
   const sc = (paths, over, added) => scopeOf(paths.map((p) => (Array.isArray(p) ? { path: p[0], hunks: p[1] } : { path: p })), nctx(over, added));
-  const NEW = 'tools:tiff-to-pdf;sections:errors-and-lists';
+  const NEW = TIFF_NEW;
   // the word diff
   assert.deepEqual(insertedRuns("const T = ['a', 'b'];", "const T = ['a', 'b', 'new-x'];").map((r) => r.map((x) => x.text).join('')), [", 'new-x'"]); n++;
   assert.equal(insertedRuns('if (a || b) x();', 'if (a) x();'), null, 'something taken out'); n++;
@@ -270,7 +277,7 @@ for (const [what, list, want] of cases) {
   assert.equal(sc([S('tools.mjs'), S('src/style.css')], css('\n.zq-sheet { margin: 0; }\n@media (min-width: 720px) { .zq-bar .btn { top: 0; } }\n')).scope, NEW, 'new prefix'); n++;
   const spOwners = TOOLS.filter((t) => /(^|[^A-Za-z0-9_-])sp-/.test(read(`src/tools/${t.id}.js`) || '')).map((t) => t.id);
   assert.ok(spOwners.includes('split-pdf'), 'split-pdf writes sp- names');
-  assert.equal(sc([S('tools.mjs'), S('src/style.css')], css('\n.sp-page { outline: 0; }\n.sp-page.zz { outline: 0; }\n')).scope, T('tiff-to-pdf', ...spOwners), 'a name Split PDF writes (errors-and-lists comes with split-pdf)'); n++;
+  assert.equal(sc([S('tools.mjs'), S('src/style.css')], css('\n.sp-page { outline: 0; }\n.sp-page.zz { outline: 0; }\n')).scope, T('tiff-to-pdf', ...spOwners, ...TIFF_TAKERS), 'a name Split PDF writes (errors-and-lists comes with split-pdf)'); n++;
   assert.equal(sc([S('tools.mjs'), S('src/style.css')], css('\n.zq-x, table td { margin: 0; }\n')).scope, 'full', 'a selector without a class or id'); n++;
   assert.equal(sc([S('tools.mjs'), S('src/style.css')], css('\n.zq-x:not(.zq-y) { margin: 0; }\n.x:not(.zq-y) { margin: 0; }\n')).scope, 'full', 'a name inside :not() does not narrow it'); n++;
   assert.equal(sc([S('src/style.css')], { head: { 'src/style.css': CSS.replace(/(\.brand \{[^}]*)\}/, '$1 color: red; }') } }).scope, 'full', 'an existing rule changed'); n++;
@@ -341,7 +348,7 @@ for (const [what, list, want] of cases) {
     // a type an old tool accepts (Fix CSV for Excel and Split CSV for Excel take application/vnd.ms-excel): those run too
     const xlsTools = TOOLS.filter((t) => t.id !== 'tiff-to-pdf' && /(^|[^A-Za-z0-9.+\/_-])application\/vnd\.ms-excel($|[^A-Za-z0-9.+\/_-])/.test((read(`src/tools/${t.id}.js`) || '') + toolBlocksOf(TM).filter((b) => b.id === t.id).map((b) => lines.slice(b.start - 1, b.end).join('\n')).join(''))).map((t) => t.id);
     assert.ok(xlsTools.includes('fix-csv-for-excel') && xlsTools.includes('split-csv-for-excel'), 'tools that accept application/vnd.ms-excel: ' + xlsTools); n++;
-    assert.equal(tsc(withTypes("  'tiff-to-pdf': { tif: 'image/tiff', zq: 'application/vnd.ms-excel' },")), T('tiff-to-pdf', ...xlsTools) + ';sections:errors-and-lists', 'FILE_TYPES: a type old tools accept'); n++;
+    assert.equal(tsc(withTypes("  'tiff-to-pdf': { tif: 'image/tiff', zq: 'application/vnd.ms-excel' },")), T('tiff-to-pdf', ...xlsTools, ...TIFF_TAKERS) + ';sections:errors-and-lists', 'FILE_TYPES: a type old tools accept'); n++;
     assert.equal(tsc(withTypes("  'tiff-to-pdf': { tif: 'image/tiff', zq: 'text/plain' },")), 'full', 'FILE_TYPES: a type src/common.js writes'); n++;
     assert.equal(tsc(withTypes("  'tiff-to-pdf': { tif: 'image/tiff', pdf: 'application/x-zq' },")), 'full', 'FILE_TYPES: an extension src/common.js names'); n++;
     // a type not written as one plain string is not read as the type the pages get (review 2026-12-02): full
@@ -490,7 +497,7 @@ for (const [what, list, want] of cases) {
     const c = (paths) => scopeOf(paths.map((p) => ({ path: p })), ctx({ baseText: (p) => (p === 'tools.mjs' ? baseTM : p === 'tests/e2e-jobs.cjs' ? setW(dropKey('tiff-node')) : p === 'tests/e2e.cjs' ? noSection('tiff-node') : read(p)),
       baseRepoText: (p) => (p === META_P ? J(without(meta, 'tiff-to-pdf')) : null), headRepoText: (p) => (p === META_P ? META : null) })).scope;
     assert.equal(c([S('tools.mjs'), JP, META_P]), c([S('tools.mjs')]), 'tools.mjs + WEIGHTS + tool-meta: as tools.mjs alone'); n++;
-    assert.equal(c([S('tools.mjs'), JP, META_P]), 'tools:tiff-to-pdf;sections:errors-and-lists'); n++; }
+    assert.equal(c([S('tools.mjs'), JP, META_P]), TIFF_NEW); n++; }
   // from git: PDF Comments to Excel as it was made (its two lines in these files), when this clone has those commits
   { const has = (x) => { try { execFileSync('git', ['cat-file', '-e', x + '^{commit}'], { cwd: SITE }); return true; } catch { return false; } };
     if (has('a78189189309d4af2bc8fbcea64429a2fb7908ab') && has('41a2cf75')) {

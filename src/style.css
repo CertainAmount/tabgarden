@@ -801,3 +801,25 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .pfn-view .cx-err { color: var(--err); }
 .pfn-table tbody th { min-width: 11em; } /* a file name is not folded one letter a line on a phone: the table scrolls sideways */
 .options label.pfn-check input[type=checkbox] { width: 24px; height: 24px; min-width: 24px; flex: none; margin: 0; } /* the box keeps a 24 px target beside its words on a phone (360 and 320 px) */
+/* Rename Photos by Date Taken: its script puts a folder button in the drop box, in a third row kept for it from the first
+   paint (with scripts on), so nothing below moves when it comes; a phone with a coarse pointer, where the drop words are
+   hidden too, gets no folder button and no row for it */
+@media (scripting: enabled) {
+  .drop:has(~ #options[data-tool="rename-photos-by-date-taken"]) { display: grid; justify-items: center; align-content: center; gap: 8px; grid-template-rows: auto auto 48px; }
+  .drop:has(~ #options[data-tool="rename-photos-by-date-taken"]) > label:first-child { grid-row: 1; }
+  .drop:has(~ #options[data-tool="rename-photos-by-date-taken"]) > span { grid-row: 2; }
+  .drop .rnp-folder { grid-row: 3; }
+}
+@media (pointer: coarse) and (max-width: 640px) { .drop:has(~ #options[data-tool="rename-photos-by-date-taken"]) { display: block; } .drop .rnp-folder { display: none; } }
+.rnp-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.rnp-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
+.tool .rnp-view { margin: 12px 0 0; } .rnp-view > p { overflow-wrap: anywhere; }
+.rnp-view .cx-err { color: var(--err); }
+.rnp-table tbody th { min-width: 11em; } /* a file name is not folded one letter a line on a phone: the table scrolls sideways */
+.options label.rnp-check input[type=checkbox] { width: 24px; height: 24px; min-width: 24px; flex: none; margin: 0; }
+.options label.rnp-text input { min-width: 0; max-width: 100%; width: 14em; }
+#rnp-suggest .btn { margin-left: 4px; }
+.rnp-table td.rnp-new { white-space: nowrap; max-width: none; }
+/* wide screens: the table takes the box's width and the Notes wrap in what is left, so all six columns are in view (a
+   phone scrolls the table sideways and says so) */
+@media (min-width: 900px) { .rnp-table table { width: 100%; } .rnp-table tbody th, .rnp-table td { max-width: 13em; } .rnp-table td.rnp-new { max-width: none; } .rnp-table td:last-child { max-width: none; min-width: 14em; } }
