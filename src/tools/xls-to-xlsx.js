@@ -5,6 +5,9 @@
 // pictures, macros, comments, conditional formats, ...) is counted by the reader and said here, file by file, and
 // written into the copy (a last sheet "Conversion notes" unless the box is cleared, and the file's description). Every
 // value from a file reaches the page as text (textContent through el()), never as HTML.
+// A file with an .xls name that is a web page (an HTML table) or an Excel 2003 XML spreadsheet is read by
+// src/fake-xls-read.js in the same worker (values only; what was changed or left out is counted the same way and said
+// by fakeSentences below); tab-separated text and other kinds are named and not converted.
 import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, afterLoad, baseName, progress, setStatus, UserError } from '../common.js';
 
 preloadZip(); // fflate: the ZIP of several copies; fetched when idle after load, so it works offline later
@@ -58,6 +61,7 @@ const plural = (n, one, many) => fmt(n === 1 ? one : many, { n: num(n) });
 
 // What a file holds that is not text-sniffed as BIFF: said in words (the engine's refusals and a few looks of our own)
 async function refusal(f, r) {
+  if (r.fake) return fakeRefusal(f, r);
   if (r.error === 'empty') return fmt(T.errEmpty, { file: f.name });
   if (r.error === 'encrypted') return fmt(T.xxEncrypted, { file: f.name });
   if (r.error === 'not-xls') return fmt(T.xxAlready, { file: f.name, kind: r.detail === 'xls' ? '.xls' : `.${r.detail}` });
@@ -68,6 +72,10 @@ async function refusal(f, r) {
     return fmt(T.xxUnsupported, { file: f.name, kind: k || r.detail });
   }
   if (r.error === 'not-a-spreadsheet') {
+    if (r.detail === 'tabs') return fmt(T.xxTabs, { file: f.name });
+    if (r.detail === 'text') return fmt(T.xxText, { file: f.name });
+    if (r.detail === 'mhtml') return fmt(T.xxMhtml, { file: f.name });
+    if (r.detail === 'xml') return fmt(T.xxOtherXml, { file: f.name });
     // text with tabs or commas saved under an .xls name
     const head = new Uint8Array(await f.slice(0, 4096).arrayBuffer());
     const printable = head.length && head.every((b) => b >= 9 && b !== 11 && b !== 12 && (b < 14 || b > 31));
@@ -80,6 +88,69 @@ async function refusal(f, r) {
   if (r.error === 'memory') return fmt(T.xxMemory, { file: f.name });
   if (r.error === 'damaged') return fmt(T.xxDamaged, { file: f.name });
   return fmt(T.errUnknownFile, { file: f.name });
+}
+
+// A web page or an XML spreadsheet that was not converted: why, with the limit when there is one
+function fakeRefusal(f, r) {
+  const file = f.name, kind = r.fake === 'html' ? T.xxKindHtml : T.xxKindXml;
+  const m = /^limit:(\w+):(\d+)$/.exec(r.detail || '');
+  if (r.error === 'too-big' && m) return fmt(T['xxFakeLimit_' + m[1]] || T.xxFakeLimit_memory, { file, kind, n: num(+m[2]) });
+  if (r.error === 'excel-rows') return fmt(T.xxFakeRows, { file, kind });
+  if (r.error === 'excel-cols') return fmt(T.xxFakeCols, { file, kind });
+  if (['tables', 'deep', 'xml-deep', 'tag'].includes(r.error)) return fmt(T['xxFake_' + r.error.replace('-', '')], { file, kind, n: num(+r.detail || 0) });
+  if (r.error === 'entities') return fmt(T.xxFakeEntities, { file });
+  if (r.error === 'xml-broken') return fmt(T.xxFakeBroken, { file });
+  if (r.error === 'xml-other') return fmt(T.xxOtherXml, { file });
+  if (r.error === 'encoding') return fmt(T.xxFakeEncoding, { file, kind, enc: short(r.detail || '?') });
+  if (r.error === 'no-tables') return fmt(T.xxFakeNoTables, { file });
+  if (r.error === 'no-worksheets') return fmt(T.xxFakeNoSheets, { file });
+  if (r.error === 'memory') return fmt(T.xxMemory, { file });
+  return fmt(T.xxFakeFailed, { file, kind });
+}
+
+// The sentences of a web page or an XML spreadsheet that was converted (d: the worker's digest): { left, info }, as
+// sentences() below. Every count of src/fake-xls-read.js newCounts has a sentence here when it is not 0.
+const ENC = { 'utf-8': 'UTF-8', 'utf-16le': 'UTF-16 (little-endian)', 'utf-16be': 'UTF-16 (big-endian)', 'euc-kr': 'Korean (EUC-KR, CP949)', shift_jis: 'Japanese (Shift_JIS)', gbk: 'Chinese (GBK)', big5: 'Chinese (Big5)', 'windows-1252': 'Western (Windows-1252)' };
+function fakeSentences(file, d) {
+  const c = d.counts, left = [], info = [], f1 = { file };
+  const cnt = (n, one, many) => fmt(n === 1 ? one : many, { ...f1, n: num(n) });
+  if (d.encoding && d.encoding.how === 'guessed') left.push(fmt(T.xxFakeGuessed, { ...f1, enc: ENC[d.encoding.enc] || d.encoding.enc }));
+  if (c.badChars) left.push(cnt(c.badChars, T.xxFakeBadCharOne, T.xxFakeBadChars));
+  const as = Object.entries(c.asText).filter(([, n]) => n);
+  if (as.length) {
+    const n = as.reduce((a, [, x]) => a + x, 0);
+    left.push(fmt(n === 1 ? T.xxFakeAsTextOne : T.xxFakeAsText, { ...f1, n: num(n), list: as.map(([k, x]) => fmt(T['xxAs_' + k], { n: num(x) })).join('; ') }));
+  }
+  if (c.mismatch) left.push(cnt(c.mismatch, T.xxFakeMismatchOne, T.xxFakeMismatch));
+  if (c.formulas) left.push(cnt(c.formulas, T.xxFakeFormulaOne, T.xxFakeFormulas));
+  if (c.errors) left.push(cnt(c.errors, T.xxFakeErrorOne, T.xxFakeErrors));
+  if (c.nested) left.push(cnt(c.nested, T.xxFakeNestedOne, T.xxFakeNested));
+  if (c.cellLinks) left.push(cnt(c.cellLinks, T.xxFakeLinkOne, T.xxFakeLinks));
+  if (c.comments) left.push(fmt(T.xxObjects, { ...f1, list: plural(c.comments, T.xxObjOne_comment, T.xxObj_comment) }));
+  if (c.names) left.push(cnt(c.names, T.xxFakeNameOne, T.xxFakeNames));
+  const rules = [['cf', T.xxRuleOne_cf, T.xxRule_cf], ['dv', T.xxRuleOne_dv, T.xxRule_dv], ['filter', T.xxFakeRuleOne_filter, T.xxFakeRule_filter], ['pivot', T.xxRuleOne_pivot, T.xxRule_pivot]].filter(([k]) => c.rules[k]).map(([k, one, many]) => plural(c.rules[k], one, many));
+  if (rules.length) left.push(fmt(T.xxRules, { ...f1, list: rules.join(', ') }));
+  if (c.rich) left.push(fmt(c.rich === 1 ? T.xxRichOne : T.xxRich, { ...f1, n: num(c.rich) }));
+  if (c.hiddenRows) left.push(cnt(c.hiddenRows, T.xxFakeHiddenRowOne, T.xxFakeHiddenRows));
+  if (c.hiddenCols) left.push(cnt(c.hiddenCols, T.xxFakeHiddenColOne, T.xxFakeHiddenCols));
+  if (c.hiddenCells) left.push(cnt(c.hiddenCells, T.xxFakeHiddenCellOne, T.xxFakeHiddenCells));
+  if (c.hiddenTables) left.push(cnt(c.hiddenTables, T.xxFakeHiddenTableOne, T.xxFakeHiddenTables));
+  if (c.spanFixed) left.push(cnt(c.spanFixed, T.xxFakeSpanOne, T.xxFakeSpans));
+  if (c.overlap) left.push(cnt(c.overlap, T.xxFakeOverlapOne, T.xxFakeOverlap));
+  if (c.shortened) left.push(cnt(c.shortened, T.xxFakeShortOne, T.xxFakeShort));
+  if (c.covered) left.push(cnt(c.covered, T.xxFakeCoveredOne, T.xxFakeCovered));
+  if (c.indexBack) left.push(cnt(c.indexBack, T.xxFakeIndexOne, T.xxFakeIndex));
+  if (c.outside) left.push(cnt(c.outside, T.xxFakeOutsideOne, T.xxFakeOutside));
+  if (c.emptyTables) left.push(cnt(c.emptyTables, T.xxFakeEmptyOne, T.xxFakeEmpty));
+  if (c.textCut) left.push(fmt(T.xxTextCut, { ...f1, n: num(c.textCut) }));
+  if (c.unclosed) left.push(fmt(T.xxFakeUnclosed, f1));
+  if (c.renamed.length) left.push(fmt(T.xxRenamed, { ...f1, list: c.renamed.slice(0, 5).map((r) => `“${short(r.from)}” → “${r.to}”`).join(', ') + (c.renamed.length > 5 ? fmt(T.xxAndMore, { n: num(c.renamed.length - 5) }) : '') }));
+  left.push(fmt(T.xxFakeValuesOnly, f1));
+  // also note
+  if (c.dates) info.push(cnt(c.dates, T.xxFakeDateOne, T.xxFakeDates));
+  const run = [['scripts', T.xxRunOne_script, T.xxRun_script], ['pictures', T.xxRunOne_picture, T.xxRun_picture], ['frames', T.xxRunOne_frame, T.xxRun_frame], ['styleSheets', T.xxRunOne_style, T.xxRun_style]].filter(([k]) => c[k]).map(([k, one, many]) => plural(c[k], one, many));
+  if (run.length) info.push(fmt(T.xxFakeNotRun, { ...f1, list: run.join(', ') }));
+  return { left, info };
 }
 
 // The sentences of one file: { left: [...], info: [...] }. `left` is what the copy does not have or has changed.
@@ -132,6 +203,7 @@ function sentences(file, book) {
 // a one-line account of a file: sheets, cells and formulas (d: the worker's digest of the workbook)
 function summary(file, out, d) {
   const c = d.counts;
+  if (d.fake) return fmt(d.fake === 'html' ? T.xxDoneFakeHtml : T.xxDoneFakeXml, { file, out, kind: d.fake === 'html' ? T.xxKindHtml : T.xxKindXml, sheets: plural(d.sheets.length, T.xxSheetOne, T.xxSheets), cells: plural(d.cells, T.xxCellOne, T.xxCells) });
   const f = !c.formulas ? T.xxNoFormulas : c.kept === c.formulas ? plural(c.formulas, T.xxFormulasAllOne, T.xxFormulasAll) : fmt(T.xxFormulasSome, { kept: num(c.kept), n: num(c.formulas) });
   return fmt(T.xxDone, { file, out, sheets: plural(d.sheets.length, T.xxSheetOne, T.xxSheets), cells: plural(d.cells, T.xxCellOne, T.xxCells), formulas: f });
 }
@@ -190,6 +262,7 @@ const NAME = (stem, used) => { let n = `${stem}.xlsx`; for (let i = 2; used.has(
 function said(f, i, n, p) {
   const head = fmt(T.xxWorking, { file: f.name, i: num(i), n: num(n) });
   if (!p) return head;
+  if (p.phase === 'read' && p.total !== undefined) return `${head} ${fmt(T.xxReadingBytes, { done: num(p.done), total: num(p.total), cells: num(p.cells) })}`;
   if (p.phase === 'read') return `${head} ${fmt(T.xxReadingAt, { sheet: num(p.sheet), sheets: num(p.sheets), cells: num(p.cells) })}`;
   return `${head} ${fmt(T.xxWritingAt, { sheet: num(p.sheet), sheets: num(p.sheets), done: num(p.done), total: num(p.total) })}`;
 }
@@ -200,7 +273,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   const made = [], refused = [], used = new Set(), lefts = [], infos = [];
   try {
     for (const [i, f] of files.entries()) {
-      const show = (p) => { const t = said(f, i + 1, files.length, p); busy(t); setStatus(t); if (p && p.phase === 'write') progress(p.done + 1, p.total + 1); };
+      const show = (p) => { const t = said(f, i + 1, files.length, p); busy(t); setStatus(t); if (p && p.phase === 'write') progress(p.done + 1, p.total + 1); else if (p && p.total) progress(p.done, p.total); };
       show(null);
       if (f.size > MAX_BYTES) { refused.push(fmt(T.xxBig, { file: f.name, mib: num(MAX_BYTES / 1048576) })); continue; }
       const r = await work({ type: 'read', file: f }, show);
@@ -209,8 +282,8 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       if (r.error) { if (r.error === 'failed') console.warn(r.detail); refused.push(await refusal(f, r)); continue; }
       const d = r.digest;
       const out = NAME(baseName(f.name), used);
-      const s = sentences(f.name, d);
-      const inFile = s.left.length ? [fmt(T.xxFileHead, { file: f.name, out }), ...s.left, T.xxKeep] : [];
+      const s = d.fake ? fakeSentences(f.name, d) : sentences(f.name, d);
+      const inFile = s.left.length ? [fmt(d.fake ? T.xxFileHeadFake : T.xxFileHead, { file: f.name, out, kind: d.fake === 'html' ? T.xxKindHtml : T.xxKindXml }), ...s.left, T.xxKeep] : [];
       const w = await work({ type: 'write', notes: inFile, notesSheet: sheetBox.checked && s.left.length > 0 }, show);
       if (w.error === 'stopped') throw new UserError(made.length ? fmt(T.xxStoppedAfter, { n: num(made.length) }) : T.xxStopped);
       if (w.error === 'engine') throw new UserError(T.xxNoEngine);

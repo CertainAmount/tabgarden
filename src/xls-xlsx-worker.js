@@ -2,15 +2,21 @@
 // freeze the page (src/tools/xls-to-xlsx.js starts it; the page stops a job by ending the worker). Its imports, the ZIP
 // library included, are fetched when the worker starts, so it still works once the connection drops.
 //
+// A file is told by its first bytes (src/fake-xls-read.js sniff): an Excel 97-2003 workbook is read by the workbook
+// reader; a web page (an HTML table) or an Excel 2003 XML spreadsheet with an .xls name by src/fake-xls-read.js, in
+// pieces of 1 MiB; anything else goes to the workbook reader, which says what it is.
+//
 // Jobs ({ id, job }):
 //   read { file }                -> { digest } | { error, detail }   the workbook is kept here for the write job
 //   write { notes, notesSheet }  -> { blob, carried, preview }      the preview: the first rows of each sheet read back
 //                                                                   from the copy with this engine's .xlsx reader
-// While a job runs it sends { id, progress }: { phase: 'read', sheet, sheets, cells } (cells read so far) or
-// { phase: 'write', sheet, sheets, done, total } (cells written of all).
+// While a job runs it sends { id, progress }: { phase: 'read', sheet, sheets, cells } (cells read so far), for a web
+// page or an XML spreadsheet { phase: 'read', done, total, cells } (bytes read of all), or { phase: 'write', sheet,
+// sheets, done, total } (cells written of all).
 import { readBook } from './sheet-read/xls-book.js';
 import { open, rows } from './sheet-read/index.js';
 import { xlsxOf, prepare } from './xls-xlsx-write.js';
+import { sniff, readFake } from './fake-xls-read.js';
 import * as fflate from '../vendor/fflate.mjs';
 
 let book = null;
@@ -22,6 +28,7 @@ const PREVIEW_ROWS = 20, PREVIEW_COLS = 12, PREVIEW_SHEETS = 50, PREVIEW_CHARS =
 function digestOf(b) {
   let cells = 0;
   for (const s of b.sheets) for (const r of s.rows.values()) for (const x of r.cells) if (x && x.t !== 'z') cells++;
+  if (b.fake) return { fake: b.fake, counts: b.counts, encoding: b.encoding, cells, sheets: b.sheets.map((s) => ({ name: s.name })) };
   return {
     counts: b.counts, date1904: b.date1904, protect: b.protect, cells,
     sheets: b.sheets.map((s) => ({ name: s.name, state: s.state, values: { size: s.values.size }, protect: s.protect ? { sheet: !!s.protect.sheet } : null })),
@@ -52,9 +59,18 @@ self.onmessage = async (e) => {
   try {
     if (job.type === 'read') {
       book = null;
-      const b = await readBook(job.file, { onProgress: tell });
-      if (b.error) res = { error: b.error, detail: b.detail };
-      else { prepare(b); book = b; res = { digest: digestOf(b) }; }
+      const f = job.file, head = new Uint8Array(await f.slice(0, 4096).arrayBuffer());
+      const kind = f.size ? sniff(head) : { kind: 'empty' };
+      if (kind.kind === 'html' || kind.kind === 'xml2003') {
+        const b = await readFake(f, kind, { onProgress: tell });
+        if (b.error) res = { error: b.error, detail: b.detail, fake: kind.kind };
+        else { book = b; res = { digest: digestOf(b) }; }
+      } else if (['xml', 'mhtml', 'tabs', 'text'].includes(kind.kind)) res = { error: 'not-a-spreadsheet', detail: kind.kind };
+      else {
+        const b = await readBook(f, { onProgress: tell });
+        if (b.error) res = { error: b.error, detail: b.detail };
+        else { prepare(b); book = b; res = { digest: digestOf(b) }; }
+      }
     } else if (job.type === 'write') {
       if (!book) res = { error: 'no-book' };
       else {

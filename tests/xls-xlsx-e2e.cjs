@@ -10,12 +10,16 @@ const RES = path.join(ROOT, 'research/xls-to-xlsx');
 
 function samples() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-xx-e2e-'));
+  process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true })); // (also when a check fails, and when e2e.cjs made it for its own runs)
   execFileSync(process.execPath, [path.join(RES, 'make_hostile.mjs'), dir], { stdio: 'ignore' });
+  // web pages and Excel 2003 XML spreadsheets with an .xls name, and what each copy must hold (research/xls-to-xlsx/
+  // make_fake.py); with a web page table of 1,000,000 cells and one over the limit of 3,000,000 cells
+  execFileSync('python3', ['-I', path.join(RES, 'make_fake.py'), path.join(dir, 'fake'), '--big', '1000000'], { stdio: 'ignore' });
   return dir;
 }
 
 function xlsXlsxNodeChecks({ results }) {
-  for (const [what, file] of [['site', path.join(__dirname, 'xls-xlsx.mjs')], ['engine', path.join(ROOT, '../engines/sheet-read/tests/run.mjs')]]) {
+  for (const [what, file] of [['site', path.join(__dirname, 'xls-xlsx.mjs')], ['engine', path.join(ROOT, '../engines/sheet-read/tests/run.mjs')], ['web pages and XML spreadsheets', path.join(__dirname, 'fake-xls.mjs')]]) {
     const r = spawnSync(process.execPath, [file], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 900000 });
     assert.equal(r.status, 0, `${file}:\n` + r.stdout + r.stderr);
     results.push(`xls-to-xlsx node (${what}): ` + r.stdout.trim().split('\n').slice(-3).join('; '));
@@ -97,23 +101,83 @@ async function xlsXlsxChecks({ browser, base, results, external, errors, axeJs }
     await ctx.close();
     out.push(`${X.length} workbooks at once: ${same}/${cells} cells of the copies equal to the originals, CRCs checked, ZIP of all, 0 requests while converting, notes left-out first, preview read back with formulas marked`);
   }
-  { // refused files: a sentence each, the good file still converted; all refused: an error naming each
+  { // refused files: a sentence each, the good file still converted; all refused: an error naming each. The web page
+    // (h03) and the Excel 2003 XML file (h04) with an .xls name are converted: a copy each, a result line that names
+    // what the file was (and why Excel warns), and their cells read back from the copy
     const [ctx, pg] = await open();
     const H = ['h01-password.xls', 'h02-excel95.xls', 'h03-web-page.xls', 'h04-xml-2003.xls', 'h05-tabs.xls', 'h06-empty.xls', 'h07-really-xlsx.xls', 'h08-cut.xls'];
     await pg.setInputFiles('#file', [...H, 'x03-1904.xls'].map((f) => path.join(DEV, f)));
     const [cls, st] = await start(pg);
     assert.ok(/\bok\b/.test(cls), 'refused and one good: ' + st);
-    assert.deepEqual(await pg.$$eval('#output a.dl', (l) => l.map((a) => a.getAttribute('download'))), ['x03-1904.xlsx'], 'only the good one');
+    const links = await pg.$$eval('#output a.dl', (l) => l.map((a) => [a.getAttribute('download'), a.href]));
+    assert.deepEqual(links.map((l) => l[0]), ['h01-password-xlsx.zip', 'h03-web-page.xlsx', 'h04-xml-2003.xlsx', 'x03-1904.xlsx'], 'the web page, the XML spreadsheet and the good one, and their ZIP');
+    const lines = await pg.$$eval('#output .sl-result', (l) => l.map((x) => x.textContent));
+    assert.ok(lines.includes('h03-web-page.xlsx: made from a web page (an HTML table) with an .xls name, which is why Excel says that the file format and extension do not match; 1 sheet, 4 cells with a value. Its last sheet, “Conversion notes”, lists what was left out or changed.'), 'the result line of h03: ' + lines.join(' | '));
+    assert.ok(lines.includes('h04-xml-2003.xlsx: made from an Excel 2003 XML spreadsheet with an .xls name; 1 sheet, 1 cell with a value. Its last sheet, “Conversion notes”, lists what was left out or changed.'), 'the result line of h04: ' + lines.join(' | '));
+    const { open: openBook, readSheet } = await import(path.join(ROOT, 'src/sheet-read/index.js'));
+    for (const [name, want] of [['h03-web-page.xlsx', [['s', 'Order'], ['s', 'Amount'], ['s', '00123'], ['n', 1200]]], ['h04-xml-2003.xlsx', [['n', 1]]]]) {
+      const buf = await blobOf(pg, links.find((l) => l[0] === name)[1]);
+      assert.equal(unzipOk(buf).bad, null, name + ': every CRC');
+      const back = await openBook(new Uint8Array(buf));
+      const r = await readSheet(back, 0, { display: false });
+      assert.deepEqual(r.rows.flatMap((x) => x.cells.filter(Boolean).map((c) => [c.t, c.v])), want, name + ': the cells read back from the copy');
+      assert.ok(!r.rows.some((x) => x.cells.some((c) => c && c.f)), name + ': no formula');
+    }
     const said = await notes(pg);
-    const WANT = { 'h01-password.xls': 'is protected with a password to open', 'h02-excel95.xls': 'is an Excel 5.0/95 workbook, which this page does not read', 'h03-web-page.xls': 'has an .xls name but is a web page (an HTML table), not an Excel workbook. This is why Excel says that the file format and extension do not match', 'h04-xml-2003.xls': 'has an .xls name but is an Excel 2003 XML spreadsheet', 'h05-tabs.xls': 'has an .xls name but is plain text with tab-separated columns', 'h06-empty.xls': 'is empty', 'h07-really-xlsx.xls': 'is already an Excel workbook of the newer kind (.xlsx)', 'h08-cut.xls': 'could not be read; it may be damaged or cut off' };
+    const WANT = { 'h01-password.xls': 'is protected with a password to open', 'h02-excel95.xls': 'is an Excel 5.0/95 workbook, which this page does not read', 'h05-tabs.xls': 'has an .xls name but is plain text with tab-separated columns', 'h06-empty.xls': 'is empty', 'h07-really-xlsx.xls': 'is already an Excel workbook of the newer kind (.xlsx)', 'h08-cut.xls': 'could not be read; it may be damaged or cut off' };
     for (const [f, w] of Object.entries(WANT)) assert.ok(said.includes(`${f} ${w}`), `${f}: "${w}" not in ${said}`);
+    for (const w of ['h03-web-page.xls: 1 cell that looks like a number or a date was kept as text, as written: with a leading zero (1).', 'h03-web-page.xls: only the cell values are in the copy']) assert.ok(said.includes(w), `"${w}" not in ${said}`);
     await pg.goto(URL_, { waitUntil: 'networkidle' });
-    await pg.setInputFiles('#file', path.join(DEV, 'h03-web-page.xls'));
+    await pg.setInputFiles('#file', path.join(DEV, 'h05-tabs.xls'));
     const [cls2, st2] = await start(pg);
-    assert.ok(/\berr\b/.test(cls2) && st2.includes('h03-web-page.xls has an .xls name but is a web page'), 'all refused: ' + st2);
+    assert.ok(/\berr\b/.test(cls2) && st2.includes('h05-tabs.xls has an .xls name but is plain text with tab-separated columns'), 'all refused: ' + st2);
     assert.equal(await pg.$$eval('#output a.dl', (l) => l.length), 0, 'no copy');
     await ctx.close();
-    out.push(`${H.length} refused files said by name and kind, the good one converted; a web page alone ends in an error naming it`);
+    out.push(`${H.length - 2} refused files said by name and kind, the web page and the XML spreadsheet converted (result line naming the kind, cells read back), the good one converted; a tab-separated file alone ends in an error naming it`);
+  }
+  { // every made-up web page and XML spreadsheet at once: a copy of each one that converts, judged by
+    // research/xls-to-xlsx/check_fake.py (Python, not our code) against expected.json cell by cell; the others named;
+    // 0 requests and 0 dialogs although f06 holds scripts, pictures, frames, a base, a refresh and a style sheet;
+    // no sentence with an unfilled or empty value
+    const FAKE = path.join(DEV, 'fake'), EXP = JSON.parse(fs.readFileSync(path.join(FAKE, 'expected.json'), 'utf8'));
+    const names = Object.keys(EXP).sort();
+    const [ctx, pg] = await open(); const reqs = []; pg.on('request', (r) => reqs.push(r.url()));
+    await pg.setInputFiles('#file', names.map((f) => path.join(FAKE, f)));
+    reqs.length = 0;
+    const [cls, st] = await start(pg);
+    assert.ok(/\bok\b/.test(cls), 'made-up files: ' + st);
+    assert.deepEqual(reqs.filter((u) => !/^(blob|data):/.test(u)), [], 'requests while converting: ' + reqs.join(', '));
+    assert.equal(await pg.evaluate(() => document.querySelectorAll('[src*="203.0.113"], [href*="203.0.113"], [data*="example.invalid"], iframe, object, embed, base').length), 0, 'nothing of f06 is in the page');
+    const links = await pg.$$eval('#output a.dl', (l) => l.map((a) => [a.getAttribute('download'), a.href]));
+    const conv = names.filter((n) => EXP[n].convert);
+    assert.deepEqual(links.slice(1).map((l) => l[0]), conv.map((n) => n.replace(/\.xls$/, '.xlsx')), 'a copy of each file that converts');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-xx-fake-')), pairs = [];
+    for (const [name, href] of links.slice(1)) { const f = path.join(tmp, name); fs.writeFileSync(f, await blobOf(pg, href)); pairs.push(`${name.replace(/\.xlsx$/, '.xls')}=${f}`); }
+    const j = spawnSync('python3', ['-I', path.join(RES, 'check_fake.py'), path.join(FAKE, 'expected.json'), ...pairs, '--notes'], { encoding: 'utf8', maxBuffer: 1 << 24 });
+    fs.rmSync(tmp, { recursive: true, force: true });
+    const rep = JSON.parse(j.stdout || '{}');
+    assert.ok(j.status === 0 && rep.same, 'the judge: ' + (j.stdout || j.stderr).slice(0, 2000));
+    const said = await notes(pg);
+    for (const [n, e] of Object.entries(EXP)) if (!e.convert) {
+      const w = { entities: 'defines entities of its own', 'xml-broken': 'stops being well-formed XML part way', 'no-tables': 'is a web page without a table', 'not-a-spreadsheet': { tabs: 'is plain text with tab-separated columns', mhtml: 'is a web page saved as one file (MHTML)', xml: 'is an XML file of another kind' }[e.detail] }[e.error];
+      assert.ok(said.includes(`${n} `) && said.split('\n').some((l) => l.includes(n) && l.includes(w)), `${n}: "${w}" not said in ${said}`);
+    }
+    for (const w of ['f01-html-kinds.xls: 23 cells that look like numbers or dates were kept as text, as written: with a leading zero (2); more than 15 digits, past what Excel keeps exactly (1); with a comma (2); in exponent form such as 1E5 (2); starting with =, +, - or @ (5); shaped like a date or a time (4); other number forms such as 12%, $5 or .5 (7).',
+      'f03-html-cp949-nometa.xls: the file does not say which character encoding its text uses; it was read as Korean (EUC-KR, CP949).',
+      'f06-html-hostile.xls: held 3 scripts, 3 pictures, 2 frames or embedded objects, 1 style sheet or link to one; none of them was run or loaded.',
+      'f04-html-bom-tables.xls: 1 table inside a table cell was written into that cell as text, a line per row.', 'f07-html-spans.xls: 1 merged range overlapped one before it and was left out; its text is kept.',
+      'f08-html-cut.xls: the file ends inside a table', 'x01-xml-types.xls: 1 cell had a formula; the copy holds the value the file saved with it, not the formula.', 'x01-xml-types.xls: 6 date cells are shown in the form 2025-01-31 13:30:00',
+      'x02-xml-sheets.xls: sheet names changed to ones an .xlsx allows: “Sales/2024” → “Sales_2024”']) assert.ok(said.includes(w), `"${w}" not in ${said}`);
+    const all = said + '\n' + (await pg.$$eval('#output .sl-result', (l) => l.map((x) => x.textContent).join('\n')));
+    const unfilled = all.match(/\{\w*\}|undefined|NaN|\bnull\b|“”|\(\)|: \.|; \.|, \./g);
+    assert.equal(unfilled, null, 'a sentence with an unfilled or empty value: ' + (unfilled || []).join(' '));
+    // the notes are also in the copy: its last sheet and its description
+    const copy = unzipOk(await blobOf(pg, links.find((l) => l[0] === 'f06-html-hostile.xlsx')[1]));
+    assert.ok(copy.names.includes('xl/worksheets/sheet2.xml'), 'f06: a last sheet with the notes');
+    const core = execFileSync('python3', ['-I', '-c', 'import sys,zipfile,io\nz=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read()))\nsys.stdout.write(z.read("docProps/core.xml").decode())'], { input: await blobOf(pg, links.find((l) => l[0] === 'f06-html-hostile.xlsx')[1]) }).toString();
+    assert.ok(core.includes('f06-html-hostile.xls: 2 links in cells were left out; their text is kept.') && core.includes('f06-html-hostile.xls: only the cell values are in the copy'), 'f06: what was changed or left out is in the description of the copy too');
+    await ctx.close();
+    out.push(`${names.length} made-up files at once: ${conv.length} converted and judged by check_fake.py (${rep.cellsSame}/${rep.cells} cells, ${rep.mergesSame}/${rep.merges} merged ranges, ${rep.sheetsSame}/${rep.sheets} sheet names, ${rep.formulas} formulas, ${rep.links} links), ${names.length - conv.length} named; 0 requests and 0 dialogs with scripts, pictures and frames in a file; no unfilled sentence`);
   }
   { // a heavy file (3,000,000 cells, the page's limit): the page keeps drawing frames (the longest gap between two
     // animation frames while it converts), the progress line counts on (file, sheet, cells read and written), Stop ends
@@ -171,6 +235,59 @@ async function xlsXlsxChecks({ browser, base, results, external, errors, axeJs }
     await ctx.close();
     out.push(`3,000,000 cells: longest gap between frames ${Math.round(gap)} ms over ${frames} frames, ${distinct.length} different progress lines; Stop while reading and while writing leaves no copy and the next file converts; a new choice stops the job`);
   }
+  { // a web page of 1,000,000 cells with an .xls name (12 MB): the page keeps drawing frames while it is read in pieces
+    // and written, the progress line counts bytes read and cells written, Stop while reading and while writing leaves no
+    // copy and the next file converts; one over the limit of 3,000,000 cells is refused with the limit and the next
+    // file converts
+    const [ctx, pg] = await open();
+    const BIG = path.join(DEV, 'fake', 'f90-big.xls'), OVER = path.join(DEV, 'fake', 'f91-over.xls'), NEXT = path.join(DEV, 'fake', 'f05-html-utf16.xls');
+    await pg.setInputFiles('#file', BIG);
+    await pg.evaluate(() => {
+      window.xxSeen = []; window.xxGap = 0; window.xxFrames = 0;
+      let last;
+      const frame = (t) => { if (last !== undefined) window.xxGap = Math.max(window.xxGap, t - last); last = t; window.xxFrames++; if (!window.xxDone) requestAnimationFrame(frame); };
+      requestAnimationFrame(frame);
+      new MutationObserver(() => { const p = document.getElementById('xx-progress'); if (p && window.xxSeen[window.xxSeen.length - 1] !== p.textContent) window.xxSeen.push(p.textContent); }).observe(document.getElementById('options'), { subtree: true, childList: true, characterData: true });
+    });
+    const [cls, st] = await start(pg);
+    const [gap, frames, seen] = await pg.evaluate(() => { window.xxDone = true; return [window.xxGap, window.xxFrames, window.xxSeen]; });
+    assert.ok(/\bok\b/.test(cls), '1,000,000 cells: ' + st);
+    const line = await pg.$eval('#output .sl-result', (e) => e.textContent);
+    assert.ok(line.startsWith('f90-big.xlsx: made from a web page (an HTML table) with an .xls name') && line.includes('; 1 sheet, 1,000,000 cells with a value.'), 'the result line: ' + line);
+    assert.ok(gap < 1000 && frames > 20, `1,000,000 cells: the longest gap between frames ${Math.round(gap)} ms (${frames} frames)`);
+    const nums = (x) => Number(x.replace(/,/g, ''));
+    const readAt = [...new Set(seen)].map((x) => /reading byte ([\d,]+) of ([\d,]+), ([\d,]+) cells so far/.exec(x)).filter(Boolean).map((m) => [nums(m[1]), nums(m[2]), nums(m[3])]);
+    const size = fs.statSync(BIG).size;
+    assert.ok(readAt.length >= 3 && readAt.every((x, k) => x[1] === size && x[0] <= size && (!k || (x[0] >= readAt[k - 1][0] && x[2] >= readAt[k - 1][2]))), 'reading: bytes and cells counted up to the size: ' + readAt.slice(0, 4).map((x) => x.join('/')).join(' '));
+    assert.ok([...new Set(seen)].some((x) => /writing sheet 1 of 1, cell [\d,]+ of 1,000,000/.test(x)), 'writing counted: ' + [...new Set(seen)].slice(-3).join(' | '));
+    for (const phase of ['reading', 'writing']) {
+      await pg.goto(URL_, { waitUntil: 'networkidle' });
+      await pg.setInputFiles('#file', BIG);
+      // the reading phase of this file lasts under a second: a watcher inside the page presses Stop on the first frame whose
+      // status line names the phase (a poll from here can miss the phase when the machine is busy)
+      await pg.evaluate((ph) => { window.xxStopped = new Promise((done) => { let n = 0; const tick = () => { const s = document.getElementById('status'), b = document.getElementById('xx-stop'); if (s && b && s.textContent.includes(ph)) { b.click(); done(s.textContent); } else if (++n > 7200) done(''); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); }); }, phase);
+      await pg.click('#run');
+      const saidAt = await pg.evaluate(() => window.xxStopped);
+      assert.ok(saidAt.includes(phase), `web page, Stop while ${phase}: the line never said ${phase}`);
+      await pg.waitForSelector('#status.err');
+      assert.ok((await pg.$eval('#status', (e) => e.textContent)).includes('Stopped. Nothing was saved'), `web page, Stop while ${phase}`);
+      assert.equal(await pg.$$eval('#output a.dl', (l) => l.length), 0, `web page, Stop while ${phase}: no copy`);
+      assert.equal(await pg.$('#xx-busy'), null, `web page, Stop while ${phase}: the progress line and Stop are gone`);
+      await pg.click('#filelist [data-action="remove"]');
+      await pg.setInputFiles('#file', NEXT);
+      const [c2, s2] = await start(pg);
+      assert.ok(/\bok\b/.test(c2) && (await pg.$$eval('#output a.dl', (l) => l.map((a) => a.getAttribute('download')))).join() === 'f05-html-utf16.xlsx', `web page, after Stop while ${phase}, the next file: ` + s2);
+    }
+    // over the limit of cells: said with the limit, nothing saved from it, and the next file of the same run converts
+    await pg.goto(URL_, { waitUntil: 'networkidle' });
+    await pg.setInputFiles('#file', [OVER, NEXT]);
+    const [c3, s3] = await start(pg);
+    const said = await notes(pg);
+    assert.ok(/\bok\b/.test(c3) && said.includes('f91-over.xls is a web page (an HTML table) with an .xls name; it has more than 3,000,000 cells, more than this page converts at once.'), 'over the limit: ' + s3 + ' ' + said);
+    assert.deepEqual(await pg.$$eval('#output a.dl', (l) => l.map((a) => a.getAttribute('download'))), ['f05-html-utf16.xlsx'], 'over the limit: the next file converts');
+    await ctx.close();
+    out.push(`web page of 1,000,000 cells: longest gap between frames ${Math.round(gap)} ms over ${frames} frames, ${readAt.length} counts of bytes read; Stop while reading and while writing leaves no copy and the next file converts; 3,000,100 cells refused with the limit, the next file converts`);
+  }
   { // a preview of long text: 240 cells of 32,767 characters in the cells the preview shows; the page keeps drawing
     // frames (each cell's text is cut to 200 characters there, not in the copy)
     const [ctx, pg] = await open();
@@ -214,9 +331,13 @@ async function xlsXlsxChecks({ browser, base, results, external, errors, axeJs }
         // every option of the sheet picker fits it as drawn (a cut option is a sheet the reader cannot tell apart)
         const tooWide = await pg.$eval('#xx-sheet', (sel) => { const ctx = document.createElement('canvas').getContext('2d'); const cs = getComputedStyle(sel); ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; const room = sel.clientWidth - 40; return [...sel.options].map((o) => [o.text, Math.ceil(ctx.measureText(o.text).width), room]).filter(([, wd, r]) => wd > r); });
         assert.deepEqual(tooWide, [], `${w} px: sheet picker options cut: ${JSON.stringify(tooWide)}`);
-        await pg.setInputFiles('#file', path.join(DEV, 'h03-web-page.xls'));
+        await pg.setInputFiles('#file', path.join(DEV, 'h05-tabs.xls'));
         await start(pg);
         await check('refused');
+        // (a web page and an XML spreadsheet with an .xls name, converted: their result lines and notes)
+        await pg.setInputFiles('#file', [path.join(DEV, 'fake', 'f01-html-kinds.xls'), path.join(DEV, 'fake', 'x01-xml-types.xls')]);
+        await start(pg);
+        await check('web page and XML spreadsheet converted');
         await ctx.close();
       }
     }

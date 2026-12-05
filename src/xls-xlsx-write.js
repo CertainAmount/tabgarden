@@ -9,6 +9,7 @@
 
 import { colName, linkKind } from './sheet-read/xls-formula.js';
 import { rgbOf } from './sheet-read/xls-book.js';
+import { xlsxText, xlsxAttr } from './safe-out.js';
 
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -16,14 +17,12 @@ const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships
 const PKG = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const CT = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
 
-// XML text (ST_Xstring, 22.9.2.19: cells, formula results, headers, footers): &, < and > escaped; CR as the character
-// reference &#13; (an XML parser turns a CR as written, and CR LF, into LF: W3C XML 1.0, 2.11); the other characters
-// XML 1.0 cannot hold as _xHHHH_, and a literal _xHHHH_ kept by escaping its underscore.
-const BAD = /[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]|_(?=x[0-9A-Fa-f]{4}_)/g;
+// XML text (ST_Xstring, 22.9.2.19: cells, formula results, headers, footers) and attribute values: the site's list of
+// what each place may hold, src/safe-out.js xlsxText and xlsxAttr (&, < and > escaped; CR as &#13;; what XML 1.0 cannot
+// hold as _xHHHH_, and a literal _xHHHH_ kept by escaping its underscore; in attributes also " and the tab and LF)
+export const xText = xlsxText;
+export const xAttr = xlsxAttr;
 const esc = (s) => String(s).replace(/[&<>\r]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : '&#13;'));
-export const xText = (s) => esc(s).replace(BAD, (c) => `_x${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}_`);
-// an attribute value: also " and the tab and LF an XML parser turns into spaces in attributes (3.3.3)
-export const xAttr = (s) => xText(s).replace(/["\t\n]/g, (c) => (c === '"' ? '&quot;' : `&#${c.charCodeAt(0)};`));
 // formula text (ST_Formula: <f>, defined names): no _xHHHH_ rule, so only &, <, > and CR are escaped; it holds no other
 // characters XML cannot carry (FORMULA_BAD, checked before)
 export const xFormula = (s) => esc(s);
