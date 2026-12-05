@@ -333,6 +333,8 @@ export async function* xlsxRows(doc, sh, opts, info) {
     endCell() {
       if ((!hasV && !cF) || cSkip) return; // an empty or styled-only cell, or one outside the sheet
       const cell = hasV ? makeCell(doc, raw, cType, cS, cF, display) : null;
+      // a formula saved without its result (some writers leave it to the spreadsheet to work out): no cell, counted
+      if (!cell && cF) info.formulasNoValue = (info.formulasNoValue || 0) + 1;
       if (cell) {
         if (++cells > L.cells) throw new ReadError('too-big', `more than ${L.cells} cells in the sheet`);
         row.cells[cCol] = cell;

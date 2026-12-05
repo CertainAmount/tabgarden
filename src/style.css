@@ -824,3 +824,6 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 /* wide screens: the table takes the box's width and the Notes wrap in what is left, so all six columns are in view (a
    phone scrolls the table sideways and says so) */
 @media (min-width: 900px) { .rnp-table table { width: 100%; } .rnp-table tbody th, .rnp-table td { max-width: 13em; } .rnp-table td.rnp-new { max-width: none; } .rnp-table td:last-child { max-width: none; min-width: 14em; } }
+.options fieldset.xc-sheets { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; margin: 0; padding: 4px 12px 8px; border: 1px solid var(--control); border-radius: var(--r-sm); } /* XLSX to CSV: the sheets of one workbook */
+.options fieldset.xc-sheets legend { padding: 0 4px; overflow-wrap: anywhere; }
+.options fieldset.xc-sheets label > span, .options fieldset.xc-sheets p { overflow-wrap: anywhere; } .options fieldset.xc-sheets p { margin: 4px 0; }
