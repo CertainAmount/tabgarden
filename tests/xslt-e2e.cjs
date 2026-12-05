@@ -196,6 +196,8 @@ async function xsltChecks({ browser, base, results, external, errors, axeJs }) {
     const lis = await pg.$$eval('.xv-tree li', (l) => l.length);
     assert.ok(/\bok\b/.test(cls) && lis < 1100 && (await pg.$eval('.xv-tree', (e) => e.textContent)).includes('The first 1,000 of 3,000 items are shown here.'), `big tree drawn lazily: ${lis} rows`);
     await pg.click('.xv-tree details details summary');
+    // the branch is filled on the details element's toggle event, which fires after the click returns: wait for the rows, then assert the same thing
+    await until(pg, (n) => document.querySelectorAll('.xv-tree li').length > n, 'a branch to open on demand', 30000, lis);
     assert.ok(await pg.$$eval('.xv-tree li', (l) => l.length) > lis, 'a branch opens on demand');
     // a hostile file name stays text
     await pg.goto(URL_, { waitUntil: 'networkidle' });
