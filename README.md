@@ -1,6 +1,6 @@
 # TabGarden — browser engine
 
-Source code of the tools on [tabgarden.com](https://tabgarden.com), the list in `tools.mjs`: Images to PDF, PDF to Images, Merge PDF, Split PDF, Organize PDF Pages, Compress PDF, Watermark PDF, Split Long PDF Page, Remove Location, Shift Photo Dates, Compress Image, Resize Image, Crop & Rotate Image, Repair WAV and Fix ZIP File Names.
+Source code of the tools on [tabgarden.com](https://tabgarden.com): PDF, image, spreadsheet and contact, document, mail and archive tools. The list of tools is `tools.mjs`; the site shows the same list at [tabgarden.com/en/sitemap/](https://tabgarden.com/en/sitemap/). This file does not repeat it, so it cannot fall behind.
 
 Every tool runs in your browser. Files are read with the File API and processed on your device; the page code has no upload path. You can check this yourself:
 
@@ -26,6 +26,27 @@ To run the tests: `node build.mjs`, then `node tests/e2e.cjs` (exit code 0 = pas
 `PW_CORE=/path/to/playwright-core CHROME_BIN=/path/to/chrome AXE_JS=/path/to/axe.min.js node tests/e2e.cjs`.
 
 The help articles and guides shown on the site are not in this repository; they remain © TabGarden, all rights reserved. Because `build.mjs` expects them in `content/`, a full site build needs your own `content/` folder.
+
+## File readers written here
+
+Besides the libraries below, the tools read these formats with code in this repository, written from the published format descriptions. None of it needs a DOM or the network, so the same modules run in a browser, in a Worker and in Node (the tests in `tests/` call them directly).
+
+| Path in `src/` | What it reads or writes |
+|---|---|
+| `sheet-read/` | `.xlsx` and `.xls` workbooks: cells as a spreadsheet program shows them (number formats, dates, merged ranges, hidden rows and sheets) |
+| `docx/` | Word documents (`.docx`, `.docm`, `.dotx`, `.dotm`) |
+| `mail/` | saved mail: `.eml`, `.emlx`, mbox, `.msg` (headers without broken characters, bodies, attachments) |
+| `hwp-read.js` | HWP 5.x (`.hwp`) and HWPX (`.hwpx`) documents: text, tables, pictures, equation scripts |
+| `tiff-read.js` | TIFF and BigTIFF, including fax (ITU-T T.4) and JPEG compression |
+| `id3/` | ID3 tags of MP3 files: finds text stored in the wrong encoding and rewrites the tag without touching the audio bytes |
+| `wav-repair.js` | WAV headers whose length fields are wrong; the audio bytes are copied as they are |
+| `pdf-append/` | adds images, pen strokes and text to PDF pages as an incremental update (ISO 32000-1, 7.5.6), leaving the original bytes unchanged |
+| `vcard.js`, `icalendar-read.js` | vCard 2.1, 3.0, 4.0 contacts and iCalendar (RFC 5545) events, laid out as table rows |
+| `bookmarks/` | browser bookmark exports (`bookmarks.html`, the Netscape Bookmark File format) |
+| `webarchive/` | saved web pages: `.webarchive`, `.mht`, `.mhtml` |
+| `car-read.js` | AT Protocol repository exports (CAR v1) |
+
+A broken file is meant to end in an error with a reason, not in a hang.
 
 ## Libraries
 
