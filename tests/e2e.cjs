@@ -915,7 +915,19 @@ PDFDocument.prototype.copyPages = function (...a) {
     const hdr = fs.readFileSync(path.join(DIST, '_headers'), 'utf8');
     for (const line of ['/*', '  Strict-Transport-Security: max-age=31536000', '  X-Content-Type-Options: nosniff', '  Referrer-Policy: strict-origin-when-cross-origin', '  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()',
       'https://:project.pages.dev/*', 'https://:version.:project.pages.dev/*']) assert.ok(hdr.split('\n').includes(line), '_headers line: ' + line);
-    assert.equal((hdr.match(/^\s+X-Robots-Tag: noindex$/gm) || []).length, 3, '_headers: noindex for both pages.dev rules and /research/');
+    // IndexNow key file (indexnow.json, build.mjs): body is exactly the key, plain text, noindex, not in the sitemap
+    const IN_KEY = fs.existsSync(path.join(ROOT, 'indexnow.json')) ? JSON.parse(fs.readFileSync(path.join(ROOT, 'indexnow.json'), 'utf8')).key : '';
+    assert.equal((hdr.match(/^\s+X-Robots-Tag: noindex$/gm) || []).length, IN_KEY ? 4 : 3, '_headers: noindex for both pages.dev rules, /research/ and the IndexNow key file');
+    if (IN_KEY) {
+      assert.match(IN_KEY, /^[0-9a-f]{32}$/, 'indexnow.json key');
+      assert.ok(hdr.includes(`\n/${IN_KEY}.txt\n  Content-Type: text/plain; charset=utf-8\n  X-Robots-Tag: noindex\n`), '_headers: key file rule');
+      const kr = await fetch(base + `/${IN_KEY}.txt`, { redirect: 'manual' }); const kt = await kr.text();
+      assert.equal(kr.status, 200, 'IndexNow key file status'); assert.equal(kt, IN_KEY, 'IndexNow key file body = key, nothing else');
+      assert.match(kr.headers.get('content-type') || '', /^text\/plain; charset=utf-8$/i, 'IndexNow key file type'); assert.equal(kr.headers.get('x-robots-tag'), 'noindex', 'IndexNow key file noindex');
+      assert.ok(!fs.readFileSync(path.join(DIST, 'sitemap.xml'), 'utf8').includes(IN_KEY), 'IndexNow key file not in sitemap.xml');
+      assert.deepEqual(fs.readdirSync(DIST).filter((f) => /^[0-9a-f]{32}\.txt$/.test(f)), [`${IN_KEY}.txt`], 'one key file at the root');
+      results.push('IndexNow key file: 200 text/plain, body = key, noindex, not in sitemap.xml');
+    }
     assert.ok(/^\/research\/\*\n  Content-Type: text\/plain; charset=utf-8\n  X-Robots-Tag: noindex$/m.test(hdr), '_headers: /research/ as plain text, noindex');
     assert.ok(!/includeSubDomains|preload/.test(hdr), 'HSTS starts without includeSubDomains/preload');
     const hres = await fetch(base + '/en/merge-pdf/');

@@ -24,6 +24,15 @@ const ADSENSE = process.env.ADSENSE_CLIENT || ''; // ca-pub-…, ad mode (script
 // and the google-adsense-account meta tag only; no ad script loads and the CSP stays.
 const ADSENSE_CFG = (() => { try { return JSON.parse(fs.readFileSync(new URL('./adsense.json', import.meta.url), 'utf8')); } catch { return {}; } })();
 const AD_PUB = ADSENSE ? ADSENSE.replace(/^ca-/, '') : (/^pub-\d{16}$/.test(ADSENSE_CFG.publisher || '') ? ADSENSE_CFG.publisher : '');
+// indexnow.json (committed, public by design): the IndexNow key, published as /<key>.txt (see robots.txt below). A file
+// that is there but unreadable or holds another kind of key stops the build; no file (a copy without it) writes no key file.
+const INDEXNOW_KEY = (() => {
+  const f = new URL('./indexnow.json', import.meta.url);
+  if (!fs.existsSync(f)) return '';
+  let k; try { k = JSON.parse(fs.readFileSync(f, 'utf8')).key; } catch { k = null; }
+  if (typeof k !== 'string' || !/^[0-9a-f]{32}$/.test(k)) { console.error('indexnow.json: key must be 32 lowercase hexadecimal characters'); process.exit(1); }
+  return k;
+})();
 const CONTACT = process.env.CONTACT_EMAIL || '';
 if (RELEASE && (!process.env.SITE_URL || !CONTACT)) { console.error('release build needs SITE_URL and CONTACT_EMAIL'); process.exit(1); }
 
@@ -851,7 +860,7 @@ ${cacheRules()}
 /research/*
   Content-Type: text/plain; charset=utf-8
   X-Robots-Tag: noindex
-
+${INDEXNOW_KEY ? `\n/${INDEXNOW_KEY}.txt\n  Content-Type: text/plain; charset=utf-8\n  X-Robots-Tag: noindex\n` : ''}
 https://:project.pages.dev/*
   X-Robots-Tag: noindex
 
@@ -897,6 +906,10 @@ function loadGuideSlugs() { return [...new Set(LANGS.flatMap((l) => Object.keys(
   write('.well-known/security.txt', `Contact: ${CONTACT ? 'mailto:' + CONTACT : url('en', 'contact')}\nExpires: ${exp.toISOString().replace(/\.\d{3}Z$/, 'Z')}\nPreferred-Languages: en\nCanonical: ${SITE_URL}/.well-known/security.txt\n`);
 }
 write('robots.txt', `User-agent: *\nAllow: /\nSitemap: ${SITE_URL}/sitemap.xml\n`);
+// IndexNow key file (indexnow.org/documentation, option 1): UTF-8 text at the site root whose name and only content is
+// the key, no line end ("the text inside must exactly match your API key", indexnow.org/faq). Not in sitemap.xml and
+// noindex in _headers: it is a check for search engines, not a page. URLs are sent by a separate script, not the build.
+if (INDEXNOW_KEY) write(`${INDEXNOW_KEY}.txt`, INDEXNOW_KEY);
 if (AD_PUB) write('ads.txt', `google.com, ${AD_PUB}, DIRECT, f08c47fec0942fa0\n`);
 
 // assets and vendored libraries (licenses copied alongside)
