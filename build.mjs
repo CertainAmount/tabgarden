@@ -83,6 +83,7 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ['src/sms-read.js', '/assets/sms-read.js'], ['src/sms-worker.js', '/assets/sms-worker.js'], ['src/sms-sheet.js', '/assets/sms-sheet.js'], // SMS Backup XML to Excel: the reader of the backup in pieces of bytes, its worker, the rows with their .xlsx and CSV
   ['src/xlsx-csv.js', '/assets/xlsx-csv.js'], ['src/xlsx-csv-worker.js', '/assets/xlsx-csv-worker.js'], // XLSX to CSV: the two passes over a workbook and the field rules, and its worker
   ['src/pdf-search.js', '/assets/pdf-search.js'], ['src/pdf-search-read.js', '/assets/pdf-search-read.js'], ['src/pdf-search-worker.js', '/assets/pdf-search-worker.js'], // Search Text in Multiple PDFs: the words and the text made comparable and the one-pass search, the reader of each page's text, and the worker that runs PDF.js and both
+  ['src/pdf-text.js', '/assets/pdf-text.js'], ['src/pdf-text-worker.js', '/assets/pdf-text-worker.js'], // PDF to Text: the page range, a page's lines and paragraphs and the text file's lines, and the worker that runs PDF.js and them
   ['src/trello-read.js', '/assets/trello-read.js'], ['src/trello-worker.js', '/assets/trello-worker.js'], ['src/trello-sheet.js', '/assets/trello-sheet.js'], // Trello JSON to Excel: the board reader, its worker, the tables with their .xlsx and CSV
   ['src/car-read.js', '/assets/car-read.js'], ['src/car-sheet.js', '/assets/car-sheet.js'], ['src/car-worker.js', '/assets/car-worker.js'], // AT Protocol CAR to CSV: the reader of the CAR file, the tables and copies, and the worker that runs both
   // Webarchive Viewer: the property list, archive and page readers, file names and sentences (src/webarchive/), its worker and the frame script
@@ -106,6 +107,7 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   // Sign PDF: the pdf-append engine (engines/pdf-append/src, copied unchanged), fetched when a file is chosen
   ...fs.readdirSync(path.join(ROOT, 'src/pdf-append')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/pdf-append/${f}`, `/assets/pdf-append/${f}`]),
   ['src/mp3-tags.js', '/assets/mp3-tags.js'], // Fix MP3 Tag Encoding: what is shown and written for each file
+  ['src/zpl-engine.js', '/assets/zpl-engine.js'], ['src/zpl-barcodes.js', '/assets/zpl-barcodes.js'], ['src/zpl-worker.js', '/assets/zpl-worker.js'], // ZPL Viewer: the reader and drawing, the barcodes, and the worker that runs them
   // Fix MP3 Tag Encoding: the id3 engine (engines/id3/src, file names and contents unchanged; tests/mp3-tags.mjs compares them)
   ...fs.readdirSync(path.join(ROOT, 'src/id3')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/id3/${f}`, `/assets/id3/${f}`]),
   ...fs.readdirSync(path.join(ROOT, 'src/tools')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/tools/${f}`, `/assets/tools/${f}`]),

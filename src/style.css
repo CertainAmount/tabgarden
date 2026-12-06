@@ -854,3 +854,42 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .smp-finds td:nth-child(2):not(.smp-text) { white-space: normal; min-width: 4em; max-width: 12em; }
 .smp-finds td.smp-text { width: auto; } .smp-finds mark { padding: 0 1px; }
 .smp-table tbody th { min-width: 10em; overflow-wrap: anywhere; } .smp-table th, .smp-table td { overflow-wrap: anywhere; } .smp-table tr.smp-sum th, .smp-table tr.smp-sum td { font-weight: 600; }
+/* PDF to Text: the choices, the opening and reading lines, each file's text box (its lines wrap: no sideways scroll) */
+.options label.p2t-field { flex-wrap: wrap; min-width: 0; max-width: 100%; } .options label.p2t-field select { max-width: 100%; min-width: 0; }
+.options label.p2t-check { flex-basis: 100%; min-width: 0; } .options label.p2t-check span { overflow-wrap: anywhere; }
+.options label.p2t-check input[type=checkbox] { width: 24px; height: 24px; min-width: 24px; flex: none; margin: 0; }
+.options #p2t-pages-hint, .options #p2t-join-hint { flex-basis: 100%; margin: 0; }
+.options #p2t-scan { flex-basis: 100%; min-width: 0; } #p2t-scan p { overflow-wrap: anywhere; } #p2t-scan .cx-err { color: var(--err); }
+.p2t-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.p2t-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
+.p2t-view { margin: 12px 0 0; min-width: 0; } .p2t-view p { overflow-wrap: anywhere; }
+.p2t-file { margin: 16px 0 0; } .p2t-file .p2t-name { margin: 0 0 4px; font-weight: 600; overflow-wrap: anywhere; } .p2t-file .p2t-state { margin: 0 0 8px; }
+.p2t-preview pre { margin: 0; max-height: 24em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; border: 1px solid var(--control); border-radius: var(--r-sm); background: var(--raised); font-size: .9em; }
+.p2t-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 0; } .p2t-actions .dl-row { margin: 0; } .p2t-actions .p2t-copied { overflow-wrap: anywhere; }
+/* ZPL Viewer: the code box takes the row; the choices wrap; the label is drawn at its dots, shrunk to the box width,
+   with sharp pixels (a 1-bit picture blurred by scaling looks grey) */
+.options label.zv-label { flex-basis: 100%; }
+.options textarea#zv-text { flex-basis: 100%; width: 100%; box-sizing: border-box; min-height: 160px; padding: 8px; font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; border: 1px solid var(--control); border-radius: var(--r-sm); background: var(--raised); color: var(--fg); resize: vertical; }
+.options .zv-row { flex-basis: 100%; margin: 0; }
+.options .zv-settings { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; min-width: 0; }
+.options .zv-settings label { min-width: 0; max-width: 100%; }
+.options .zv-settings select { min-width: 0; max-width: 100%; }
+.options .zv-settings input[type=number] { width: 5.5em; }
+.options .zv-from[hidden] { display: none; }
+.zv-busy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .zv-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
+.zv-said p { overflow-wrap: anywhere; } .zv-said .cx-err, .zv-near-dl { color: var(--err); }
+.zv-view { margin: 12px 0 0; min-width: 0; }
+.zv-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .zv-nav p { margin: 0; font-weight: 600; }
+.zv-frame { margin: 8px 0; overflow: auto; max-height: 80vh; border: 1px solid var(--line); background: #fff; color-scheme: light; }
+.zv-img { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
+.zv-notes li { overflow-wrap: anywhere; }
+/* ZPL Viewer: the space kept for its options before they are drawn, heights drawn in Chromium at every width 300-1920 px */
+[data-tool=zpl-viewer] { --o: 396.33px; }
+@media (max-width: 1027px) { [data-tool=zpl-viewer] { --o: 418.72px; } }
+@media (max-width: 956px) { [data-tool=zpl-viewer] { --o: 474.72px; } }
+@media (max-width: 551px) { [data-tool=zpl-viewer] { --o: 497.11px; } }
+@media (max-width: 503px) { [data-tool=zpl-viewer] { --o: 553.11px; } }
+@media (max-width: 385px) { [data-tool=zpl-viewer] { --o: 575.5px; } }
+@media (max-width: 359px) { [data-tool=zpl-viewer] { --o: 631.5px; } }
+@media (max-width: 323px) { [data-tool=zpl-viewer] { --o: 687.5px; } }
+@media (max-width: 308px) { [data-tool=zpl-viewer] { --o: 709.89px; } }
