@@ -3,6 +3,7 @@
 // page: what it says, what it saves in each output, that fax strips arrive in the browser's PDF unchanged, that JPEG
 // pages saved as JPG are the file's own JPEG data, orientation in PNG, refusals, and the links from the image tools.
 // Called from e2e.cjs (tiffChecks).
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert'), crypto = require('crypto');
 const { execFileSync } = require('child_process');
 

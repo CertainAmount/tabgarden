@@ -37,6 +37,7 @@
 //   (6) ('worker') a worker that never answers: still waiting just before the quiet time, the sentence just after (the
 //       page's clock moved on by Playwright's page.clock, the worker script replaced by a silent one)
 // No clock is read here: waits count rounds of 50 ms, the frame gap is the page's own frame times.
+const WAIT = require('./wait.cjs'); // the shared waits of the browser tests
 const path = require('path'), assert = require('assert');
 
 const GAP_MS = 1000; // (1): the same limit as the tools' own checks before (PDF Comments to Excel, Merge & Split ICS)
@@ -58,8 +59,8 @@ async function heavyCheck({ browser, base, made, external, errors }) {
     if (before) await before(ctx, pg);
     await pg.goto(URL_, { waitUntil: 'networkidle' }); return [ctx, pg];
   };
-  // (polls, not waitForFunction: the pages' CSP has no 'unsafe-eval'; rounds, not a clock)
-  const until = async (pg, fn, what, rounds = 2400, arg = null) => { for (let k = 0; k < rounds; k++) { if (await pg.evaluate(fn, arg)) return; await pg.waitForTimeout(50); } throw new Error(`${id} heavy: waited for ${what}`); };
+  // (polls, not waitForFunction: the pages' CSP has no 'unsafe-eval')
+  const until = WAIT.untilFor(`${id} heavy: `, 120000, { rounds: true }); // tests/wait.cjs (the calls below give ms, counted as rounds of 50 ms)
   const has = (s) => !!document.querySelector(s);
   const said = (a) => new RegExp(a[1]).test((document.querySelector(a[0]) || {}).textContent || '');
   const textOf = (pg, sel) => pg.evaluate((s) => (document.querySelector(s) || {}).textContent || '', sel);
@@ -83,7 +84,7 @@ async function heavyCheck({ browser, base, made, external, errors }) {
     await watchLines(pg); await watchGap(pg);
     const b = await counts(pg), slow = await slowDown(ctx, pg, d.gapSlow);
     await pg.setInputFiles('#file', d.big);
-    await until(pg, has, 'the end of the work on the big input', 12000, d.done);
+    await until(pg, has, 'the end of the work on the big input', 600000, d.done);
     await speedUp(slow);
     const g = await gapOf(pg), lines = await pg.evaluate(() => window.__lines);
     if (!d.gap) { out.gap = g; assert.ok(g < GAP_MS, `${id} (1): the page drew no frame for ${g} ms while working, tab slowed ${d.gapSlow || 1} times (limit ${GAP_MS})`); }
@@ -101,7 +102,7 @@ async function heavyCheck({ browser, base, made, external, errors }) {
     await watchGap(pg);
     const b = await counts(pg), slow = await slowDown(ctx, pg, d.gapSlow);
     await pg.setInputFiles('#file', d.gap);
-    await until(pg, has, 'the end of the work on the gap input', 12000, d.done);
+    await until(pg, has, 'the end of the work on the gap input', 600000, d.done);
     await speedUp(slow);
     out.gap = await gapOf(pg); out.yields = (await counts(pg)).yields - b.yields;
     assert.ok(out.yields >= 3, `${id} (1): the work gave the thread back ${out.yields} times through pacer() (at least 3: else the frame gap says nothing about it)`);
@@ -113,17 +114,19 @@ async function heavyCheck({ browser, base, made, external, errors }) {
     await watchLines(pg);
     const slow = await slowDown(ctx, pg, d.slow);
     const b = await counts(pg);
+    // Stop pressed inside the page once three different counted lines were shown (tests/wait.cjs: a wait from here, then
+    // a press, could come after the end of the work)
+    const stop = await WAIT.pressWhen(pg, d.stop, (re) => new Set(window.__lines.filter((t) => new RegExp(re).test(t))).size >= 3, d.counted.source, { what: 'Stop after three different counted progress lines' });
     await pg.setInputFiles('#file', d.big);
-    await until(pg, (re) => new Set(window.__lines.filter((t) => new RegExp(re).test(t))).size >= 3, 'three different counted progress lines', 2400, d.counted.source);
-    await pg.click(d.stop);
-    await until(pg, said, 'the stop sentence', 2400, [d.stoppedAt, d.stopped.source]);
+    await stop.done();
+    await until(pg, said, 'the stop sentence', 120000, [d.stoppedAt, d.stopped.source]);
     await until(pg, () => document.documentElement.dataset.heavyActive === '0', 'no job left after Stop');
     await reallyEnded(pg, b, 'Stop');
     await speedUp(slow);
     const c = await counts(pg);
     assert.ok(c.stopped >= b.stopped + 1, `${id} (3): the job ended as stopped (stopped ${b.stopped} -> ${c.stopped})`);
     await clear(pg); await pg.setInputFiles('#file', d.next);
-    await until(pg, has, 'the next file after Stop', 2400, d.ready);
+    await until(pg, has, 'the next file after Stop', 120000, d.ready);
     await ctx.close();
   }
   { // (3) other files chosen while working: the work before ends (as stopped, not by running to its end)
@@ -131,9 +134,9 @@ async function heavyCheck({ browser, base, made, external, errors }) {
     const slow = await slowDown(ctx, pg, d.slow);
     const b = await counts(pg);
     await pg.setInputFiles('#file', d.big);
-    await until(pg, (a) => new RegExp(a[1]).test((document.querySelector(a[0]) || {}).textContent || ''), 'work under way', 2400, [d.progress, d.counted.source]);
+    await until(pg, (a) => new RegExp(a[1]).test((document.querySelector(a[0]) || {}).textContent || ''), 'work under way', 120000, [d.progress, d.counted.source]);
     await clear(pg); await pg.setInputFiles('#file', d.next);
-    await until(pg, has, 'the next file chosen while working', 2400, d.ready);
+    await until(pg, has, 'the next file chosen while working', 120000, d.ready);
     await until(pg, () => document.documentElement.dataset.heavyActive === '0', 'no job left');
     await reallyEnded(pg, b, 'other files chosen');
     await speedUp(slow);
@@ -145,10 +148,10 @@ async function heavyCheck({ browser, base, made, external, errors }) {
     const [ctx, pg] = await open();
     await pg.setInputFiles('#file', d.over);
     if (d.overSetup) await d.overSetup(pg);
-    await until(pg, (a) => ((document.querySelector(a[0]) || {}).textContent || '').includes(a[1]), `the limit sentence with ${d.limit}`, 2400, [d.overAt, d.limit]);
+    await until(pg, (a) => ((document.querySelector(a[0]) || {}).textContent || '').includes(a[1]), `the limit sentence with ${d.limit}`, 120000, [d.overAt, d.limit]);
     out.over = (await textOf(pg, d.overAt)).replace(/\s+/g, ' ').slice(0, 160);
     await clear(pg); await pg.setInputFiles('#file', d.next);
-    await until(pg, has, 'the next file after the limit', 2400, d.ready);
+    await until(pg, has, 'the next file after the limit', 120000, d.ready);
     await ctx.close();
   }
   if (d.stages) { // (7) every step of a whole run has its counted line, the tab slowed
@@ -156,9 +159,9 @@ async function heavyCheck({ browser, base, made, external, errors }) {
     await watchLines(pg);
     const slow = await slowDown(ctx, pg, d.slow);
     await pg.setInputFiles('#file', d.big);
-    await until(pg, has, 'the end of reading', 12000, d.done);
+    await until(pg, has, 'the end of reading', 600000, d.done);
     await pg.click(d.run);
-    await until(pg, has, 'the end of the run', 12000, d.runDone);
+    await until(pg, has, 'the end of the run', 600000, d.runDone);
     await speedUp(slow);
     const lines = await pg.evaluate(() => window.__lines), nums = (x) => Number(x.replace(/,/g, ''));
     const per = d.stages.map(([name, re]) => {
@@ -180,13 +183,13 @@ async function heavyCheck({ browser, base, made, external, errors }) {
     await watchLines(pg);
     const slow = await slowDown(ctx, pg, d.slow);
     await pg.setInputFiles('#file', d.big);
-    await until(pg, has, 'the end of reading', 12000, d.done);
+    await until(pg, has, 'the end of reading', 600000, d.done);
     const b = await counts(pg), re = d.stages.at(-1)[1];
+    // Stop pressed inside the page once the last step counts more than 0; the number of lines then is kept (tests/wait.cjs)
+    const stop = await WAIT.pressWhen(pg, d.stop, (src) => window.__lines.some((t) => new RegExp(src).test(t) && !/^\D*0(\.0+)?\D/.test(t)) && window.__lines.length, re.source, { ms: 600000, what: 'Stop with the last step under way' });
     await pg.click(d.run);
-    await until(pg, (src) => window.__lines.some((t) => new RegExp(src).test(t) && !/^\D*0(\.0+)?\D/.test(t)), 'the last step under way', 12000, re.source);
-    const atStop = await pg.evaluate(() => window.__lines.length);
-    await pg.click(d.stop);
-    await until(pg, said, 'the sentence after Stop in the last step', 2400, [d.zipStop[0], d.zipStop[1].source]);
+    const atStop = await stop.done();
+    await until(pg, said, 'the sentence after Stop in the last step', 120000, [d.zipStop[0], d.zipStop[1].source]);
     await until(pg, () => document.documentElement.dataset.heavyActive === '0', 'no job left after Stop in the last step');
     await speedUp(slow);
     const c = await counts(pg);
@@ -210,7 +213,7 @@ async function heavyCheck({ browser, base, made, external, errors }) {
       const [ctx, pg] = await open({ init: () => { window.Worker = function () { throw new Error('this test refuses to make workers'); }; } });
       for (const round of [1, 2]) {
         await clear(pg); await pg.setInputFiles('#file', d.next);
-        await until(pg, said, `the sentence when no worker can be made (${round})`, 2400, [d.engineAt, d.engineSaid.source]);
+        await until(pg, said, `the sentence when no worker can be made (${round})`, 120000, [d.engineAt, d.engineSaid.source]);
       }
       await ctx.close();
     }
@@ -222,7 +225,7 @@ async function heavyCheck({ browser, base, made, external, errors }) {
       await pg.clock.runFor(d.quiet - 1000);
       assert.ok(!(await pg.evaluate(said, [d.engineAt, d.timeSaid.source])) && (await counts(pg)).active === 1, `${id} (6): the job ended before the quiet time`);
       await pg.clock.runFor(2000);
-      await until(pg, said, 'the quiet-time sentence', 2400, [d.engineAt, d.timeSaid.source]);
+      await until(pg, said, 'the quiet-time sentence', 120000, [d.engineAt, d.timeSaid.source]);
       assert.equal((await counts(pg)).active, 0, `${id} (6): a job still waits after the quiet time`);
       await ctx.close();
     }

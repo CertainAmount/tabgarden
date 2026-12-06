@@ -1,6 +1,7 @@
 // XML + XSLT Viewer in Node: the file reading of src/xslt-read.js, the engine (src/xslt-worker.js through
 // tests/xslt-node.cjs) on the test set of research/xml-xslt-viewer/make_samples.py and its attack files, and the copy
 // of the mail engine's safeHtml (src/mail/ must equal engines/mail/src/). Exit code 0 when every check holds.
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process'; import { createRequire } from 'node:module'; import { fileURLToPath } from 'node:url';
 import * as R from '../src/xslt-read.js';

@@ -3,6 +3,7 @@
 // box the screen showed (read back with Poppler pdfinfo -box), on all pages, this page or the pages listed, on turned
 // pages as they are shown; Find white margins; the text cut off is still in the file; refusals and notes; 360 and
 // 1280 px without sideways scroll, axe light and dark. Console errors and requests to other hosts go to e2e.cjs's lists.
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { execFileSync } = require('child_process');
 

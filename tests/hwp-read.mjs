@@ -4,6 +4,7 @@
 // number of characters must be the same. Then damaged copies: every one must end in an HwpError or a document, never
 // in another exception or a hang.
 //   node tests/hwp-read.mjs            (prints one line per check; the last line is the summary)
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

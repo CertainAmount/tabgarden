@@ -6,6 +6,8 @@
 // alive and the next file opens, also after the reader failed to load), data saving, 1280/360/320 px, axe.
 // Called from e2e.cjs (emlChecks), or alone on a built site: node tests/eml-e2e.cjs [dist folder]
 // EML_SHOTS=<folder> keeps screenshots of the main states.
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
+const WAIT = require('./wait.cjs'); // the shared waits of the browser tests
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
@@ -41,7 +43,7 @@ async function emlChecks({ browser, base, results, external, errors, axeJs }) {
     return [ctx, pg, reqs];
   };
   // (polls, not waitForFunction: the page's CSP has no 'unsafe-eval')
-  const until = async (pg, fn, what, ms = 30000, arg) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) if (await pg.evaluate(fn, arg)) return; throw new Error('email-file-viewer: waited for ' + what); };
+  const until = WAIT.untilFor('email-file-viewer: ', 30000); // tests/wait.cjs
   const openFile = async (pg, f) => { await pg.setInputFiles('#file', f); await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 120000 }); return pg.$eval('#status', (e) => [e.className, e.textContent]); };
   const shown = (pg) => until(pg, () => document.querySelector('.ev-frame:not([hidden])')?.dataset.shown === '1', 'the frame');
   const frame = async (pg) => { await shown(pg); return (await pg.$('.ev-frame')).contentFrame(); };

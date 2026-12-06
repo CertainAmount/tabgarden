@@ -7,6 +7,7 @@
 // GPS taken out by default and kept with Keep all; the Display P3 profile copied; the cut file refused; offline after
 // load, 0 requests; 50 photos in one run with a ZIP read back by Python's zipfile.
 // Run: node tests/heic-chrome.cjs        exit code 0 = passed (or skipped), 1 = failed
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), path = require('path'), assert = require('assert'), os = require('os');
 const { execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');

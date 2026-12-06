@@ -5,6 +5,7 @@
 // site's shared file list takes the choice of each file on the page's thread, 0.66 s for 3,000 on a tab slowed 4 times,
 // 2026-12-04; the frame-gap limit is 1 s, and this measures the tool's own work.)
 // (A file of its own, apart from tests/rename-photos-e2e.cjs: the e2e table names it outside the tool's section.)
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), os = require('os'), path = require('path');
 const { execFileSync } = require('child_process');
 const RES = path.join(__dirname, '..', 'research/rename-photos-by-date-taken');

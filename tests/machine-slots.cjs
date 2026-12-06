@@ -20,7 +20,7 @@
 // takers never get the same slot. The folder: MACHINE_SLOTS_DIR, else ~/.cache/venture-tools/slots when
 // ~/.cache/venture-tools is there (the test tools' folder of tests/paths.cjs: shared by every checkout and every shell
 // of the user, whatever their TMPDIR), else <os temp folder>/machine-slots-<uid> (nothing new in a home folder that
-// does not have it). Inside a slot: the holder's PID and start time, its checkout, what it runs and its total. Taking
+// does not have it; the system one, TG_TEST_SYSTEM_TMP, inside a test run of tests/tmp-root.cjs). Inside a slot: the holder's PID and start time, its checkout, what it runs and its total. Taking
 // and clearing happen under one folder lock, so a slot just given back and taken again is never cleared as the old
 // holder's. A slot whose PID is gone, or whose PID now belongs to a process started at another time (a reused PID;
 // start times are read from ps in one fixed time zone and language), is cleared by the next taker, so a holder killed
@@ -45,7 +45,7 @@ const MAX_TOTAL = 6, JOB_GB = 1.2, CPU_SHARE = 0.6, LOAD_PER_CORE = 2, MIN_FREE 
 const EX_TEMPFAIL = 75;
 const TOOLS_DIR = path.join(os.homedir(), '.cache', 'venture-tools');
 const DEFAULT_DIR = fs.existsSync(TOOLS_DIR) ? path.join(TOOLS_DIR, 'slots')
-  : path.join(os.tmpdir(), `machine-slots-${typeof process.getuid === 'function' ? process.getuid() : os.userInfo().username}`);
+  : path.join(process.env.TG_TEST_SYSTEM_TMP || os.tmpdir(), `machine-slots-${typeof process.getuid === 'function' ? process.getuid() : os.userInfo().username}`);
 
 // settings from the environment; a value that is not a number fails (a typo must not run without limits)
 function settings(env = process.env) {

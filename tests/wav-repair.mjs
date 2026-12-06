@@ -4,6 +4,7 @@
 // generator wrote down) and, for RIFF results on macOS, afinfo. Files that are already right must come back as
 // "unchanged" with no copy; files to refuse must throw the expected code. Exit code 0 = all passed.
 // Run: node tests/wav-repair.mjs   (needs python3, ffprobe, ffmpeg; afinfo on macOS)
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'fs'; import path from 'path'; import os from 'os'; import assert from 'assert/strict'; import crypto from 'crypto';
 import { execFileSync, spawn, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';

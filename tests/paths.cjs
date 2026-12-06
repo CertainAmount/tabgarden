@@ -2,6 +2,8 @@
 // ops/new-machine.sh fills (same on Linux as before: ~/.cache/venture-tools, ~/.cache/ms-playwright/chromium-1134).
 // macOS keeps Playwright browsers under ~/Library/Caches, and playwright-core 1.46.1 installs its own pinned
 // Chromium build, so that revision is tried when 1134 is absent.
+// every run's temporary folders in one root, taken away at the end (tests/tmp-root.cjs)
+require('./tmp-root.cjs');
 const os = require('os'), path = require('path'), fs = require('fs');
 const TOOLS = path.join(os.homedir(), '.cache/venture-tools/node_modules');
 const pwCore = process.env.PW_CORE || path.join(TOOLS, 'playwright-core');

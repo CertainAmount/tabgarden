@@ -4,6 +4,7 @@
 // reader; check.py itself is first shown broken parts and must reject each. The browser runs the same files in
 // tests/csv-split-e2e.cjs.
 //   node tests/csv-split.mjs
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'fs'; import path from 'path'; import os from 'os'; import assert from 'assert'; import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import * as fflate from 'fflate';

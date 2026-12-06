@@ -5,6 +5,7 @@
 // each. A second reader, pdf-lib's form API, reads the same files. Encrypted copies are made by a third program
 // (@cantoo/pdf-lib, AES-128 and AES-256). Every count the reader keeps has a sentence; limits, refusals, the memory of
 // files over a limit and the time on long inputs are checked.
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

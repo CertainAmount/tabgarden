@@ -3,6 +3,7 @@
 // a slow phone), one highlight of 100,000 areas (its text is placed through pacer(): the frame gap is measured on it),
 // a small file for after, and comment text over the 8 MiB read from one file. (A file of its own, apart
 // from tests/pdf-comments-e2e.cjs: the e2e table names it outside the tool's section.)
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), os = require('os'), path = require('path');
 const { execFileSync } = require('child_process');
 const RES = path.join(__dirname, '..', 'research/pdf-comments-to-excel');

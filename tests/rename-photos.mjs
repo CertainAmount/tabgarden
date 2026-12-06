@@ -6,6 +6,7 @@
 // The page's numbers come from here: --research writes research/rename-photos-by-date-taken/results.csv (the measures)
 // and, when exiftool is on the machine, exiftool-check.csv and public-dates.csv (exiftool's reading, the second reader).
 // Usage: node tests/rename-photos.mjs [--research]
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

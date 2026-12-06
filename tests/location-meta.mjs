@@ -4,6 +4,7 @@
 // djpeg / sips / ffmpeg (same pixels, same packets of every stream), plus a byte search for the made-up place names
 // and ISO 6709 coordinates. Broken inputs must give a refusal and no file. Exit code 0 = all passed.
 // Run: node tests/location-meta.mjs   (needs exiftool, ffmpeg, ffprobe, python3 with Pillow, djpeg; sips on macOS)
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'fs'; import path from 'path'; import os from 'os'; import assert from 'assert/strict';
 import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';

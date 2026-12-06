@@ -2,6 +2,8 @@
 // into a temporary folder). Every saved copy is judged by research/fix-mp3-tag-encoding/check.py (a separate reader in
 // Python), not by the site's code: the audio bytes, the fixed fields and their encoding, every other frame, ID3v1.
 // Called from e2e.cjs (mp3TagsChecks), or alone on a built site: node tests/mp3-tags-e2e.cjs [dist folder]
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
+const WAIT = require('./wait.cjs'); // the shared waits of the browser tests
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
@@ -28,7 +30,7 @@ async function mp3TagsChecks({ browser, base, results, external, errors, axeJs }
     await pg.goto(URL_, { waitUntil: 'networkidle' }); return [ctx, pg]; };
   const blobOf = (pg, href) => pg.evaluate(async (h) => { const buf = new Uint8Array(await (await fetch(h)).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s); }, href).then((b) => Buffer.from(b, 'base64'));
   // (polls, not waitForFunction: the page's CSP has no 'unsafe-eval')
-  const until = async (pg, fn, what, ms = 60000) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) if (await pg.evaluate(fn)) return; throw new Error('fix-mp3-tag-encoding: waited for ' + what); };
+  const until = WAIT.untilFor('fix-mp3-tag-encoding: ', 60000); // tests/wait.cjs
   const ready = (pg) => until(pg, () => !!document.getElementById('mt-list') || !!document.querySelector('#options .cx-err'), 'the tables');
   const choose = async (pg, names) => { await pg.goto(URL_, { waitUntil: 'networkidle' }); await pg.setInputFiles('#file', names.map((f) => path.join(DEV, f))); await ready(pg); };
   const start = async (pg) => { await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 120000 }); return pg.$eval('#status', (e) => [e.className, e.textContent]); };

@@ -3,6 +3,8 @@
 // research/merge-split-ics/check.py, a separate reader in Python, not by the site's code; the ZIP of the parts is read
 // with Python's zipfile (every CRC checked).
 // Called from e2e.cjs (section merge-split-ics), or alone on a built site: node tests/merge-split-ics-e2e.cjs [dist folder]
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
+const WAIT = require('./wait.cjs'); // the shared waits of the browser tests
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { execFileSync, spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
@@ -35,7 +37,7 @@ async function mergeIcsChecks({ browser, base, results, external, errors, axeJs 
   };
   const blobOf = (pg, href) => pg.evaluate(async (h) => { const buf = new Uint8Array(await (await fetch(h)).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s); }, href).then((b) => Buffer.from(b, 'base64'));
   // (polls, not waitForFunction: the page's CSP has no 'unsafe-eval')
-  const until = async (pg, fn, what, ms = 30000, arg = null) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) if (await pg.evaluate(fn, arg)) return; throw new Error('merge-split-ics: waited for ' + what); };
+  const until = WAIT.untilFor('merge-split-ics: ', 30000); // tests/wait.cjs
   const ready = (pg) => until(pg, () => !!document.querySelector('#options > .cx-err') || !!document.querySelector('#mx-list #mx-summary') || !!document.querySelector('#mx-list .cx-err'), 'the preview');
   const fresh = async (pg) => { await pg.goto(URL_, { waitUntil: 'networkidle' }); };
   const choose = async (pg, files) => { await fresh(pg); await pg.setInputFiles('#file', files.map((f) => path.join(DEV, f))); await ready(pg); };
@@ -171,19 +173,24 @@ async function mergeIcsChecks({ browser, base, results, external, errors, axeJs 
     execFileSync('python3', ['-I', path.join(RES, 'make_samples.py'), BIG, '--big', '100000'], { stdio: 'ignore' });
     const big = path.join(BIG, 'big.ics');
     const [ctx, pg] = await open();
+    // the lines are counted inside the page as they change, and Stop is pressed there once three different ones were shown
+    // (tests/wait.cjs: a poll from here, then a press, could miss lines or come after the end of the reading); from here
+    // the page is asked every 20 ms until then, each answer timed
+    await pg.evaluate((re) => { window.__mxSeen = []; new MutationObserver(() => { const t = (document.getElementById('mx-progress') || {}).textContent || ''; if (new RegExp(re).test(t) && !window.__mxSeen.includes(t)) window.__mxSeen.push(t); }).observe(document, { subtree: true, childList: true, characterData: true }); }, '^Reading file 1 of 1, big\\.ics: [\\d.,]+ of [\\d.,]+ MB\\.$');
+    const stop = await WAIT.pressWhen(pg, '#mx-stop', () => window.__mxSeen.length >= 3, null, { ms: 60000, what: 'Stop after three different counted lines' });
     await pg.setInputFiles('#file', big);
-    const seen = new Set(); let answers = 0, slowest = 0;
+    let answers = 0, slowest = 0;
     const { elapsed } = await import('./timing.mjs');
     for (let i = 0; i < 3000; i++) { // (up to about a minute of 20 ms waits)
-      const { value: txt, ms } = await elapsed(() => pg.evaluate(() => (document.getElementById('mx-progress') || {}).textContent || ''));
+      const { value: pressed, ms } = await elapsed(() => stop.taken());
       slowest = Math.max(slowest, ms); answers++;
-      if (/^Reading file 1 of 1, big\.ics: [\d.,]+ of [\d.,]+ MB\.$/.test(txt)) seen.add(txt);
-      if (seen.size >= 3) break;
+      if (pressed) break;
       await pg.waitForTimeout(20);
     }
+    const seen = new Set(await pg.evaluate(() => window.__mxSeen));
     assert.ok(seen.size >= 3, 'a counted progress line that moves while reading: ' + [...seen].join(' | '));
     assert.ok(slowest < 1000, `the page answered within 1 s while the worker read (slowest ${slowest} ms of ${answers})`);
-    await pg.click('#mx-stop');
+    await stop.done();
     await until(pg, () => /^Stopped\. Nothing was saved\./.test((document.querySelector('#options > .cx-err') || {}).textContent || ''), 'the stop sentence');
     assert.equal(await pg.$$eval('#mx-busy', (l) => l.length), 0, 'no progress line after Stop');
     await pg.click('#filelist button[data-action="remove"]');

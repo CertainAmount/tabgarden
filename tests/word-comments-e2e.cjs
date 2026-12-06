@@ -2,6 +2,8 @@
 // (made into a temporary folder). Each saved copy is judged by research/word-comments-to-excel/check.py (a separate
 // reader on Python's zipfile and ElementTree), not by the site's code.
 // Called from e2e.cjs (wordCommentsChecks), or alone on a built site: node tests/word-comments-e2e.cjs [dist folder]
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
+const WAIT = require('./wait.cjs'); // the shared waits of the browser tests
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
@@ -27,7 +29,7 @@ async function wordCommentsChecks({ browser, base, results, external, errors, ax
     await pg.goto(URL_, { waitUntil: 'networkidle' }); return [ctx, pg]; };
   const blobOf = (pg, href) => pg.evaluate(async (h) => { const buf = new Uint8Array(await (await fetch(h)).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s); }, href).then((b) => Buffer.from(b, 'base64'));
   // (polls, not waitForFunction: the page's CSP has no 'unsafe-eval')
-  const until = async (pg, fn, what, ms = 120000) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) if (await pg.evaluate(fn)) return; throw new Error('word-comments-to-excel: waited for ' + what); };
+  const until = WAIT.untilFor('word-comments-to-excel: ', 120000); // tests/wait.cjs
   const listText = (pg) => pg.$eval('#wc-list', (e) => e.textContent);
   const ready = (pg) => until(pg, () => !!document.querySelector('#options .cx-err') || !!document.querySelector('#wc-list .cx-table') || !!document.querySelector('#wc-list .cx-err'), 'the preview');
   const choose = async (pg, files) => { await pg.goto(URL_, { waitUntil: 'networkidle' }); await pg.setInputFiles('#file', files); await ready(pg); };

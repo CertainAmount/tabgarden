@@ -827,3 +827,30 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .options fieldset.xc-sheets { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; margin: 0; padding: 4px 12px 8px; border: 1px solid var(--control); border-radius: var(--r-sm); } /* XLSX to CSV: the sheets of one workbook */
 .options fieldset.xc-sheets legend { padding: 0 4px; overflow-wrap: anywhere; }
 .options fieldset.xc-sheets label > span, .options fieldset.xc-sheets p { overflow-wrap: anywhere; } .options fieldset.xc-sheets p { margin: 4px 0; }
+/* Search Text in Multiple PDFs: a folder button in the drop box, in a third row kept for it from the first paint (with
+   scripts on), as for Rename Photos by Date Taken; none on a phone with a coarse pointer. The words box takes the row,
+   the finds' text wraps, a find is marked. */
+@media (scripting: enabled) {
+  .drop:has(~ #options[data-tool="search-multiple-pdfs"]) { display: grid; justify-items: center; align-content: center; gap: 8px; grid-template-rows: auto auto 48px; }
+  .drop:has(~ #options[data-tool="search-multiple-pdfs"]) > label:first-child { grid-row: 1; }
+  .drop:has(~ #options[data-tool="search-multiple-pdfs"]) > span { grid-row: 2; }
+  .drop .smp-folder { grid-row: 3; }
+}
+@media (pointer: coarse) and (max-width: 640px) { .drop:has(~ #options[data-tool="search-multiple-pdfs"]) { display: block; } .drop .smp-folder { display: none; } }
+.options label.smp-words-label { flex-basis: 100%; }
+.options textarea#smp-words { flex-basis: 100%; width: 100%; box-sizing: border-box; min-height: 96px; padding: 8px; font: inherit; border: 1px solid var(--control); border-radius: var(--r-sm); background: var(--raised); color: var(--fg); resize: vertical; }
+.options .smp-checks { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 0 18px; }
+.options label.smp-check input[type=checkbox] { width: 24px; height: 24px; min-width: 24px; flex: none; margin: 0; }
+.options #smp-scan { flex-basis: 100%; min-width: 0; } #smp-scan p { overflow-wrap: anywhere; } #smp-scan .cx-err { color: var(--err); }
+.smp-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.smp-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
+.smp-view { margin: 12px 0 0; min-width: 0; } .smp-view p { overflow-wrap: anywhere; }
+.smp-file { margin: 16px 0 0; } .smp-file .smp-name { margin: 0 0 4px; font-weight: 600; overflow-wrap: anywhere; } .smp-file .smp-state { margin: 0 0 8px; }
+/* the finds of one file: three columns that fit the box at any width (the text around a find takes the room left and
+   wraps, long words and names break inside their cell); only the table of files and words may scroll sideways */
+.smp-finds table { width: 100%; }
+.smp-finds th, .smp-finds td { max-width: none; overflow-wrap: anywhere; }
+.smp-finds td:not(.smp-text), .smp-finds thead th:not(:last-child) { width: 1%; white-space: nowrap; }
+.smp-finds td:nth-child(2):not(.smp-text) { white-space: normal; min-width: 4em; max-width: 12em; }
+.smp-finds td.smp-text { width: auto; } .smp-finds mark { padding: 0 1px; }
+.smp-table tbody th { min-width: 10em; overflow-wrap: anywhere; } .smp-table th, .smp-table td { overflow-wrap: anywhere; } .smp-table tr.smp-sum th, .smp-table tr.smp-sum td { font-weight: 600; }

@@ -9,6 +9,7 @@
 //   - choosing only some information entries removes only those; leaving XMP keeps it;
 //   - an encrypted file is refused by pdf-lib with EncryptedPDFError (the page's sentence comes from that).
 // Run: node tests/pdf-meta.mjs
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

@@ -5,6 +5,7 @@
 // pressed (slow 1): slowing the tab does not slow the worker, so the reading ended before the click (500 forms of 200
 // fields, 2026-12-03); 2,000 small forms made the shared file list draw for 1.5 s, the tab slowed 4 times, before any
 // reading. (A file of its own, apart from tests/pdf-forms-e2e.cjs: the e2e table names it outside the tool's section.)
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), os = require('os'), path = require('path');
 const { execFileSync } = require('child_process');
 const RES = path.join(__dirname, '..', 'research/pdf-form-data-to-excel');

@@ -5,6 +5,7 @@
 // same values); a small file grows by at most 5 KB and a 300-page one by at most 10 %; only the chosen pages change;
 // characters outside the font are refused.
 // Run: node tests/watermark.mjs   (PDF_LIB=<path to pdf-lib.esm.js> when node_modules is elsewhere). Needs Poppler.
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

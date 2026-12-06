@@ -2,6 +2,8 @@
 // into a temporary folder). Each saved copy is judged by research/pdf-comments-to-excel/check.py (zipfile, ElementTree,
 // csv; nothing shared with the page). Called from e2e.cjs (sections pdf-comments and pdf-comments-node), or alone on a
 // built site: node tests/pdf-comments-e2e.cjs [dist folder]
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
+const WAIT = require('./wait.cjs'); // the shared waits of the browser tests
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { execFileSync, spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
@@ -40,7 +42,7 @@ async function pdfCommentsChecks({ browser, base, results, external, errors, axe
     await pg.goto(URL_, { waitUntil: 'networkidle' }); return [ctx, pg]; };
   const blobOf = (pg, href) => pg.evaluate(async (h) => { const buf = new Uint8Array(await (await fetch(h)).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s); }, href).then((b) => Buffer.from(b, 'base64'));
   // (polls, not waitForFunction: the page's CSP has no 'unsafe-eval')
-  const until = async (pg, fn, what, ms = 120000) => { for (let k = 0; k * 50 < ms; k++, await pg.waitForTimeout(50)) if (await pg.evaluate(fn)) return; throw new Error(`${ID}: waited for ` + what); }; // (at least ms: each round waits 50 ms)
+  const until = WAIT.untilFor(`${ID}: `, 120000, { rounds: true }); // tests/wait.cjs
   const listText = (pg) => pg.$eval('#pc-list', (e) => e.textContent);
   const ready = (pg) => until(pg, () => !!document.querySelector('#options .cx-err') || !!document.querySelector('#pc-list .cx-table') || !!document.querySelector('#pc-list .cx-err'), 'the preview');
   const choose = async (pg, files) => { await pg.goto(URL_, { waitUntil: 'networkidle' }); await pg.setInputFiles('#file', files); await ready(pg); };
@@ -214,9 +216,11 @@ async function pdfCommentsChecks({ browser, base, results, external, errors, axe
     // (3) Stop while reading (slowed down as above): the reading ends, says so, and the next file opens
     await pg.goto(URL_, { waitUntil: 'networkidle' });
     let slow2 = await ctx.newCDPSession(pg); await slow2.send('Emulation.setCPUThrottlingRate', { rate: 10 });
+    // Stop pressed inside the page once the line passed page 1 (tests/wait.cjs: a wait from here, then a press, could
+    // come after the end of the reading)
+    const stopRead = await WAIT.pressWhen(pg, '#pc-stop', WAIT.phaseText, ['#pc-progress', 'page [2-9]'], { what: 'Stop with the reading under way' });
     await pg.setInputFiles('#file', H('h-300-pages.pdf'));
-    await pg.waitForSelector('#pc-stop'); await until(pg, () => /page [2-9]/.test(document.getElementById('pc-progress')?.textContent || ''), 'reading under way');
-    await pg.click('#pc-stop');
+    await stopRead.done();
     await until(pg, () => /Reading stopped/.test(document.querySelector('#options .cx-err')?.textContent || ''), 'the stop sentence', 30000);
     await slow2.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     assert.equal(await pg.evaluate(() => [document.documentElement.dataset.heavyActive, document.documentElement.dataset.heavyStopped].join('/')), '0/1', 'one reading, ended by Stop (src/heavy.js begun())');
@@ -235,10 +239,9 @@ async function pdfCommentsChecks({ browser, base, results, external, errors, axe
     await choose(pg, D('big-20000.pdf'));
     const cdp = await ctx.newCDPSession(pg);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 20 });
+    const stopSave = await WAIT.pressWhen(pg, '#pc-save-stop', WAIT.phaseText, ['#pc-save-progress', '[\\s\\S]'], { what: 'Stop while saving' }); // (tests/wait.cjs)
     await pg.click('#run');
-    await pg.waitForSelector('#pc-save-stop', { timeout: 30000 });
-    const saveLine = await said('#pc-save-progress');
-    await pg.click('#pc-save-stop');
+    const saveLine = await stopSave.done();
     await pg.waitForSelector('#status.ok, #status.err', { timeout: 120000 });
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     const st = await said('#status');

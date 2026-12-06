@@ -3,6 +3,7 @@
 // copy is judged by research/vcf-to-excel/check.py, a separate vCard reader in Python, not by the engine's own code.
 // The browser's TextDecoder is checked on the same files by tests/vcf-e2e.cjs.
 //   node tests/vcard.mjs
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'fs'; import path from 'path'; import os from 'os'; import assert from 'assert'; import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import * as fflate from 'fflate';

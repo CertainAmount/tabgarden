@@ -4,6 +4,8 @@
 // same page of the saved file. Also: "Show more", Split PDF's ✂ marks by mouse and keys and the Pages field kept in step,
 // a 300-page file drawn only near the screen, the sound player, no sideways scroll at 360 and 1280 px, no layout shift
 // after a run, 0 requests to other hosts, 0 console errors (collected by e2e.cjs).
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
+const WAIT = require('./wait.cjs'); // the shared waits of the browser tests
 const path = require('path'), fs = require('fs'), os = require('os');
 const assert = require('assert/strict');
 const { execFileSync } = require('child_process');
@@ -37,7 +39,7 @@ exports.resultPreviewChecks = async ({ browser, base, results, external, errors,
     await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
     return { ctx, pg };
   }
-  const poll = async (pg, fn, arg, ms = 15000) => { let v; for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(100)) { v = await pg.evaluate(fn, arg); if (v) return v; } return v; };
+  const poll = (pg, fn, arg, ms = 15000) => WAIT.poll(pg, fn, arg, ms, 100); // tests/wait.cjs
   async function runIt(pg) {
     await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 60000 });
     const st = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent);
@@ -58,6 +60,9 @@ exports.resultPreviewChecks = async ({ browser, base, results, external, errors,
     if (!cells.length || cells.some((c) => !c.querySelector('canvas') || (c.dataset.w === undefined && c.dataset.pages === undefined && !c.classList.contains('rp-page')))) return null;
     return { kind: box.dataset.resultPreview, count: +box.dataset.count, pages: box.dataset.pages, cells: cells.map((c) => ({ name: c.dataset.name, w: +c.dataset.w, h: +c.dataset.h, bytes: +c.dataset.bytes, pages: c.dataset.pages === undefined ? null : +c.dataset.pages, text: c.textContent })) };
   });
+  // the page still: the shift count, the page height, the pictures and the file list's height the same for 10 frames
+  // (tests/wait.cjs settled), and at least minMs
+  const calm = (pg, minMs) => WAIT.settled(pg, () => [window.__ls, document.scrollingElement.scrollHeight, document.querySelectorAll('canvas, img').length, (document.getElementById('filelist') || document.body).getBoundingClientRect().height], null, { frames: 10, minMs, ms: 15000 });
   const layout = (pg) => pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, ls: window.__ls }));
 
   // ---------- photos with an EXIF orientation (1 to 8): drawn upright, whole, on the input side and the result side ----------
@@ -359,11 +364,11 @@ exports.resultPreviewChecks = async ({ browser, base, results, external, errors,
   for (const [w, h, mob] of [[360, 740, true], [1280, 800, false]]) for (const [id, f] of Object.entries(RUNS)) {
     const { ctx, pg } = await open(id, { w, h, mob });
     await pg.setInputFiles('#file', f);
-    await pg.waitForTimeout(1500);
+    await calm(pg, 1500); // (the list and its pictures drawn before the count starts; at least the 1.5 s waited before)
     const a = await layout(pg);
     await runIt(pg);
     await poll(pg, () => !!document.querySelector('[data-result-preview] canvas'));
-    await pg.waitForTimeout(500);
+    await calm(pg, 500); // (every shift the run causes is in the count: the page is still for 10 frames, at least 0.5 s)
     const b = await layout(pg);
     assert.equal(b.hscroll, 0, `${id} ${w} px: sideways scroll with the preview`);
     assert.ok(b.ls - a.ls <= 0.01, `${id} ${w} px: layout shift ${(b.ls - a.ls).toFixed(4)} after the run`);

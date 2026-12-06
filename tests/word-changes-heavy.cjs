@@ -4,6 +4,7 @@
 // marks in all; 2.2 s of processor time in Node on 2026-12-04, research/word-tracked-changes-to-excel/heavy.csv), a
 // small document for after, and a document of 200,001 insertions, over the 200,000 revision marks read from one file.
 // (A file of its own, apart from tests/word-changes-e2e.cjs: the e2e table names it outside the tool's section.)
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), os = require('os'), path = require('path');
 const { execFileSync } = require('child_process');
 const RES = path.join(__dirname, '..', 'research/word-tracked-changes-to-excel');

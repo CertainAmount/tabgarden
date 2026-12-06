@@ -9,6 +9,7 @@
 //   - 360 and 1280 px: no sideways scroll with the tables shown and after the run; axe with the tables, light and dark
 //   - offline after the page loaded: the run finishes and asks for nothing
 // Called from e2e.cjs (pdfMetaChecks), or alone on a built site: node tests/pdf-meta-e2e.cjs [dist folder]
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');

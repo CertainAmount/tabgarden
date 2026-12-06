@@ -3,6 +3,8 @@
 // research/word-tracked-changes-to-excel/check.py (zipfile, ElementTree, csv; nothing shared with the page). Called from
 // e2e.cjs (sections word-tracked-changes-to-excel and word-tracked-changes-to-excel-node), or alone on a built site:
 // node tests/word-changes-e2e.cjs [dist folder]
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
+const WAIT = require('./wait.cjs'); // the shared waits of the browser tests
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { execFileSync, spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
@@ -32,7 +34,7 @@ async function wordChangesChecks({ browser, base, results, external, errors, axe
     await pg.goto(URL_, { waitUntil: 'networkidle' }); return [ctx, pg]; };
   const blobOf = (pg, href) => pg.evaluate(async (h) => { const buf = new Uint8Array(await (await fetch(h)).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s); }, href).then((b) => Buffer.from(b, 'base64'));
   // (polls, not waitForFunction: the page's CSP has no 'unsafe-eval'; rounds of 50 ms, not a clock)
-  const until = async (pg, fn, what, rounds = 2400) => { for (let k = 0; k < rounds; k++, await pg.waitForTimeout(50)) if (await pg.evaluate(fn)) return; throw new Error(`${ID}: waited for ` + what); };
+  const until = WAIT.untilFor(`${ID}: `, 120000, { rounds: true }); // tests/wait.cjs (was 2400 rounds of 50 ms)
   const listText = (pg) => pg.$eval('#wt-list', (e) => e.textContent);
   const ready = (pg) => until(pg, () => !!document.querySelector('#options .cx-err') || !!document.querySelector('#wt-list .cx-table') || !!document.querySelector('#wt-nothing'), 'the preview');
   const choose = async (pg, files) => { await pg.goto(URL_, { waitUntil: 'networkidle' }); await pg.setInputFiles('#file', files); await ready(pg); };
@@ -140,11 +142,11 @@ async function wordChangesChecks({ browser, base, results, external, errors, axe
     assert.equal(pv.rows, 50, 'big: 50 rows shown'); assert.ok(pv.caption.includes('Rows 1 to 50 of 40,000'), pv.caption);
     const cdp = await ctx.newCDPSession(pg);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 20 });
+    // Stop pressed inside the page once the saving counts a row (tests/wait.cjs: a wait from here, then a press, could
+    // come after the end of the saving)
+    const stopSave = await WAIT.pressWhen(pg, '#wt-save-stop', WAIT.phaseText, ['#wt-save-progress', 'row [1-9][\\d,]* of [\\d,]+'], { what: 'Stop while saving' });
     await pg.click('#run');
-    await pg.waitForSelector('#wt-save-stop', { timeout: 60000 });
-    await until(pg, () => /row [1-9][\d,]* of [\d,]+/.test(document.getElementById('wt-save-progress')?.textContent || ''), 'saving under way');
-    const saveLine = await pg.$eval('#wt-save-progress', (e) => e.textContent);
-    await pg.click('#wt-save-stop');
+    const saveLine = await stopSave.done();
     await pg.waitForSelector('#status.ok, #status.err', { timeout: 120000 });
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     const st2 = await pg.$eval('#status', (e) => e.textContent);

@@ -75,6 +75,7 @@
 //   Anything else about these files -> as before (full).
 // Every scope runs the '@pages' sections (the site, the header menu, page checks, accessibility); '@smoke' and '@all'
 // sections run their per-tool loops only for the tools of the scope (e2e.cjs runsTool). E2E_SCOPE=full runs all.
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';

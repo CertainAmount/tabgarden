@@ -3,6 +3,7 @@
 // batch the size of a chat's media folder, 59 MB: the ZIP step lasts a while), one photo for after, and one whose blocks
 // before the picture pass the 16 MB this tool reads there; the three steps of a whole run (read, write, ZIP). (A file of its own, apart from tests/add-photo-date-from-filename-e2e.cjs: the e2e table names it outside the
 // tool's section.)
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), os = require('os'), path = require('path');
 const { execFileSync } = require('child_process');
 const RES = path.join(__dirname, '..', 'research/add-photo-date-from-filename');

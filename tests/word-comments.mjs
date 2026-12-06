@@ -4,6 +4,7 @@
 // ElementTree. The judge is first given broken copies and must report each one. Refused files must be refused for
 // their reason. Public documents (the docx engine's samples, when present in WC_PUBLIC) are judged too.
 // Timing: reading time against the number of comments (2,000 and 20,000) must grow about linearly.
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'fs';
 import os from 'os';
 import path from 'path';

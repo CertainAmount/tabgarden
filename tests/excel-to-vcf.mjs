@@ -4,6 +4,7 @@
 // first gets broken copies and must report each; then deliberately broken copies of the page's modules must make this
 // test fail. Values a file can hold are run through every function the page calls on them, at 100,000 to 300,000
 // characters, whose time must grow in step with the length (tests/timing.mjs). Exit code 0 only when everything passes.
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'fs';
 import os from 'os';
 import path from 'path';

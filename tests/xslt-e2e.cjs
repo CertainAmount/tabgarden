@@ -5,6 +5,8 @@
 // tree, the saved copy, 360 and 1280 px, axe; the main run once more with window.XSLTProcessor deleted before the
 // page's scripts run (the browsers this tool is for no longer have it).
 // Called from e2e.cjs (xsltChecks), or alone on a built site: node tests/xslt-e2e.cjs [dist folder]
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
+const WAIT = require('./wait.cjs'); // the shared waits of the browser tests
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
@@ -37,7 +39,7 @@ async function xsltChecks({ browser, base, results, external, errors, axeJs }) {
     return [ctx, pg, reqs];
   };
   // (polls, not waitForFunction: the page's CSP has no 'unsafe-eval')
-  const until = async (pg, fn, what, ms = 30000, arg) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) if (await pg.evaluate(fn, arg)) return; throw new Error('xml-xslt-viewer: waited for ' + what); };
+  const until = WAIT.untilFor('xml-xslt-viewer: ', 30000); // tests/wait.cjs
   const choose = async (pg, files) => { await pg.goto(URL_, { waitUntil: 'networkidle' }); await pg.setInputFiles('#file', files); await until(pg, () => !!document.querySelector('#xv-list p, #options .cx-err'), 'the notes'); };
   const show = async (pg) => { await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 60000 }); return pg.$eval('#status', (e) => [e.className, e.textContent]); };
   const frameOf = async (pg) => { await until(pg, () => document.querySelector('.xv-frame:not([hidden])')?.dataset.shown === '1', 'the frame'); return pg.frames().find((f) => f !== pg.mainFrame() && f.parentFrame() === pg.mainFrame() && f.url() === 'about:srcdoc' && f.name() === '') || pg.frames().find((f) => f.url() === 'about:srcdoc'); };

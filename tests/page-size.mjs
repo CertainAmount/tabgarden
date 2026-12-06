@@ -8,6 +8,7 @@
 // matrix is written without rounding; the page list and margin fields; bookmarks and fields counted.
 // Run: node tests/page-size.mjs   (PDF_LIB=<path to pdf-lib.esm.js> when node_modules is elsewhere)
 // tests/e2e.cjs imports makeMixed to run the same file through the tool in a browser.
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs';

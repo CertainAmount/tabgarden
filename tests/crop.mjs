@@ -3,6 +3,7 @@
 // script of that round (judge_crop.py: djpeg -nosmooth and Pillow) and libjpeg-turbo's jpegtran as the reference.
 // Needs python3 with Pillow and numpy, djpeg, jpegtran and exiftool on PATH (measuring tools only; none is in the site).
 // Prints one line per group and "crop engine: N checks passed" at the end; exit 1 on the first failure.
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'fs'; import path from 'path'; import os from 'os'; import crypto from 'crypto'; import assert from 'assert';
 import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';

@@ -10,6 +10,7 @@
 //     readers and its copies; the files Word for Mac ships with (when /Applications/Microsoft Word.app is there, or WT_WORD_APP names it): each
 //     is read without an error and holds no tracked change, by both readers;
 //  6. reading time and the main thread's table and CSV grow linearly (tests/timing.mjs).
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'fs';
 import os from 'os';
 import path from 'path';

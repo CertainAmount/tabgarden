@@ -7,6 +7,7 @@
 // - text outside the new box is still in the file (pdftotext reads it from the media box) and is left out with -cropbox;
 // - the white threshold, the padding, the union of several pages, and margins that leave too little are refused.
 // Run: node tests/crop-pdf.mjs   (PDF_LIB=<path to pdf-lib.esm.js> when node_modules is elsewhere). Needs Poppler.
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

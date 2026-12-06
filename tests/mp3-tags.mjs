@@ -4,6 +4,7 @@
 // formats and both ID3v1 choices, and each copy is judged by research/fix-mp3-tag-encoding/check.py, a separate reader
 // in Python. The id3 engine's own samples go through the same steps, judged by "the original after its tags ends the
 // copy". Worst-case inputs must open and be written within time caps that grow at most linearly.
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'fs';
 import os from 'os';
 import path from 'path';

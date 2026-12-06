@@ -2,6 +2,7 @@
 // research/unlock-pdf/make-samples.mjs (made into a temporary folder). Where poppler's pdfinfo is installed, every
 // copy is also read by it (a reader that is not this site's library). Exit code 0 = all passed.
 // Run from bets/webtools/site: node tests/pdf-password.mjs
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

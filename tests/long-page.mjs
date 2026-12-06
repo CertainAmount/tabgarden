@@ -7,6 +7,7 @@
 // destinations go to the piece their place falls in, text in a form XObject and in ActualText is split too, a stream
 // with unmatched Q stays clipped, custom height and "do not enlarge" give the page sizes asked for.
 // Run: node tests/long-page.mjs   (PDF_LIB=<path to pdf-lib.esm.js> when node_modules is elsewhere). Needs Poppler.
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

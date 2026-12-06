@@ -3,6 +3,8 @@
 // Node with the engine's .xlsx reader and compared cell by cell with what the engine's .xls reader gives for the
 // original, and its ZIP is read by Python's zipfile (every CRC). Called from e2e.cjs (xlsXlsxChecks,
 // xlsXlsxNodeChecks), or alone on a built site: node tests/xls-xlsx-e2e.cjs [dist folder]
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
+const WAIT = require('./wait.cjs'); // the shared waits of the browser tests
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { execFileSync, spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
@@ -205,10 +207,12 @@ async function xlsXlsxChecks({ browser, base, results, external, errors, axeJs }
     for (const phase of ['reading', 'writing']) {
       await pg.goto(URL_, { waitUntil: 'networkidle' });
       await pg.setInputFiles('#file', BIG);
+      // a watcher inside the page presses Stop on the first change or frame whose status line names the phase (a poll from
+      // here could miss a short phase, or press after it: tests/wait.cjs)
+      const stop = await WAIT.pressWhen(pg, '#xx-stop', WAIT.phaseText, ['#status', phase], { ms: 60000 });
       await pg.click('#run');
-      for (let k = 0; k < 1200 && !((await pg.$eval('#status', (e) => e.textContent)).includes(phase)); k++) await pg.waitForTimeout(50);
-      assert.ok((await pg.$eval('#status', (e) => e.textContent)).includes(phase), `Stop while ${phase}: the line never said ${phase}`);
-      await pg.click('#xx-stop');
+      const saidAt = await stop.done().catch(() => '');
+      assert.ok(saidAt.includes(phase), `Stop while ${phase}: the line never said ${phase}`);
       await pg.waitForSelector('#status.err');
       const said = await pg.$eval('#status', (e) => e.textContent);
       assert.ok(said.includes('Stopped. Nothing was saved'), `Stop while ${phase}: ` + said);
@@ -222,9 +226,11 @@ async function xlsXlsxChecks({ browser, base, results, external, errors, axeJs }
     // choosing other files while a job runs stops it: the run ends saying so, the progress line stops changing
     await pg.goto(URL_, { waitUntil: 'networkidle' });
     await pg.setInputFiles('#file', BIG);
+    // the other file is chosen inside the page at the first change or frame of the reading (as a choice in the picker:
+    // its files set, input and change sent), so the job is surely running then (tests/wait.cjs)
+    const other = await WAIT.actWhen(pg, { files: '#file', list: [WAIT.fileOf(path.join(DEV, 'x03-1904.xls'))] }, WAIT.phaseText, ['#status', 'reading'], { ms: 60000 });
     await pg.click('#run');
-    for (let k = 0; k < 1200 && !((await pg.$eval('#status', (e) => e.textContent)).includes('reading')); k++) await pg.waitForTimeout(50);
-    await pg.setInputFiles('#file', path.join(DEV, 'x03-1904.xls'));
+    assert.ok((await other.done().catch(() => '')).includes('reading'), 'a new choice while reading: the line never said reading');
     await pg.waitForSelector('#status.err');
     assert.ok((await pg.$eval('#status', (e) => e.textContent)).includes('Stopped.'), 'a new choice stops the job');
     assert.equal(await pg.$('#xx-busy'), null, 'a new choice: the progress line is gone');
@@ -265,9 +271,9 @@ async function xlsXlsxChecks({ browser, base, results, external, errors, axeJs }
       await pg.setInputFiles('#file', BIG);
       // the reading phase of this file lasts under a second: a watcher inside the page presses Stop on the first frame whose
       // status line names the phase (a poll from here can miss the phase when the machine is busy)
-      await pg.evaluate((ph) => { window.xxStopped = new Promise((done) => { let n = 0; const tick = () => { const s = document.getElementById('status'), b = document.getElementById('xx-stop'); if (s && b && s.textContent.includes(ph)) { b.click(); done(s.textContent); } else if (++n > 7200) done(''); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); }); }, phase);
+      const stop = await WAIT.pressWhen(pg, '#xx-stop', WAIT.phaseText, ['#status', phase], { ms: 120000 }); // (tests/wait.cjs)
       await pg.click('#run');
-      const saidAt = await pg.evaluate(() => window.xxStopped);
+      const saidAt = await stop.done().catch(() => '');
       assert.ok(saidAt.includes(phase), `web page, Stop while ${phase}: the line never said ${phase}`);
       await pg.waitForSelector('#status.err');
       assert.ok((await pg.$eval('#status', (e) => e.textContent)).includes('Stopped. Nothing was saved'), `web page, Stop while ${phase}`);

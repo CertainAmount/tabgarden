@@ -15,6 +15,7 @@
 // Not covered (no layer stops it): a redirect from an unlisted address to a path rule (www.google.com/pagead/…,
 // /cdn-cgi/rum on another host); context.route does not see the second leg of a redirect.
 // Usage: node tests/ad-block.test.cjs   (one browser at a time, three in turn; test tool paths: tests/paths.cjs)
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const assert = require('assert/strict');
 const fs = require('fs'), os = require('os'), path = require('path'), net = require('net');
 const paths = require('./paths.cjs');

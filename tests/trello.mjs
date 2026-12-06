@@ -4,6 +4,7 @@
 // research/trello-json-to-excel/check.py (zipfile, ElementTree and csv; nothing shared with the page), which is first
 // given broken copies and must report each. Every count the reader keeps has a sentence; refusals, the limits, the
 // memory of a board over the card limit and the time on long inputs are checked.
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

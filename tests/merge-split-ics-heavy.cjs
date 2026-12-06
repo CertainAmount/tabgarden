@@ -2,6 +2,7 @@
 // research/merge-split-ics/make_samples.py: 100,000 events to read, a small file for after, and 6,000 events split one
 // item a part, past the 5,000 parts this tool makes at once. (A file of its own, apart from tests/merge-split-ics-e2e.cjs:
 // the e2e table names it outside the tool's section.)
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), os = require('os'), path = require('path');
 const { execFileSync } = require('child_process');
 const RES = path.join(__dirname, '..', 'research/merge-split-ics');

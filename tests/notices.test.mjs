@@ -1,5 +1,6 @@
 // Unit tests of scripts/notices.mjs (offline, no browser): the real declaration passes, and every way the notices can
 // drift from what is served fails. Run: node tests/notices.test.mjs   (tests/e2e.cjs sourceChecks runs it too)
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

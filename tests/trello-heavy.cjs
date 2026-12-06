@@ -4,6 +4,7 @@
 // worker (about 10 ms of processor time a board in Node on 2026-12-03), a small board for after, and a board of 250,001
 // cards (25 MB), over the 250,000 cards read from one file. (A file of its own, apart from tests/trello-e2e.cjs: the
 // e2e table names it outside the tool's section.)
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), os = require('os'), path = require('path');
 const { execFileSync } = require('child_process');
 const RES = path.join(__dirname, '..', 'research/trello-json-to-excel');

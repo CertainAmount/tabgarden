@@ -5,6 +5,7 @@
 // results are PNGs with the same pixels (same) or a palette (fewer), metadata dropped; a damaged PNG stops with
 // its name while the result above it stays; the format works offline once loaded; no other host is contacted.
 // Every wait is for a condition (a request, a status class), never a fixed sleep.
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { decode, makePng, samePixels } = require('./png-read.cjs');
 

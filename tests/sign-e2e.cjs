@@ -6,6 +6,8 @@
 // files still verify with pdfsig; refusals (password, certified with no changes, content it cannot follow); 360 and
 // 1280 px without sideways scroll, axe, no storage, no request after the file is chosen besides this site's engines.
 // Called from e2e.cjs.
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
+const WAIT = require('./wait.cjs'); // the shared waits of the browser tests
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert'), zlib = require('zlib');
 const { execFileSync, spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
@@ -101,7 +103,7 @@ async function signChecks({ browser, base, results, external, errors, axeJs }) {
   };
   const blobOf = (pg, href) => pg.evaluate(async (h) => { const buf = new Uint8Array(await (await fetch(h)).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s); }, href).then((b) => Buffer.from(b, 'base64'));
   const choose = async (pg, file) => { await pg.setInputFiles('#file', F(file)); await waitFor(pg, () => pg.$eval('#sg-info', (e, n) => e.textContent.includes(n) && !/^Opening/.test(e.textContent), file).catch(() => false), 'opened ' + file); };
-  const waitFor = async (pg, fn, what, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return; await pg.waitForTimeout(50); } throw new Error('timed out: ' + what); };
+  const waitFor = (pg, fn, what, ms = 15000) => WAIT.untilNode(fn, what, ms); // tests/wait.cjs (fn reads the page from here)
   const info = (pg) => pg.$eval('#sg-info', (e) => [...e.childNodes].filter((n) => n.nodeName !== 'DETAILS').map((n) => n.textContent).join('')); // (without the Technical details box)
   const save = async (pg) => {
     await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 60000 });

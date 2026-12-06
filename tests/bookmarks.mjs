@@ -3,6 +3,7 @@
 // .xlsx and CSV with several choices, and each copy is judged by research/bookmarks-to-csv/check.py, a separate
 // reader on Python's html.parser. The judge is first given broken copies and must report each one.
 // Times: this process runs in America/New_York (set below), so "this device" is a zone with clock changes.
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 process.env.TZ = 'America/New_York';
 import fs from 'fs';
 import os from 'os';

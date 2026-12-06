@@ -2,6 +2,7 @@
 // is not compared, the ceiling holds), tests/stats-notes.mjs (a count never said fails, said or quiet passes, codes),
 // tests/hostile.mjs and tests/tool-tests.mjs (a tool line without the fields fails with a sentence that says what to
 // write; heavy: the four rules for heavy files, debts that may only shrink). Exit code 0 when every case holds.
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import assert from 'node:assert/strict';
 import { linear, cpu } from './timing.mjs';
 import { check, countsOf, codesOf, reads, names } from './stats-notes.mjs';
@@ -223,8 +224,9 @@ const indep = [];
   }
   for (const f of Object.keys(allowed)) if (!files.includes(f)) gone.push(`${f} (file gone)`);
   // the list may only shrink: its size as on 2026-12-03 is the most it may hold (130), plus 2 of PDF Comments to Excel
-  // measured inside the page (the longest gap between frames, the time each progress line appeared) and 2 of Merge & Split ICS (waiting for the page)
-  const TIME_CALLS_MAX = 134, listed = Object.values(allowed).reduce((a, l) => a + l.length, 0);
+  // measured inside the page (the longest gap between frames, the time each progress line appeared) and 2 of Merge & Split ICS (waiting for the page);
+  // 16 fewer once the waits of 16 browser tests went to tests/wait.cjs (which reads no clock)
+  const TIME_CALLS_MAX = 118, listed = Object.values(allowed).reduce((a, l) => a + l.length, 0);
   ok(listed <= TIME_CALLS_MAX, `tests/time-calls.json lists ${listed} calls, more than ${TIME_CALLS_MAX}: the list may only shrink`);
   {
     const ex = JSON.parse(fs.readFileSync(path.join(here, 'tool-exemptions.json'), 'utf8'));

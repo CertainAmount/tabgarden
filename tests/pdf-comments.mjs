@@ -3,6 +3,7 @@
 // judged by research/pdf-comments-to-excel/check.py (zipfile, ElementTree and csv; nothing shared with the page). The
 // text under each mark must be the text make_samples.py put there (one known miss: a word with a real hyphen at a line
 // end, joined and noted). Every count the reader makes must have a sentence; limits, refusals and time are checked.
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'fs';
 import os from 'os';
 import path from 'path';

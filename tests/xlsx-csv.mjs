@@ -5,6 +5,7 @@
 // (Python's csv module; nothing shared with the page), which is first given broken copies and must report each. The
 // counts the page says are compared with the generator's; the file names, refusals, a time zone with daylight saving
 // time, and the time of the CSV line writer on long inputs are checked.
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

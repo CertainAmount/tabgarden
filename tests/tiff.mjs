@@ -3,6 +3,7 @@
 // and pictures it made judged by research/tiff-to-pdf/check.py: Poppler (pdfimages, pdftoppm) reads the PDFs and
 // Pillow reads the TIFF files, so the judgement does not use this engine's own reading.
 //   node tests/tiff.mjs [--keep <folder>] [--big N]
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'fs'; import path from 'path'; import os from 'os'; import assert from 'assert'; import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { unLzw, unpackBits, decodeFax, jpegStream, jpegInfo, pageGeometry, resolution, FAX_TABLES, TiffError } from '../src/tiff-read.js';

@@ -2,6 +2,7 @@
 // Each copy is judged by research/fix-csv-for-excel/check.py (Python's codecs, csv module, zipfile and ElementTree),
 // not by the engine's own reader. The browser's TextDecoder is checked on the same files by tests/e2e.cjs (csvChecks).
 //   node tests/csv-excel.mjs
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'fs'; import path from 'path'; import os from 'os'; import assert from 'assert'; import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import * as fflate from 'fflate';

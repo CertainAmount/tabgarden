@@ -3,6 +3,7 @@
 // killed outright, a job that ends early gives its machine slot back while another job still runs, a slots folder
 // that breaks while a job waits for a slot (a failure with a sentence that stops the other jobs), and E2E_JOBS values
 // refused before anything starts.   node tests/e2e-jobs.test.cjs
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), path = require('path'), os = require('os'), assert = require('assert');
 const { spawn, spawnSync, execFileSync } = require('child_process');
 const JOBS = path.join(__dirname, 'e2e-jobs.cjs'), ROOT = path.join(__dirname, '..');

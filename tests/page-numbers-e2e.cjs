@@ -7,6 +7,8 @@
 // settings and gives the same sentence as Save PDF when a setting is refused; refusals in words; 360 and 1280 px
 // without sideways scroll and with Save PDF on screen after choosing; axe 0 with the preview (light, dark, 360 px).
 // Called from e2e.cjs (pageNumbersChecks), with its browser, server address, and lists for requests and errors.
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
+const WAIT = require('./wait.cjs'); // the shared waits of the browser tests
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert'), zlib = require('zlib');
 const ROOT = path.join(__dirname, '..');
 const RES = path.join(ROOT, 'research/add-page-numbers');
@@ -31,7 +33,7 @@ async function pageNumbersChecks({ browser, base, results, external, errors, axe
     return { ctx, pg };
   };
   // (polls, not waitForFunction: the page's CSP has no 'unsafe-eval')
-  const poll = async (pg, fn, arg, ms = 15000) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) { const v = await pg.evaluate(fn, arg); if (v) return v; } return null; };
+  const poll = async (pg, fn, arg, ms = 15000) => (await WAIT.poll(pg, fn, arg, ms, 50)) || null; // tests/wait.cjs
   const blobOf = (pg, href) => pg.evaluate(async (h) => { const buf = new Uint8Array(await (await fetch(h)).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s); }, href).then((b) => Buffer.from(b, 'base64'));
   const set = async (pg, o) => {
     if (o.pos) await pg.selectOption('#pn-pos', o.pos);

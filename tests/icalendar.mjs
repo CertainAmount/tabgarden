@@ -2,6 +2,7 @@
 // (research/ics-to-csv/make_samples.py) and every public sample (fixtures/public-samples/ics) saved with several
 // settings and judged by research/ics-to-csv/check.py, a separate reader (Python, dateutil, zoneinfo). The judge is
 // first given broken copies and must report each one.
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'fs';
 import os from 'os';
 import path from 'path';

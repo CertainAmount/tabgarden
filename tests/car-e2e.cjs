@@ -3,6 +3,8 @@
 // in Python, written apart from the page's code), not by the site's code. The browser runs in the America/New_York time
 // zone, so "this device" is a zone with clock changes.
 // Called from e2e.cjs (carChecks), or alone on a built site: node tests/car-e2e.cjs [dist folder]
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
+const WAIT = require('./wait.cjs'); // the shared waits of the browser tests
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
@@ -31,7 +33,7 @@ async function carChecks({ browser, base, results, external, errors, axeJs }) {
     await pg.goto(URL_, { waitUntil: 'networkidle' }); return [ctx, pg]; };
   const blobOf = (pg, href) => pg.evaluate(async (h) => { const buf = new Uint8Array(await (await fetch(h)).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s); }, href).then((b) => Buffer.from(b, 'base64'));
   // (polls, not waitForFunction: the page's CSP has no 'unsafe-eval')
-  const until = async (pg, fn, what, ms = 120000) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) if (await pg.evaluate(fn)) return; throw new Error(`${ID}: waited for ` + what); };
+  const until = WAIT.untilFor(`${ID}: `, 120000); // tests/wait.cjs
   const listText = (pg) => pg.$eval('#options', (e) => e.textContent);
   const ready = (pg) => until(pg, () => !!document.querySelector('#options .cx-err') || !!document.querySelector('#ac-list .cx-table'), 'the preview');
   const choose = async (pg, file) => { await pg.goto(URL_, { waitUntil: 'networkidle' }); await pg.setInputFiles('#file', file); await ready(pg); };

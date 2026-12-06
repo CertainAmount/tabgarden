@@ -1,5 +1,7 @@
 // End-to-end: serve dist/, run every tool in headless Chromium with generated fixtures,
 // check outputs, and assert zero requests to any other host.
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
+const WAIT = require('./wait.cjs'); // the shared waits of the browser tests
 const { chromium } = require(require('./paths.cjs').pwCore);
 const http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert');
 const ROOT = path.join(__dirname, '..');
@@ -16,7 +18,7 @@ const INTERNAL_WORDS = (() => {
 const DIST = path.join(ROOT, 'dist');
 const FIX = path.join(ROOT, 'fixtures');
 const ADS = !!require('fs').existsSync(path.join(ROOT, 'dist', 'ads.txt'));
-const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'sign-pdf', 'add-page-numbers', 'split-long-pdf-page', 'crop-pdf', 'unlock-pdf', 'protect-pdf', 'tiff-to-pdf', 'remove-pdf-metadata', 'remove-location', 'shift-photo-dates', 'heic-to-jpg', 'compress-image', 'resize-image', 'crop-image', 'add-photo-date-from-filename', 'rename-photos-by-date-taken', 'repair-wav', 'fix-zip-file-names', 'fix-mp3-tag-encoding', 'fix-csv-for-excel', 'hwp-viewer', 'xml-xslt-viewer', 'email-file-viewer', 'webarchive-viewer', 'word-comments-to-excel', 'word-tracked-changes-to-excel', 'pdf-comments-to-excel', 'pdf-form-data-to-excel', 'trello-json-to-excel', 'sms-backup-xml-to-excel', 'vcf-to-excel', 'split-csv-for-excel', 'ics-to-csv', 'merge-split-ics', 'bookmarks-to-csv', 'excel-to-vcf', 'xlsx-to-csv', 'atproto-car-to-csv', 'xls-to-xlsx'];
+const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'sign-pdf', 'add-page-numbers', 'split-long-pdf-page', 'crop-pdf', 'unlock-pdf', 'protect-pdf', 'tiff-to-pdf', 'remove-pdf-metadata', 'remove-location', 'shift-photo-dates', 'heic-to-jpg', 'compress-image', 'resize-image', 'crop-image', 'add-photo-date-from-filename', 'rename-photos-by-date-taken', 'repair-wav', 'fix-zip-file-names', 'fix-mp3-tag-encoding', 'fix-csv-for-excel', 'hwp-viewer', 'xml-xslt-viewer', 'email-file-viewer', 'webarchive-viewer', 'word-comments-to-excel', 'word-tracked-changes-to-excel', 'pdf-comments-to-excel', 'pdf-form-data-to-excel', 'trello-json-to-excel', 'sms-backup-xml-to-excel', 'vcf-to-excel', 'split-csv-for-excel', 'ics-to-csv', 'merge-split-ics', 'bookmarks-to-csv', 'excel-to-vcf', 'xlsx-to-csv', 'atproto-car-to-csv', 'xls-to-xlsx', 'search-multiple-pdfs'];
 // Calculators (tools.mjs kind 'calc'): tool pages without a file input. They are in every page-level check (sitemap,
 // dates, header menu, tool list, measured line, layout shift) through PAGE_IDS, in TOOLS order after the file tools,
 // and have their own checks (calcChecks) instead of the file runs that loop over TOOL_IDS.
@@ -128,6 +130,7 @@ const TOOL_TESTS = {
   'atproto-car-to-csv': { samples: 'car-e2e.cjs', mobile: ['dev:s01-kinds.car'], offline: ['dev:s02-shuffled.car'], early: ['dev:s01-kinds.car'], flags: ['options-after-file'], notes: { from: ['src/car-read.js#notes', 'src/car-read.js#stats', 'src/car-sheet.js#c'], said: ['src/tools/atproto-car-to-csv.js#sentences', 'src/tools/atproto-car-to-csv.js#summaryLine'], quiet: { 'c.quotes': 'a count of the posts, not a problem', 'c.images': 'a count of the posts, not a problem', 'c.videos': 'a count of the posts, not a problem' } }, hostile: { read: 'src/car-read.js#openRepo', arg: 'bytes', errors: 'src/car-read.js#CarError', open: 'hex:3aa2', deep: 'hex:81', lie: 'hex:ffffffff0f' }, indep: 'library:@ipld/car@6.2.1', heavy: 'debt: no Stop; no progress from its worker' },
   'excel-to-vcf': { samples: 'excel-to-vcf-e2e.cjs', mobile: ['dev:x01-korean.xlsx'], offline: ['dev:c03-cp949.csv'], early: ['dev:x02-sheets.xlsx'], flags: ['options-after-file'], notes: { from: ['src/contacts-sheet.js#notes', 'src/contacts-sheet.js#skipped', 'src/vcard-write.js#stats'], said: ['src/tools/excel-to-vcf.js#*'] }, hostile: { seed: 'tests/hostile-seeds/excel-to-vcf.mjs#xlsx', read: 'src/sheet-read/index.js#open', arg: 'bytes', errors: 'src/sheet-read/zip.js#ReadError', open: 'hex:504b0304', lie: 'hex:504b03041400000008000000000000000000ffffffffffffffff0100000061' }, indep: 'none: no check on record', heavy: 'debt: no Stop; 100,000 cards made on the page thread; progress not counted' },
   'xls-to-xlsx': { samples: 'xls-xlsx-e2e.cjs', mobile: ['dev:x05-layout.xls', 'dev:x04-formulas.xls'], offline: ['dev:x02-dates.xls'], early: ['dev:x01-values.xls'], flags: ['options-after-file'], notes: { from: ['src/sheet-read/xls-book.js#counts'], said: ['src/tools/xls-to-xlsx.js#sentences', 'src/tools/xls-to-xlsx.js#summary'] }, hostile: { seed: 'tests/hostile-seeds/xls-to-xlsx.mjs#xls', read: 'src/sheet-read/xls-book.js#readBook', arg: 'bytes', open: 'hex:d0cf11e0a1b11ae1' }, indep: 'library:xlrd@2.0.2 read the .xls files and openpyxl@3.1.5 the copies (research/xls-to-xlsx/check.py); xlwt@1.3.0 made 7 of them', heavy: 'debt: own worker runner without a quiet timer, not src/heavy.js; no heavy.big case yet' },
+  'search-multiple-pdfs': { samples: 'pdf-search-samples.cjs', mobile: ['dev:s01-plain.pdf'], offline: ['dev:s01-plain.pdf'], early: ['dev:s01-plain.pdf', 'dev:s02-hyphen.pdf'], setup: [['wait', '#smp-words'], ['fill', '#smp-words', 'invoice']], flags: ['options-after-file'], notes: { from: ['src/pdf-search-read.js#searchFile:return', 'src/pdf-search.js#searchPage:return', 'src/pdf-search.js#prepareTerms:return'], said: ['src/tools/search-multiple-pdfs.js#*', 'src/pdf-search-worker.js#*'], quiet: { 'searchPage.units': 'the letters read, for the time measures of research/search-multiple-pdfs only', 'prepareTerms.blank': 'blank lines between the words typed: no word is left out or changed' } }, hostile: { seed: 'tests/hostile-seeds/search-multiple-pdfs.mjs#pdfText', read: 'tests/pdf-search-node.mjs#readBytes', arg: 'bytes', open: '%PDF-1.7\n', deep: '<<', lie: '%PDF-1.7\nxref\n0 99999999\n' }, indep: 'library:poppler@26.11.0 pdftotext counted the same words page by page on the made-up files, the hand-check files and a file Ghostscript 10.08.0 made (research/search-multiple-pdfs/results-pdftotext.csv); @cantoo/pdf-lib 2.11.1 encrypted two of them', heavy: { big: 'tests/pdf-search-heavy.cjs#heavyCase' } },
 };
 // Remove Location gives a copy only of files with a location field; its runs use the development test files of its test
 // plan (generated, made-up positions). Shift Photo Dates: its generated test photos (research/shift-photo-dates/make_photos.py).
@@ -1315,7 +1318,8 @@ PDFDocument.prototype.copyPages = function (...a) {
         await ctx.route('**/*', (r) => { if (/^https?:/.test(r.request().url())) tried.push(r.request().url()); r.abort('internetdisconnected'); });
         if (!early) await pg.setInputFiles('#file', toolFiles(id, 'offline'));
         if (id === 'merge-pdf') { // the PDF engine for the pictures was never fetched: the rows say so, the merge works the same
-          await pg.waitForTimeout(500);
+          // (the rows say it once the engine fetch has failed: waited for, then the same assert)
+          await WAIT.until(pg, () => JSON.stringify([...document.querySelectorAll('#filelist .fmeta')].map((e) => e.textContent)) === '["No preview while offline","No preview while offline"]', 'the offline rows', 15000).catch(() => {});
           assert.deepEqual(await pg.$$eval('#filelist .fmeta', (l) => l.map((e) => e.textContent)), ['No preview while offline', 'No preview while offline'], 'offline merge-pdf: rows without pictures say why');
         }
         await toolSetup(pg, id);
@@ -1363,7 +1367,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal(hr.h.get('cache-control'), 'public, max-age=31536000, immutable', a.url);
         assert.equal(pr.h.get('cache-control'), 'no-cache', plain);
       }
-      assert.equal(n, 183, 'src files in manifest'); // 183 = 3 with src/xlsx-csv.js, src/xlsx-csv-worker.js and the XLSX to CSV script (2026-12-06); 180 = 1 with src/fake-xls-read.js (XLS to XLSX: web pages and Excel 2003 XML files with an .xls name, 2026-12-05); 179 = 4 with src/sms-read.js, src/sms-worker.js, src/sms-sheet.js and the SMS Backup XML to Excel script (2026-12-05); 175 = 4 with src/word-changes-read.js, src/word-changes-worker.js, src/word-changes-sheet.js and the Word Tracked Changes to Excel script (2026-12-04); 171 = 4 with src/rename-dates.js, src/rename-plan.js, src/rename-photos-worker.js and the Rename Photos by Date Taken script (2026-12-04); 167 = 4 with src/trello-read.js, src/trello-worker.js, src/trello-sheet.js and the Trello JSON to Excel script (2026-12-03); 163 = 4 with src/pdf-forms-read.js, src/pdf-forms-worker.js, src/pdf-forms-sheet.js and the PDF Form Data to Excel script (2026-12-03); 159 = 1 with src/exif-orientation.js (Images to PDF and HEIC to JPG: the Exif orientation by Crop & Rotate Image's rule, 2026-12-03) and 4 with src/name-dates.js, src/name-dates-worker.js, src/name-dates-text.js and the Photo Date from Filename script (2026-12-03); 154 = 1 with src/bookmarks-firefox.js (Bookmarks to CSV & Excel: Firefox's .jsonlz4 and .json files, 2026-12-03); 153 = 2 with src/heavy.js and src/safe-out.js, shared by the tools (2026-12-03); 151 = 6 with src/sheet-read/xls-book.js, xls-formula.js and xls-ftab.js (the sheet-read engine's whole-workbook reader), src/xls-xlsx-write.js, src/xls-xlsx-worker.js and the XLS to XLSX script (2026-12-02); 145 = 3 with src/ics-merge.js, src/ics-merge-worker.js and the Merge & Split ICS script (2026-12-03); 142 = 3 with src/pdf-comments-read.js, src/pdf-comments-sheet.js and the PDF Comments to Excel script (2026-12-02); 139 = 8 with the five files of src/webarchive/, src/webarchive-worker.js, src/webarchive-frame.js and the Webarchive Viewer script (2026-12-02); 131 = 6 with src/word-comments-read.js, src/word-comments-worker.js, src/word-comments-sheet.js, src/docx/zip.js and src/docx/xml.js (a copy of two files of the docx engine) and the Word Comments to Excel script (2026-12-02); 125 = 4 with src/car-read.js, src/car-sheet.js, src/car-worker.js and the AT Protocol CAR to CSV script (2026-12-02); 121 = 10 with src/contacts-sheet.js, src/vcard-write.js, the 7 files of src/sheet-read/ (a copy of the sheet-read engine) and the Excel to VCF script (2026-12-02); 111 = 12 with src/mp3-tags.js, the ten files of src/id3/ (a copy of the id3 engine) and the Fix MP3 Tag Encoding script (2026-12-02); 99 = 14 with the other 11 files of src/mail/ (the whole mail engine, copied unchanged), src/mail-worker.js, src/mail-view.js and the Email File Viewer script (2026-12-02); 85 = 6 with src/xslt-read.js, src/xslt-worker.js, src/xslt-frame.js, src/mail/safe-html.js, src/mail/html.js and the XML + XSLT Viewer script (2026-12-02); 79 = 10 with the 9 modules of src/pdf-append/ and the Sign PDF script (2026-12-02); 69 = 2 with src/pdf-meta.js and the Remove PDF Metadata script (2026-12-02); 67 = 5 with src/bookmarks-sheet.js, the three files of src/bookmarks/ (a copy of the bookmarks engine) and the Bookmarks to CSV & Excel script (2026-12-02); 62 = 2 with src/page-numbers.js and the Add Page Numbers script (2026-12-02); 60 = 2 with src/pdf-crop.js and the Crop PDF script (2026-12-02); 58 = 1 with src/result-preview.js, the result preview under the download links (2026-12-01); 57 = 2 with src/icalendar-read.js and the ICS to CSV & Excel script (2026-12-01) and 3 with src/tiff-read.js, src/tiff-pdf.js and the TIFF to PDF script (2026-12-01); 52 with src/pdf-password.js and the Unlock PDF and Protect PDF scripts (2026-11-30); 49 with src/csv-split.js and the Split CSV for Excel script (2026-12-01); 47 with src/vcard.js and the VCF to Excel script (2026-11-30); 45 with src/car-residual.js and the Korea Car Depreciation Chart script (2026-11-30); 43 with src/hwp-read.js and the HWP Viewer script (2026-11-30); 41 with src/heic-decode.js and the HEIC to JPG script (2026-11-30); 39 with src/csv-excel.js and the Fix CSV for Excel script (2026-11-30); 37 with src/photo-dates.js and the Shift Photo Dates script (2026-11-30); 35 with src/long-page.js and src/tools/split-long-pdf-page.js, Split Long PDF Page (2026-11-30); 33 with src/pdf-preview.js and src/reorder.js, Merge PDF's file pictures and dragging shared with Organize PDF Pages (2026-11-30); 31 with src/zip-names.js and the Fix ZIP File Names script (2026-11-30); 29 with src/wav-repair.js and the Repair WAV script (2026-11-30); 27 with src/ssim.js, how close Compress Image's target-size results look (2026-11-30); 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
+      assert.equal(n, 187, 'src files in manifest'); // 187 = 4 with src/pdf-search.js, src/pdf-search-read.js, src/pdf-search-worker.js and the Search Text in Multiple PDFs script (2026-12-06); 183 = 3 with src/xlsx-csv.js, src/xlsx-csv-worker.js and the XLSX to CSV script (2026-12-06); 180 = 1 with src/fake-xls-read.js (XLS to XLSX: web pages and Excel 2003 XML files with an .xls name, 2026-12-05); 179 = 4 with src/sms-read.js, src/sms-worker.js, src/sms-sheet.js and the SMS Backup XML to Excel script (2026-12-05); 175 = 4 with src/word-changes-read.js, src/word-changes-worker.js, src/word-changes-sheet.js and the Word Tracked Changes to Excel script (2026-12-04); 171 = 4 with src/rename-dates.js, src/rename-plan.js, src/rename-photos-worker.js and the Rename Photos by Date Taken script (2026-12-04); 167 = 4 with src/trello-read.js, src/trello-worker.js, src/trello-sheet.js and the Trello JSON to Excel script (2026-12-03); 163 = 4 with src/pdf-forms-read.js, src/pdf-forms-worker.js, src/pdf-forms-sheet.js and the PDF Form Data to Excel script (2026-12-03); 159 = 1 with src/exif-orientation.js (Images to PDF and HEIC to JPG: the Exif orientation by Crop & Rotate Image's rule, 2026-12-03) and 4 with src/name-dates.js, src/name-dates-worker.js, src/name-dates-text.js and the Photo Date from Filename script (2026-12-03); 154 = 1 with src/bookmarks-firefox.js (Bookmarks to CSV & Excel: Firefox's .jsonlz4 and .json files, 2026-12-03); 153 = 2 with src/heavy.js and src/safe-out.js, shared by the tools (2026-12-03); 151 = 6 with src/sheet-read/xls-book.js, xls-formula.js and xls-ftab.js (the sheet-read engine's whole-workbook reader), src/xls-xlsx-write.js, src/xls-xlsx-worker.js and the XLS to XLSX script (2026-12-02); 145 = 3 with src/ics-merge.js, src/ics-merge-worker.js and the Merge & Split ICS script (2026-12-03); 142 = 3 with src/pdf-comments-read.js, src/pdf-comments-sheet.js and the PDF Comments to Excel script (2026-12-02); 139 = 8 with the five files of src/webarchive/, src/webarchive-worker.js, src/webarchive-frame.js and the Webarchive Viewer script (2026-12-02); 131 = 6 with src/word-comments-read.js, src/word-comments-worker.js, src/word-comments-sheet.js, src/docx/zip.js and src/docx/xml.js (a copy of two files of the docx engine) and the Word Comments to Excel script (2026-12-02); 125 = 4 with src/car-read.js, src/car-sheet.js, src/car-worker.js and the AT Protocol CAR to CSV script (2026-12-02); 121 = 10 with src/contacts-sheet.js, src/vcard-write.js, the 7 files of src/sheet-read/ (a copy of the sheet-read engine) and the Excel to VCF script (2026-12-02); 111 = 12 with src/mp3-tags.js, the ten files of src/id3/ (a copy of the id3 engine) and the Fix MP3 Tag Encoding script (2026-12-02); 99 = 14 with the other 11 files of src/mail/ (the whole mail engine, copied unchanged), src/mail-worker.js, src/mail-view.js and the Email File Viewer script (2026-12-02); 85 = 6 with src/xslt-read.js, src/xslt-worker.js, src/xslt-frame.js, src/mail/safe-html.js, src/mail/html.js and the XML + XSLT Viewer script (2026-12-02); 79 = 10 with the 9 modules of src/pdf-append/ and the Sign PDF script (2026-12-02); 69 = 2 with src/pdf-meta.js and the Remove PDF Metadata script (2026-12-02); 67 = 5 with src/bookmarks-sheet.js, the three files of src/bookmarks/ (a copy of the bookmarks engine) and the Bookmarks to CSV & Excel script (2026-12-02); 62 = 2 with src/page-numbers.js and the Add Page Numbers script (2026-12-02); 60 = 2 with src/pdf-crop.js and the Crop PDF script (2026-12-02); 58 = 1 with src/result-preview.js, the result preview under the download links (2026-12-01); 57 = 2 with src/icalendar-read.js and the ICS to CSV & Excel script (2026-12-01) and 3 with src/tiff-read.js, src/tiff-pdf.js and the TIFF to PDF script (2026-12-01); 52 with src/pdf-password.js and the Unlock PDF and Protect PDF scripts (2026-11-30); 49 with src/csv-split.js and the Split CSV for Excel script (2026-12-01); 47 with src/vcard.js and the VCF to Excel script (2026-11-30); 45 with src/car-residual.js and the Korea Car Depreciation Chart script (2026-11-30); 43 with src/hwp-read.js and the HWP Viewer script (2026-11-30); 41 with src/heic-decode.js and the HEIC to JPG script (2026-11-30); 39 with src/csv-excel.js and the Fix CSV for Excel script (2026-11-30); 37 with src/photo-dates.js and the Shift Photo Dates script (2026-11-30); 35 with src/long-page.js and src/tools/split-long-pdf-page.js, Split Long PDF Page (2026-11-30); 33 with src/pdf-preview.js and src/reorder.js, Merge PDF's file pictures and dragging shared with Organize PDF Pages (2026-11-30); 31 with src/zip-names.js and the Fix ZIP File Names script (2026-11-30); 29 with src/wav-repair.js and the Repair WAV script (2026-11-30); 27 with src/ssim.js, how close Compress Image's target-size results look (2026-11-30); 26 with src/nav.js, the header menu's Esc and close-outside (2026-11-30); 25 with src/location-meta.js and the Remove Location script; 11 with src/page-size.js (2026-11-29); 13 with src/pdf-stamp.js and the Watermark PDF script (2026-11-30); 17 with the PNG module, worker and two WebAssembly files; 19 with src/compress-core.js and the Compress PDF script; 23 with Crop & Rotate Image (its tool script, src/crop-engine.js, src/crop-worker.js, src/jpegtran/jpegtran.wasm)
       for (const [plain, d] of Object.entries(man.dirs)) {
         const r = await get(d.url + (plain.includes('cmaps') ? 'UniJIS-UCS2-H.bcmap' : 'FoxitSerif.pfb'));
         assert.equal(r.status, 200, d.url); assert.equal(r.h.get('cache-control'), 'public, max-age=31536000, immutable', d.url);
@@ -1440,7 +1444,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       await pg.waitForTimeout(1000); assert.deepEqual(dls, [], 'no ZIP: nothing saved automatically');
       await ctx.unroute(/\/fflate\.[0-9a-f]{10}\.h\.mjs/); await pg.click('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
       assert.equal(await pg.$$eval('#output a.dl', (a) => a.length), 3, 'ZIP made on the next run once it can load');
-      await pg.waitForTimeout(1000); assert.deepEqual(dls, ['compressed-images.zip'], 'next run saves the ZIP only');
+      await WAIT.untilNode(() => dls.length, 'the ZIP download', 30000).catch(() => {}); await pg.waitForTimeout(1000); assert.deepEqual(dls, ['compressed-images.zip'], 'next run saves the ZIP only'); // (then 1 s for any other download)
       await ctx.close();
       results.push(`ZIP writer: ${JSON.stringify(seen)}; blocked -> note + single files, next run makes the ZIP`);
     }
@@ -1608,6 +1612,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         const dls = []; const onDl = (d) => dls.push(d); pg.on('download', onDl);
         assert.equal(await pg.$eval('#run', (e) => e.classList.contains('primary')), true, id + ': Start is the main button before the run');
         await pg.click('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+        await WAIT.untilNode(() => dls.length, 'the automatic download', 30000).catch(() => {}); // the download event, then 1.5 s for any other
         await pg.waitForTimeout(1500);
         pg.off('download', onDl);
         const linkNames = await pg.$$eval('#output a.dl', (as) => as.map((a) => a.getAttribute('download')));
@@ -1795,7 +1800,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal(await pg.$eval('.tool-index', (n) => new Set([...n.querySelectorAll('section')].map((s) => Math.round(s.getBoundingClientRect().left))).size), 3, '768 px: tool list groups side by side, 3 columns');
         assert.equal(await pg.$eval('.nav-cols', (n) => new Set([...n.querySelectorAll('.nav-h')].map((s) => Math.round(s.getBoundingClientRect().left))).size), 3, '768 px: the Tools panel shows the groups in 3 columns');
         await pg.setViewportSize({ width: 1280, height: 800 });
-        assert.deepEqual(await pg.$eval('.nav-panel', (n) => { const r = n.getBoundingClientRect(); return { cols: new Set([...n.querySelectorAll('.nav-h')].map((s) => Math.round(s.getBoundingClientRect().left))).size, inner: n.scrollHeight - n.clientHeight, fits: r.bottom <= innerHeight }; }), { cols: GG.length, inner: 0, fits: true }, '1280 px: the Tools panel shows every group in its own column, all tools at once');
+        assert.deepEqual(await WAIT.settled(pg, () => { const n = document.querySelector('.nav-panel'); const r = n.getBoundingClientRect(); return { cols: new Set([...n.querySelectorAll('.nav-h')].map((s) => Math.round(s.getBoundingClientRect().left))).size, inner: n.scrollHeight - n.clientHeight, fits: r.bottom <= innerHeight }; }), { cols: GG.length, inner: 0, fits: true }, '1280 px: the Tools panel shows every group in its own column, all tools at once');
         await pg.setViewportSize({ width: 768, height: 900 });
         await ctx.close(); }
       { const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }); const pg = await ctx.newPage();
@@ -1892,8 +1897,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
         const [fc] = await Promise.all([pk.next(), pg.tap('label.picker')]);
         await fc.setFiles(f.map((x) => path.join(FIX, x)));
-        await pg.waitForTimeout(300);
-        const r = await pg.$eval('#run', (e) => { const b = e.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; });
+        const r = await WAIT.settled(pg, () => { const b = document.getElementById('run').getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; }, null, { minMs: 300 });
         assert.ok(r, id + ': Start below the fold after choosing files');
         out.push(id);
       }
@@ -2026,8 +2030,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         const long = 'a-very-long-file-name-without-spaces-from-a-messaging-app-' + 'x'.repeat(120) + '.mov';
         const asBuf = (f, type) => ({ name: f, mimeType: type, buffer: fs.readFileSync(path.join(DEV, f)) }); /* Playwright takes paths or buffers, not both */
         await pg.setInputFiles('#file', [asBuf('j01-basic.jpg', 'image/jpeg'), asBuf('h02-orient6.heic', 'image/heic'), { name: long, mimeType: 'video/quicktime', buffer: fs.readFileSync(path.join(DEV, 'm01-hevc-keys-faststart.mov')) }]);
-        await pg.waitForTimeout(300);
-        const m1 = await pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, run: (() => { const r = document.getElementById('run').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })() }));
+        const m1 = await WAIT.settled(pg, () => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, run: (() => { const r = document.getElementById('run').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })() }), null, { minMs: 300 });
         assert.deepEqual(m1, { hscroll: 0, run: true }, `remove-location ${w} px after choosing: ${JSON.stringify(m1)}`);
         await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
         const m2 = await pg.evaluate(() => { const hd = document.querySelector('header.top').getBoundingClientRect(), nav = document.querySelector('.tools-nav');
@@ -2482,8 +2485,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const [ctx, pg] = await open({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true });
       const long = 'a-very-long-file-name-without-spaces-from-a-messaging-app-' + 'x'.repeat(120) + '.jpg';
       await pg.setInputFiles('#file', [{ name: 'j01-all3.jpg', mimeType: 'image/jpeg', buffer: fs.readFileSync(path.join(DEV, 'j01-all3.jpg')) }, { name: long, mimeType: 'image/jpeg', buffer: fs.readFileSync(path.join(DEV, 'j09-xmp.jpg')) }]);
-      await pg.waitForTimeout(300);
-      const m1 = await pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, run: (() => { const r = document.getElementById('run').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })() }));
+      const m1 = await WAIT.settled(pg, () => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, run: (() => { const r = document.getElementById('run').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })() }), null, { minMs: 300 });
       assert.deepEqual(m1, { hscroll: 0, run: true }, `shift-photo-dates ${w} px after choosing: ${JSON.stringify(m1)}`);
       await pg.fill('#pd-hours', '9'); await preview(pg, 2);
       // the file names stay readable: the preview scrolls sideways instead of folding a name to one letter per line
@@ -2682,8 +2684,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const [ctx, pg] = await open({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true });
       const long = 'a-very-long-file-name-without-spaces-from-a-messaging-app-' + 'x'.repeat(120) + '.heic';
       await pg.setInputFiles('#file', [{ name: 'w-1000x750.webp', mimeType: 'image/webp', buffer: fs.readFileSync(path.join(DEV, 'w-1000x750.webp')) }, { name: long, mimeType: 'image/heic', buffer: fs.readFileSync(path.join(DEV, 'h-64x48.heic')) }]);
-      await pg.waitForTimeout(300);
-      const m1 = await pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, run: (() => { const r = document.getElementById('run').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })() }));
+      const m1 = await WAIT.settled(pg, () => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, run: (() => { const r = document.getElementById('run').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })() }), null, { minMs: 300 });
       assert.deepEqual(m1, { hscroll: 0, run: true }, `heic-to-jpg ${w} px after choosing: ${JSON.stringify(m1)}`);
       await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
       const hs = await pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth);
@@ -3397,10 +3398,10 @@ PDFDocument.prototype.copyPages = function (...a) {
       for (const [w, h] of [[360, 740], [320, 640]]) {
         const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true }); const pg = await ctx.newPage();
         await pg.goto(`${base}/en/watermark-pdf/`, { waitUntil: 'networkidle' });
-        await pg.setInputFiles('#file', [path.join(FIX, 'three.pdf')]); await pg.waitForTimeout(300);
-        const m = await pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth,
+        await pg.setInputFiles('#file', [path.join(FIX, 'three.pdf')]);
+        const m = await WAIT.settled(pg, () => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth,
           small: [...document.querySelectorAll('.options label, .options select, .options input')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().height < 47.5).map((e) => e.id || e.textContent.slice(0, 20)),
-          run: (() => { const r = document.getElementById('run').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })() }));
+          run: (() => { const r = document.getElementById('run').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })() }), null, { minMs: 300 });
         assert.deepEqual(m, { hscroll: 0, small: [], run: true }, `watermark ${w} px: ${JSON.stringify(m)}`);
         await ctx.close();
       }
@@ -3537,6 +3538,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.ok(engine.length === 2 && engine.every((u) => u.startsWith(base + '/vendor/pdfjs/pdf')), 'merge list: requests for the pictures: ' + engine);
       await pg.setInputFiles('#file', [ML(4), ML(5)].map((f) => path.join(FIX, f)));
       await settled(pg); await pg.waitForTimeout(1500);
+      await WAIT.until(pg, () => JSON.stringify([...document.querySelectorAll('#filelist .fthumb')].map((e) => !!e.querySelector('canvas'))) === '[true,true,true,false,false,true,true]', 'the pictures after adding more files', 30000).catch(() => {}); // (drawn a frame or more later on a busy machine; the assert below says what it is)
       // the rows already there keep their pictures when files are added (review R1: the list is drawn again then, and
       // its pictures were released for good); settled() reads the page counts only, so the canvases are counted here
       assert.deepEqual(await pg.$$eval('#filelist .fthumb', (l) => l.map((e) => !!e.querySelector('canvas'))), [true, true, true, false, false, true, true], 'merge list: pictures after adding more files');
@@ -3555,6 +3557,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.ok(fs.statSync(path.join(FIX, 'ml-big.pdf')).size >= 32 << 20, 'ml-big.pdf is over the restart size');
       await pg.setInputFiles('#file', ['ml-big.pdf', ML(1)].map((f) => path.join(FIX, f)));
       await settled(pg, 30000); await pg.waitForTimeout(300);
+      await WAIT.until(pg, () => document.querySelectorAll('#filelist .fthumb canvas').length === 2, 'both pictures drawn', 30000).catch(() => {});
       assert.deepEqual(await metas(pg), ['1 page', '2 pages'], 'merge list: big file and the one after it');
       assert.equal(await pg.$$eval('#filelist .fthumb canvas', (l) => l.length), 2, 'merge list: both pictures drawn');
       assert.ok(workers.length === 2 && workers[0].closed && !workers[1].closed, 'merge list: worker ended after the big file, a new one for the next: ' + JSON.stringify(workers));
@@ -3647,6 +3650,8 @@ PDFDocument.prototype.copyPages = function (...a) {
       const p2 = await page(ctx);
       await p2.setInputFiles('#file', [...Array(20).keys()].map((i) => path.join(FIX, ML(i + 1))));
       await p2.waitForTimeout(2500);
+      // (the pictures near the screen are drawn one after another: on a busy machine not all in 2.5 s; waited for, then the same assert)
+      await WAIT.until(p2, () => { const e = [...document.querySelectorAll('#filelist .fthumb')].map((x) => { const r = x.getBoundingClientRect(); return [x.classList.contains('drawn'), r.bottom > -400 && r.top < innerHeight + 400]; }); return e.some(([d]) => d) && e.some(([d]) => !d) && e.every(([d, near]) => d === near); }, 'the pictures near the screen drawn', 30000).catch(() => {});
       // (adding files scrolls Start, under the list, into view: the rows near it are drawn, the first ones wait)
       const early = await p2.$$eval('#filelist .fthumb', (l) => l.map((e) => { const r = e.getBoundingClientRect(); return [e.classList.contains('drawn'), r.bottom > -400 && r.top < innerHeight + 400]; }));
       assert.ok(early.some(([d]) => d) && early.some(([d]) => !d) && early.every(([d, near]) => d === near), 'merge list: 20 files, pictures only near the screen first (drawn, near): ' + JSON.stringify(early));
@@ -3788,7 +3793,8 @@ PDFDocument.prototype.copyPages = function (...a) {
     { // a long PDF: a note, previews only near the screen, far ones given back; saving keeps every page
       const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 800 } });
       const pg = await open(ctx, 'many.pdf');
-      await pg.waitForTimeout(800);
+      await pg.waitForTimeout(800); // (time for more previews to be drawn than the screen needs, if the page drew them all)
+      await WAIT.until(pg, () => !document.getElementById('pages-big').hidden, 'the many-pages note', 15000).catch(() => {}); // the assert below
       assert.equal(await pg.$eval('#pages-big', (e) => (e.hidden ? '' : e.textContent.slice(0, 27))), 'This PDF has 520 pages. The');
       const first = await pg.$$eval('.pg-box.drawn', (l) => l.length);
       assert.ok(first > 0 && first < 80, 'previews drawn at first: ' + first);
@@ -3881,7 +3887,9 @@ PDFDocument.prototype.copyPages = function (...a) {
         if (offline) await ctx.setOffline(true);
         await ctx.route('**/*', (r) => { reqs.push(r.request().url()); return offline ? r.abort('internetdisconnected') : r.continue(); });
         await pg.setInputFiles('#file', [path.join(FIX, 'cjk-nofont.pdf')]);
-        await pg.waitForSelector('.pages > li .pg-box.drawn', { timeout: 15000 }); await pg.waitForTimeout(500);
+        await pg.waitForSelector('.pages > li .pg-box.drawn', { timeout: 15000 });
+        if (offline) await WAIT.until(pg, () => /Some text in the previews may be missing/.test(document.getElementById('pages-info').textContent), 'the offline note', 15000).catch(() => {}); // said after the font fetch fails; the assert below
+        await pg.waitForTimeout(500);
         tried[offline ? 'offline' : 'online'] = { reqs, info: await pg.$eval('#pages-info', (e) => e.textContent) };
         await ctx.close();
       }
@@ -4093,13 +4101,13 @@ PDFDocument.prototype.copyPages = function (...a) {
         const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: w, height: h }, ...(w < 500 ? { isMobile: true, hasTouch: true } : {}) });
         const pg = await open(ctx, null, { wait: 1500 });
         await pg.setInputFiles('#file', [files[f]]); await pg.waitForSelector(`.pages > li:nth-child(${n}) .pg-thumb`, { timeout: 15000 });
-        await pg.selectOption('#ps-size', size); await pg.waitForTimeout(200);
-        const m = await pg.evaluate(() => {
+        await pg.selectOption('#ps-size', size);
+        const m = await WAIT.settled(pg, () => {
           const box = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom), r.left + r.width / 2, r.top + r.height / 2]; };
           const run = box('#run'), band = document.querySelector('.run-bar'), bandTop = Math.round(band.getBoundingClientRect().top);
           return { run: run.slice(0, 2), hit: (document.elementFromPoint(run[2], run[3]) || {}).id, x: run[2], y: run[3], h: innerHeight, scrollY: Math.round(scrollY), sticky: getComputedStyle(band).position, bandTop,
             menu: box('#ps-size').slice(0, 2), more: box('.ps-more summary').slice(0, 2), below: document.documentElement.scrollHeight - scrollY - innerHeight };
-        });
+        }, null, { minMs: 200 });
         const where = `${w}x${h} ${f}: ${JSON.stringify(m)}`;
         assert.ok(m.below > 0, `${where}: the page goes on below the screen (otherwise this checks nothing)`);
         assert.ok(m.run[0] >= 0 && m.run[1] <= m.h && m.hit === 'run', `Save PDF on the screen and not covered without a scroll, ${where}`);
@@ -4142,7 +4150,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     const PNG_NOT_DATED = ['src/png/rust/deflate.rs'];
     const rustFiles = fs.readdirSync(path.join(SRC, 'png/rust')).filter((f) => f.endsWith('.rs')).map((f) => `src/png/rust/${f}`).sort();
     assert.deepEqual(rustFiles, [...PNG_EXTRA.filter((u) => u.endsWith('.rs')), ...PNG_NOT_DATED].sort(), 'src/png/rust files = the dated ones in tools.mjs uses + PNG_NOT_DATED');
-    assert.deepEqual(declared, ['src/pdf-preview.js', 'src/reorder.js', 'src/result-preview.js', 'src/exif-orientation.js', 'src/pdf-pages.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', ...['index', 'parse', 'doc', 'flate', 'filters', 'write', 'image', 'text', 'content'].map((f) => `src/pdf-append/${f}.js`), 'src/page-numbers.js', 'src/long-page.js', 'src/pdf-crop.js', 'src/pdf-password.js', 'src/tiff-read.js', 'src/tiff-pdf.js', 'src/pdf-meta.js', 'src/location-meta.js', 'src/photo-dates.js', 'src/heic-decode.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/ssim.js', 'src/crop-engine.js', 'src/name-dates.js', 'src/name-dates-worker.js', 'src/name-dates-text.js', 'src/heavy.js', 'src/safe-out.js', 'src/csv-excel.js', 'src/rename-dates.js', 'src/rename-plan.js', 'src/rename-photos-worker.js', 'src/wav-repair.js', 'src/zip-names.js', 'src/mp3-tags.js', ...['index', 'source', 'sha256', 'tags', 'genres', 'text', 'mpeg', 'diagnose', 'guess', 'write'].map((f) => `src/id3/${f}.js`), 'src/hwp-read.js', 'src/xslt-read.js', 'src/xslt-worker.js', 'src/xslt-frame.js', 'src/mail/safe-html.js', ...['html', 'index', 'mime', 'msg', 'mbox', 'header', 'charset', 'bytes', 'names', 'cfb', 'rtf', 'der'].map((f) => `src/mail/${f}.js`), 'src/mail-worker.js', 'src/mail-view.js', 'src/webarchive/plist.js', 'src/webarchive/read.js', 'src/webarchive/page.js', 'src/webarchive/names.js', 'src/webarchive/notes.js', 'src/webarchive-worker.js', 'src/webarchive-frame.js', 'src/word-comments-sheet.js', 'src/word-comments-worker.js', 'src/word-comments-read.js', 'src/docx/zip.js', 'src/docx/xml.js', 'src/word-changes-read.js', 'src/word-changes-worker.js', 'src/word-changes-sheet.js', 'src/pdf-comments-read.js', 'src/pdf-comments-sheet.js', 'src/pdf-forms-read.js', 'src/pdf-forms-worker.js', 'src/pdf-forms-sheet.js', 'src/trello-read.js', 'src/trello-worker.js', 'src/trello-sheet.js', 'src/sms-read.js', 'src/sms-worker.js', 'src/sms-sheet.js', 'src/vcard.js', 'src/csv-split.js', 'src/icalendar-read.js', 'src/ics-merge.js', 'src/ics-merge-worker.js', 'src/bookmarks-sheet.js', 'src/bookmarks/index.js', 'src/bookmarks/guess.js', 'src/bookmarks/entities.js', 'src/bookmarks-firefox.js', 'src/contacts-sheet.js', 'src/vcard-write.js', ...['index', 'zip', 'xml', 'xlsx', 'numfmt', 'cfb', 'xls'].map((f) => `src/sheet-read/${f}.js`), 'src/xlsx-csv.js', 'src/xlsx-csv-worker.js', 'src/car-read.js', 'src/car-sheet.js', 'src/car-worker.js', 'src/xls-xlsx-worker.js', 'src/xls-xlsx-write.js', ...['xls-book', 'xls-formula', 'xls-ftab'].map((f) => `src/sheet-read/${f}.js`), 'src/fake-xls-read.js', 'src/car-residual.js'], 'shared scripts declared in tools.mjs uses');
+    assert.deepEqual(declared, ['src/pdf-preview.js', 'src/reorder.js', 'src/result-preview.js', 'src/exif-orientation.js', 'src/pdf-pages.js', 'src/page-size.js', 'src/compress-core.js', 'src/pdf-stamp.js', ...['index', 'parse', 'doc', 'flate', 'filters', 'write', 'image', 'text', 'content'].map((f) => `src/pdf-append/${f}.js`), 'src/page-numbers.js', 'src/long-page.js', 'src/pdf-crop.js', 'src/pdf-password.js', 'src/tiff-read.js', 'src/tiff-pdf.js', 'src/pdf-meta.js', 'src/location-meta.js', 'src/photo-dates.js', 'src/heic-decode.js', 'src/png-compress.js', ...PNG_EXTRA, 'src/ssim.js', 'src/crop-engine.js', 'src/name-dates.js', 'src/name-dates-worker.js', 'src/name-dates-text.js', 'src/heavy.js', 'src/safe-out.js', 'src/csv-excel.js', 'src/rename-dates.js', 'src/rename-plan.js', 'src/rename-photos-worker.js', 'src/wav-repair.js', 'src/zip-names.js', 'src/mp3-tags.js', ...['index', 'source', 'sha256', 'tags', 'genres', 'text', 'mpeg', 'diagnose', 'guess', 'write'].map((f) => `src/id3/${f}.js`), 'src/hwp-read.js', 'src/xslt-read.js', 'src/xslt-worker.js', 'src/xslt-frame.js', 'src/mail/safe-html.js', ...['html', 'index', 'mime', 'msg', 'mbox', 'header', 'charset', 'bytes', 'names', 'cfb', 'rtf', 'der'].map((f) => `src/mail/${f}.js`), 'src/mail-worker.js', 'src/mail-view.js', 'src/webarchive/plist.js', 'src/webarchive/read.js', 'src/webarchive/page.js', 'src/webarchive/names.js', 'src/webarchive/notes.js', 'src/webarchive-worker.js', 'src/webarchive-frame.js', 'src/word-comments-sheet.js', 'src/word-comments-worker.js', 'src/word-comments-read.js', 'src/docx/zip.js', 'src/docx/xml.js', 'src/word-changes-read.js', 'src/word-changes-worker.js', 'src/word-changes-sheet.js', 'src/pdf-comments-read.js', 'src/pdf-comments-sheet.js', 'src/pdf-forms-read.js', 'src/pdf-forms-worker.js', 'src/pdf-forms-sheet.js', 'src/trello-read.js', 'src/trello-worker.js', 'src/trello-sheet.js', 'src/sms-read.js', 'src/sms-worker.js', 'src/sms-sheet.js', 'src/vcard.js', 'src/csv-split.js', 'src/icalendar-read.js', 'src/ics-merge.js', 'src/ics-merge-worker.js', 'src/bookmarks-sheet.js', 'src/bookmarks/index.js', 'src/bookmarks/guess.js', 'src/bookmarks/entities.js', 'src/bookmarks-firefox.js', 'src/contacts-sheet.js', 'src/vcard-write.js', ...['index', 'zip', 'xml', 'xlsx', 'numfmt', 'cfb', 'xls'].map((f) => `src/sheet-read/${f}.js`), 'src/xlsx-csv.js', 'src/xlsx-csv-worker.js', 'src/car-read.js', 'src/car-sheet.js', 'src/car-worker.js', 'src/xls-xlsx-worker.js', 'src/xls-xlsx-write.js', ...['xls-book', 'xls-formula', 'xls-ftab'].map((f) => `src/sheet-read/${f}.js`), 'src/fake-xls-read.js', 'src/pdf-search.js', 'src/pdf-search-read.js', 'src/pdf-search-worker.js', 'src/car-residual.js'], 'shared scripts declared in tools.mjs uses');
     const importsOf = (code) => {
       const q = `(?:'([^'\\n]+)'|"([^"\\n]+)"|\`([^\`$\\n]+)\`)`;
       const paths = [
@@ -4388,8 +4396,8 @@ PDFDocument.prototype.copyPages = function (...a) {
       await pg.evaluate(() => { window.__ls = 0; new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__ls += e.value; }).observe({ type: 'layout-shift', buffered: true }); });
       await pg.setInputFiles('#file', path.join(HWP_DIR, name)); await said(pg);
       const ls0 = await pg.evaluate(() => window.__ls);
-      assert.ok(/\bok\b/.test(await runIt(pg)), `${name} ${w} px`); await pg.waitForTimeout(700);
-      const m = await pg.evaluate(() => {
+      assert.ok(/\bok\b/.test(await runIt(pg)), `${name} ${w} px`);
+      const m = await WAIT.settled(pg, () => {
         const q = (sel) => document.querySelector(sel), cs = (e) => getComputedStyle(e);
         const pages = [...document.querySelectorAll('.hv-paper .hv-page')], r0 = pages[0].getBoundingClientRect();
         const span = (t) => [...document.querySelectorAll('.hv-paper span')].find((e) => e.textContent === t);
@@ -4405,7 +4413,7 @@ PDFDocument.prototype.copyPages = function (...a) {
           hang: ((c) => [c.textIndent, c.paddingLeft, c.lineHeight].map((v) => Math.round(parseFloat(v) / parseFloat(c.fontSize) * 100) / 100))(cs(hang)), /* lengths over the font size: the same with the sheet drawn smaller (zoom) */ filled: [filled.borderTopStyle, filled.borderTopColor, filled.backgroundColor, filled.verticalAlign, filled.borderBottomStyle], wide: [wideCell.verticalAlign, wideCell.borderLeftStyle, Math.round(parseFloat(wideCell.paddingLeft) / parseFloat(wideCell.fontSize) * 100) / 100],
           centred: Math.abs((table.left - body.left) - (body.right - table.right)) < 2, picture: Math.round(img.width / img.height * 100) / 100,
           wideLayout: q('.hv-doc').getBoundingClientRect().left > q('#run').getBoundingClientRect().right, rules: [...document.adoptedStyleSheets].flatMap((x) => [...x.cssRules]).map((r) => r.cssText).join('\n') };
-      });
+      }, null, { minMs: 700 });
       const tag = `${name} at ${w} px`;
       assert.equal(m.hscroll, 0, `${tag}: sideways page scroll`);
       assert.ok(m.ls - ls0 < 0.001, `${tag}: layout shift ${m.ls - ls0} while opening`);
@@ -4598,7 +4606,10 @@ PDFDocument.prototype.copyPages = function (...a) {
       await pg.setInputFiles('#file', path.join(HWP_DIR, 'tx-basic.hwpx')); await said(pg);
       assert.ok(/\bok\b/.test(await runIt(pg)));
       const txt = (await blobOf(pg, await pg.$eval('#output a.dl', (a) => a.href))).toString('utf8');
+      const before = await pg.$eval('#status', (e) => e.textContent);
       await pg.click('#hv-copy');
+      // (the status is set once the clipboard write has finished, after the click: waited for, then the same asserts)
+      await WAIT.until(pg, (b) => document.getElementById('status').textContent !== b, 'the status after Copy text', 15000, before).catch(() => {});
       const st = await pg.$eval('#status', (e) => e.textContent);
       assert.equal(await pg.evaluate(() => navigator.clipboard.readText()), txt, 'Copy text = the TXT');
       assert.equal(st, `Copied the text (${[...txt].length.toLocaleString('en-US')} characters) to the clipboard.`, st);
@@ -4639,10 +4650,10 @@ PDFDocument.prototype.copyPages = function (...a) {
       const long = 'a-very-long-document-name-without-spaces-from-a-public-portal-' + 'x'.repeat(120) + '.hwpx';
       await pg.setInputFiles('#file', [{ name: long, mimeType: '', buffer: fs.readFileSync(path.join(HWP_DIR, 'tx-wide.hwpx')) }]); await said(pg);
       assert.equal(await pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth), 0, `hwp-viewer ${w} px after choosing`);
-      await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 }); await pg.waitForTimeout(300);
-      assert.equal(await pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth), 0, `hwp-viewer ${w} px, pages`);
-      await pg.tap('input[name=hv-view][value=text]'); await pg.waitForSelector('.hv-flow:not([hidden]) .hv-wrap'); await pg.waitForTimeout(300);
-      const m = await pg.evaluate(() => { const wr = document.querySelector('.hv-flow .hv-wrap'); return { hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, wide: wr.scrollWidth > wr.clientWidth, tab: wr.getAttribute('tabindex'), name: wr.getAttribute('aria-label') }; });
+      await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+      assert.equal(await WAIT.settled(pg, () => document.scrollingElement.scrollWidth - document.documentElement.clientWidth, null, { minMs: 300 }), 0, `hwp-viewer ${w} px, pages`);
+      await pg.tap('input[name=hv-view][value=text]'); await pg.waitForSelector('.hv-flow:not([hidden]) .hv-wrap');
+      const m = await WAIT.settled(pg, () => { const wr = document.querySelector('.hv-flow .hv-wrap'); return { hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, wide: wr.scrollWidth > wr.clientWidth, tab: wr.getAttribute('tabindex'), name: wr.getAttribute('aria-label') }; }, null, { minMs: 300 });
       assert.deepEqual(m, { hscroll: 0, wide: true, tab: '0', name: 'Table 1' }, `hwp-viewer ${w} px after opening: ${JSON.stringify(m)}`);
       await pg.evaluate(fs.readFileSync(AXE, 'utf8'));
       const v = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
@@ -4878,6 +4889,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       for (let t = Date.now(); Date.now() - t < 10000 && !(await arrived()); await pg.waitForTimeout(100));
       assert.ok(await arrived(), id + ': tool script never arrived');
       await pg.waitForTimeout(500);
+      if (CALC_IDS.includes(id)) await WAIT.until(pg, () => document.getElementById('cd-chart').dataset.ready === '1', 'the calculator script taking over', 10000).catch(() => {}); // the assert below
       // tools with the flag 'options-after-file' (TOOL_TESTS) draw no options, or draw theirs only once a file is chosen (no space is kept for them), so there is nothing to wait for
       // a calculator's form and chart are in the page from the start: its script must have taken over (chart redrawn)
       if (CALC_IDS.includes(id)) assert.equal(await pg.$eval('#cd-chart', (e) => e.dataset.ready), '1', id + ': script not run yet (the test would prove nothing)');
@@ -4998,6 +5010,8 @@ PDFDocument.prototype.copyPages = function (...a) {
       const csv = fs.readFileSync(await dl.path(), 'utf8');
       assert.ok(dl.suggestedFilename() === 'car-residual-car-kr-2026-11-30.csv' && csv.startsWith('\ufeff"Residual rates from Table 15') && csv.includes('\r\nBase price (KRW),30000000\r\n') && csv.includes('\r\n4 years (now),0.437,13110000,2430000\r\n'), 'car: CSV ' + dl.suggestedFilename());
       await pg.click('#cd-link'); await pg.waitForSelector('#status.ok');
+      // (#status.ok is there from Copy values already: the link's clipboard write is waited for, then the same assert)
+      await WAIT.until(pg, (u) => navigator.clipboard.readText().then((x) => x === u), 'the link on the clipboard', 15000, U + '#k=car-kr&p=30000000&y=2022&m=3&d=2026-11-30').catch(() => {});
       assert.equal(await pg.evaluate(() => navigator.clipboard.readText()), U + '#k=car-kr&p=30000000&y=2022&m=3&d=2026-11-30', 'car: Copy link');
       await pg.emulateMedia({ media: 'print' }); assert.equal(await pg.$eval('.cd-actions', (e) => e.getBoundingClientRect().height), 0, 'car: print hides the buttons'); await pg.emulateMedia({ media: 'screen' });
     }
@@ -5217,7 +5231,8 @@ PDFDocument.prototype.copyPages = function (...a) {
       const pg = await ctx.newPage(); const dls = []; pg.on('download', (d) => dls.push(d.suggestedFilename()));
       await pg.goto(`${base}/en/pdf-to-images/`, { waitUntil: 'networkidle' });
       await pg.setInputFiles('#file', [path.join(FIX, 'uneven.pdf')]);
-      await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 }); await pg.waitForTimeout(1500);
+      await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+      await WAIT.untilNode(() => dls.length, 'the ZIP download', 30000).catch(() => {}); await pg.waitForTimeout(1500); // the download event, then 1.5 s for any other
       const [cls, st] = await pg.$eval('#status', (e) => [e.className, e.textContent]);
       const links = await pg.$$eval('#output a.dl', (as) => as.map((a) => a.getAttribute('download')));
       assert.ok(/err/.test(cls) && /^The task did not finish\. Stopped after page 2 of 3: .* Your browser usually starts saving uneven-images\.zip now, one ZIP with all 2 files;/.test(st), 'stopped status: ' + st);
@@ -5473,6 +5488,13 @@ PDFDocument.prototype.copyPages = function (...a) {
       const m = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'machine-slots.test.cjs')], { encoding: 'utf8', timeout: 300000 });
       assert.equal(m.status, 0, 'tests/machine-slots.test.cjs:\n' + m.stdout + m.stderr);
       results.push(m.stdout.trim().split('\n').pop());
+      // one temporary root per run, gone however the run ends, and every test file inside it (tests/tmp-root.cjs); the
+      // shared waits of the browser tests and no new copies of them (tests/wait.cjs)
+      for (const t of ['tmp-root.test.cjs', 'wait.test.cjs']) {
+        const w = require('child_process').spawnSync(process.execPath, [path.join(__dirname, t)], { encoding: 'utf8', timeout: 300000 });
+        assert.equal(w.status, 0, `tests/${t}:\n` + w.stdout + w.stderr);
+        results.push(w.stdout.trim().split('\n').pop());
+      }
     }
     // ---------- sections: one table, one loop. E2E_SCOPE picks which run (tests/scope.mjs works it out from a diff) ----------
     // tools: the tool ids a section checks, '@pages' (scans the built site: pages, links, metadata, sitemap, headers,
@@ -5506,6 +5528,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       { name: 'trello-json-to-excel-node', tools: ['trello-json-to-excel'], run: () => require('./trello-e2e.cjs').trelloNodeChecks({ results }) }, // Trello JSON to Excel: tests/trello.mjs
       { name: 'sms-backup-xml-to-excel-node', tools: ['sms-backup-xml-to-excel'], run: () => require('./sms-backup-e2e.cjs').smsBackupNodeChecks({ results }) }, // SMS Backup XML to Excel: tests/sms-backup.mjs
       { name: 'xlsx-to-csv-node', tools: ['xlsx-to-csv'], run: () => require('./xlsx-csv-e2e.cjs').xlsxCsvNodeChecks({ results }) }, // XLSX to CSV: tests/xlsx-csv.mjs
+      { name: 'search-multiple-pdfs-node', tools: ['search-multiple-pdfs'], run: () => require('./pdf-search-e2e.cjs').pdfSearchNodeChecks({ results }) }, // Search Text in Multiple PDFs: tests/pdf-search.mjs
       { name: 'mp3-tags-node', tools: ['fix-mp3-tag-encoding'], run: mp3TagsNodeChecks },
       { name: 'xslt-node', tools: ['xml-xslt-viewer', 'email-file-viewer'], run: xsltNodeChecks },
       { name: 'excel-vcf-node', tools: ['excel-to-vcf'], run: () => require('./excel-to-vcf-e2e.cjs').excelVcfNodeChecks({ results }) }, // Excel to VCF: tests/excel-to-vcf.mjs // (Email File Viewer too: tests/xslt-read.mjs compares the two engine files both tools use)
@@ -5570,6 +5593,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       { name: 'trello-json-to-excel', tools: ['trello-json-to-excel'], run: () => require('./trello-e2e.cjs').trelloChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // Trello JSON to Excel (tests/trello-e2e.cjs)
       { name: 'sms-backup-xml-to-excel', tools: ['sms-backup-xml-to-excel'], run: () => require('./sms-backup-e2e.cjs').smsBackupChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // SMS Backup XML to Excel (tests/sms-backup-e2e.cjs)
       { name: 'xlsx-to-csv', tools: ['xlsx-to-csv'], run: () => require('./xlsx-csv-e2e.cjs').xlsxCsvChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // XLSX to CSV (tests/xlsx-csv-e2e.cjs)
+      { name: 'search-multiple-pdfs', tools: ['search-multiple-pdfs'], run: () => require('./pdf-search-e2e.cjs').pdfSearchChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // Search Text in Multiple PDFs (tests/pdf-search-e2e.cjs)
       { name: 'mp3-tags', tools: ['fix-mp3-tag-encoding'], run: () => require('./mp3-tags-e2e.cjs').mp3TagsChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // Fix MP3 Tag Encoding (tests/mp3-tags-e2e.cjs)
       { name: 'result-preview', tools: ['pdf-to-images', 'heic-to-jpg', 'compress-image', 'images-to-pdf', 'watermark-pdf', 'split-pdf'], run: () => require('./result-preview-e2e.cjs').resultPreviewChecks({ browser, base, results, external, errors, FIX, HEIC_DIR: path.join(FIX, DEV['heic-to-jpg']), ROOT, axeJs: AXE }) }, // the result preview (tests/result-preview-e2e.cjs)
       { name: 'xslt', tools: ['xml-xslt-viewer'], run: () => require('./xslt-e2e.cjs').xsltChecks({ browser, base, results, external, errors, axeJs: AXE }) }, // XML + XSLT Viewer (tests/xslt-e2e.cjs)

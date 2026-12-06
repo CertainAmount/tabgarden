@@ -1,0 +1,131 @@
+{
+ "_": "What tests/wait.test.cjs lets each browser test keep (2026-12-06): named poll helpers of its own, the number of poll loops written out, the number of fixed waits followed by an assert, Stop/Cancel presses by selector. A count may only go down: a file with fewer than listed fails until its count is lowered here; a file with more fails. Nothing new is added here: new waits use tests/wait.cjs.",
+ "files": {
+  "add-photo-date-from-filename-e2e.cjs": {
+   "polls": 2,
+   "why": "written-out polls, each for a condition and not followed right away by a press or a choice (the static check sees to that); not moved to tests/wait.cjs in the change of 2026-12-06"
+  },
+  "bookmarks-e2e.cjs": {
+   "polls": 1,
+   "why": "written-out polls, each for a condition and not followed right away by a press or a choice (the static check sees to that); not moved to tests/wait.cjs in the change of 2026-12-06"
+  },
+  "crop-pdf-e2e.cjs": {
+   "polls": 3,
+   "why": "written-out polls, each for a condition and not followed right away by a press or a choice (the static check sees to that); not moved to tests/wait.cjs in the change of 2026-12-06"
+  },
+  "csv-e2e.cjs": {
+   "polls": 1,
+   "why": "written-out polls, each for a condition and not followed right away by a press or a choice (the static check sees to that); not moved to tests/wait.cjs in the change of 2026-12-06"
+  },
+  "csv-split-e2e.cjs": {
+   "polls": 1,
+   "why": "written-out polls, each for a condition and not followed right away by a press or a choice (the static check sees to that); not moved to tests/wait.cjs in the change of 2026-12-06"
+  },
+  "e2e.cjs": {
+   "helpers": [
+    "planLines",
+    "preview",
+    "said"
+   ],
+   "polls": 21,
+   "fixedAssert": 4,
+   "why": "polls: written-out polls, each for a condition and not followed right away by a press or a choice (the static check sees to that); not moved to tests/wait.cjs in the change of 2026-12-06; fixed waits before an assert: a window in which nothing may come (no download; no second download after the first, waited for; the same plan after a choice), a pause before a press whose result is waited for, time for previews to be drawn before counting them (the note itself waited for); helpers planLines, preview, said give back what they read, not only true or false"
+  },
+  "eml-e2e.cjs": {
+   "polls": 1,
+   "fixedAssert": 9,
+   "why": "fixed waits before an assert: windows in which a click in the message must not move the frame, open a tab or let a forged message in (nothing to wait for); the view switch waits for the frame (shown())"
+  },
+  "excel-to-vcf-e2e.cjs": {
+   "polls": 1,
+   "why": "written-out polls, each for a condition and not followed right away by a press or a choice (the static check sees to that); not moved to tests/wait.cjs in the change of 2026-12-06"
+  },
+  "heavy-e2e.cjs": {
+   "fixedAssert": 1,
+   "why": "the fixed wait measures that the count does not move for 1 s after the end"
+  },
+  "heic-chrome.cjs": {
+   "polls": 1,
+   "why": "written-out polls, each for a condition and not followed right away by a press or a choice (the static check sees to that); not moved to tests/wait.cjs in the change of 2026-12-06"
+  },
+  "ics-e2e.cjs": {
+   "polls": 1,
+   "why": "written-out polls, each for a condition and not followed right away by a press or a choice (the static check sees to that); not moved to tests/wait.cjs in the change of 2026-12-06"
+  },
+  "merge-split-ics-e2e.cjs": {
+   "polls": 1,
+   "why": "written-out polls, each for a condition and not followed right away by a press or a choice (the static check sees to that); not moved to tests/wait.cjs in the change of 2026-12-06"
+  },
+  "mp3-tags-e2e.cjs": {
+   "polls": 2,
+   "why": "written-out polls, each for a condition and not followed right away by a press or a choice (the static check sees to that); not moved to tests/wait.cjs in the change of 2026-12-06"
+  },
+  "page-numbers-e2e.cjs": {
+   "fixedAssert": 1,
+   "why": "the fixed wait is a window in which the caption must stay empty"
+  },
+  "pdf-comments-e2e.cjs": {
+   "polls": 1,
+   "why": "written-out polls, each for a condition and not followed right away by a press or a choice (the static check sees to that); not moved to tests/wait.cjs in the change of 2026-12-06"
+  },
+  "pdf-forms-e2e.cjs": {
+   "polls": 1,
+   "why": "written-out polls, each for a condition and not followed right away by a press or a choice (the static check sees to that); not moved to tests/wait.cjs in the change of 2026-12-06"
+  },
+  "png-e2e.cjs": {
+   "polls": 1,
+   "why": "written-out polls, each for a condition and not followed right away by a press or a choice (the static check sees to that); not moved to tests/wait.cjs in the change of 2026-12-06"
+  },
+  "result-preview-e2e.cjs": {
+   "polls": 1,
+   "why": "written-out polls, each for a condition and not followed right away by a press or a choice (the static check sees to that); not moved to tests/wait.cjs in the change of 2026-12-06"
+  },
+  "sign-e2e.cjs": {
+   "stops": {
+    "#sg-cancel": "#sg-cancel closes a dialog, not a job: nothing ends by itself before the press"
+   },
+   "why": "#sg-cancel closes a dialog, not a job: nothing ends by itself before the press"
+  },
+  "sms-backup-e2e.cjs": {
+   "polls": 1,
+   "fixedAssert": 1,
+   "why": "the fixed wait follows fills whose handlers are synchronous (src/tools/sms-backup-xml-to-excel.js redraw)"
+  },
+  "trello-e2e.cjs": {
+   "polls": 1,
+   "why": "written-out polls, each for a condition and not followed right away by a press or a choice (the static check sees to that); not moved to tests/wait.cjs in the change of 2026-12-06"
+  },
+  "vcf-e2e.cjs": {
+   "polls": 1,
+   "why": "written-out polls, each for a condition and not followed right away by a press or a choice (the static check sees to that); not moved to tests/wait.cjs in the change of 2026-12-06"
+  },
+  "webarchive-e2e.cjs": {
+   "fixedAssert": 3,
+   "stops": {
+    "#wa-stop": "fixed waits: windows in which nothing may move or be fetched; Stop pressed while the worker or the ZIP writer is held by a route (the phase cannot end before the press)"
+   },
+   "why": "fixed waits: windows in which nothing may move or be fetched; Stop pressed while the worker or the ZIP writer is held by a route (the phase cannot end before the press)"
+  },
+  "word-changes-e2e.cjs": {
+   "polls": 1,
+   "why": "written-out polls, each for a condition and not followed right away by a press or a choice (the static check sees to that); not moved to tests/wait.cjs in the change of 2026-12-06"
+  },
+  "word-comments-e2e.cjs": {
+   "polls": 1,
+   "why": "written-out polls, each for a condition and not followed right away by a press or a choice (the static check sees to that); not moved to tests/wait.cjs in the change of 2026-12-06"
+  },
+  "xls-xlsx-e2e.cjs": {
+   "polls": 2,
+   "why": "written-out polls, each for a condition and not followed right away by a press or a choice (the static check sees to that); not moved to tests/wait.cjs in the change of 2026-12-06"
+  },
+  "xlsx-csv-e2e.cjs": {
+   "polls": 1,
+   "why": "written-out polls, each for a condition and not followed right away by a press or a choice (the static check sees to that); not moved to tests/wait.cjs in the change of 2026-12-06"
+  },
+  "xslt-e2e.cjs": {
+   "polls": 1,
+   "fixedAssert": 4,
+   "why": "fixed waits before an assert: windows in which a click or print() must not move the frame or open a tab"
+  }
+ }
+}

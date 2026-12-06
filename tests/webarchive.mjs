@@ -8,6 +8,7 @@
 //   file names (folders, device names, direction marks, Unicode forms), the sentences for every counted value
 //   time: inputs of 100,000 and 300,000 opening tokens (url(, @import, @font-face, <img, <iframe, <svg) grow linearly
 // node tests/webarchive.mjs   (exit code 0 when all pass)
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

@@ -5,6 +5,7 @@
 // is judged by it. Then: SHA-256 against Node's, every cut and every flipped byte of a file, hostile lengths and
 // nesting, and times that must grow in step with the input (a fixed limit would hide a slow machine).
 // Times: this process runs in America/New_York (set below), so "this device" is a zone with clock changes.
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 process.env.TZ = 'America/New_York';
 import fs from 'fs';
 import os from 'os';

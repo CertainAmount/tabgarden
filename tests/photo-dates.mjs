@@ -3,6 +3,7 @@
 // with seven settings and every copy judged by research/shift-photo-dates/check.py (exiftool, Pillow, djpeg, sips,
 // Python datetime, its own byte-range reader), then broken and mutated files that must give a refusal, not a crash.
 // Run: node tests/photo-dates.mjs   (needs exiftool, python3 with Pillow, djpeg; sips on macOS for HEIC)  Exit 0 = passed.
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'fs'; import path from 'path'; import os from 'os'; import assert from 'assert/strict';
 import { execFileSync, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';

@@ -2,7 +2,6 @@
  "_": "Calls of performance.now(), Date.now() or hrtime in tests/ outside tests/timing.mjs, as they were on 2026-12-02 (waits for a page, times put in a report line, the runner and scope state, and the hang guards of hwp-read.mjs, location-meta.mjs and photo-dates.mjs). tests/harness.test.mjs fails on any other: a new test times its work with tests/timing.mjs (linear() to assert, elapsed() to report). This list may only shrink.",
  "calls": {
   "bookmarks-e2e.cjs": [
-   "const until = async (pg, fn, what, ms = 60000) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) if (await pg.evaluate(fn)) return; throw new Error('bookmarks-to-csv: waited for ' + what); };",
    "const t0 = Date.now(); await choose(pg, src); const tp = Date.now() - t0;",
    "const t1 = Date.now(); const [cls, st] = await start(pg); const ts = Date.now() - t1;",
    "await pg.keyboard.press('Enter'); for (let t = Date.now(); !queue.length && Date.now() - t < 10000; await pg.waitForTimeout(50));"
@@ -13,7 +12,6 @@
    "const t2 = performance.now();"
   ],
   "car-e2e.cjs": [
-   "const until = async (pg, fn, what, ms = 120000) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) if (await pg.evaluate(fn)) return; throw new Error(`${ID}: waited for ` + what); };",
    "const t0 = Date.now(); await choose(pg, src); const tp = Date.now() - t0;",
    "const t1 = Date.now(); const [cls, st] = await start(pg); const ts = Date.now() - t1;"
   ],
@@ -27,11 +25,9 @@
    "for (let t = Date.now(); Date.now() - t < 10000 && !/enc\\.pdf is encrypted/.test(await pg.$eval('#cp-info', (e) => e.textContent)); await pg.waitForTimeout(100));"
   ],
   "csv-e2e.cjs": [
-   "const until = async (pg, fn, what, ms = 30000) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) if (await pg.evaluate(fn)) return; throw new Error('fix-csv-for-excel: waited for ' + what); };",
    "await pg.keyboard.press('Enter'); for (let t = Date.now(); !queue.length && Date.now() - t < 10000; await pg.waitForTimeout(50));"
   ],
   "csv-split-e2e.cjs": [
-   "const until = async (pg, fn, what, ms = 30000) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) if (await pg.evaluate(fn)) return; throw new Error(`${ID}: waited for ${what}`); };",
    "await pg.keyboard.press('Enter'); for (let t = Date.now(); !queue.length && Date.now() - t < 10000; await pg.waitForTimeout(50));"
   ],
   "csv-split.mjs": [
@@ -84,7 +80,6 @@
    "const secs = (Date.now() - t0) / 1000;"
   ],
   "eml-e2e.cjs": [
-   "const until = async (pg, fn, what, ms = 30000, arg) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) if (await pg.evaluate(fn, arg)) return; throw new Error('email-file-viewer: waited for ' + what); };",
    "const t0 = Date.now();",
    "const ms = Date.now() - t0;",
    "const t0 = Date.now();",
@@ -94,7 +89,6 @@
    "said.push(`${f.name || path.basename(f)} ${Date.now() - t0} ms`);"
   ],
   "excel-to-vcf-e2e.cjs": [
-   "const until = async (pg, fn, what, ms = 60000) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) if (await pg.evaluate(fn)) return; throw new Error('excel-to-vcf: waited for ' + what); };",
    "await pg.keyboard.press('Enter'); for (let t = Date.now(); !queue.length && Date.now() - t < 10000; await pg.waitForTimeout(50));"
   ],
   "heic-chrome.cjs": [
@@ -107,7 +101,6 @@
    "ok(Date.now() - t0 < 5000, `${name} damaged copy took ${Date.now() - t0} ms`);"
   ],
   "ics-e2e.cjs": [
-   "const until = async (pg, fn, what, ms = 30000) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) if (await pg.evaluate(fn)) return; throw new Error('ics-to-csv: waited for ' + what); };",
    "await pg.keyboard.press('Enter'); for (let t = Date.now(); !queue.length && Date.now() - t < 10000; await pg.waitForTimeout(50));"
   ],
   "live-same.mjs": [
@@ -133,12 +126,8 @@
    "eq([l.message.subject, l.message.text.length > 50e6], ['long', true], `worker: one 50 MB line (${Math.round(performance.now() - t0)} ms)`);"
   ],
   "mp3-tags-e2e.cjs": [
-   "const until = async (pg, fn, what, ms = 60000) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) if (await pg.evaluate(fn)) return; throw new Error('fix-mp3-tag-encoding: waited for ' + what); };",
    "await pg.keyboard.press('Enter'); for (let t = Date.now(); !queue.length && Date.now() - t < 10000; await pg.waitForTimeout(50));",
    "for (let t = Date.now(); Date.now() - t < 3000 && !(await pg.evaluate(() => /^mt-pick-/.test(document.activeElement.id) && document.activeElement.value === 'gbk')); await pg.waitForTimeout(50));"
-  ],
-  "page-numbers-e2e.cjs": [
-   "const poll = async (pg, fn, arg, ms = 15000) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) { const v = await pg.evaluate(fn, arg); if (v) return v; } return null; };"
   ],
   "photo-dates.mjs": [
    "const t0 = Date.now();",
@@ -150,7 +139,6 @@
    "const took = Date.now() - t0;"
   ],
   "result-preview-e2e.cjs": [
-   "const poll = async (pg, fn, arg, ms = 15000) => { let v; for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(100)) { v = await pg.evaluate(fn, arg); if (v) return v; } return v; };",
    "const t0 = Date.now();",
    "const ms = Date.now() - t0;",
    "for (let t = Date.now(); Date.now() - t < 5000 && !box.dataset.seconds; await new Promise((ok) => setTimeout(ok, 50)));",
@@ -161,9 +149,6 @@
    "export function escalate(scope, state, now = Date.now()) {",
    "export function fullRunAge(state, now = Date.now()) {"
   ],
-  "sign-e2e.cjs": [
-   "const waitFor = async (pg, fn, what, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return; await pg.waitForTimeout(50); } throw new Error('timed out: ' + what); };"
-  ],
   "tiff.mjs": [
    "const t0 = Date.now();",
    "const started = process.hrtime.bigint();",
@@ -171,7 +156,6 @@
    "console.log(`tiff: ${n} checks, ${Object.keys(EXP).length} files through the engine in ${((Date.now() - t0) / 1000).toFixed(1)} s, judged by Poppler and Pillow (${TMP})`);"
   ],
   "vcf-e2e.cjs": [
-   "const until = async (pg, fn, what, ms = 30000) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) if (await pg.evaluate(fn)) return; throw new Error('vcf-to-excel: waited for ' + what); };",
    "await pg.keyboard.press('Enter'); for (let t = Date.now(); !queue.length && Date.now() - t < 10000; await pg.waitForTimeout(50));"
   ],
   "wav-repair.mjs": [
@@ -181,28 +165,22 @@
    "const ms = Date.now() - t0; // reading the header and planning (not saving)"
   ],
   "word-comments-e2e.cjs": [
-   "const until = async (pg, fn, what, ms = 120000) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) if (await pg.evaluate(fn)) return; throw new Error('word-comments-to-excel: waited for ' + what); };",
    "const t0 = Date.now(); await choose(pg, src); const tp = Date.now() - t0;",
    "const t1 = Date.now(); const [cls, st] = await start(pg); const ts = Date.now() - t1;",
    "await pg.keyboard.press('Enter'); for (let t = Date.now(); !queue.length && Date.now() - t < 10000; await pg.waitForTimeout(50));"
   ],
   "xslt-e2e.cjs": [
-   "const until = async (pg, fn, what, ms = 30000, arg) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) if (await pg.evaluate(fn, arg)) return; throw new Error('xml-xslt-viewer: waited for ' + what); };",
    "for (let t = Date.now(); Date.now() - t < 6000; await pg.waitForTimeout(200)) { const t0 = Date.now(); await pg.evaluate(() => 1); lag.push(Date.now() - t0); }",
    "const t0 = Date.now(); [cls] = await show(pg); const ms = Date.now() - t0;"
   ],
   "xslt-read.mjs": [
    "const x = make(100000); const t1 = performance.now(); safeHtml(x, { showLinkUrls: false, linkTarget: null }); const ms = performance.now() - t1;"
   ],
-  "webarchive-e2e.cjs": [
-   "const until = async (pg, fn, what, ms = 30000, arg) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) if (await pg.evaluate(fn, arg)) return; throw new Error('webarchive-viewer: waited for ' + what); };"
-  ],
   "pdf-comments-e2e.cjs": [
    "await pg.evaluate(() => { window.__gap = 0; let last = performance.now(); const tick = (t) => { window.__gap = Math.max(window.__gap, t - last); last = t; if (!window.__stopGap) requestAnimationFrame(tick); }; window.__stopGap = false; requestAnimationFrame(tick); });",
    "await pg.evaluate(() => { window.__lines = []; let last = ''; new MutationObserver(() => { const t = document.getElementById('pc-progress')?.textContent || ''; if (t && t !== last) { last = t; window.__lines.push([t, performance.now()]); } }).observe(document.getElementById('options'), { subtree: true, childList: true, characterData: true }); });"
   ],
   "merge-split-ics-e2e.cjs": [
-   "const until = async (pg, fn, what, ms = 30000, arg = null) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) if (await pg.evaluate(fn, arg)) return; throw new Error('merge-split-ics: waited for ' + what); };",
    "await pg.keyboard.press('Enter'); for (let t = Date.now(); !queue.length && Date.now() - t < 10000; await pg.waitForTimeout(50));"
   ]
  }

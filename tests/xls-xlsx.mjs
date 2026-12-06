@@ -8,6 +8,7 @@
 //   - the "Conversion notes" sheet is there only when something was left out, and every count of the reader has a
 //     sentence on the page (the page's own sentence function is not imported: the strings are checked for keys);
 //   - escaping and writing grow linearly with the input (time ratio 100,000 -> 300,000).
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';

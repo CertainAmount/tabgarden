@@ -5,6 +5,7 @@
 // No clock is read here: waits are Playwright's own (waitForSelector with a timeout) or a counted number of short pauses.
 // Called from e2e.cjs (sections rename-photos-node and rename-photos), or alone on a built site:
 //   node tests/rename-photos-e2e.cjs [dist folder]
+const WAIT = require('./wait.cjs'); // the shared waits of the browser tests
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { execFileSync, spawnSync } = require('child_process');
 const ID = 'rename-photos-by-date-taken';
@@ -39,7 +40,7 @@ async function renameChecks({ browser, base, results, external, errors, axeJs })
   const rowsOf = (pg) => pg.$$eval('#rnp-rows tbody tr', (l) => l.map((tr) => [...tr.children].map((c) => c.textContent)));
   const start = async (pg) => { await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 180000 }); return pg.$eval('#status', (e) => [e.className, e.textContent]); };
   const links = (pg) => pg.$$eval('#output a.dl', (l) => l.map((a) => [a.getAttribute('download'), a.href]));
-  const poll = async (fn, what) => { for (let i = 0; i < 600; i++) { if (await fn().catch(() => false)) return; await new Promise((r) => setTimeout(r, 50)); } throw new Error(`${ID}: waited for ${what}`); };
+  const poll = (fn, what) => WAIT.untilNode(fn, what, 30000, { quiet: true, rounds: true }).catch((e) => { throw new Error(`${ID}: ${e.message}`); }); // tests/wait.cjs
   const NFC = (s) => s.normalize('NFC');
 
   { // the whole folder through the folder button: a row per file, the rows that matter; Start: one ZIP, judged

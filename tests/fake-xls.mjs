@@ -12,6 +12,7 @@
 //   - the cell rule the page states, on its own examples;
 //   - every string the page uses for these files exists, and its {placeholders} are ones the page fills;
 //   - reading grows linearly with the input (tests/timing.mjs, processor time, 1,000,000 -> 3,000,000 characters).
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';

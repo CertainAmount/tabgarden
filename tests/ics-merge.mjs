@@ -4,6 +4,7 @@
 // ICS to CSV & Excel) merged and split and judged, a round trip (merge, split, merge, split: the same bytes), every
 // count of the plan said in a sentence, and the time of hostile inputs growing with their size, not faster.
 // With ICALENDAR_LIB=<folder of the icalendar package> the judge also reads every saved file with that library.
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'fs';
 import os from 'os';
 import path from 'path';

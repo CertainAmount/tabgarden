@@ -2,6 +2,8 @@
 // folder). Each saved CSV, and each CSV in a saved ZIP, is judged by research/xlsx-to-csv/check.py (Python's csv and
 // zipfile; nothing shared with the page). Called from e2e.cjs (sections xlsx-to-csv and xlsx-to-csv-node), or alone on
 // a built site: node tests/xlsx-csv-e2e.cjs [dist folder]
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
+const WAIT = require('./wait.cjs'); // the shared waits of the browser tests
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { execFileSync, spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
@@ -31,7 +33,7 @@ async function xlsxCsvChecks({ browser, base, results, external, errors, axeJs }
     await pg.goto(URL_, { waitUntil: 'networkidle' }); return [ctx, pg]; };
   const blobOf = (pg, href) => pg.evaluate(async (h) => { const buf = new Uint8Array(await (await fetch(h)).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s); }, href).then((b) => Buffer.from(b, 'base64'));
   // (polls, not waitForFunction: the page's CSP has no 'unsafe-eval'; rounds of 50 ms, not a clock)
-  const until = async (pg, fn, what, rounds = 2400) => { for (let k = 0; k < rounds; k++, await pg.waitForTimeout(50)) if (await pg.evaluate(fn)) return; throw new Error(`${ID}: waited for ` + what); };
+  const until = WAIT.untilFor(`${ID}: `, 120000, { rounds: true }); // tests/wait.cjs (was 2400 rounds of 50 ms)
   const ready = (pg) => until(pg, () => !!document.querySelector('#options .cx-err') || !!document.querySelector('#xc-list #xc-chosen'), 'the sheets');
   const choose = async (pg, files) => { await pg.goto(URL_, { waitUntil: 'networkidle' }); await pg.setInputFiles('#file', files); await ready(pg); };
   const start = async (pg) => { await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 300000 }); return pg.$eval('#status', (e) => [e.className, e.textContent]); };
@@ -165,7 +167,7 @@ async function xlsxCsvChecks({ browser, base, results, external, errors, axeJs }
       // (the preview select is shortened to fit by a ResizeObserver, one frame or so after it is drawn or resized: up to
       // 2 s of rounds for that, then the same check)
       const fits = () => { const c = document.createElement('canvas').getContext('2d'); for (const s of document.querySelectorAll('#options select')) { const cs = getComputedStyle(s); c.font = cs.font; for (const o of s.options) if (c.measureText(o.text).width + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + 20 > s.clientWidth) return false; } return true; };
-      for (let k = 0; k < 40 && !(await pg.evaluate(fits)); k++) await pg.waitForTimeout(50);
+      await WAIT.poll(pg, fits, null, 2000); // (tests/wait.cjs)
       const cut = await pg.$$eval('#options select', (l) => { const c = document.createElement('canvas').getContext('2d'); const out = []; for (const s of l) { const cs = getComputedStyle(s); c.font = cs.font; for (const o of s.options) { const need = c.measureText(o.text).width + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + 20; if (need > s.clientWidth) out.push(`${s.id}: ${o.text} (${Math.round(need)} > ${s.clientWidth})`); } } return out; });
       assert.deepEqual(cut, [], `${w} px: selects shown whole: ${cut.join('; ')}`);
       if (w < 1000) await pg.tap('#run'); else await pg.click('#run');

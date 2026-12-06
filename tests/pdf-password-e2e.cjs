@@ -6,6 +6,7 @@
 //   - a file opened with its open password keeps its locks
 //   - the passwords are not in the console, the address, storage, the page's HTML or any message
 // Called from e2e.cjs (pdfpwChecks), or alone on a built site: node tests/pdf-password-e2e.cjs [dist folder]
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { execFileSync, spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');

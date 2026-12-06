@@ -3,6 +3,7 @@
 // and 300,000 repeats of an opening token, must take time in step with the input: tests/timing.mjs), and the worker (src/mail-worker.js, run here with a
 // stand-in for the worker scope) on the test emails and on bad files. Exit code 0 when every check holds.
 // Usage: node tests/mail-view.mjs
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';

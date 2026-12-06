@@ -4,6 +4,7 @@
 // network): commit k is dated 2026-01-0k, and the case names the commit whose date is right ("want") and, when the
 // careful rule gives a later one on purpose, the commit it gives ("got"). Usage: node tests/line-dates.test.mjs
 // (exit code 0 = passed)
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

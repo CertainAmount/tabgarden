@@ -5,6 +5,8 @@
 // No clock is read here: waits are Playwright's own (waitForSelector with a timeout) or a counted number of short pauses.
 // Called from e2e.cjs (sections photo-date-node and photo-date), or alone on a built site:
 //   node tests/add-photo-date-from-filename-e2e.cjs [dist folder]
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
+const WAIT = require('./wait.cjs'); // the shared waits of the browser tests
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { execFileSync, spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
@@ -162,9 +164,10 @@ async function photoDateChecks({ browser, base, results, external, errors, axeJs
     assert.ok((await pg.$eval('#pfn-view', (e) => e.textContent)).includes('100 more files are not shown in the table.'), 'the rest counted');
     // Stop while reading: the line goes, the sentence says nothing was saved, the next choice is read
     await fresh(pg);
+    // Stop pressed inside the page the moment it is there (tests/wait.cjs): a wait from here could press after the end
+    const stopRead = await WAIT.pressWhen(pg, '#pfn-stop', WAIT.present, '#pfn-stop', { ms: 60000 });
     await pg.setInputFiles('#file', many);
-    await pg.waitForSelector('#pfn-stop', { timeout: 60000 });
-    await pg.click('#pfn-stop');
+    await stopRead.done();
     await pg.waitForSelector('#pfn-view .cx-err', { timeout: 60000 });
     assert.equal(await pg.$eval('#pfn-view .cx-err', (e) => e.textContent), 'Stopped. Nothing was saved. Choose the files again, or press Add dates to start over.', 'stopped in words');
     assert.equal(await pg.$$eval('#pfn-stop', (l) => l.length), 0, 'the Stop button went with the line');
@@ -176,9 +179,9 @@ async function photoDateChecks({ browser, base, results, external, errors, axeJs
     await fresh(pg);
     await pg.setInputFiles('#file', many);
     await pg.waitForSelector('#pfn-counts', { timeout: 180000 });
+    const stopWrite = await WAIT.pressWhen(pg, '#pfn-stop', WAIT.present, '#pfn-stop', { ms: 60000 });
     await pg.click('#run');
-    await pg.waitForSelector('#pfn-stop', { timeout: 60000 });
-    await pg.click('#pfn-stop');
+    await stopWrite.done();
     await pg.waitForSelector('#status.ok, #status.err', { timeout: 60000 });
     const st = await pg.$eval('#status', (e) => [e.className, e.textContent]);
     assert.ok(/\berr\b/.test(st[0]) && st[1].includes('Stopped. Nothing was saved.'), 'stopped while writing: ' + st[1]);

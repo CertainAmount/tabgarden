@@ -3,6 +3,7 @@
 // Each copy is checked by research/fix-zip-file-names/check.py with other readers (Python zipfile, unzip -t,
 // bsdtar, ditto on macOS); the broken files must be refused with their reason; plus cases built here.
 //   node tests/zip-names.mjs            (BIG=<folder> adds the files of make-zips.py --big found there)
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'fs'; import path from 'path'; import os from 'os'; import assert from 'assert'; import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { readZip, bytesSource, fileSource, plan, build, verify, guessLegacy, ZipError, crc32, decodeAs, unsafeName, setDecoder, shownName } from '../src/zip-names.js';

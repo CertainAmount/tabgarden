@@ -2,6 +2,8 @@
 // (made into a temporary folder). Each saved copy is judged by research/sms-backup-xml-to-excel/check.py (expat,
 // zipfile, csv; nothing shared with the page). Called from e2e.cjs (sections sms-backup-xml-to-excel and
 // sms-backup-xml-to-excel-node), or alone on a built site: node tests/sms-backup-e2e.cjs [dist folder]
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
+const WAIT = require('./wait.cjs'); // the shared waits of the browser tests
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { execFileSync, spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
@@ -31,7 +33,7 @@ async function smsBackupChecks({ browser, base, results, external, errors, axeJs
     await pg.goto(URL_, { waitUntil: 'networkidle' }); return [ctx, pg]; };
   const blobOf = (pg, href) => pg.evaluate(async (h) => { const buf = new Uint8Array(await (await fetch(h)).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s); }, href).then((b) => Buffer.from(b, 'base64'));
   // (polls, not waitForFunction: the page's CSP has no 'unsafe-eval'; rounds of 50 ms, not a clock)
-  const until = async (pg, fn, what, rounds = 2400) => { for (let k = 0; k < rounds; k++, await pg.waitForTimeout(50)) if (await pg.evaluate(fn)) return; throw new Error(`${ID}: waited for ` + what); };
+  const until = WAIT.untilFor(`${ID}: `, 120000, { rounds: true }); // tests/wait.cjs (was 2400 rounds of 50 ms)
   const listText = (pg) => pg.$eval('#sb-list', (e) => e.textContent);
   const ready = (pg) => until(pg, () => !!document.querySelector('#options .cx-err') || !!document.querySelector('#sb-list #sb-chosen'), 'the preview');
   const choose = async (pg, files) => { await pg.goto(URL_, { waitUntil: 'networkidle' }); await pg.setInputFiles('#file', files); await ready(pg); };

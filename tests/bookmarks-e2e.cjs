@@ -4,6 +4,8 @@
 // research/bookmarks-to-csv/check.py (a separate reader on Python's html.parser), not by the site's code. The browser
 // runs in the America/New_York time zone, so "this device" is a zone with clock changes.
 // Called from e2e.cjs (bookmarksChecks), or alone on a built site: node tests/bookmarks-e2e.cjs [dist folder]
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
+const WAIT = require('./wait.cjs'); // the shared waits of the browser tests
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
@@ -31,7 +33,7 @@ async function bookmarksChecks({ browser, base, results, external, errors, axeJs
     await pg.goto(URL_, { waitUntil: 'networkidle' }); return [ctx, pg]; };
   const blobOf = (pg, href) => pg.evaluate(async (h) => { const buf = new Uint8Array(await (await fetch(h)).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s); }, href).then((b) => Buffer.from(b, 'base64'));
   // (polls, not waitForFunction: the page's CSP has no 'unsafe-eval')
-  const until = async (pg, fn, what, ms = 60000) => { for (let t = Date.now(); Date.now() - t < ms; await pg.waitForTimeout(50)) if (await pg.evaluate(fn)) return; throw new Error('bookmarks-to-csv: waited for ' + what); };
+  const until = WAIT.untilFor('bookmarks-to-csv: ', 60000); // tests/wait.cjs
   const listText = (pg) => pg.$eval('#bm-list', (e) => e.textContent);
   const ready = (pg) => until(pg, () => !!document.querySelector('#options .cx-err') || !!document.querySelector('#bm-list .cx-table') || !!document.querySelector('#bm-list .cx-err'), 'the preview');
   // a fresh page each time: the file list of this page adds to what was chosen before (several files at once)

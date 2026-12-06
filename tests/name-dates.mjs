@@ -6,6 +6,7 @@
 // Run: node tests/name-dates.mjs [--research]   (needs exiftool and python3 with Pillow; ffmpeg and sips for two files)
 //   --research: also writes research/add-photo-date-from-filename/name-forms.csv and results.csv (the page's numbers)
 // Exit 0 = passed.
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'fs'; import path from 'path'; import os from 'os'; import assert from 'assert/strict';
 import { execFileSync, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';

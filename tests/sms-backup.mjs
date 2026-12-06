@@ -4,6 +4,7 @@
 // (src/sms-sheet.js readFile and saveCopy); each copy is judged by research/sms-backup-xml-to-excel/check.py (expat,
 // zipfile and csv; nothing shared with the page), which is first given broken copies and must report each. Every count
 // the reader keeps has a sentence; refusals, the times on long inputs and the memory of a large attachment are checked.
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

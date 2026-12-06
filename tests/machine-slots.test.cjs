@@ -7,6 +7,7 @@
 // that is not a parent, wait lines on MACHINE_SLOTS_SAY_FD, and research/_harness.cjs taking a slot for its browser.
 //   node tests/machine-slots.test.cjs
 'use strict';
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), path = require('path'), os = require('os'), assert = require('assert');
 const { spawn, spawnSync } = require('child_process');
 const CLI = path.join(__dirname, 'machine-slots.cjs'), PATHS = path.join(__dirname, 'paths.cjs');
