@@ -70,7 +70,11 @@ async function xlsxLinksChecks({ browser, base, results, external, errors, axeJs
     pg.on('pageerror', (e) => errors.push(`${ID}: ${e}`)); pg.on('console', (m) => { if (m.type() === 'error') errors.push(`${ID}: ${m.text()}`); });
     pg.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', ''].includes(u.hostname) && !/^(blob|data):/.test(r.url())) external.push(r.url()); });
     pg.on('dialog', (d) => { errors.push(`${ID}: a dialog opened: ` + d.message()); d.dismiss(); });
-    await pg.goto(URL_, { waitUntil: 'networkidle' }); return [ctx, pg]; };
+    // file pickers: one listener added before the page loads, pickers queued (the race written at pickers() in tests/e2e.cjs:
+    // a waitForEvent right before the key press can lose it)
+    const pk = { queue: [], waiting: null }; pg.on('filechooser', (c) => { const w = pk.waiting; if (w) { pk.waiting = null; clearTimeout(w.t); w.res(c); } else pk.queue.push(c); });
+    pk.next = () => pk.queue.length ? Promise.resolve(pk.queue.shift()) : new Promise((res, rej) => { pk.waiting = { res, t: setTimeout(() => { pk.waiting = null; rej(new Error('no file picker within 10000 ms')); }, 10000) }; });
+    await pg.goto(URL_, { waitUntil: 'networkidle' }); return [ctx, pg, pk]; };
   const blobOf = (pg, href) => pg.evaluate(async (h) => { const buf = new Uint8Array(await (await fetch(h)).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s); }, href).then((b) => Buffer.from(b, 'base64'));
   const until = WAIT.untilFor(`${ID}: `, 120000, { rounds: true }); // tests/wait.cjs
   const ready = (pg) => until(pg, () => !!document.querySelector('#fx-ready, #fx-error'), 'the list');
@@ -221,12 +225,11 @@ print(json.dumps({'sheets':len(s),'cells':len(c),'text':sum(1 for x in c if 't="
     out.push('a protected file then a good one in the same tab; other types skipped in words; axe 0 light/dark with the tables and a result');
   }
   { // keyboard only: picker, Save as, the BOM box, Save list, then the download
-    const [ctx, pg] = await open();
+    const [ctx, pg, pk] = await open();
     let tabs = 0; while (tabs++ < 40 && !(await pg.evaluate(() => document.activeElement && document.activeElement.id === 'file'))) await pg.keyboard.press('Tab');
     assert.ok(tabs < 40, 'keyboard: picker not reached');
-    const chooser = pg.waitForEvent('filechooser', { timeout: 10000 });
     await pg.keyboard.press('Enter');
-    await (await chooser).setFiles([D('s02-names.xlsx')]);
+    await (await pk.next()).setFiles([D('s02-names.xlsx')]);
     await ready(pg);
     const seen = []; tabs = 0;
     while (tabs++ < 40 && !(await pg.evaluate(() => document.activeElement && document.activeElement.id === 'run'))) { await pg.keyboard.press('Tab'); seen.push(await pg.evaluate(() => document.activeElement.id || document.activeElement.tagName)); }

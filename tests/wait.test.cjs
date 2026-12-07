@@ -54,7 +54,8 @@ function scan(dir) {
     if (!browserFile(raw)) continue;
     const L = code(raw).split('\n');
     out[n] = { helpers: helpers(L), polls: pollLines(L).length, fixedAssert: fixedThenAssert(L).length, stops: stopPresses(L).map((i) => STOPSEL.exec(L[i])?.[3] || 'd.stop'),
-      pollThenAct: pollThenAct(L).map((i) => i + 1), viewportThenSize: viewportThenSize(L).map((i) => i + 1) };
+      pollThenAct: pollThenAct(L).map((i) => i + 1), viewportThenSize: viewportThenSize(L).map((i) => i + 1),
+      lateChooser: L.map((l, i) => (/waitForEvent\(\s*['"]filechooser['"]/.test(l) ? i + 1 : -1)).filter((i) => i > 0) };
   }
   return out;
 }
@@ -75,6 +76,7 @@ function problems(dir, ex) {
     for (const x of stops) if (!r.stops.includes(x)) out.push(`${n}: the listed press of ${x} is gone: take it off tests/wait-exemptions.json`);
     for (const l of r.pollThenAct) out.push(`${n}:${l}: a poll from here, then a press or a choice: use WAIT.pressWhen / WAIT.actWhen`);
     for (const l of r.viewportThenSize) out.push(`${n}:${l}: a size read right after setViewportSize: read it with WAIT.settled`);
+    for (const l of r.lateChooser) out.push(`${n}:${l}: waitForEvent('filechooser') right before the press can lose the picker (tests/e2e.cjs pickers()): add one 'filechooser' listener before goto and queue the pickers`);
   }
   for (const n of Object.keys(ex.files)) if (!s[n]) out.push(`tests/wait-exemptions.json names ${n}, not a browser test here`);
   return out;
@@ -89,11 +91,12 @@ function problems(dir, ex) {
     's.cjs': "await pg.goto('x');\nawait pg.waitForSelector('#xx-stop'); await pg.click('#xx-stop');\n",
     'f.cjs': "await pg.goto('x');\nawait pg.waitForTimeout(300); assert.equal(1, 1);\n",
     'v.cjs': "await pg.goto('x');\nawait pg.setViewportSize({ width: 320, height: 640 });\nconst w = await pg.evaluate(() => document.scrollingElement.scrollWidth);\n",
+    'c.cjs': "await pg.goto('x');\nconst chooser = pg.waitForEvent('filechooser', { timeout: 10000 });\nawait pg.keyboard.press('Enter');\n",
     'ok.cjs': "await pg.goto('x');\nconst s = await WAIT.pressWhen(pg, '#xx-stop', WAIT.phaseText, ['#status', 'reading']);\nawait pg.click('#run');\n",
   };
   for (const [n, t] of Object.entries(made)) fs.writeFileSync(path.join(box, n), t);
   const p = problems(box, { files: {} });
-  for (const n of ['h.cjs', 'p.cjs', 's.cjs', 'f.cjs', 'v.cjs']) assert.ok(p.some((x) => x.startsWith(n)), `the static check misses ${n}: ${p.join(' | ')}`);
+  for (const n of ['h.cjs', 'p.cjs', 's.cjs', 'f.cjs', 'v.cjs', 'c.cjs']) assert.ok(p.some((x) => x.startsWith(n)), `the static check misses ${n}: ${p.join(' | ')}`);
   assert.ok(!p.some((x) => x.startsWith('ok.cjs')), 'a press through pressWhen passes: ' + p.join(' | '));
   assert.ok(problems(box, { files: { 'f.cjs': { fixedAssert: 2 } } }).some((x) => x.startsWith('f.cjs') && /lower the count/.test(x)), 'a count above the file\'s fails (the list only goes down)');
   // this folder

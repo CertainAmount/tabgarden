@@ -149,6 +149,7 @@ for (const [f, e] of Object.entries(expected)) {
   if (e.pages !== undefined) eq(r.result.pages, e.pages, `${f}: pages`);
   if (e.noText !== undefined) eq(r.result.noText, e.noText, `${f}: pages without letters`);
   if (e.failed !== undefined) eq(r.result.failed, e.failed, `${f}: pages that failed`);
+  if (e.missing !== undefined) eq([r.result.missing, r.result.declared], [e.missing, e.pages + e.missing], `${f}: pages the page list names that PDF.js did not open`);
   if (e.over !== undefined) eq([r.result.overPages, r.result.read], [e.over, e.pages - e.over], `${f}: pages over the letter limit (counted before reading) and pages read`);
   if (e.copy === false) { eq(r.result.copy, false, `${f}: copying not allowed`); eq(r.pages.flatMap((p) => p.hits || []).length, 0, `${f}: no text kept when copying is not allowed`); }
   if (e.whole) { const w = await N.search(path.join(DEV, f), Object.keys(e.whole).join('\n'), { wholeWord: true }); eq(Object.fromEntries(Object.keys(e.whole).map((x, i) => [x, w.totals[i]])), e.whole, `${f}: whole words`); }
@@ -364,6 +365,29 @@ async function realLetters(bytes, skip) {
     eq(r.totals, [1, 0], 'rose94.pdf: "background, and" found, "background , and" no longer');
     said.push(`rose94.pdf: "background, and" ${r.totals[0]}, "background , and" ${r.totals[1]}`);
   } else said.push('rose94.pdf: not on this machine, not checked');
+}
+{ // a page list whose /Count is under the pages it holds (2026-12-07): PDF.js opens as many pages as /Count, so the pages
+  // past it were not searched and not said; the pages are counted in the list itself (declaredPages, shared with PDF to
+  // Text) and the ones PDF.js did not open are said as a count
+  const three = pagesPdf([{ content: T('Page one: invoice.') }, { content: T('Page two: invoice.') }, { content: T('The third page: invoice.') }]).bytes;
+  const s = new TextDecoder('latin1').decode(three);
+  ok(s.includes('/Count 3 >>'), 'the made-up file has /Count 3');
+  const withCount = (c) => Uint8Array.from(s.replace('/Count 3 >>', `/Count ${c} >>`), (x) => x.charCodeAt(0)); // (one digit for one: the offsets hold)
+  const under = await N.search(withCount(2), 'invoice\nthird');
+  eq([under.result.pages, under.result.declared, under.result.missing, under.totals], [2, 3, 1, [2, 0]], '/Count 2 over 3 pages: 2 opened and searched, the list names 3, 1 said missing');
+  const right = await N.search(three, 'invoice\nthird');
+  eq([right.result.pages, right.result.declared, right.result.missing, right.totals], [3, 3, 0, [3, 1]], '/Count 3: nothing missing');
+  const over = await N.search(withCount(5), 'invoice\nthird');
+  eq([over.result.pages, over.result.missing, over.totals], [3, 0, [3, 1]], '/Count 5 over 3 pages: all 3 searched, nothing said missing');
+  // the limits of the count: a node met again is counted once, MAX_DEPTH levels, maxNodes nodes
+  const tree = (objs) => rawPdf(['<< /Type /Catalog /Pages 2 0 R >>', ...objs]);
+  const leaf = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>';
+  eq(await R.declaredPages(tree(['<< /Type /Pages /Kids [3 0 R 3 0 R] /Count 2 >>', leaf])), 1, 'a page named twice in Kids: counted once');
+  eq(await R.declaredPages(tree(['<< /Type /Pages /Kids [3 0 R 2 0 R] /Count 2 >>', leaf])), 1, 'a Pages node that names itself: no loop, its page counted');
+  const chain = (depth) => tree([...Array.from({ length: depth }, (_, k) => `<< /Type /Pages /Kids [${k + 3} 0 R] /Count 1 >>`), leaf]); // (a page at `depth` levels below the top)
+  eq([await R.declaredPages(chain(R.DECLARED_MAX_DEPTH)), await R.declaredPages(chain(R.DECLARED_MAX_DEPTH + 1))], [1, null], `a page ${R.DECLARED_MAX_DEPTH} levels down: counted; one more level: not readable (null)`);
+  eq([await R.declaredPages(three, 4), await R.declaredPages(three, 3)], [3, null], 'maxNodes: the top and 3 pages are 4 nodes; 3 allowed: null');
+  said.push('a /Count under and over the pages in the list; the page-list count once a node, its depth and node limits');
 }
 fs.rmSync(DEV, { recursive: true, force: true });
 for (const l of said) console.log('  ' + l);

@@ -111,6 +111,11 @@ r = await changed('s07-none.xlsx', (p) => { p['xl/workbook.xml'] = bin(txt(p['xl
 eq([r.counts.unreadSheets, r.counts.rows], [1, 0], 'a sheet without its part: counted');
 eq(S.readWhole({ read: r }), false, 'a sheet without its part: the file is not read whole');
 eq(S.readWhole({ read: await read(path.join(dir, 's07-none.xlsx')) }), true, 'the same workbook with its sheet: read whole');
+// (2026-12-07) a sheet whose relationship is of a kind this reader does not know: not looked at, so counted the same way
+r = await changed('s07-none.xlsx', (p) => { const t = txt(p['xl/_rels/workbook.xml.rels']); ok(/relationships\/worksheet"/.test(t), 'the workbook has a worksheet relationship'); p['xl/_rels/workbook.xml.rels'] = bin(t.replace(/relationships\/worksheet"/, 'relationships/someOtherSheet"')); });
+eq([r.counts.unreadSheets, r.counts.rows, r.sheets.map((s) => s.kind)], [1, 0, ['other', 'sheet']], 'a sheet of an unknown kind: counted as not looked at (the other sheet read)');
+eq(S.readWhole({ read: r }), false, 'a sheet of an unknown kind: the file is not read whole («none found» is not said)');
+ok(S.noteLines(r).some((x) => x.text === 'Sheets in the workbook’s list that could not be looked at (no part, or a part of a kind this page does not read): 1.'), 'a sheet of an unknown kind: the note');
 
 // ---------- references in formulas ----------
 const R = (f) => X.refsIn(f).map((x) => (x.index !== undefined ? `#${x.index}` : `${x.path}|${x.book}`));
@@ -158,6 +163,28 @@ const prog = [];
 await read(path.join(dir, 's05-data.xlsx'), { onProgress: (p) => prog.push(p) });
 ok(prog.length > 3 && prog.every((p) => p.what === 'part' && p.part <= p.parts && p.done <= p.total), 'progress: part i of n and bytes');
 eq(prog[prog.length - 1].done, prog[prog.length - 1].total, 'progress ends at the total');
+// (2026-12-07) read at once and read in batches (onRows, as the worker sends them; the files of each batch kept by
+// their id, as the page keeps them): the same places in the same order, the same files, counts and sheets, on every
+// made-up workbook
+{
+  const made = fs.readdirSync(dir).filter((f) => /\.(xlsx|xlsm|xls|xlsb)$/i.test(f)).sort();
+  let same = 0;
+  for (const f of made) {
+    const once = await read(path.join(dir, f));
+    const rowsB = [], merged = [];
+    const inB = await read(path.join(dir, f), { onRows: (rows, targets) => { for (const x of rows) rowsB.push(x); for (const t of targets) merged[t.id] = t; } });
+    if (once.error || inB.error) { eq(inB.error, once.error, `${f}: the same refusal in batches`); same++; continue; }
+    const { rows, ...restOnce } = once, { rows: none, ...restB } = inB;
+    eq(none, null, `${f}: in batches the result holds no rows`);
+    eq(rowsB, rows, `${f}: the places of the batches = the places read at once`);
+    eq(restB, restOnce, `${f}: files, counts, sheets and parts the same`);
+    // the files sent with the batches, kept by id: those the places point at are the files of the result (none missing)
+    for (const id of new Set(rows.map((x) => x.t))) ok(merged[id] && merged[id].id === id && merged[id].type !== 'pending', `${f}: file ${id} of a place was sent with the batches`);
+    same++;
+  }
+  ok(made.length >= 10 && same === made.length, `batches = at once on ${same} of ${made.length} made-up workbooks`);
+  lines.push(`read at once = read in batches on ${same} made-up workbooks (places, files, counts)`);
+}
 
 // ---------- the saved list ----------
 const docs = [];

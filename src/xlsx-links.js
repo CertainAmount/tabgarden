@@ -195,7 +195,8 @@ async function compound(src) {
 // rows: places found (kept or not); over: places past the list's limit, counted only; broken: [n] not in the list of
 // linked files; web: hyperlinks to web, mail and other addresses; missingParts: parts named but not in the file; cut:
 // formulas cut in the list; longFormulas: formulas looked at only in part; hiddenNames: hidden names with a link;
-// unreadSheets: sheets the workbook lists whose part it does not point at (not looked at); noAddress: linked files of
+// unreadSheets: sheets the workbook lists whose part it does not point at, or points at with a relationship of a kind
+// this reader does not know (not looked at); noAddress: linked files of
 // the list whose part does not say where the file is.
 export const newCounts = () => ({ rows: 0, over: 0, broken: 0, web: 0, missingParts: 0, cut: 0, longFormulas: 0, hiddenNames: 0, unreadSheets: 0, noAddress: 0 });
 // What the file holds that is not looked at, or only counted: VBA, a Data Model, slicers or timelines, VML drawings,
@@ -421,7 +422,8 @@ class Reader {
           if (sheets.length >= 4096) throw new ReadError('too-big', 'sheets');
           const rel = this.wbRels.byId.get(idOf(a));
           const kind = !rel || !rel.path ? 'missing' : rel.type === 'worksheet' ? 'sheet' : rel.type === 'chartsheet' ? 'chart' : rel.type === 'dialogsheet' ? 'dialog' : /macrosheet/i.test(rel.type) ? 'macro' : 'other';
-          if (kind === 'missing') this.counts.unreadSheets++; // (its relationship is not there: nothing to read)
+          // (its relationship is not there, or is of a kind this reader does not know: not looked at)
+          if (kind === 'missing' || kind === 'other') this.counts.unreadSheets++;
           sheets.push({ name: unescapeX(a.name || ''), kind, path: kind === 'missing' || kind === 'other' ? null : rel.path });
         } else if (n === 'definedName') { name = { name: a.name || '', local: a.localSheetId !== undefined ? Number(a.localSheetId) : null, hidden: a.hidden === '1' || a.hidden === 'true' }; text = ''; }
         else if (n === 'externalReference') refs.push(idOf(a));

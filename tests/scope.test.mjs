@@ -4,7 +4,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { SITE, scopeOf, sectionsOf, functionsOf, toolBlocksOf, hunksOf, lastDeployCommit, escalate, nextState, fromGit, parseScope, picks, researchRuleOf, toolsPartsOf, NEW_TOOL_SECTIONS, COMING_SECTIONS, insertedRuns, runsNameNew, newCssSelectors, selectorNames, affectedLine, fullRunAge, versionsChanged, passedFullLog, weightsOf, weightsScope } from './scope.mjs';
+import { SITE, scopeOf, sectionsOf, functionsOf, toolBlocksOf, hunksOf, lastDeployCommit, escalate, nextState, fromGit, parseScope, picks, researchRuleOf, toolsPartsOf, NEW_TOOL_SECTIONS, COMING_SECTIONS, insertedRuns, runsNameNew, newCssSelectors, selectorNames, affectedLine, fullRunAge, versionsChanged, passedFullLog, weightsOf, weightsScope, toolTestLinesOf, cssChangedRules, selectorDataTools } from './scope.mjs';
 
 const { TOOLS } = await import(path.join(SITE, 'tools.mjs'));
 const read = (p) => { try { return fs.readFileSync(path.join(SITE, p), 'utf8'); } catch { return null; } };
@@ -52,7 +52,10 @@ const cases = [
   ['a guide research folder read by an @pages section (research-guides)', [S('research/organize-pdf-pages/x.csv')], 'pages'],
   ['outside the site only', ['notes/log.md', 'notes/team.md', 'bets/webtools/IMPROVE.md'], 'pages'],
   ['improve notes', ['bets/webtools/improve/2026-11-30-round1-pick.md'], 'pages'],
-  ['improve/data folder read at the top of e2e.cjs', ['bets/webtools/improve/data/2026-11-30-zip-names/dev/z01.zip'], 'full'],
+  // the dev folder named on Fix ZIP File Names's own TOOL_TESTS line (dev:), its section and tests/zip-names.mjs: that
+  // tool (2026-12-07; before, a line outside the sections made it full). A read at the top of e2e.cjs outside TOOL_TESTS
+  // stays full: the cases of 2026-12-07 below
+  ['improve/data folder named on a tool\'s TOOL_TESTS line', ['bets/webtools/improve/data/2026-11-30-zip-names/dev/z01.zip'], 'tools:fix-zip-file-names'],
   ['improve/data folder nobody reads', ['bets/webtools/improve/data/2026-11-30-e2e-scope/TIMING.md'], 'pages'],
   ['a sample folder no test reads', ['bets/webtools/fixtures/samples-nobody-reads/a.heic'], 'pages'],
   // read by the crop section and by tests/crop.mjs, which only the crop section runs (2026-12-01: a helper's reads are
@@ -507,5 +510,56 @@ for (const [what, list, want] of cases) {
       assert.equal(of(JP), 'tools:pdf-comments-to-excel', 'git: its WEIGHTS keys'); n++;
       assert.notEqual(got.scope, 'full', 'git: the whole change ' + JSON.stringify(got.why.filter(([, x]) => x === 'full'))); n++;
     } }
+}
+// ---------- 2026-12-07: the four deploys of 2026-12-07 ran full (a TOOL_TESTS line, a [data-tool=…] rule) ----------
+{ const sc = (list, over) => scopeOf(list.map((p) => (Array.isArray(p) ? { path: p[0], hunks: p[1] } : { path: p })), ctx(over)).scope;
+  const ids = TOOLS.map((t) => t.id), el = E2E.split('\n');
+  // TOOL_TESTS: one whole entry per line -> that line's tool
+  const tt = toolTestLinesOf(E2E);
+  assert.deepEqual([...tt.values()].sort(), ids.filter((id) => el.some((l) => l.startsWith(`  '${id}': {`))).sort(), 'every TOOL_TESTS line read'); n++;
+  assert.equal(toolTestLinesOf("const TOOL_TESTS = {\n  'a': { x: ['b'] }, 'c': { y: 1 },\n};").size, 0, 'two entries on a line: not a tool line'); n++;
+  assert.equal(toolTestLinesOf("const TOOL_TESTS = {\n  'a': { x: f(1) }, y,\n};").size, 0, 'more after the entry: not a tool line'); n++;
+  assert.equal(toolTestLinesOf("const TOOL_TESTS = {\n  'a': { x: '}, ' + `q` },\n};").size, 0, 'a template string: not a tool line'); n++;
+  assert.deepEqual([...toolTestLinesOf("const TOOL_TESTS = {\n  'a': { x: '}, {' }, // c\n};").entries()], [[2, 'a']], 'a brace inside a string, a comment after'); n++;
+  assert.equal(sc(['bets/webtools/fixtures/public-samples/xlsx-external-links/a.xlsx']), T('find-external-links-in-excel'), 'public samples named on the tool\'s TOOL_TESTS line (indep) and read by its tests'); n++;
+  assert.equal(sc([S('tests/zpl-viewer.mjs')]), T('zpl-viewer'), 'tests/zpl-viewer.mjs (hostile-seeds/zpl-viewer.mjs on its TOOL_TESTS line)'); n++;
+  // not narrowed: a read at the top outside TOOL_TESTS, a line with two entries, a line of an id that is no tool
+  const zi = el.findIndex((l) => l.startsWith("  'fix-zip-file-names': {"));
+  const e2eWith = (f) => ({ headText: (p) => (p === 'tests/e2e.cjs' ? f([...el]).join('\n') : read(p)) });
+  assert.equal(sc(['bets/webtools/improve/data/zq-top/a.bin'], e2eWith((l) => { l.splice(9, 0, "const ZQ = path.join(ROOT, '../improve/data/zq-top');"); return l; })), 'full', 'a data folder read at the top of e2e.cjs (not on a TOOL_TESTS line): full'); n++;
+  assert.equal(sc(['bets/webtools/improve/data/2026-11-30-zip-names/dev/z01.zip'], e2eWith((l) => { l[zi] += " 'crop-image': { dev: 'x' },"; return l; })), 'full', 'a TOOL_TESTS line with a second entry: full'); n++;
+  assert.equal(sc(['bets/webtools/improve/data/2026-11-30-zip-names/dev/z01.zip'], { ids: ids.filter((x) => x !== 'fix-zip-file-names') }), 'full', 'a TOOL_TESTS line of an id that is no tool: full'); n++;
+  // style.css: [data-tool=<id>] -> that tool, also for a changed rule
+  const CSS = read('src/style.css'), cssCtx = (base, head, over = {}) => ({ baseText: (p) => (p === 'src/style.css' ? base : read(p)), headText: (p) => (p === 'src/style.css' ? head : over[p] !== undefined ? over[p] : read(p)) });
+  const css = (head, base = CSS, over) => sc([S('src/style.css')], cssCtx(base, head, over));
+  assert.ok(CSS.includes('[data-tool=split-pdf] { --o: 94px; }') && CSS.includes('.zv-view { margin: 12px 0 0; min-width: 0; }'), 'the rules used below are in style.css'); n++;
+  assert.equal(css(CSS + '\n[data-tool=zpl-viewer] .zq-a { margin: 0; }\n@media (max-width: 400px) { [data-tool="zpl-viewer"] { --o: 1px; } }\n'), T('zpl-viewer'), 'new [data-tool=…] rules'); n++;
+  assert.equal(css(CSS.replace('[data-tool=split-pdf] { --o: 94px; }', '[data-tool=split-pdf] { --o: 95px; }')), T('split-pdf'), 'a [data-tool=…] value changed'); n++;
+  assert.equal(css(CSS.replace('[data-tool=split-pdf] { --o: 94px; }\n', '')), T('split-pdf'), 'a [data-tool=…] rule taken out'); n++;
+  assert.equal(css(CSS.replace('.zv-view { margin: 12px 0 0; min-width: 0; }', '.zv-view { margin: 10px 0 0; min-width: 0; }')), T('zpl-viewer'), 'a rule of a prefix only one tool writes, changed'); n++;
+  assert.equal(css(CSS.replace('[data-tool=split-pdf] { --o: 94px; }', '[data-tool=split-pdf] { --o: 95px; }').replace(/(\.brand \{[^}]*)\}/, '$1 color: red; }')), 'full', 'a [data-tool=…] change and a shared rule changed: full'); n++;
+  assert.equal(css(CSS + '\n[data-tool=split-pdf], .options { margin: 0; }\n'), 'full', 'a shared selector in the same rule: full'); n++;
+  assert.equal(css(CSS + '\n:not([data-tool=split-pdf]) { margin: 0; }\n'), 'full', '[data-tool] inside :not(): full'); n++;
+  assert.equal(css(CSS + '\n[data-tool^=split] { margin: 0; }\n'), 'full', '[data-tool^=…] (not =): full'); n++;
+  assert.equal(css(CSS + '\n[data-tool=split-pdf] { margin: 0; }\n', CSS, { 'src/common.js': read('src/common.js') + "\nel.dataset.tool = 'split-pdf';\n" }), 'full', 'a script also writes data-tool: full'); n++;
+  assert.equal(css(CSS + '\n.zq-lib { margin: 2px; }\n', CSS + '\n.zq-lib { margin: 1px; }\n'), 'full', 'a changed rule whose name no file of the site writes (a library may): full'); n++;
+  assert.equal(css(CSS + '\n.zq-lib { margin: 2px; }\n'), 'pages', 'a new rule whose name nothing writes: as before (no page carries it)'); n++;
+  assert.equal(css(CSS + '\n@keyframes zq { from { opacity: 0; } }\n', CSS + '\n@keyframes zq { from { opacity: 1; } }\n'), 'full', 'a changed @keyframes: full'); n++;
+  { const a = '[data-tool=split-pdf] { --o: 94px; }', b = '[data-tool=compress-pdf] { --o: 240px; }';
+    // the rule that moved changes its order against every rule it passed: only on the elements it matches
+    const got = parseScope(css(CSS.replace(a, '\u0000').replace(b, a).replace('\u0000', b)));
+    assert.ok(got && !got.full && got.tools.length === 1 && ['split-pdf', 'compress-pdf'].includes(got.tools[0]), 'two [data-tool=…] rules swapped: the one that moved'); n++;
+    assert.equal(css(CSS.replace(a, '\u0000').replace(/(\.brand \{[^}]*\})/, a + '\n$1').replace('\u0000', '')), T('split-pdf'), 'a [data-tool=…] rule moved before a shared rule'); n++; }
+  assert.deepEqual(cssChangedRules('.a{x:1}\n.b{y:1}\n.c{z:1}', '.a{x:1}\n.b{y:2}\n.c{z:1}\n.d{w:1}'), { gone: [{ chain: [], prelude: '.b', body: 'y:1', at: false }], fresh: [{ chain: [], prelude: '.b', body: 'y:2', at: false }, { chain: [], prelude: '.d', body: 'w:1', at: false }] }); n++;
+  assert.deepEqual(selectorDataTools('[data-tool=a] .x, [data-tool="b"]'), ['a', 'b']); n++;
+  assert.deepEqual(selectorDataTools(':is([data-tool=a]) [data-tool~=b]'), [], ':is() and ~= do not count'); n++;
+  // the merges of 2026-12-07 (when this clone has them): no longer full, and each runs its tool
+  const has = (x) => { try { execFileSync('git', ['cat-file', '-e', x + '^{commit}'], { cwd: SITE }); return true; } catch { return false; } };
+  for (const [c, id] of [['a427e4bc', 'find-external-links-in-excel'], ['ab97c968', 'zpl-viewer'], ['f6244dd2', 'zpl-viewer']]) {
+    if (!has(c)) continue;
+    const r = await fromGit(c + '^', c), got = scopeOf(r.changes, r.ctx).scope;
+    assert.ok(got !== 'full' && parseScope(got).tools.includes(id), `merge ${c}: ${got}`); n++;
+  }
+  if (has('d6648d05')) { const r = await fromGit('d6648d05^', 'd6648d05'); assert.equal(scopeOf(r.changes, r.ctx).scope, 'full', 'merge d6648d05 (build.mjs and scripts of IndexNow): still full'); n++; }
 }
 console.log(`scope rules: ${n} cases ok`);

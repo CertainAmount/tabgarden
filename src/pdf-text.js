@@ -24,12 +24,10 @@
 //   control characters (C0 and C1, and the line and paragraph separators U+2028 and U+2029) -> a space, so a letter
 //   of the file cannot start a line of its own (the rule of src/safe-out.js oneLine); half of a UTF-16 pair alone ->
 //   U+FFFD (UTF-8 cannot hold it); spaces at the end of a line are left out.
-import { textBytesByPage, openFile, readPage, SPACE_GAP, LIMITS as READ } from './pdf-search-read.js';
+import { textBytesByPage, openFile, readPage, declaredPages, SPACE_GAP, LIMITS as READ } from './pdf-search-read.js';
 import { oneLine } from './safe-out.js';
-import { Doc, DEFAULT_LIMITS } from './pdf-append/doc.js';
-import { get } from './pdf-append/parse.js';
 
-export { READ };
+export { READ, declaredPages };
 
 // ---------- the page range ----------
 // "1-3, 7", "5-" (to the last page), "-4" (from the first); spaces anywhere, the full-width comma and the dashes
@@ -108,12 +106,13 @@ const firstOf = (s) => [...s.slice(0, 2)][0] || '';
 // of its steps down). Within a paragraph a line is joined to the next with one space, with none when the line ends in
 // a hyphen after a letter or digit (the hyphen is kept: "inter-" + "national" -> "inter-national"), but for a hyphen
 // that stands for a word left out, when the next line starts with "and", "or" or "nor" (or "und", "oder", "et", "ou")
-// as a word of its own: "short-" + "and long-term" -> "short- and long-term"; and none between two Chinese or Japanese
+// as a word of its own (then a space, a comma, semicolon, colon or slash, or the line end; not a hyphen: "rock-" +
+// "and-roll" stays "rock-and-roll"): "short-" + "and long-term" -> "short- and long-term"; and none between two Chinese or Japanese
 // letters (they do not put spaces between words). -> [paragraph text]
 // (A soft hyphen, U+00AD, given by the font's own map is left out by PDF.js 4.10.38 before this sees the line: it drops
 // every invisible format mark of a run (pdf.worker.mjs, isInvisibleFormatMark); so "inter" + soft hyphen at a line end
 // arrives as "inter", and is joined with a space. tests/pdf-text.mjs holds this, so a PDF.js that keeps it shows.)
-const SUSPENDED = /^(?:and|or|nor|und|oder|et|ou)(?=\s|$)/i;
+const SUSPENDED = /^(?:and|or|nor|und|oder|et|ou)(?=[\s,;:/]|$)/i;
 export function paragraphs(lines) {
   const steps = [];
   for (let i = 1; i < lines.length; i++) {
@@ -191,40 +190,8 @@ export function fileEnd({ how = null, page = 0, pages = 0, declared = 0, missing
 }
 
 // ---------- one file ----------
-// The number of pages the file's page list names, read with this site's own PDF reader (src/pdf-append, as
-// textBytesByPage): PDF.js opens a file whose tree points to a page that is not there with fewer pages than that, and
-// the pages after the missing one are then not reached at all (a made-up file of 3 pages with its second page missing
-// opened as 2 pages, its third page's text not in them). The pages are counted in the tree itself (each leaf, and each
-// reference in a Kids list to no dictionary, one page), not taken from its /Count: a /Count over the pages
-// there made pages that PDF.js read all of said missing, and one under them left the pages past it out unsaid (PDF.js
-// opens as many pages as /Count; 2026-12-07 review). A node met again is not counted again; past `maxNodes` nodes or
-// MAX_DEPTH levels, null. -> a whole number, or null (not readable here, or encrypted)
-const MAX_DEPTH = 64;
-export async function declaredPages(bytes, maxNodes = 1 << 20) {
-  try {
-    const d = new Doc(bytes, { ...DEFAULT_LIMITS, maxFileBytes: 1 << 30, maxPages: 1 << 20 });
-    await d.load();
-    if (d.encrypt) return null;
-    const root = await d.resolve(d.rootRef);
-    const top = root && root.t === 'dict' ? get(root, 'Pages') : undefined;
-    if (!top || (await d.resolve(top)).t !== 'dict') return null;
-    let named = 0, nodes = 0;
-    const seen = new Set();
-    const visit = async (v, depth) => {
-      if (++nodes > maxNodes || depth > MAX_DEPTH) throw new Error('page list too large');
-      if (v && v.t === 'ref') { if (seen.has(v.n)) return; seen.add(v.n); }
-      const node = await d.resolve(v);
-      if (!node || node.t !== 'dict') { if (v && v.t === 'ref') named++; return; } // (a reference to nothing: a page the list names)
-      const type = get(node, 'Type'), kidsV = get(node, 'Kids');
-      const branch = (type && type.t === 'name' && type.v === 'Pages') || (!(type && type.t === 'name' && type.v === 'Page') && kidsV !== undefined);
-      if (!branch) { named++; return; }
-      const kids = await d.resolve(kidsV);
-      if (kids && kids.t === 'arr') for (const k of kids.v) await visit(k, depth + 1);
-    };
-    await visit(top, 0);
-    return named;
-  } catch { return null; }
-}
+// declaredPages (the pages the file's page list names, counted in the list itself): src/pdf-search-read.js, shared with
+// Search Text in Multiple PDFs
 
 // Reads the pages `list` (pagesOf) of one file in order. opts: { sep, join }; decrypt(bytes): the bytes of an
 // unencrypted copy of an encrypted file that opens without a password, null, or { unloaded: true } (src/pdf-search-

@@ -99,6 +99,11 @@ async function pdfSearchChecks({ browser, base, results, external, errors, axeJs
     assert.ok(fileRow(c, 's07-partly-scanned.pdf').note.includes('1 of 3 pages have no text layer'), 'a file with a scanned page among text pages says so');
     assert.ok(fileRow(c, 's06-scan.pdf').note.includes('does no OCR'), 'no text layer: said');
     assert.ok(fileRow(c, 's17-missing-page.pdf').note.includes('1 page could not be read'), 'a page that failed: said');
+    { // a /Count under the pages in the list: the pages PDF.js did not open are said as a count, never No match (2026-12-07)
+      const r = fileRow(c, 's21-count-under.pdf');
+      assert.deepEqual([r.status, r.pages, r['pages searched']], ['Partly read', '2', '2'], `s21: ${JSON.stringify(r)}`);
+      assert.ok(r.note.includes('Its page list names 3 pages, but only 2 could be opened: 1 page not searched.') && !r.note.includes('pages read in full'), `s21: ${r.note}`);
+    }
     for (const f of ['s19-long-page.pdf', 's20-long-page-no-copy.pdf']) { // a page over the letter limit: not read, said, the other read
       const r = fileRow(c, f);
       assert.deepEqual([r.status, r['pages searched']], ['Partly read', '1'], `${f}: ${JSON.stringify(r)}`);

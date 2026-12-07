@@ -49,7 +49,7 @@ export function targetText(t) {
 export const NOTES = [
   ['broken', (r) => r.counts.broken, 'References that name a linked file by a number ([n]) that is not in the file’s list: {n}. They are listed as Unknown.', true],
   ['missingParts', (r) => r.counts.missingParts, 'Parts that the workbook names but the file does not hold: {n}. What they held could not be looked at.', true],
-  ['unreadSheets', (r) => r.counts.unreadSheets, 'Sheets in the workbook’s list whose part it does not point at: {n}. They could not be looked at.', true],
+  ['unreadSheets', (r) => r.counts.unreadSheets, 'Sheets in the workbook’s list that could not be looked at (no part, or a part of a kind this page does not read): {n}.', true],
   ['noAddress', (r) => r.counts.noAddress, 'Linked files in the workbook’s list that do not say where the file is: {n}.', true],
   ['longFormulas', (r) => r.counts.longFormulas, 'Formulas longer than 65,536 characters: {n}. Only their first 65,536 characters were looked at.', true],
   ['cut', (r) => r.counts.cut, 'Formulas in this list longer than 255 characters: {n}. They are cut there in the list; the file is not changed.', false],

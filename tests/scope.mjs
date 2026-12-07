@@ -73,6 +73,13 @@
 //   (tokens inside :not(), :is(), :where() do not count). A selector without such a name -> the tools whose files
 //   write its names (shared files: their tools; build.mjs, tools.mjs, src/common.js, src/nav.js -> full).
 //   Anything else about these files -> as before (full).
+//   src/style.css, any change (2026-12-07): the rules that came, went, changed or moved, each by its selectors (a rule
+//   changes only the elements it matches): a selector with [data-tool=<id>] -> that tool, while build.mjs is the only
+//   writer of data-tool (data-tool="${tool.id}", on a tool page); else by its names as above, but when a rule of base
+//   changed, went or moved, a name that no file of the site writes -> full (a library's script may write it). An
+//   at-rule other than @media / @supports / @container coming, going or changing -> full.
+//   A path named on a whole TOOL_TESTS entry line of e2e.cjs ('<id>': { … },) -> that tool (2026-12-07): the table is
+//   read at the top (samples, every run), by '@pages' sections and by per-tool loops that run only the scope's tools.
 // Every scope runs the '@pages' sections (the site, the header menu, page checks, accessibility); '@smoke' and '@all'
 // sections run their per-tool loops only for the tools of the scope (e2e.cjs runsTool). E2E_SCOPE=full runs all.
 import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
@@ -377,11 +384,47 @@ export function newCssSelectors(base, head) {
   if (i < bk.length || fresh.some((r) => r.at)) return null;
   return [...new Set(fresh.map((r) => r.prelude))];
 }
+// the rules of head and base that are not in both (in order: a rule moved shows on both sides), or null when the braces
+// do not match or such a rule is an at-rule other than the wrappers (@keyframes, @font-face, @import: not tied to the
+// elements a selector matches). A changed rule changes the styles only of the elements its selector matches, on the
+// pages where they are, before and after (2026-12-07)
+export function cssChangedRules(base, head) {
+  const b = cssRules(base), h = cssRules(head); if (!b || !h) return null;
+  const key = (r) => `${r.chain.join(' > ')} | ${r.prelude} {${r.body}}`;
+  const bk = b.map(key), hk = h.map(key);
+  // longest common subsequence of the rule keys (the shared head and tail first: most changes are a few rules)
+  let s = 0; while (s < bk.length && s < hk.length && bk[s] === hk[s]) s++;
+  let e = 0; while (e < bk.length - s && e < hk.length - s && bk[bk.length - 1 - e] === hk[hk.length - 1 - e]) e++;
+  const B = bk.slice(s, bk.length - e), H = hk.slice(s, hk.length - e);
+  if (B.length * H.length > 4e7) return null;
+  const L = Array.from({ length: B.length + 1 }, () => new Int32Array(H.length + 1));
+  for (let i = B.length - 1; i >= 0; i--) for (let j = H.length - 1; j >= 0; j--) L[i][j] = B[i] === H[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const gone = [], fresh = []; let i = 0, j = 0;
+  while (i < B.length || j < H.length) {
+    if (i < B.length && j < H.length && B[i] === H[j]) { i++; j++; }
+    else if (j >= H.length || (i < B.length && L[i + 1][j] >= L[i][j + 1])) gone.push(b[s + i++]);
+    else fresh.push(h[s + j++]);
+  }
+  if ([...gone, ...fresh].some((r) => r.at)) return null;
+  return { gone, fresh };
+}
 // class and id names of a selector that constrain what it matches (not those inside :not(), :is(), :where())
+const stripLoose = (sel) => { let s = sel, prev; do { prev = s; s = s.replace(/:(not|is|where|matches)\((?:[^()]|\([^()]*\))*\)/g, ''); } while (s !== prev); return s; };
 export function selectorNames(sel) {
-  let s = sel, prev;
-  do { prev = s; s = s.replace(/:(not|is|where|matches)\((?:[^()]|\([^()]*\))*\)/g, ''); } while (s !== prev);
-  return [...s.matchAll(/[.#](-?[A-Za-z_][\w-]*)/g)].map((m) => m[1]);
+  return [...stripLoose(sel).matchAll(/[.#](-?[A-Za-z_][\w-]*)/g)].map((m) => m[1]);
+}
+// the tool ids a selector requires as [data-tool=<id>] (exact value, = only; not inside :not(), :is(), :where()): every
+// element it matches is on a page that has an element with that attribute
+export function selectorDataTools(sel) {
+  return [...stripLoose(sel).matchAll(/\[\s*data-tool\s*=\s*(?:([a-z0-9-]+)|"([a-z0-9-]+)"|'([a-z0-9-]+)')\s*\]/g)].map((m) => m[1] || m[2] || m[3]);
+}
+// data-tool is written only by build.mjs, once, as the tool page's id (data-tool="${tool.id}"): then [data-tool=<id>] is on
+// that tool's pages only. Any other writer (a script, a page text, a second place in build.mjs) -> not provable
+export function dataToolOnlyByBuild(ctx) {
+  const build = code(ctx.headText('build.mjs') || '');
+  if ((build.match(/data-tool|dataset\.tool|dataTool/g) || []).length !== 1 || !build.includes('data-tool="${tool.id}"')) return false;
+  return !ctx.headFiles.some((f) => f !== 'build.mjs' && (/^src\/.*\.(m?js|cjs|html)$/.test(f) || f === 'tools.mjs' || /^content\/.*\.md$/.test(f))
+    && /data-tool|dataset\.tool|dataTool/.test(ctx.headText(f) || ''));
 }
 export function splitSelectors(prelude) {
   const out = []; let d = 0, cur = '';
@@ -394,18 +437,37 @@ const nameRe = (n) => { const h = n.indexOf('-'); const key = h > 0 ? n.slice(0,
 function cssScope(ctx, nw) {
   const base = ctx.baseText('src/style.css'), head = ctx.headText('src/style.css');
   if (base == null || head == null) return { r: 'full', why: 'style.css missing on one side' };
-  const sels = newCssSelectors(base, head);
-  if (!sels) return { r: 'full', why: 'not only new rules (an existing rule changed, went or moved, or an at-rule other than @media / @supports / @container)' };
+  const ch = cssChangedRules(base, head);
+  if (!ch) return { r: 'full', why: 'an at-rule other than @media / @supports / @container came, went or changed (or the braces do not match)' };
+  // only rules added: as before. A rule of base changed, went or moved: its selectors before and after are read the same
+  // way, but a name no file of ours writes may come from a library's script (vendor/): full (2026-12-07)
+  const onlyNew = !ch.gone.length;
+  const sels = [...new Set([...ch.fresh, ...ch.gone].map((r) => r.prelude))];
   const skip = new Set([...nw.files, ...nw.ids.map((id) => `src/tools/${id}.js`), ...nw.ids.map((id) => `content/en/${id}.md`)]);
   const corpus = ctx.headFiles.filter((f) => !skip.has(f) && (/^src\/.*\.(m?js|cjs|html)$/.test(f) || f === 'build.mjs' || f === 'tools.mjs' || /^content\/.*\.md$/.test(f)));
   const rs = [], hits = [];
+  let byBuild;
   for (const prelude of sels) for (const sel of splitSelectors(prelude)) {
+    // [data-tool=<id>] (build.mjs writes it on a tool page's options box, nothing else writes it): that tool's pages only
+    const dt = [...new Set(selectorDataTools(sel))];
+    if (dt.length) {
+      if (byBuild === undefined) byBuild = dataToolOnlyByBuild(ctx);
+      if (byBuild) {
+        // two different ids at once match no page; an id that is no tool matches no page
+        const ids = dt.length === 1 && ctx.ids.includes(dt[0]) ? dt : [];
+        hits.push(`${sel} <- [data-tool] (${ids.length ? 'tool ' + ids[0] : 'no page'})`);
+        rs.push(ids.length ? ids : 'pages'); continue;
+      }
+    }
     const names = selectorNames(sel);
     if (!names.length) return { r: 'full', why: `selector without a class or id: ${sel}` };
     // page text (content/*.md, the words of tools.mjs) carries a class or id only in its HTML: there, only class="…" and id="…" values count
     const textOf = (f) => (f.endsWith('.md') || f === 'tools.mjs' ? [...(ctx.headText(f) || '').matchAll(/\b(?:class|id)=["']([^"']*)["']/g)].map((m) => ' ' + m[1] + ' ').join('\n') : code(ctx.headText(f) || ''));
     const writers = names.map((n) => corpus.filter((f) => nameRe(n).test(textOf(f))));
-    if (writers.some((w) => !w.length)) continue;                                // a name no existing page can carry
+    if (writers.some((w) => !w.length)) {                                        // a name no existing page can carry
+      if (onlyNew) continue;
+      return { r: 'full', why: `a changed rule's name that no file of the site writes (a library may): ${sel}` };
+    }
     // which pages can carry every name of the selector at once: a tool page has the shared page files (build.mjs,
     // tools.mjs, src/common.js, src/nav.js, its text) and its own scripts (src/tools/<id>.js and what they reach); other
     // pages have the shared files and their text. Where every name has a writer -> those tools / pages.
@@ -630,7 +692,7 @@ export function scopeOf(changes, ctx) {
   const e2eHead = () => { if (e2eHeadInfo === undefined) { try { e2eHeadInfo = sectionInfo(ctx.headText('tests/e2e.cjs')); } catch { e2eHeadInfo = null; } } return e2eHeadInfo; };
   const refOr = (needle, nowhere, helper, opts) => e2eHead() ? refScope(needle, e2eHead(), ctx, nowhere, helper, opts) : FULL;
   const tools = new Set(), sections = new Set(); let full = false;
-  const said = (r) => Array.isArray(r) ? 'tools:' + r.join(',') : typeof r === 'object' ? `${r.tools.length ? 'tools:' + r.tools.join(',') : 'pages'};sections:${r.sections.join(',')}` : r;
+  const said = (r) => Array.isArray(r) ? 'tools:' + r.join(',') : typeof r === 'object' ? `${r.tools.length ? 'tools:' + r.tools.join(',') : 'pages'}${r.sections.length ? ';sections:' + r.sections.join(',') : ''}` : r;
   const add = (p, r) => {
     why.push([p, said(r)]);
     if (r === FULL) full = true;
@@ -763,8 +825,34 @@ export function picks(section, sc) {
 }
 
 function sectionInfo(text) {
-  if (!text) return { sections: [], fns: [], lines: [] };
-  return { sections: sectionsOf(text), fns: functionsOf(text), lines: text.split('\n') };
+  if (!text) return { sections: [], fns: [], lines: [], toolTests: new Map() };
+  return { sections: sectionsOf(text), fns: functionsOf(text), lines: text.split('\n'), toolTests: toolTestLinesOf(text) };
+}
+// the lines of e2e.cjs's TOOL_TESTS table that are one whole entry each ("  '<id>': { … },", braces closed on the line,
+// outside quoted strings): 1-based line -> id (2026-12-07). A path named on such a line is that tool's test data: the
+// table is read at the top (the samples every run makes), by '@pages' sections, and by the per-tool loops of '@smoke' /
+// '@all' sections, which run a tool only when it is in the scope (runsTool). A line in another form is not in the map
+export function toolTestLinesOf(text) {
+  const lines = text.split('\n'), out = new Map();
+  const a = lines.findIndex((l) => l === 'const TOOL_TESTS = {');
+  if (a < 0) return out;
+  for (let i = a + 1; i < lines.length && lines[i] !== '};'; i++) {
+    const m = /^  '([a-z0-9-]+)': \{/.exec(lines[i]);
+    if (!m) continue;
+    const ci = commentAt(lines[i]), body = (ci < 0 ? lines[i] : lines[i].slice(0, ci)).trimEnd();
+    const bare = body.replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, "''");
+    // the entry's braces open at its first { and close only at the }, that ends the line (one entry, nothing after it)
+    const rest = bare.slice(bare.indexOf('{'));
+    let d = 0, closed = -1, bad = false;
+    for (let k = 0; k < rest.length; k++) {
+      const c = rest[k];
+      if (c === '{' || c === '[') d++; else if (c === '}' || c === ']') d--;
+      if (d < 0 || (closed >= 0 && c !== ',' && c.trim())) bad = true;
+      if (d === 0 && closed < 0) closed = k;
+    }
+    if (!bad && d === 0 && closed === rest.length - 2 && rest.endsWith('},') && !/`/.test(body)) out.set(i + 1, m[1]);
+  }
+  return out;
 }
 // which scope runs a section (so a change to its code or its data is tested): '@pages' sections run in every scope ->
 // pages; tool ids only -> those tools; '@smoke' / '@all' without '@pages' -> full (no single tool stands for them)
@@ -831,7 +919,12 @@ function refScope(needle, info, ctx, nowhere, helper = false, opts = {}) {
   const esc = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const re = opts.whole ? new RegExp(`(^|[^A-Za-z0-9_.-])${esc}/?(?=$|[^A-Za-z0-9_./-])`) : new RegExp(`(^|[^A-Za-z0-9_.-])${esc}($|[^A-Za-z0-9_-])`);
   const rs = [];
-  info.lines.forEach((l, i) => { if (re.test(code(l))) { const s = sectionAt(info, i + 1); rs.push(s ? sectionResult(s) : 'full'); } });
+  // a line outside the sections: full, but a whole TOOL_TESTS entry of a tool is that tool's (toolTestLinesOf)
+  info.lines.forEach((l, i) => {
+    if (!re.test(code(l))) return;
+    const s = sectionAt(info, i + 1), t = !s && info.toolTests && info.toolTests.get(i + 1);
+    rs.push(s ? sectionResult(s) : t && ctx.ids.includes(t) ? [t] : 'full');
+  });
   const others = ctx.headFiles.filter((f) => (f.startsWith('tests/') && f !== 'tests/e2e.cjs' && f !== 'tests/scope.mjs' && f !== 'tests/scope.test.mjs' && !(helper && f === 'tests/' + needle))
     || f === 'build.mjs' || /^src\/.*\.(m?js|cjs)$/.test(f) || /^research\/.*\.(m?js|cjs|py|sh)$/.test(f));
   for (const f of others) {

@@ -24,6 +24,42 @@ import { readEncryption, classify, dropEncryptionLeftovers } from './pdf-passwor
 // 30,010,846 bytes, 867 MiB at most; 8,146,727 bytes of 10,000 pages, 573 MiB)
 export const LIMITS = { bytes: 90000000, pages: 10000, pageChars: 1500000, uncheckedBytes: 2 << 20, encryptedBytes: 30000000 };
 
+// ---------- the pages the page list names ----------
+// The number of pages the file's page list names, read with this site's own PDF reader (src/pdf-append, as
+// textBytesByPage; PDF to Text and the search both use it): PDF.js opens a file whose tree points to a page that is not there with fewer pages than that, and
+// the pages after the missing one are then not reached at all (a made-up file of 3 pages with its second page missing
+// opened as 2 pages, its third page's text not in them). The pages are counted in the tree itself (each leaf, and each
+// reference in a Kids list to no dictionary, one page), not taken from its /Count: a /Count over the pages
+// there made pages that PDF.js read all of said missing, and one under them left the pages past it out unsaid (PDF.js
+// opens as many pages as /Count; 2026-12-07 review). A node met again is not counted again; past `maxNodes` nodes or
+// DECLARED_MAX_DEPTH levels, null. -> a whole number, or null (not readable here, or encrypted)
+export const DECLARED_MAX_DEPTH = 64;
+export async function declaredPages(bytes, maxNodes = 1 << 20) {
+  try {
+    const d = new Doc(bytes, { ...DEFAULT_LIMITS, maxFileBytes: 1 << 30, maxPages: 1 << 20 });
+    await d.load();
+    if (d.encrypt) return null;
+    const root = await d.resolve(d.rootRef);
+    const top = root && root.t === 'dict' ? get(root, 'Pages') : undefined;
+    if (!top || (await d.resolve(top)).t !== 'dict') return null;
+    let named = 0, nodes = 0;
+    const seen = new Set();
+    const visit = async (v, depth) => {
+      if (++nodes > maxNodes || depth > DECLARED_MAX_DEPTH) throw new Error('page list too large');
+      if (v && v.t === 'ref') { if (seen.has(v.n)) return; seen.add(v.n); }
+      const node = await d.resolve(v);
+      if (!node || node.t !== 'dict') { if (v && v.t === 'ref') named++; return; } // (a reference to nothing: a page the list names)
+      const type = get(node, 'Type'), kidsV = get(node, 'Kids');
+      const branch = (type && type.t === 'name' && type.v === 'Pages') || (!(type && type.t === 'name' && type.v === 'Page') && kidsV !== undefined);
+      if (!branch) { named++; return; }
+      const kids = await d.resolve(kidsV);
+      if (kids && kids.t === 'arr') for (const k of kids.v) await visit(k, depth + 1);
+    };
+    await visit(top, 0);
+    return named;
+  } catch { return null; }
+}
+
 // ---------- the text of each page, counted before PDF.js reads it ----------
 // PDF.js holds many times the letters of a page while it reads its text (tests/hostile.mjs, 2026-12-06: one text string
 // of 3,000,000 letters grew a Node process by 390 to 673 MiB before this count), so a page's text is counted first, with this
@@ -310,7 +346,8 @@ export async function scanFile(pdfjs, file, options = {}, limits = LIMITS) {
 // finds with their text are still wanted (the rest are counted only; none when the file does not allow copying its text).
 // onPage({ page, pages, counts, across, hits, noText, failed, over, cut, chars, copy }) after each page (await-ed: the
 // caller may send it on; over: a page whose text is over the letter limit, not read). -> { pages, copy, read, noText,
-// failed, cutPages, overPages } or { error } (code unchecked: a file whose text cannot be counted first, over
+// failed, cutPages, overPages, loopPages, declared (the pages the page list names: declaredPages, null when not
+// readable), missing (of those, the ones PDF.js did not open: not searched) } or { error } (code unchecked: a file whose text cannot be counted first, over
 // uncheckedBytes; decrypt-unloaded: the same for an encrypted file whose decrypting library could not be fetched;
 // encrypted-big: an encrypted file over encryptedBytes; nothing was searched). decrypt(bytes): the bytes of an
 // unencrypted copy of an encrypted file that opens without a password, null, or { unloaded: true } (library not fetched).
@@ -320,10 +357,11 @@ export async function searchFile(pdfjs, file, m, opts, { options = {}, limits = 
   // small; PDF.js is not given it otherwise, also not to open it: a damaged file is read whole to be opened)
   const bad = await headError(file, limits);
   if (bad) return { error: bad };
-  let sizes = null, loops = null, counted = null, unloaded = false;
+  let sizes = null, loops = null, counted = null, unloaded = false, declared = null;
   try {
     let bytes = new Uint8Array(await file.arrayBuffer());
     counted = await textBytesByPage(bytes, limits.pageChars);
+    declared = await declaredPages(bytes);
     // an encrypted file: decrypted in memory to be counted (up to encryptedBytes, the largest measured), then let go
     if (counted && counted.encrypted) {
       if (file.size > limits.encryptedBytes) return { error: { code: 'encrypted-big', limit: limits.encryptedBytes } };
@@ -331,6 +369,7 @@ export async function searchFile(pdfjs, file, m, opts, { options = {}, limits = 
       bytes = null;
       if (plain && plain.unloaded) unloaded = true; // the library could not be fetched (offline)
       counted = plain instanceof Uint8Array ? await textBytesByPage(plain, limits.pageChars) : null;
+      if (plain instanceof Uint8Array) declared = await declaredPages(plain);
     }
     sizes = counted && counted.sizes ? counted.sizes : null;
     loops = counted && counted.loops ? counted.loops : null;
@@ -344,6 +383,8 @@ export async function searchFile(pdfjs, file, m, opts, { options = {}, limits = 
     if (pages > limits.pages) return { pages, error: { code: 'too-many-pages', limit: limits.pages, pages } };
     if (sizes && sizes.length !== pages) { sizes = null; if (file.size > limits.uncheckedBytes) return { pages, error: { code: 'unchecked', limit: limits.uncheckedBytes } }; }
     const copy = await copyAllowed(pdfjs, doc);
+    // pages the page list names that PDF.js did not open (a /Count under them): not searched, said as a count
+    const missing = declared !== null && declared > pages ? declared - pages : 0;
     let read = 0, noText = 0, failed = 0, cutPages = 0, overPages = 0, loopPages = 0;
     for (let p = 1; p <= pages; p++) {
       let r = null, text = null, cut = false, chars = 0;
@@ -367,7 +408,7 @@ export async function searchFile(pdfjs, file, m, opts, { options = {}, limits = 
       if (cut) cutPages++;
       await onPage({ page: p, pages, counts: r.counts, across: r.across, hits: r.hits, noText: !text.hasText, cut, chars, units: r.units, copy });
     }
-    return { pages, copy, read, noText, failed, cutPages, overPages, loopPages };
+    return { pages, copy, read, noText, failed, cutPages, overPages, loopPages, declared, missing };
   } catch (e) {
     return { error: { code: 'damaged', why: String((e && e.message) || e).slice(0, 200) } };
   } finally { await o.task.destroy().catch(() => {}); }

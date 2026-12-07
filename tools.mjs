@@ -2431,6 +2431,7 @@ export const TOOLS = [
       smpStoppedAt: 'Stopped at page {page} of {pages}.',
       smpReadOf: '{read} of {pages} pages read in full.',
       smpFailedPages: '{n} could not be read.',
+      smpMissingPages: 'Its page list names {declared} pages, but only {pages} could be opened: {n} not searched.',
       smpCutPages: '{n} held more than {limit} letters; only the first {limit} of each were searched.',
       smpOverPages: 'Pages with more than {limit} letters of text, not searched (counted from the file before reading): {n}.',
       smpUnchecked: '{file} was not searched: its text could not be counted before reading (its structure is damaged, or it is encrypted in a way this page could not undo here, as can happen with a file that opens without a password but does not allow copying), and such a file is read only up to {mib} MiB.',
@@ -2480,6 +2481,7 @@ export const TOOLS = [
     // the page range, the page's lines and paragraphs and the text file's lines; its worker; the opening, the limits and the count of each page's text before PDF.js reads it (Search Text in Multiple PDFs' reader, with Sign PDF's engine for the count and the page list, Unlock PDF's encryption reading for an encrypted file that opens without a password); the PDF engine and its address (character maps); the shared heavy-file parts; the names of the files saved and the letters a text file holds
     uses: ['src/pdf-text.js', 'src/pdf-text-worker.js', 'src/pdf-search-read.js', 'src/pdf-search.js', 'src/pdf-preview.js', 'src/pdf-password.js', 'src/pdf-append/doc.js', 'src/pdf-append/parse.js', 'src/pdf-append/flate.js', 'src/pdf-append/filters.js', 'src/heavy.js', 'src/safe-out.js', 'src/csv-excel.js'],
     limit: { en: 'Gives the text a PDF already holds. Pages that are pictures of text (scans) give none and are listed, as no OCR is done here; a PDF locked by a password, or set to forbid copying, gives no text.' },
+    measured: 'toolMeasuredPdfText', // measured on a local copy before it was published (the offline run of tests/e2e.cjs)
     run: { en: 'Get text' }, runAgain: { en: 'Get text again' }, startDisabled: { en: 'Add one or more PDFs first, then press Get text.' },
     jsKeys: ['unlockLink'],
     strings: { en: {
@@ -3337,6 +3339,7 @@ export const UI = {
     toolMeasuredAtproto: 'Runs in this tab. Before publication (December 2, 2026), made-up repository files were read on our test copy of the site with the network cut after loading: every copy matched a separate Python reader, cell by cell, and the runs made 0 network requests.',
     toolMeasuredXlsXlsx: 'Runs in this tab. Before publication (December 2, 2026), test workbooks were converted on our test copy of the site with the network cut after loading: the copies were checked against two separate Python readers, and the runs made 0 network requests.',
     toolMeasuredZpl: 'Runs in this tab, in a background worker. Before publication (December 7, 2026), our test copy of the site drew made-up labels with the network cut after the page had loaded: drawing and saving made 0 network requests.',
+    toolMeasuredPdfText: 'Runs in this tab, in a background worker. Before publication (December 7, 2026), our test copy of the site read a made-up PDF with the network cut after the page had loaded: reading it and making the text file made 0 network requests.',
     measuredData: 'Scripts and raw data', // link from the measured lines (home, tool pages) to research/site-measurements/SOURCES.md
     toolMeasuredFonts: 'A PDF whose fonts are not stored inside the file (common for Chinese, Japanese and Korean text) makes this tool download font data from this site; offline, that text can be missing and the tool says so.',
     homeMeasured: {

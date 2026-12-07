@@ -162,7 +162,8 @@ function statusOf(s) {
   if (!r || !r.started) return 'not-searched';
   // (no page read because each is over the letter limit: Over limit, as a file over a limit of its own)
   if (!r.read && (r.overPages || r.loopPages) && !r.failed && !r.ended) return 'over';
-  if (r.read < s.pages || r.cutPages || r.ended) return r.read ? 'partly' : r.ended === 'stopped' ? 'not-searched' : 'unread';
+  // (pages the page list names that could not be opened, r.missing: not read to its end either)
+  if (r.read < s.pages || r.cutPages || r.ended || r.missing) return r.read ? 'partly' : r.ended === 'stopped' ? 'not-searched' : 'unread';
   if (r.noText === s.pages) return 'no-text';
   return r.total ? 'found' : 'no-match';
 }
@@ -172,8 +173,9 @@ function fileLine(s) {
   if (!r || !r.started) return [parts[0], T.smpNotSearchedWhy];
   const said = [];
   if (r.total) said.push(fmt(T.smpFoundOn, { finds: noun(r.total, 'smpNounFind'), pages: noun(r.pagesWith, 'smpNounPage') }));
-  if (st === 'partly') said.push(r.ended === 'stopped' ? fmt(T.smpStoppedAt, { page: num(r.lastPage), pages: num(s.pages) }) : fmt(T.smpReadOf, { read: num(r.read - r.cutPages), pages: num(s.pages) }));
+  if (st === 'partly' && (r.ended || r.read - r.cutPages < s.pages)) said.push(r.ended === 'stopped' ? fmt(T.smpStoppedAt, { page: num(r.lastPage), pages: num(s.pages) }) : fmt(T.smpReadOf, { read: num(r.read - r.cutPages), pages: num(s.pages) }));
   if (r.failed) said.push(fmt(T.smpFailedPages, { n: noun(r.failed, 'smpNounPage') }));
+  if (r.missing) said.push(fmt(T.smpMissingPages, { declared: num(r.declared), pages: num(s.pages), n: noun(r.missing, 'smpNounPage') }));
   if (r.loopPages) said.push(fmt(T.smpLoopPages, { n: num(r.loopPages) }));
   if (r.overPages) said.push(fmt(T.smpOverPages, { n: num(r.overPages), limit: num(READ.pageChars) }));
   if (r.ended && r.ended !== 'stopped') said.push(fmt(T[WHY[r.ended] || 'smpCrashed'], { file: s.name, minutes: num(QUIET / 60000) }));
@@ -191,7 +193,7 @@ async function search(c, terms, s, line, ctrl) {
   const ready = c.slots.map((x, i) => [x, i]).filter(([x]) => x.pages !== undefined);
   const total = ready.reduce((a, [x]) => a + x.pages, 0);
   const T_ = terms.length;
-  for (const [x] of ready) x.res = { started: false, counts: new Array(T_).fill(0), across: new Array(T_).fill(0), read: 0, failed: 0, noText: 0, cutPages: 0, overPages: 0, loopPages: 0, total: 0, pagesWith: 0, lastPage: 0, shown: [], pageList: [], ended: null };
+  for (const [x] of ready) x.res = { started: false, counts: new Array(T_).fill(0), across: new Array(T_).fill(0), read: 0, failed: 0, noText: 0, cutPages: 0, overPages: 0, loopPages: 0, missing: 0, declared: null, total: 0, pagesWith: 0, lastPage: 0, shown: [], pageList: [], ended: null };
   const out = { parts: [], rows: 0, bytes: 0, formulas: 0, kept: 0, counted: 0, capped: 0 };
   let next = 0, done = 0, at = null;
   const say = (now) => { if (at) line.say(fmt(T.smpSearching, { done: num(done), total: num(total), i: num(at.k + 1), n: num(ready.length), file: at.x.name, page: num(at.page), pages: num(at.x.pages) }), now); };
@@ -229,6 +231,7 @@ async function search(c, terms, s, line, ctrl) {
         // (a file that opened before and does not now: moved, changed or deleted since)
         if (p.result.error) { if (['too-many-pages', 'locked', 'unchecked', 'encrypted-big'].includes(p.result.error.code)) x.refused = refusal(x.name, p.result.error.code, p.result.error); else res.ended = p.result.error.code; }
         if (p.result.cmaps) res.cmaps = true;
+        if (!p.result.error && p.result.missing) { res.missing = p.result.missing; res.declared = p.result.declared; }
         next = b.k + 1;
       }
     } });

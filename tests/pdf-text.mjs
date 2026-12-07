@@ -61,6 +61,10 @@ const said = [];
   eq(P.paragraphs([L('for short-', 700), L('and long-term use', 686)]), ['for short- and long-term use'], 'a hyphen before "and" on the next line: joined with a space');
   eq(P.paragraphs([L('pre-', 700), L('or post-war', 686), L('Ein-', 672), L('und Ausgang', 658), L('neither one-', 644), L('nor two-way', 630)]), ['pre- or post-war Ein- und Ausgang neither one- nor two-way'], 'before "or", "und", "nor": joined with a space');
   eq(P.paragraphs([L('the inter-', 700), L('android', 686), L('re-', 672), L('order', 658), L('co-', 644), L('and', 630)]), ['the inter-android re-order co- and'], 'a word that only starts with those letters: joined without a space; the word alone at the line: with one');
+  // (2026-12-07) the joining word followed by a comma, semicolon, colon or slash ("and/or", "or,"): with a space; by a
+  // hyphen or another letter (a word that goes on: "rock-and-roll", "or-ange"), by a full stop or a bracket: without
+  eq(P.paragraphs([L('short-', 700), L('and/or long-term', 686), L('pre-', 672), L('or, as some say, post-war', 658), L('one-', 644), L('nor; two-way', 630), L('Ein-', 616), L('oder: Ausgang', 602)]), ['short- and/or long-term pre- or, as some say, post-war one- nor; two-way Ein- oder: Ausgang'], 'before "and/", "or,", "nor;", "oder:": joined with a space');
+  eq(P.paragraphs([L('rock-', 700), L('and-roll', 686), L('re-', 672), L('or-der', 658), L('x-', 644), L('and.', 630), L('y-', 616), L('or)', 602), L('z-', 588), L('and2', 574)]), ['rock-and-roll re-or-der x-and. y-or) z-and2'], 'before "and-", "or-", "and.", "or)", "and2": joined without a space (as before)');
 }
 { // a page's lines from PDF.js's text content (a made-up stream of runs): line ends, places, heights, the letter limit
   const page = (chunks) => ({ streamTextContent: () => { let k = 0; return { getReader: () => ({ read: async () => (k < chunks.length ? { value: { items: chunks[k++] }, done: false } : { done: true }), releaseLock() {} }) }; } });
