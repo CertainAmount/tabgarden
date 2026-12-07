@@ -187,13 +187,45 @@ export function scanContent(b, budget = Infinity) {
 // the bytes inside the strings of a content stream, stopping once over `budget`
 export const stringBytes = (b, budget = Infinity) => scanContent(b, budget).n;
 
-// The page's text as lines, from PDF.js's text content, up to `limit` letters: the rest is read to the end of the
-// stream and dropped (cancelling PDF.js's stream part way made it throw "Controller is already closed" from its own
-// message handler, PDF.js 4.10.38 in Node: tests/pdf-search.mjs). -> { lines, chars, cut }
-export async function pageLines(page, limit) {
+// The page's lines from PDF.js's text content, up to `limit` letters (the rest is read to the end of the stream and
+// dropped: cancelling PDF.js's stream part way made it throw "Controller is already closed" from its own message
+// handler, PDF.js 4.10.38 in Node: tests/pdf-search.mjs). -> { lines: [{ text, y, h }], chars, cut }; y: the vertical
+// place of the line's first run with letters (null when none has a place), h: the height of its tallest run. Used by
+// both PDF to Text (src/pdf-text.js) and the search (pageLines below).
+// A space PDF.js adds where it sees a gap between two runs of a line (an item of spaces only and no height, between runs
+// in different fonts or over a gap wider than a space in the flow) is kept only when the gap is at least SPACE_GAP times
+// the height of the run before it. PDF.js adds one from 0.102 of the font size, and the small move a typesetter puts
+// after a word in italics or bold (its italic correction, about 0.17) gave a space before the comma after it
+// ("background , and"). 0.18: on the bash manuals of this machine compared with pdftotext -raw page by page, the pages
+// alike were 169 of 266 with each such space kept, 238 from 0.17 to 0.2, 236 at 0.22 and 115 at 0.25, where word spaces
+// start to go (research/pdf-to-text/SOURCES.md). A space PDF.js puts inside one run (a gap within one font) is part of
+// that run's text and stays.
+export const SPACE_GAP = 0.18;
+const flat = (t) => Array.isArray(t) && t.length >= 6 && t[1] === 0 && t[2] === 0;
+const spaceItem = (it) => !Number(it.height) && /^ +$/.test(it.str);
+// the gap between `before` and `after`, two runs on one baseline, is narrower than SPACE_GAP of the height of `before`
+function smallGap(before, after) {
+  if (!before || !after || !after.str || spaceItem(after) || !flat(before.transform) || !flat(after.transform)) return false;
+  const w = Number(before.width), h = Number(before.height);
+  if (!(w >= 0) || !(h > 0) || Math.abs(before.transform[5] - after.transform[5]) > 0.01 * h) return false;
+  const gap = after.transform[4] - (before.transform[4] + w);
+  return gap >= 0 && gap < SPACE_GAP * h;
+}
+export async function readPage(page, limit) {
   const reader = page.streamTextContent({ includeMarkedContent: false }).getReader();
   const lines = [];
-  let line = [], chars = 0, cut = false;
+  let parts = [], y = null, h = 0, chars = 0, cut = false;
+  let before = null, held = null; // the last run with letters of this line; a space item waiting for the run after it
+  const end = () => { lines.push({ text: parts.join(''), y, h }); parts = []; y = null; h = 0; before = null; };
+  const put = (it) => {
+    if (it.str && y === null && Array.isArray(it.transform)) y = Number(it.transform[5]);
+    if (it.str && Number(it.height) > h) h = Number(it.height);
+    chars += it.str.length;
+    if (chars > limit) { cut = true; parts.push(it.str.slice(0, Math.max(0, it.str.length - (chars - limit)))); chars = limit; return; }
+    parts.push(it.str);
+    if (it.str && !spaceItem(it)) before = it;
+    if (it.hasEOL) end();
+  };
   try {
     for (;;) {
       const { value, done } = await reader.read();
@@ -201,15 +233,23 @@ export async function pageLines(page, limit) {
       if (cut) continue;
       for (const it of value.items) {
         if (typeof it.str !== 'string') continue;
-        chars += it.str.length;
-        if (chars > limit) { cut = true; line.push(it.str.slice(0, Math.max(0, it.str.length - (chars - limit)))); chars = limit; break; }
-        line.push(it.str);
-        if (it.hasEOL) { lines.push(line.join('')); line = []; }
+        if (held) { const sp = held; held = null; if (!smallGap(before, it)) put(sp); if (cut) break; }
+        if (before && spaceItem(it) && !it.hasEOL) { held = it; continue; }
+        put(it);
+        if (cut) break;
       }
     }
   } finally { try { reader.releaseLock(); } catch { /* released */ } }
-  if (line.length) lines.push(line.join(''));
+  if (held && !cut) put(held);
+  if (parts.length) end();
   return { lines, chars, cut };
+}
+// The search reads its pages the same way (the same spaces left out, a search for "background, and" finds the line PDF.js
+// gave as "background , and"); chars: the letters kept, the spaces left out not counted, as in PDF to Text. -> { lines:
+// [text], chars, cut }
+export async function pageLines(page, limit) {
+  const r = await readPage(page, limit);
+  return { lines: r.lines.map((l) => l.text), chars: r.chars, cut: r.cut };
 }
 
 // Opens a file (a Blob: file.slice gives the pieces PDF.js asks for). options: getDocument options (fonts, character

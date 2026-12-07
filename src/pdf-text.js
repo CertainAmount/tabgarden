@@ -7,8 +7,9 @@
 //
 // What is read of a page: PDF.js's text content (page.streamTextContent: the letters the page's text operators show,
 // in the order the file draws them, each run with "hasEOL" when a line break follows; white space given as spaces).
-// A line is the runs up to a run with hasEOL, as src/pdf-search-read.js pageLines reads them; here each line also keeps
-// where it stands on the page (the vertical place of its first run and the height of its tallest run), for paragraphs.
+// A line is the runs up to a run with hasEOL (readPage of src/pdf-search-read.js, the reader of the search too); each line
+// also keeps where it stands on the page (the vertical place of its first run and the height of its tallest run), for
+// paragraphs.
 // Not read: annotations, form fields, attachments, letters inside pictures (no OCR).
 //
 // The file written (UTF-8 without a byte order mark, \n line ends):
@@ -23,7 +24,7 @@
 //   control characters (C0 and C1, and the line and paragraph separators U+2028 and U+2029) -> a space, so a letter
 //   of the file cannot start a line of its own (the rule of src/safe-out.js oneLine); half of a UTF-16 pair alone ->
 //   U+FFFD (UTF-8 cannot hold it); spaces at the end of a line are left out.
-import { textBytesByPage, openFile, LIMITS as READ } from './pdf-search-read.js';
+import { textBytesByPage, openFile, readPage, SPACE_GAP, LIMITS as READ } from './pdf-search-read.js';
 import { oneLine } from './safe-out.js';
 import { Doc, DEFAULT_LIMITS } from './pdf-append/doc.js';
 import { get } from './pdf-append/parse.js';
@@ -78,62 +79,9 @@ export function pageGroups(list) {
 }
 
 // ---------- one page ----------
-// The page's lines from PDF.js's text content, up to `limit` letters (the rest is read to the end of the stream and
-// dropped, as pageLines does: cancelling PDF.js's stream part way made it throw). -> { lines: [{ text, y, h }], chars,
-// cut }; y: the vertical place of the line's first run with letters (null when none has a place), h: the height of its
-// tallest run.
-// A space PDF.js adds where it sees a gap between two runs of a line (an item of spaces only and no height, between runs
-// in different fonts or over a gap wider than a space in the flow) is kept only when the gap is at least SPACE_GAP times
-// the height of the run before it. PDF.js adds one from 0.102 of the font size, and the small move a typesetter puts
-// after a word in italics or bold (its italic correction, about 0.17) gave a space before the comma after it
-// ("background , and"). 0.18: on the bash manuals of this machine compared with pdftotext -raw page by page, the pages
-// alike were 169 of 266 with each such space kept, 238 from 0.17 to 0.2, 236 at 0.22 and 115 at 0.25, where word spaces
-// start to go (research/pdf-to-text/SOURCES.md). A space PDF.js puts inside one run (a gap within one font) is part of
-// that run's text and stays.
-export const SPACE_GAP = 0.18;
-const flat = (t) => Array.isArray(t) && t.length >= 6 && t[1] === 0 && t[2] === 0;
-const spaceItem = (it) => !Number(it.height) && /^ +$/.test(it.str);
-// the gap between `before` and `after`, two runs on one baseline, is narrower than SPACE_GAP of the height of `before`
-function smallGap(before, after) {
-  if (!before || !after || !after.str || spaceItem(after) || !flat(before.transform) || !flat(after.transform)) return false;
-  const w = Number(before.width), h = Number(before.height);
-  if (!(w >= 0) || !(h > 0) || Math.abs(before.transform[5] - after.transform[5]) > 0.01 * h) return false;
-  const gap = after.transform[4] - (before.transform[4] + w);
-  return gap >= 0 && gap < SPACE_GAP * h;
-}
-export async function readPage(page, limit) {
-  const reader = page.streamTextContent({ includeMarkedContent: false }).getReader();
-  const lines = [];
-  let parts = [], y = null, h = 0, chars = 0, cut = false;
-  let before = null, held = null; // the last run with letters of this line; a space item waiting for the run after it
-  const end = () => { lines.push({ text: parts.join(''), y, h }); parts = []; y = null; h = 0; before = null; };
-  const put = (it) => {
-    if (it.str && y === null && Array.isArray(it.transform)) y = Number(it.transform[5]);
-    if (it.str && Number(it.height) > h) h = Number(it.height);
-    chars += it.str.length;
-    if (chars > limit) { cut = true; parts.push(it.str.slice(0, Math.max(0, it.str.length - (chars - limit)))); chars = limit; return; }
-    parts.push(it.str);
-    if (it.str && !spaceItem(it)) before = it;
-    if (it.hasEOL) end();
-  };
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      if (cut) continue;
-      for (const it of value.items) {
-        if (typeof it.str !== 'string') continue;
-        if (held) { const sp = held; held = null; if (!smallGap(before, it)) put(sp); if (cut) break; }
-        if (before && spaceItem(it) && !it.hasEOL) { held = it; continue; }
-        put(it);
-        if (cut) break;
-      }
-    }
-  } finally { try { reader.releaseLock(); } catch { /* released */ } }
-  if (held && !cut) put(held);
-  if (parts.length) end();
-  return { lines, chars, cut };
-}
+// readPage (the page's lines with their places, the space items over small gaps left out) is that of Search Text in
+// Multiple PDFs (src/pdf-search-read.js), so that both tools read a page the same way.
+export { readPage, SPACE_GAP };
 
 // The letters a text file holds as they are; the others replaced (see the top of this file) and counted.
 // -> { text, replaced }

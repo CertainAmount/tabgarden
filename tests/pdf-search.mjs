@@ -325,6 +325,40 @@ async function realLetters(bytes, skip) {
   ok([...seen.keys()].every((k) => /^(damaged|read \d+\/\d+)$/.test(k)), 'cut files: refused as damaged or read');
   said.push(`s01 cut at 63 places: ${[...seen].map(([k, v]) => `${k} ${v}`).join(', ')}`);
 }
+{ // PDF.js's space items (spaces only, no height) over a small gap between two runs of a line, as after a word in italics
+  // (a typesetter's italic correction, about 0.17 of the font size): left out under R.SPACE_GAP of the height of the run
+  // before (the rule of PDF to Text, src/pdf-search-read.js readPage), so "background, and" is found
+  const page = (chunks) => ({ streamTextContent: () => { let k = 0; return { getReader: () => ({ read: async () => (k < chunks.length ? { value: { items: chunks[k++] }, done: false } : { done: true }), releaseLock() {} }) }; } });
+  const run = (str, x, w, opt = {}) => ({ str, transform: [10, 0, 0, 10, x, opt.y ?? 700], width: w, height: opt.h ?? 10, hasEOL: !!opt.eol });
+  const sp = (x, w, eol = false) => ({ str: ' ', transform: [1, 0, 0, 1, x, 700], width: w, height: 0, hasEOL: eol });
+  const items = [[run('background', 100, 50), sp(150, 1.7), run(', and', 151.7, 20, { eol: true }), run('word', 100, 20), sp(120, 1.85), run('next', 121.85, 20, { eol: true })],
+    [run('a', 100, 5), sp(105, 1.79)], [run('b', 106.79, 5, { eol: true }), run('end', 100, 15), sp(115, 1, true), run('same font , comma', 100, 80, { eol: true }), run('up', 100, 10), sp(110, 1), run('x', 111, 5, { y: 686, eol: true }), run('last', 100, 20), sp(120, 1)]];
+  const g = await R.pageLines(page(items), 1000);
+  eq(g.lines, ['background, and', 'word next', 'ab', 'end ', 'same font , comma', 'up x', 'last '], 'space items: a gap of 0.17 left out, 0.185 kept, across stream chunks, at a line end kept, inside one run kept, before another line kept, at the end kept');
+  eq(g.chars, g.lines.join('').length, 'chars: the letters kept, the spaces left out not counted (as PDF to Text)');
+  eq(R.SPACE_GAP, 0.18, 'SPACE_GAP');
+  const c = await R.pageLines(page(items), 14);
+  eq([c.lines, c.chars, c.cut], [['background, an'], 14, true], 'the letter limit counts the letters kept (the space left out is not one of them)');
+  const f = find(g.lines, 'background, and\nword next\nsame font , comma');
+  eq(f.counts, [1, 1, 1], 'found as the lines read');
+  // a made-up PDF (Helvetica-Oblique, then Helvetica moved right by 0.167 and 0.25 of the font size; and a move of 0.167
+  // inside one Helvetica run): what PDF.js gives, then what is found and shown
+  const OBL = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>';
+  const gaps = pagesPdf([{ content: 'BT /F2 10 Tf 10 100 Td (background) Tj /F1 10 Tf [-167 (, and does not wait.)] TJ ET BT /F2 10 Tf 10 80 Td (word) Tj /F1 10 Tf [-250 (apart by a gap.)] TJ ET BT /F1 10 Tf 10 60 Td [(same font) -167 (, comma)] TJ ET', res: `<< /Font << /F1 3 0 R /F2 ${4 + 2} 0 R >> >>` }], [OBL]).bytes;
+  const s = await N.search(gaps, 'background, and\nbackground , and\nword apart\nsame font , comma');
+  eq(s.totals, [1, 0, 1, 1], 'made-up PDF: the italic correction without a space, a wider gap and a space inside one run kept');
+  const h = s.pages[0].hits.find((x) => x.term === 0);
+  eq([h.before, h.match, h.after.startsWith(' does not wait.')], ['', 'background, and', true], 'the find shown (and written to matches.csv) as the line was read');
+  eq(s.pages[0].chars, 'background, and does not wait.word apart by a gap.same font , comma'.length, 'chars of the made-up page');
+  // a real file: the bash paper of this machine (/usr/share/doc/bash/rose94.pdf, macOS; not kept here). PDF.js gives
+  // "background , and" on page 4; before this rule the search found "background, and" 0 times and "background , and" once.
+  const ROSE = '/usr/share/doc/bash/rose94.pdf';
+  if (fs.existsSync(ROSE)) {
+    const r = await N.search(ROSE, 'background, and\nbackground , and');
+    eq(r.totals, [1, 0], 'rose94.pdf: "background, and" found, "background , and" no longer');
+    said.push(`rose94.pdf: "background, and" ${r.totals[0]}, "background , and" ${r.totals[1]}`);
+  } else said.push('rose94.pdf: not on this machine, not checked');
+}
 fs.rmSync(DEV, { recursive: true, force: true });
 for (const l of said) console.log('  ' + l);
 console.log(`pdf-search: ${n} checks passed (${files} made-up PDFs against their written counts)`);
