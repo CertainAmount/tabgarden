@@ -81,6 +81,12 @@ const find = (lines, words, opts = {}, keep = Infinity) => {
   eq(find(['purchase', 'order'], 'purchase order\npurchaseorder').counts, [1, 0], 'any other line break is a space');
   const h = find(L, 'international').hits[0];
   eq([h.before, h.match, h.after], ['discuss ', 'inter- national', ' rules'], 'the text shown: the page as made comparable, a line break as a space');
+  // a word found inside a word joined over a hyphen at a line end (bashref.pdf of macOS: "oth-" / "erwise" gives "the"
+  // in "otherwise"): the find covers the page's text from its first letter to its last, the hyphen and the break with it
+  const o = S.pageText(['non-zero oth-', 'erwise.']);
+  const oh = S.searchPage(S.compile(S.prepareTerms('the').terms), o, {}).hits[0];
+  eq([oh.at, oh.end, oh.match, o.text.slice(oh.at, oh.end)], [10, 15, 'th- e', 'th-\ne'], 'a word inside a joined word: at and end span the hyphen and the break, the match shows them');
+  eq(find(['non-zero oth-', 'erwise.'], 'the', { wholeWord: true }).counts, [0], 'the same with Whole words only: not a word of its own, not found');
   eq(find(['abcdef'], 'cd', {}, 1).hits[0].match, 'cd', 'a find');
   eq(find(['a b a b a b'], 'a', {}, 2).hits.length, 2, 'finds kept: at most keep, counted all');
   eq(find(['a b a b a b'], 'a', {}, 2).counts, [3], 'counted all');

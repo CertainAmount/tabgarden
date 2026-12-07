@@ -28,14 +28,15 @@ const WHY = {
   'font-missing': 'zvFontMissing', 'named-font': 'zvNamedFont', 'font-stand-in': 'zvFontStandIn', picture: 'zvPicture', 'picture-kind': 'zvPictureKind', 'picture-missing': 'zvPictureMissing',
   unclosed: 'zvUnclosed', quantity: 'zvQuantity', 'off-label': 'zvOffLabel', justify: 'zvJustify', 'block-overflow': 'zvBlockOverflow', charset: 'zvCharset', 'charset-unread': 'zvCharsetUnread',
   'field-long': 'zvFieldLong', 'field-big': 'zvFieldBig', 'not-carried': 'zvNotCarried', 'block-justify': 'zvBlockJustify', 'block-escape': 'zvBlockEscape', 'qr-level': 'zvQrLevel',
+  'fields-total': 'zvFieldsTotal',
 };
 const REFUSED = { 'not-zpl': 'zvNotZpl', binary: 'zvBinary', 'too-big': 'zvTooBig', 'too-many-labels': 'zvTooManyLabels', 'too-many-commands': 'zvTooManyCommands', 'label-dots': 'zvLabelDots', pictures: 'zvPictures', 'not-text': 'zvNotZpl', engine: 'zvEngine', time: 'zvTime', crashed: 'zvCrashed', failed: 'zvFailed' };
-const MODE = { U: 'zvModeU', D: 'zvModeD', e: 'zvModeE', 'model 1': 'zvModeModel1', mixed: 'zvModeMixed', switches: 'zvModeSwitches', kanji: 'zvModeKanji', escape: 'zvModeEscape' };
+const MODE = { U: 'zvModeU', D: 'zvModeD', e: 'zvModeE', 'model 1': 'zvModeModel1', mixed: 'zvModeMixed', switches: 'zvModeSwitches', kanji: 'zvModeKanji', escape: 'zvModeEscape', 'escape-default': 'zvModeEscapeDefault' };
 const DATA_WHY = { 'c128-char': 'zvDataC128', 'c39-char': 'zvDataC39', 'qr-mode': 'zvDataQrMode', 'qr-too-long': 'zvDataQrLong', 'qr-level': 'zvDataQrMode', 'dm-too-long': 'zvDataDmLong', 'dm-size': 'zvDataDmSize', empty: 'zvDataEmpty', 'c128-odd': 'zvDataC128Odd' };
 // the problems first (what the picture leaves out or changes), then what is good to know
-const ORDER = ['font-missing', 'barcode', 'barcode-mode', 'barcode-data', 'qr-level', 'unsupported', 'picture', 'picture-kind', 'picture-missing', 'field-long', 'field-big', 'unclosed', 'off-label', 'outside',
+const ORDER = ['font-missing', 'barcode', 'barcode-mode', 'barcode-data', 'qr-level', 'unsupported', 'picture', 'picture-kind', 'picture-missing', 'field-long', 'field-big', 'fields-total', 'unclosed', 'off-label', 'outside',
   'not-carried', 'charset-unread', 'charset', 'named-font', 'font-stand-in', 'justify', 'block-overflow', 'block-justify', 'block-escape', 'quantity', 'no-effect'];
-const LEFT_OUT = new Set(['font-missing', 'barcode', 'barcode-mode', 'barcode-data', 'unsupported', 'picture', 'picture-kind', 'picture-missing', 'field-long', 'field-big', 'outside', 'off-label',
+const LEFT_OUT = new Set(['font-missing', 'barcode', 'barcode-mode', 'barcode-data', 'unsupported', 'picture', 'picture-kind', 'picture-missing', 'field-long', 'field-big', 'fields-total', 'outside', 'off-label',
   'qr-level', 'not-carried', 'block-justify', 'block-escape']);
 
 // ---------- the box, the example and the choices ----------
@@ -137,6 +138,7 @@ function sayNotes(list) {
     const k = [n.code, n.cmd || '', n.mode || '', n.why || '', n.name || '', n.font || '', n.ci ?? ''].join('|');
     const g = groups.get(k) || { ...n, lines: [], times: 0 };
     g.times++; if (n.line && !g.lines.includes(n.line)) g.lines.push(n.line);
+    if (n.code === 'fields-total') g.fields = (g.fields || 0) + n.n; // (one such note a label: the fields of every label added up)
     groups.set(k, g);
   }
   const lines = (g) => g.lines.slice(0, 12).map(num).join(', ') + (g.lines.length > 12 ? fmt(T.zvAndMore, { n: num(g.lines.length - 12) }) : '');
@@ -144,7 +146,7 @@ function sayNotes(list) {
   for (const code of ORDER) for (const g of groups.values()) {
     if (g.code !== code) continue;
     if (code === 'no-effect') continue;
-    out.push({ code, text: fmt(T[WHY[code]], { cmd: g.cmd, lines: lines(g), times: num(g.times), name: g.name, mode: T[MODE[g.mode]] || fmt(T.zvModeQuality, { mode: g.mode }), why: T[DATA_WHY[g.why]] || g.why, font: g.font, ci: g.ci, n: num(g.n || 0), label: num(g.label || 0), limit: num(32768) }) + (g.times > 1 ? fmt(T.zvTimes, { n: num(g.times) }) : '') });
+    out.push({ code, text: fmt(T[WHY[code]], { cmd: g.cmd, lines: lines(g), times: num(g.times), name: g.name, mode: T[MODE[g.mode]] || fmt(T.zvModeQuality, { mode: g.mode }), why: T[DATA_WHY[g.why]] || g.why, font: g.font, ci: g.ci, n: num(g.n || 0), label: num(g.label || 0), limit: num(32768), fields: num(g.fields || 0) }) + (g.times > 1 ? fmt(T.zvTimes, { n: num(g.times) }) : '') });
   }
   const quiet = [...new Set(list.filter((n) => n.code === 'no-effect').map((n) => n.cmd))];
   if (quiet.length) out.push({ code: 'no-effect', text: fmt(T[WHY['no-effect']], { list: quiet.join(', ') }) });

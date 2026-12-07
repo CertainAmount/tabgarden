@@ -15,6 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const E = await import(pathToFileURL(path.join(ROOT, 'src/zpl-engine.js')).href);
 const fflate = await import(pathToFileURL(path.join(ROOT, 'node_modules/fflate/esm/index.mjs')).href);
+const { linear } = await import(pathToFileURL(path.join(ROOT, 'tests/timing.mjs')).href);
 const BC = await import(pathToFileURL(path.join(ROOT, 'research/zpl-viewer/barcode-cases.mjs')).href);
 let n = 0;
 const ok = (c, m) => { assert.ok(c, m); n++; };
@@ -137,6 +138,17 @@ const read = (f) => { const b = fs.readFileSync(path.join(DEV, f)); try { return
   eq([b.code, b.info.w, b.info.limit], ['label-dots', 40000, 16000000], '^PW40000: refused with its size');
   const [c] = drawAll('^XA^FO10,10^GB5000,5000,3^FS^FO10,10^GB20,20,2^FS^XZ', { dpmm: 8, width: 100, height: 100 });
   eq([c.notes.map((x) => x.code), dark(c, 0, 0, 100, 100)], [['field-big'], 20 * 20 - 16 * 16], 'a box of 25,000,000 dots: said, the next field drawn');
+  { // the dots of the fields of one label: past LIMITS.fieldDots the later fields are not drawn, counted in one note
+    // (boxes of 4,000 x 4,000 dots, 16,000,000 each, on a label of 100 x 100: each counted at its own size)
+    const per = 4000 * 4000, n = 80, drawn = Math.floor(E.LIMITS.fieldDots / per) + 1; // (the box that passes the limit is still drawn)
+    const [f] = drawAll('^XA' + '^FO0,0^GB4000,4000,1^FS'.repeat(n) + '^FO0,0^A0N,30,20^FDTEXT^FS^FO0,0^BQN,2,3^FDQA,LATE^FS^XZ', { dpmm: 8, width: 100, height: 100 });
+    const ft = f.notes.filter((x) => x.code === 'fields-total');
+    eq([f.fields, ft.length, ft[0] && ft[0].n, ft[0] && ft[0].line], [drawn, 1, n - drawn + 2, 1], `fields past ${E.LIMITS.fieldDots.toLocaleString('en-US')} dots: ${drawn} boxes drawn, the other boxes, the text and the QR Code counted, said once`);
+    const [g] = drawAll('^XA' + '^FO0,0^GB4000,4000,1^FS'.repeat(drawn) + '^XZ^XA^FO0,0^GB50,50,50^FS^XZ', { dpmm: 8, width: 100, height: 100 }).slice(1);
+    eq([g.fields, g.notes.map((x) => x.code), dark(g, 0, 0, 100, 100)], [1, [], 2500], 'the count starts again in the next label');
+    const lim = E.LIMITS.fieldDots.toLocaleString('en-US');
+    ok(/zvFieldsTotal: '[^']*/.exec(fs.readFileSync(path.join(ROOT, 'tools.mjs'), 'utf8'))[0].includes(lim) && fs.readFileSync(path.join(ROOT, 'content/en/zpl-viewer.md'), 'utf8').includes(`Up to ${lim} dots of fields`), 'the sentence and the page give the limit of the code');
+  }
   const [d] = drawAll('^XA^FO0,0^GFA,2000008,2000008,8,00^FS^XZ', { dpmm: 8, width: 100, height: 100 });
   eq(d.notes.map((x) => x.code), ['picture'], 'a picture of 16,000,064 dots: said, not unpacked');
   // field length: a text over LIMITS.field is said as field-long whether it is decoded or (data over 9 x the limit) not;
@@ -161,6 +173,25 @@ const read = (f) => { const b = fs.readFileSync(path.join(DEV, f)); try { return
   eq(codes('^XA^FO10,10^A0N,30,20^FB300,3,0,L^FDAB\\-CD^FS^XZ'), [['block-escape']], '^FB soft hyphen: said');
   eq(codes('^XA^FO10,10^A0N,30,20^FB300,3,0,L^FDAB\\\\CD^FS^XZ'), [['block-escape']], '^FB backslash pair: said');
   eq(codes('^XA^FO10,10^A0N,30,20^FB300,3,0,L^FDAB\\&CD^FS^XZ'), [[]], '^FB \\& line break: drawn, nothing said');
+  // ^FB: a word too long for a line broken with a hyphen at the block's edge, the rest on the next lines (the box font:
+  // 12 dots a character, a cell 11 x 30; 100 dots hold 7 letters and the hyphen): ABCDEFG- HIJKLMN- OPQRSTU- VWXYZ
+  {
+    const [w] = all('^XA^FO10,10^A0N,30,20^FB100,4,0,L^FDABCDEFGHIJKLMNOPQRSTUVWXYZ^FS^XZ');
+    eq([w.notes.map((x) => x.code), dark(w, 0, 10, 400, 40), dark(w, 106, 10, 400, 130), dark(w, 0, 100, 400, 130)], [[], 8 * 11 * 30, 0, 5 * 11 * 30], '^FB: a long word broken with a hyphen into 4 lines, nothing past the block, nothing said');
+    const [x] = all('^XA^FO10,10^A0N,30,20^FB100,4,0,L^FDAB ABCDEFGHIJKLMNOPQ CD^FS^XZ');
+    eq([x.notes.map((n) => n.code), [10, 40, 70, 100].map((y) => dark(x, 0, y, 400, y + 30) / (11 * 30))], [[], [2, 8, 8, 5]], '^FB: AB / ABCDEFG- / HIJKLMN- / OPQ CD (the long word from a line of its own, its rest shared with the next word)');
+    eq(codes('^XA^FO10,10^A0N,30,20^FB100,3,0,L^FDAB ABCDEFGHIJKLMNOPQ CD^FS^XZ'), [['block-overflow']], '^FB: the same in 3 lines: a line too many, said');
+    const t = await linear(ok, { name: '^FB: a word of n characters broken into lines', sizes: [10000, 30000], make: (k) => { const z = '^XA^FO0,0^A0N,30,20^FB100,9999,0,L^FD' + 'A'.repeat(k) + '^FS^XZ'; return () => all(z); } });
+    said.push(`^FB word breaking: time ratio 10k→30k characters ${t.ratio.toFixed(1)}${t.compared ? '' : ' (not compared: under the floor)'}`);
+  }
+  // ^BX: the escape character the code does not name is the underscore on newer firmware and the tilde on older (the
+  // maker's guide): data with either, and no named one, is not drawn and said; with one named, only that one counts
+  const dm = (cmd, d) => { const l = all(`^XA^FO10,10${cmd}^FD${d}^FS^XZ`)[0]; return [l.notes.map((n) => [n.code, n.mode]), dark(l, 0, 0, 400, 400) > 0]; };
+  eq(dm('^BXN,6,200', 'AB~CD'), [[['barcode-mode', 'escape-default']], false], '^BX, no escape named, a tilde in the data: not drawn, said');
+  eq(dm('^BXN,6,200', 'AB_CD'), [[['barcode-mode', 'escape-default']], false], '^BX, no escape named, an underscore in the data: not drawn, said');
+  eq(dm('^BXN,6,200,,,,#', 'AB_CD~EF'), [[], true], '^BX with # named: an underscore and a tilde are data, drawn');
+  eq(dm('^BXN,6,200,,,,#', 'AB#CD'), [[['barcode-mode', 'escape']], false], '^BX with # named, a # in the data: not drawn, said');
+  eq(dm('^BXN,6,200', 'ABCD'), [[], true], '^BX, plain data: drawn, nothing said');
   // Code 128 subset C: a lone digit at the end or before FNC1 is not drawn and said (not drawn as 1234)
   const c128 = (d) => all(`^XA^FO10,10^BY2^BCN,50,N,N,N^FD${d}^FS^XZ`)[0];
   for (const d of ['>;12345', '>;123>8', '>;1>8']) { const l = c128(d); eq([l.notes.map((x) => [x.code, x.why]), dark(l, 0, 0, 400, 400)], [[['barcode-data', 'c128-odd']], 0], `Code 128 ${d}: not drawn, said`); }

@@ -17,8 +17,11 @@ export class ZplError extends Error { constructor(code, info = {}) { super(code)
 
 // Limits (research/zpl-viewer/limits.csv, SOURCES.md): text read at once; labels and commands in it; dots of one label
 // (width x height: 4 x 6 in at 24 dots/mm is 8.6 million); bytes of all pictures unpacked (^GF, ~DG); characters of
-// one field's data (the guide's 3K for a text block, with room)
-export const LIMITS = { bytes: 32 * 1048576, labels: 2000, commands: 300000, dots: 16000000, side: 32000, pictures: 64 * 1048576, field: 32768 };
+// one field's data (the guide's 3K for a text block, with room); fieldDots: dots of all the fields one label draws,
+// counted as each field's own size (a field may be as large as the largest label, and a label may hold up to the
+// command limit of fields: 100,000 boxes the size of the label took too long to wait for), past it the label's later
+// fields are not drawn and are said (fields-total)
+export const LIMITS = { bytes: 32 * 1048576, labels: 2000, commands: 300000, dots: 16000000, side: 32000, pictures: 64 * 1048576, field: 32768, fieldDots: 1000000000 };
 // dots per inch the page uses for sizes given in inches, by dots per millimetre (6 x 25.4 = 152.4, the others as the
 // guide's ^GB page writes them)
 export const DPI = { 6: 152, 8: 203, 12: 300, 24: 600 };
@@ -301,6 +304,18 @@ export function session(parsed, deps = {}) {
   return { render, count: labelsAt.length };
 }
 const NOT_CARRIED = new Set(['^CF', '^CI', '^PW']);
+// the most characters of cps from `at` (0 to all the rest) whose text passes ok (ok holds for a piece if it holds for
+// a longer one: widths only grow): doubling, then halving between the last that passed and the first that did not
+export function fitted(cps, at, ok) {
+  const rest = cps.length - at, piece = (n) => cps.slice(at, at + n).join('');
+  let good = 0, bad = 1;
+  while (bad <= rest && ok(piece(bad))) { good = bad; bad *= 2; }
+  if (bad > rest) { if (good === rest || ok(piece(rest))) return rest; bad = rest; }
+  while (bad - good > 1) { const mid = (good + bad) >> 1; if (ok(piece(mid))) good = mid; else bad = mid; }
+  return good;
+}
+// the commands whose shape or picture is made when the command is read (not at the field's end)
+const MADE_AT_ONCE = new Set(['^GB', '^GC', '^GE', '^GD', '^GF', '^XG', '^IM']);
 const pictureName = (s) => String(s || '').trim().toUpperCase().replace(/^[REBA]:/, '').replace(/\.GRF$/, '') || 'UNKNOWN';
 
 function drawLabel(lab, opts, { fonts, deps, note, notes, stored, store, pictureTally, carry }) {
@@ -324,9 +339,11 @@ function drawLabel(lab, opts, { fonts, deps, note, notes, stored, store, picture
     home: [...carry.home], fw: carry.fw, cf: ['A', 9, 5], font: null, by: [...carry.by], ci: 0, lr: carry.lr, po: carry.po, pm: carry.pm,
     fo: null, ft: null, fh: null, fr: false, fb: null, field: null, lastEnd: [0, 0],
   };
-  let off = 0, drawnFields = 0;
+  let off = 0, drawnFields = 0, fieldDots = 0, skipped = 0, skippedLine = 0;
+  const over = () => fieldDots > LIMITS.fieldDots;
   const place = (m, op, how, line) => {
     if (!m || !m.w || !m.h) return;
+    fieldDots += m.w * m.h;
     const [x0, y0] = how.ft ? [how.x - m.ax, how.y - m.ay] : [how.x, how.y];
     let outside = false;
     for (let y = 0; y < m.h; y++) {
@@ -349,6 +366,8 @@ function drawLabel(lab, opts, { fonts, deps, note, notes, stored, store, picture
     const f = st.field;
     st.field = null;
     if (!f) { st.fr = false; st.fb = null; st.fh = null; st.font = null; return; }
+    // past the dots of fields one label draws: not drawn, counted (said once at the end of the label)
+    if (over()) { if (f.data !== null || f.graphic || f.barcode || f.skip) { skipped++; skippedLine ||= f.line; } st.fr = false; st.fb = null; st.fh = null; st.font = null; return; }
     const pos = f.ft || f.fo || { x: 0, y: 0, ft: false };
     const how = { x: pos.x + st.home[0], y: pos.y + st.home[1], ft: !!pos.ft };
     try { drawField(f, how); } catch (e) { if (e instanceof BarcodeError) note({ code: 'barcode-data', cmd: f.barcode ? f.barcode.c : '^FD', line: f.line, why: e.code }); else if (e instanceof FieldTooBig) note({ code: 'field-big', line: f.line }); else throw e; }
@@ -380,16 +399,30 @@ function drawLabel(lab, opts, { fonts, deps, note, notes, stored, store, picture
     // ^FB: words wrapped to the block width, \& a new line, lines past the last drawn over the last (the guide)
     const width = Math.max(0, block.w);
     if (width < style.cellW) { note({ code: 'block-overflow', line }); return null; }
-    // not done here: J (justified) is drawn as L; \\ (a backslash) and \<character> (a soft hyphen) are drawn as typed;
-    // a word wider than the block is cut at its edge (a printer breaks it with a hyphen) — each said
+    // not done here: J (justified) is drawn as L; \\ (a backslash) and \<character> (a soft hyphen) are drawn as typed
+    // — each said. A word too long for a line of its own is broken with a hyphen at the block's right edge, the rest on
+    // the next line, as the guide says a printer does (where the break falls follows the stand-in typeface's widths); a
+    // single character wider than the block is drawn cut at its edge and said.
     if (block.just === 'J') note({ code: 'block-justify', line });
     if (/\\[^&]/.test(text)) note({ code: 'block-escape', line });
     const lines = [];
     let wide = false;
     for (const para of text.split('\\&')) {
       let cur = '';
-      for (const word of para.split(' ')) {
-        if (!wide && word && fonts.measure(word, style) > width) { wide = true; note({ code: 'block-overflow', line }); }
+      for (let word of para.split(' ')) {
+        if (word && fonts.measure(word, style) > width) {
+          if (cur) { lines.push(cur); cur = ''; }
+          const cps = Array.from(word);
+          let at = 0;
+          // (each piece is found by measuring pieces of up to twice its length, never the whole rest of the word)
+          while (fitted(cps, at, (s) => fonts.measure(s, style) <= width) < cps.length - at) {
+            const k = fitted(cps, at, (s) => fonts.measure(s + '-', style) <= width);
+            if (!k && !wide) { wide = true; note({ code: 'block-overflow', line }); }
+            lines.push(k ? cps.slice(at, at + k).join('') + '-' : cps[at]);
+            at += Math.max(1, k);
+          }
+          word = cps.slice(at).join('');
+        }
         const tryLine = cur ? cur + ' ' + word : word;
         if (fonts.measure(tryLine, style) <= width || !cur) { cur = tryLine; continue; }
         lines.push(cur); cur = word;
@@ -470,9 +503,12 @@ function drawLabel(lab, opts, { fonts, deps, note, notes, stored, store, picture
       return { m, o: 'N' };
     }
     if (bc.c === '^BX') {
-      const quality = int(p[2], 0), cols = int(p[3], 0), rows = int(p[4], 0), esc = (p[6] ?? '').length ? p[6][0] : '_', aspect = int(p[7], 1);
+      // the escape character: the one ^BX names, else the default, which the maker's guide gives as the underscore in
+      // its field data notes and for firmware V60.13.0.12 and later, and as the tilde in its table of parameters (for
+      // the firmware before): data holding either is not drawn without a named one (escape-default)
+      const quality = int(p[2], 0), cols = int(p[3], 0), rows = int(p[4], 0), named = (p[6] ?? '').length ? p[6][0] : null, aspect = int(p[7], 1);
       if (quality !== 200) { note({ code: 'barcode-mode', cmd: '^BX', line, mode: 'quality ' + quality }); return null; }
-      if (data.text.includes(esc)) { note({ code: 'barcode-mode', cmd: '^BX', line, mode: 'escape' }); return null; }
+      if (named !== null ? data.text.includes(named) : /[_~]/.test(data.text)) { note({ code: 'barcode-mode', cmd: '^BX', line, mode: named !== null ? 'escape' : 'escape-default' }); return null; }
       const sym = dmEncode(dmCodewords(data.bytes), { rectangular: aspect === 2, rows: rows && cols ? rows : 0, cols: rows && cols ? cols : 0 });
       let mod = int(p[1], 0);
       if (!mod) mod = Math.max(1, Math.round(byh / sym.rows));
@@ -503,6 +539,8 @@ function drawLabel(lab, opts, { fonts, deps, note, notes, stored, store, picture
     st.lastEnd = [how.x + r.w, how.y];
   }
   for (const c of lab.cmds) {
+    // past the dots of fields: a shape or picture is not made at all (only marked, to be counted at its field's end)
+    if (over() && MADE_AT_ONCE.has(c.c)) { const f = field(); f.skip = true; f.line ??= c.line; continue; }
     const p = c.p.split(',');
     try {
     switch (c.c) {
@@ -582,6 +620,7 @@ function drawLabel(lab, opts, { fonts, deps, note, notes, stored, store, picture
     } catch (e) { if (e instanceof FieldTooBig) note({ code: 'field-big', line: c.line }); else throw e; }
   }
   if (st.field) endField();
+  if (skipped) note({ code: 'fields-total', line: skippedLine, n: skipped });
   Object.assign(carry, { home: [...st.home], fw: st.fw, by: [...st.by], lr: st.lr, po: st.po, pm: st.pm });
   // the whole label turned (^PO I) or mirrored (^PM Y)
   if (st.po === 'I') bits.reverse();

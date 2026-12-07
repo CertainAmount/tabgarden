@@ -893,3 +893,11 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 @media (max-width: 359px) { [data-tool=zpl-viewer] { --o: 631.5px; } }
 @media (max-width: 323px) { [data-tool=zpl-viewer] { --o: 687.5px; } }
 @media (max-width: 308px) { [data-tool=zpl-viewer] { --o: 709.89px; } }
+/* Find External Links in Excel */
+.fx-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.fx-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
+.fx-view { margin: 12px 0 0; min-width: 0; } .fx-view p, .fx-view li { overflow-wrap: anywhere; }
+.fx-file { margin: 16px 0 0; } .fx-file .fx-name { margin: 0 0 4px; font-size: 1em; overflow-wrap: anywhere; }
+.fx-file .fx-table { margin: 8px 0 0; } .fx-table td { max-width: 24em; overflow-wrap: anywhere; }
+.fx-links, .fx-looked { margin: 8px 0 0; } .fx-notes { margin: 8px 0 0; padding-left: 1.2em; }
+.fx-excel { margin: 8px 0 0; } .fx-excel ul { padding-left: 1.2em; } .fx-fixed { font-weight: 600; margin: 0; }

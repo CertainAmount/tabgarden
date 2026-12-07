@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const P = await import(pathToFileURL(path.join(ROOT, 'src/pdf-text.js')).href);
 const N = await import(pathToFileURL(path.join(ROOT, 'tests/pdf-text-node.mjs')).href);
-const { makeSamples } = await import(pathToFileURL(path.join(ROOT, 'research/pdf-to-text/make-samples.mjs')).href);
+const { makeSamples, makePdf } = await import(pathToFileURL(path.join(ROOT, 'research/pdf-to-text/make-samples.mjs')).href);
 const { linear } = await import(pathToFileURL(path.join(ROOT, 'tests/timing.mjs')).href);
 let n = 0;
 const ok = (c, m) => { assert.ok(c, m); n++; };
@@ -57,6 +57,10 @@ const said = [];
   eq(P.paragraphs([L('東京の', 700), L('会議', 686)]), ['東京の会議'], 'between two Japanese or Chinese letters: no space');
   eq(P.paragraphs([L('검토', 700), L('결과', 686)]), ['검토 결과'], 'between two Korean letters: a space');
   eq(P.paragraphs([L('no place', null), L('either', null)]), ['no place either'], 'lines without a place: joined');
+  // a hyphen that stands for a word left out ("short- and long-term"): the next line starts with a joining word
+  eq(P.paragraphs([L('for short-', 700), L('and long-term use', 686)]), ['for short- and long-term use'], 'a hyphen before "and" on the next line: joined with a space');
+  eq(P.paragraphs([L('pre-', 700), L('or post-war', 686), L('Ein-', 672), L('und Ausgang', 658), L('neither one-', 644), L('nor two-way', 630)]), ['pre- or post-war Ein- und Ausgang neither one- nor two-way'], 'before "or", "und", "nor": joined with a space');
+  eq(P.paragraphs([L('the inter-', 700), L('android', 686), L('re-', 672), L('order', 658), L('co-', 644), L('and', 630)]), ['the inter-android re-order co- and'], 'a word that only starts with those letters: joined without a space; the word alone at the line: with one');
 }
 { // a page's lines from PDF.js's text content (a made-up stream of runs): line ends, places, heights, the letter limit
   const page = (chunks) => ({ streamTextContent: () => { let k = 0; return { getReader: () => ({ read: async () => (k < chunks.length ? { value: { items: chunks[k++] }, done: false } : { done: true }), releaseLock() {} }) }; } });
@@ -163,6 +167,22 @@ try {
   { // the hostile reader used by the shared check: an answer, not a throw
     const r = await N.readBytes(new TextEncoder().encode('%PDF-1.7\n' + '<<'.repeat(1000)));
     ok(r.error || r.result, 'hostile: an answer');
+  }
+  { // a page list whose /Count is not the number of pages in it (the pages are counted in the list itself)
+    const three = [{ lines: ['One.'] }, { lines: ['Two.'] }, { lines: ['Three.'] }];
+    const counted = (c, opts = {}) => { const s = Buffer.from(makePdf({ pages: three, ...opts })).toString('latin1'); ok(s.includes('/Count 3 >>'), 'the made-up file has /Count 3'); return new Uint8Array(Buffer.from(s.replace('/Count 3 >>', `/Count ${c} >>`), 'latin1')); }; // (one digit for one: the offsets of the file stay right)
+    const big = await N.fileText(counted(5));
+    eq([big.result.pages, big.result.missing, Object.keys(split(big.text)).length], [3, 0, 3], '/Count 5 over 3 pages: all 3 read, no page said missing');
+    ok(!big.text.includes("page list names"), '/Count 5 over 3 pages: no line of missing pages');
+    const small = await N.fileText(counted(2));
+    eq([small.result.pages, small.result.declared, small.result.missing], [2, 3, 1], '/Count 2 over 3 pages: PDF.js opens 2, the list names 3, 1 said missing');
+    ok(small.text.endsWith("[the file's page list names 3 pages; 1 of them could not be opened and is not in this text]\n"), '/Count 2 over 3 pages: said at the end of the file');
+    const absent = await N.fileText(counted(9, { missing: [2] }));
+    eq([absent.result.declared, absent.result.missing], [3, 1], 'a page absent and /Count 9: the list names 3, as with a right /Count');
+    // a soft hyphen at a line end, given by the font's map: PDF.js leaves it out (see src/pdf-text.js paragraphs)
+    const shy = await N.fileText(makePdf({ pages: [{ lines: [['the inter', { u: '­', glyph: 'hyphen' }], 'national order'] }] }));
+    eq(split(shy.text)[1], 'the inter\nnational order', 'a soft hyphen at a line end: not given by PDF.js 4.10.38');
+    said.push('a /Count over and under the pages in the list, a soft hyphen at a line end');
   }
 } finally { fs.rmSync(DEV, { recursive: true, force: true }); }
 console.log(said.join('\n'));

@@ -14,7 +14,7 @@ import { parseZpl, session, pngBytes, pdfFromPngs, turn, inflateCapped, ZplError
 
 // kept in each PNG and in the PDF: what the picture is (a drawing of the code, not a printer's output)
 const ABOUT = 'A drawing of ZPL code made in a web browser. It is an approximation of the printed label, not a printer output.';
-const leftOut = (notes) => notes.filter((n) => /^(font-missing|barcode|barcode-mode|barcode-data|unsupported|picture|picture-kind|picture-missing|field-long|field-big|outside|off-label)$/.test(n.code)).length;
+const leftOut = (notes) => notes.filter((n) => /^(font-missing|barcode|barcode-mode|barcode-data|unsupported|picture|picture-kind|picture-missing|field-long|field-big|fields-total|outside|off-label)$/.test(n.code)).length;
 
 let libs = null;
 function load(lib) {

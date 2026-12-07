@@ -173,14 +173,14 @@ async function zplViewerChecks({ browser, base, results, external, errors, axeJs
     const html = await (await fetch(URL_)).text();
     const own = [/<p class="lead">([\s\S]*?)<\/p>/, /<article class="article">([\s\S]*?)<\/article>/].map((re) => (html.match(re) || [, ''])[1].replace(/<[^>]+>/g, ' ')).join(' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ');
     assert.ok(own.length > 3000, 'page text found');
-    for (const must of ['Not tested', 'a comparison with labels printed on a real printer', 'Load example', 'Print density', 'Turn the view', 'Previous label', 'Next label', 'Stop', 'labels.pdf', 'labels-png.zip', '^CI28', '2,000 labels', '16,000,000 dots', '32 MiB'])
+    for (const must of ['Not tested', 'a comparison with labels printed on a real printer', 'Load example', 'Print density', 'Turn the view', 'Previous label', 'Next label', 'Stop', 'labels.pdf', 'labels-png.zip', '^CI28', '2,000 labels', '16,000,000 dots', '32 MiB', '1,000,000,000 dots of fields'])
       assert.ok(own.includes(must), `${ID} page: missing "${must}"`);
     const LL = fs.readFileSync(path.join(SITE, 'research/zpl-viewer/limits.csv'), 'utf8').split('\n').filter((l) => l && !l.startsWith('#')), head = LL[0].split(',');
     const L = Object.fromEntries(LL.slice(1).map((l) => { const c = Object.fromEntries(l.split(',').map((v, k) => [head[k], v])); return [c.case, { cpu: Number(c.cpu_ms), rss: Number(c.max_rss_mib), dots: Number(c.largest_label_dots) }]; }));
     const sec = (k) => (Math.round(L[k].cpu / 10) / 100).toFixed(2);
     for (const must of [`2,000 small labels took ${sec('labels-2000-small')} seconds of processor time and at most ${L['labels-2000-small'].rss} MiB`, `${sec('labels-300-4x6-8dpmm')} seconds and ${L['labels-300-4x6-8dpmm'].rss} MiB`,
       `${L['label-4x6-24dpmm'].dots.toLocaleString('en-US')} dots and took ${sec('label-4x6-24dpmm')} seconds`, `${sec('label-16000000-dots')} seconds with ${L['label-16000000-dots'].rss} MiB`, `took ${sec('code-32mib')} seconds to read and draw, with ${L['code-32mib'].rss} MiB`,
-      `took ${sec('pictures-32x2000000-bytes')} seconds and ${L['pictures-32x2000000-bytes'].rss} MiB`])
+      `took ${sec('pictures-32x2000000-bytes')} seconds and ${L['pictures-32x2000000-bytes'].rss} MiB`, `holding 99,000 boxes as large as itself took ${sec('fields-99000-boxes-16000000-dots')} seconds and ${L['fields-99000-boxes-16000000-dots'].rss} MiB`])
       assert.ok(own.includes(must), `${ID} page: the measure "${must}" (research/zpl-viewer/limits.csv) is not on the page`);
     const R = fs.readFileSync(path.join(SITE, 'research/zpl-viewer/decode.csv'), 'utf8').trim().split('\n').slice(1).map((r) => r.split(','));
     const per = (k) => { const x = R.filter((r) => r[1] === k); return `${x.filter((r) => r.at(-1) === 'yes').length} of ${x.length}`; };
