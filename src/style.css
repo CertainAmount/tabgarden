@@ -901,3 +901,18 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .fx-file .fx-table { margin: 8px 0 0; } .fx-table td { max-width: 24em; overflow-wrap: anywhere; }
 .fx-links, .fx-looked { margin: 8px 0 0; } .fx-notes { margin: 8px 0 0; padding-left: 1.2em; }
 .fx-excel { margin: 8px 0 0; } .fx-excel ul { padding-left: 1.2em; } .fx-fixed { font-weight: 600; margin: 0; }
+/* Merge EPUB: the cover pictures in the list, the merged book's details, the contents tree, the read-back table */
+.filelist.thumbs .fthumb img.me-thumb { display: block; max-width: 56px; max-height: 56px; box-shadow: 0 0 0 1px var(--line); }
+.me-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.me-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
+.me-view { flex-basis: 100%; min-width: 0; } .me-view p, .me-view li { overflow-wrap: anywhere; } .me-notes { margin: 8px 0 0; padding-left: 1.2em; }
+.options fieldset.me-book, .options fieldset.me-toc { flex-basis: 100%; min-width: 0; margin: 8px 0 0; padding: 4px 12px 8px; border: 1px solid var(--line); border-radius: var(--r-sm); display: flex; flex-wrap: wrap; gap: 0 18px; }
+.options .me-book label.cx-wrap { flex: 1 1 18em; } .options .me-book input[type=text] { width: 100%; min-width: 0; flex: 1 1 10em; }
+.options .me-book #me-language { flex: 0 1 8em; } .options .me-book select { flex: 1 1 12em; }
+.options .me-toc input[type=radio] { -webkit-appearance: none; appearance: none; width: 48px; height: 48px; min-width: 48px; flex: none; margin: 0 -8px 0 -12px; border-radius: 50%; background: radial-gradient(circle, var(--bg) 0 9px, var(--control) 9.5px 11px, transparent 11.5px); } /* the round button is a 48 px target on a phone (the shared touch-target check counts its own box); the ring is drawn 22 px wide inside it */
+.options .me-toc input[type=radio]:checked { background: radial-gradient(circle, var(--accent) 0 5.5px, var(--bg) 6px 9px, var(--accent) 9.5px 11px, transparent 11.5px); }
+@media (forced-colors: active) { .options .me-toc input[type=radio] { -webkit-appearance: auto; appearance: auto; background: none; } }
+.me-preview { flex-basis: 100%; min-width: 0; margin: 8px 0 0; } .me-preview h2 { font-size: 1em; margin: 0 0 4px; }
+.me-treebox { max-height: 360px; overflow: auto; border: 1px solid var(--line); padding: 6px 8px; }
+.me-tree, .me-tree ol { margin: 0; padding-left: 1.2em; } .me-tree li { overflow-wrap: anywhere; } .me-tree .me-booknode > span { font-weight: 600; }
+.me-checks, .me-left { margin: 4px 0 0; padding-left: 1.2em; } .me-table { margin: 8px 0 0; } .me-table td { max-width: 24em; overflow-wrap: anywhere; }
