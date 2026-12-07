@@ -916,3 +916,20 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .me-treebox { max-height: 360px; overflow: auto; border: 1px solid var(--line); padding: 6px 8px; }
 .me-tree, .me-tree ol { margin: 0; padding-left: 1.2em; } .me-tree li { overflow-wrap: anywhere; } .me-tree .me-booknode > span { font-weight: 600; }
 .me-checks, .me-left { margin: 4px 0 0; padding-left: 1.2em; } .me-table { margin: 8px 0 0; } .me-table td { max-width: 24em; overflow-wrap: anywhere; }
+/* Edit EPUB Metadata: the book's line and notes, the cover (now and new, side by side), the details; author rows wrap on a phone */
+.em-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .em-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
+.em-view { flex-basis: 100%; min-width: 0; } .em-view p, .em-view li { overflow-wrap: anywhere; } .em-notes { margin: 8px 0 0; padding-left: 1.2em; }
+.options fieldset.em-box { flex-basis: 100%; min-width: 0; margin: 8px 0 0; padding: 4px 12px 8px; border: 1px solid var(--line); border-radius: var(--r-sm); display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.options fieldset.em-box legend { padding: 0 4px; }
+.options .em-book label.cx-wrap { flex: 1 1 14em; } .options .em-book .em-wide { flex-basis: 100%; } .options .em-book input[type=text] { width: 100%; min-width: 0; flex: 1 1 10em; }
+.options .em-book label.em-area { min-height: 48px; margin: 0; }
+.options .em-book textarea { flex-basis: 100%; width: 100%; box-sizing: border-box; min-height: 72px; padding: 8px; font: inherit; border: 1px solid var(--control); border-radius: var(--r-sm); background: var(--raised); color: var(--fg); resize: vertical; }
+.options .em-book input[readonly] { background: var(--soft); color: var(--muted); } .options .em-book input:disabled { background: var(--soft); color: var(--muted); }
+.options .em-head { margin: 8px 0 4px; } .options .em-warn { color: var(--fg); }
+.em-authors { display: flex; flex-direction: column; gap: 6px; margin: 0 0 6px; }
+.em-author-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } .options .em-author-row input[type=text] { flex: 1 1 12em; width: auto; }
+.em-cover-pics { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-start; }
+.em-cover-pics:has(> .em-cover-new:empty) .em-cover-now { flex-basis: 100%; }
+.em-cover-img { display: block; max-width: 160px; max-height: 240px; box-shadow: 0 0 0 1px var(--line); }
+.em-cover-now p, .em-cover-new p { margin: 4px 0 0; } .em-cover-btns { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px 12px; margin: 8px 0 0; }
+.em-checks, .em-left { margin: 4px 0 0; padding-left: 1.2em; } .em-table { margin: 8px 0 0; } .em-table td, .em-table th { max-width: 24em; overflow-wrap: anywhere; text-align: left; vertical-align: top; }

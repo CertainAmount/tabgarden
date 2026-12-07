@@ -12,8 +12,11 @@
 // as written. Element and attribute names are resolved to { ns, local } by the xmlns declarations in scope. Sizes are
 // counted: characters of the part, elements, depth, attributes of one element.
 //
-//   parseXml(bytesOrText, limits) -> root element { ns, local, name, attrs: [{ ns, local, name, value }], kids: [] }
-//   (kids: elements and strings) or throws XmlError(code: 'damaged' | 'too-big', why)
+//   parseXml(bytesOrText, limits, { pos }) -> root element { ns, local, name, attrs: [{ ns, local, name, value }], kids: [] }
+//   (kids: elements and strings) or throws XmlError(code: 'damaged' | 'too-big', why). With pos: true each element also
+//   has at: [start of its start tag, end of it, start of its end tag, end of it] (for an empty element the last two are
+//   the end of its tag), offsets in the decoded text, which is given as root.source (Edit EPUB Metadata changes an
+//   element in place and leaves the rest of the text as it was)
 //   attr(el, local, ns = '')  kids(el, local, ns)  kid(el, local, ns)  textOf(el)  walk(el, fn)
 
 export class XmlError extends Error { constructor(code, why) { super(`${code}: ${why}`); this.name = 'XmlError'; this.code = code; this.why = why; } }
@@ -71,7 +74,7 @@ function doctypeEnd(s, at) {
   return -1;
 }
 
-export function parseXml(src, limits = XML_LIMITS) {
+export function parseXml(src, limits = XML_LIMITS, { pos = false } = {}) {
   const L = { ...XML_LIMITS, ...limits };
   const s = decodeXml(src);
   if (s.length > L.chars) throw new XmlError('too-big', `an XML part of more than ${L.chars} characters`);
@@ -105,7 +108,8 @@ export function parseXml(src, limits = XML_LIMITS) {
     if (body[0] === '/') {
       const name = body.slice(1).trim();
       if (stack.length < 2 || stack[stack.length - 1].name !== name) throw new XmlError('damaged', 'an end tag that does not match');
-      stack.pop();
+      const closed = stack.pop();
+      if (pos) { closed.at[2] = lt; closed.at[3] = i; }
       while (scopeAt.length && scopeAt[scopeAt.length - 1] >= stack.length) { scopeAt.pop(); scopes.pop(); }
       continue;
     }
@@ -149,6 +153,7 @@ export function parseXml(src, limits = XML_LIMITS) {
     for (let t = 0; t < raw.length; t += 2) { const { ns, local } = split(raw[t], true); attrs.push({ ns, local, name: raw[t], value: raw[t + 1] }); }
     const { ns, local } = split(qname, false);
     const node = { ns, local, name: qname, attrs, kids: [] };
+    if (pos) node.at = self ? [lt, i, i, i] : [lt, i, -1, -1];
     if (stack.length === 1 && root.kids.length) throw new XmlError('damaged', 'more than one root element');
     top.kids.push(node);
     if (self) { if (decl) { scopeAt.pop(); scopes.pop(); } continue; }
@@ -158,6 +163,7 @@ export function parseXml(src, limits = XML_LIMITS) {
   if (stack.length > 1) throw new XmlError('damaged', 'elements that do not end');
   const first = root.kids.find((x) => typeof x !== 'string');
   if (!first) throw new XmlError('damaged', 'no root element');
+  if (pos) first.source = s;
   return first;
 }
 

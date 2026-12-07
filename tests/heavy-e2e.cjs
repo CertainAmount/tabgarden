@@ -17,6 +17,8 @@
 //             measured (emulation, not load: no other program is run; a slow phone does the same work over a longer time)
 //   engineAt, engineSaid  (worker) where and what the page says when the browser refuses to make the worker
 //   workerScript, quiet, timeSaid  (worker) the worker script's URL pattern, the tool's quiet time (ms) and its sentence
+//   runSetup  (optional) [['fill', selector, text], …] done after reading and before each press of run (a tool that saves
+//             nothing until something is changed: Edit EPUB Metadata)
 //   stages    (optional) the steps of a whole run, in order, each [name, RegExp with (\d…) of (\d…)] on the progress line:
 //             read when chosen, then those after run (the Start button's selector) until runDone; zipStop: [selector,
 //             RegExp] of the sentence when Stop is pressed while the last stage runs (a tool that writes a ZIP)
@@ -160,6 +162,7 @@ async function heavyCheck({ browser, base, made, external, errors }) {
     const slow = await slowDown(ctx, pg, d.slow);
     await pg.setInputFiles('#file', d.big);
     await until(pg, has, 'the end of reading', 600000, d.done);
+    for (const [k, sel, v] of d.runSetup || []) if (k === 'fill') await pg.fill(sel, v);
     await pg.click(d.run);
     await until(pg, has, 'the end of the run', 600000, d.runDone);
     await speedUp(slow);
@@ -184,6 +187,7 @@ async function heavyCheck({ browser, base, made, external, errors }) {
     const slow = await slowDown(ctx, pg, d.slow);
     await pg.setInputFiles('#file', d.big);
     await until(pg, has, 'the end of reading', 600000, d.done);
+    for (const [k, sel, v] of d.runSetup || []) if (k === 'fill') await pg.fill(sel, v);
     const b = await counts(pg), re = d.stages.at(-1)[1];
     // Stop pressed inside the page once the last step counts more than 0; the number of lines then is kept (tests/wait.cjs)
     const stop = await WAIT.pressWhen(pg, d.stop, (src) => window.__lines.some((t) => new RegExp(src).test(t) && !/^\D*0(\.0+)?\D/.test(t)) && window.__lines.length, re.source, { ms: 600000, what: 'Stop with the last step under way' });

@@ -67,14 +67,14 @@ export function definitionOf(text, name) {
   const m = re.exec(text);
   if (!m) return null;
   let i = m.index + m[0].length;
-  if (/\($/.test(m[0])) { const p = blockEnd(text, i - 1); i = text.indexOf('{', p); return text.slice(m.index, blockEnd(text, i) + 1); }
+  if (/\($/.test(m[0])) { const p = blockEnd(text, i - 1); if (p < 0) return null; i = text.indexOf('{', p); const e = i < 0 ? -1 : blockEnd(text, i); return e < 0 ? null : text.slice(m.index, e + 1); }
   // a constant: up to the end of its value (the first ; or line end outside brackets)
   let j = i;
   for (; j < text.length; j++) {
     const c = text[j];
     if ('{(['.includes(c)) { j = blockEnd(text, j); if (j < 0) return null; continue; }
     if (c === "'" || c === '"') { for (j++; j < text.length && text[j] !== c; j++) if (text[j] === '\\') j++; continue; }
-    if (c === '`') { j = templateEnd(text, j); continue; }
+    if (c === '`') { j = templateEnd(text, j); if (j < 0) return null; continue; }
     if (c === ';' || (c === '\n' && !/[=,(&|?:+]\s*$/.test(text.slice(i, j)))) break;
   }
   return text.slice(m.index, j);

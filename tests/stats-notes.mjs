@@ -58,7 +58,7 @@ function keysAt(text, at) {
   for (let i = 0; i < body.length; i++) {
     const c = body[i];
     if (c === "'" || c === '"' || c === '`') { let j = i + 1; for (; j < body.length && body[j] !== c; j++) if (body[j] === '\\') j++; part += body.slice(i, j + 1); i = j; continue; }
-    if ('{(['.includes(c)) { const e = blockEnd(body, i); part += body.slice(i, e + 1); i = e; continue; }
+    if ('{(['.includes(c)) { const e = blockEnd(body, i); if (e < 0) throw new Error('stats-notes: a bracket that never closes (a bracket inside a comment or string?)'); part += body.slice(i, e + 1); i = e; continue; }
     if (c === ',' && !d) { take(); continue; }
     part += c;
   }

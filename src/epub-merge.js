@@ -44,7 +44,7 @@ export class MergeError extends Error { constructor(code, info = {}) { super(cod
 // pictures, fonts, sounds and videos are compressed already: stored again, not deflated
 // stored entries larger than this are stored again as they are (not held in memory to deflate them)
 const BIG = 16 * 1048576;
-const PACKED = /^(image\/(jpeg|png|gif|webp|avif)|font\/woff2?|application\/(font-woff2?|x-font-woff)|audio\/|video\/)/;
+export const PACKED = /^(image\/(jpeg|png|gif|webp|avif)|font\/woff2?|application\/(font-woff2?|x-font-woff)|audio\/|video\/)/;
 const enc = new TextEncoder();
 const pad = (n, w) => String(n).padStart(w, '0');
 // a path in the ZIP written as a URL path: each segment percent-encoded but for the characters a path may hold as they are
@@ -55,9 +55,10 @@ const LANG = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/;
 export const validLanguage = (s) => LANG.test(String(s || '').trim());
 
 // ---------- a ZIP with sizes and CRC in every local header (no data descriptors) ----------
+// (also used by Edit EPUB Metadata, src/epub-edit.js, with deflate, dataStart and PACKED)
 // Each entry is written whole once its bytes are known: a stored mimetype has its sizes where a reader of the
 // container looks for them. Parts are Blobs where the data is a slice of a chosen file (no copy is made of it).
-class ZipOut {
+export class ZipOut {
   constructor(t) { this.parts = []; this.dir = []; this.at = 0; this.t = t; const d = new Date(); this.time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1); this.date = ((Math.max(1980, d.getFullYear()) - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate(); }
   add(name, { method, crc, csize, usize, data }) {
     const n = enc.encode(name), utf = /[^\x20-\x7e]/.test(name) ? 0x800 : 0;
@@ -86,12 +87,12 @@ class ZipOut {
     return new Blob([...this.parts, ...cd, end], { type: 'application/epub+zip' });
   }
 }
-async function deflate(bytes) {
+export async function deflate(bytes) {
   const s = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));
   return new Uint8Array(await new Response(s).arrayBuffer());
 }
 // where an entry's data starts in its file (after its local header)
-async function dataStart(src, e) {
+export async function dataStart(src, e) {
   const h = await src.read(e.lho, 30);
   if (h.length < 30 || h[0] !== 0x50 || h[1] !== 0x4b || h[2] !== 3 || h[3] !== 4) throw new ReadError('damaged', `local header of ${e.name}`);
   const start = e.lho + 30 + (h[26] | (h[27] << 8)) + (h[28] | (h[29] << 8));
