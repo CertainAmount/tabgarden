@@ -7564,5 +7564,11 @@
    "s": "All of it runs in your browser; nothing is uploaded.",
    "basis": "old sentence, basis not checked"
   }
+ ],
+ "xml-to-excel": [
+  {
+   "s": "Microsoft's page \"Import XML data\" (dated December 12, 2024, read on December 8, 2026) gives Data > Get Data > From File > From XML for Microsoft 365, and lists problems such as an XML table that would pass \"the Excel row limit of 1,048,576\", and \"Some or all of the data you imported was converted from its declared data type to text.\"",
+   "basis": "research/xml-to-excel/SOURCES.md:23 a quotation of Microsoft's page, its words"
+  }
  ]
 }

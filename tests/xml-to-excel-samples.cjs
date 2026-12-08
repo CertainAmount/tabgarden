@@ -1,0 +1,13 @@
+// XML to Excel: its made-up test files (research/xml-to-excel/make_samples.py), made into a temporary folder; with heavy,
+// also the inputs of the heavy-file measure (200,000 rows, a small file, a file nested past the depth limit). Kept apart
+// from tests/xml-to-excel-e2e.cjs, which e2e.cjs runs in its own section: this helper is read when e2e.cjs starts
+// (TOOL_TESTS samples), the other only by that section.
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
+const fs = require('fs'), os = require('os'), path = require('path');
+const { execFileSync } = require('child_process');
+function samples(heavy = false) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-xml-e2e-'));
+  execFileSync('python3', ['-I', path.join(__dirname, '..', 'research/xml-to-excel/make_samples.py'), dir, ...(heavy ? ['--heavy'] : [])], { stdio: 'ignore' });
+  return dir;
+}
+module.exports = { samples };

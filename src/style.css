@@ -267,6 +267,7 @@ main:focus { outline: none; }
 [data-tool=compress-image] { --o: 150px; }
 [data-tool=resize-image] { --o: 98px; }
 [data-tool=repair-wav] { --o: 48px; }
+[data-tool=xml-to-excel] { --o: 48px; } /* the closed paste box (a 48 px summary), drawn at load; measured 48 px at 360, 768, 1280 and 1920 px */
 @media (max-width: 394px) { [data-tool=repair-wav] { --o: 76.4px; } } /* measured again 2026-11-30: 76.39 px from 300 to 394 px */
 /* Split PDF with its One file per range button (2026-11-30): heights drawn in Chromium 128 at every width */
 @media (max-width: 767px) { [data-tool=split-pdf] { --o: 146px; } }
@@ -944,3 +945,14 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .vx-notes { font-size: 14px; margin: 4px 0; padding-left: 24px; overflow-wrap: anywhere; } .vx-notes li { margin: 2px 0; } .vx-notes li.vx-out { font-weight: 600; }
 .vx-notes ul { margin: 2px 0; padding-left: 20px; font-weight: 400; }
 .vx-table td { max-width: 20em; }
+/* XML to Excel: the paste box (a disclosure drawn at load), the progress line, the choices, the counts and notes, the preview */
+.xe-more { flex-basis: 100%; min-width: 0; }
+.xe-more summary { display: flex; align-items: center; min-height: 48px; padding-block: 0; cursor: pointer; }
+.options .xe-more .xe-label { display: block; margin: 4px 0; }
+.options .xe-more textarea { display: block; width: 100%; box-sizing: border-box; min-height: 120px; padding: 8px; font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; border: 1px solid var(--control); border-radius: var(--r-sm); background: var(--raised); color: var(--fg); resize: vertical; }
+.options .xe-more .hint { margin: 4px 0; } .options .xe-more .xe-row { margin: 4px 0 8px; }
+.xe-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .xe-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
+.options .xe-wide-row { flex-basis: 100%; } .options label.xe-wide-row select { flex: 1 1 100%; }
+.options .xe-said { margin: 0; font-weight: 600; overflow-wrap: anywhere; } .options .xe-said.xe-short { color: var(--fg); }
+.xe-notes { font-size: 14px; margin: 4px 0; padding-left: 24px; overflow-wrap: anywhere; } .xe-notes li { margin: 2px 0; } .xe-notes li.xe-out { font-weight: 600; }
+.xe-table td { max-width: 20em; }
