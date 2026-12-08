@@ -938,3 +938,9 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .em-cover-img { display: block; max-width: 160px; max-height: 240px; box-shadow: 0 0 0 1px var(--line); }
 .em-cover-now p, .em-cover-new p { margin: 4px 0 0; } .em-cover-btns { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px 12px; margin: 8px 0 0; }
 .em-checks, .em-left { margin: 4px 0 0; padding-left: 1.2em; } .em-table { margin: 8px 0 0; } .em-table td, .em-table th { max-width: 24em; overflow-wrap: anywhere; text-align: left; vertical-align: top; }
+/* VCS to ICS: the progress line, the notes (left out first, then changed, then kept as they are) with their lines, the table of items */
+.vx-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .vx-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
+.options label.vx-check, .options label.vx-charset { flex-basis: 100%; } .options label.vx-charset select { flex: 1 1 100%; } .options p.vx-charset { flex-basis: 100%; margin: 0; }
+.vx-notes { font-size: 14px; margin: 4px 0; padding-left: 24px; overflow-wrap: anywhere; } .vx-notes li { margin: 2px 0; } .vx-notes li.vx-out { font-weight: 600; }
+.vx-notes ul { margin: 2px 0; padding-left: 20px; font-weight: 400; }
+.vx-table td { max-width: 20em; }
