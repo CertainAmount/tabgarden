@@ -22,6 +22,25 @@ import { scan, parseRule } from './icalendar-read.js';
 import { refold } from './ics-merge.js';
 import { oneLine, icsText } from './safe-out.js';
 
+// (2026-12-09) by index, the same as two patterns that looked from each place of a long run of white space to its end
+// (time in the square of the run):
+// v.split(/\s*;\s*/): the parts between the ; with the white space next to each ; taken off (trim: the characters of \s)
+export function splitSemi(v) {
+  const a = v.split(';'), last = a.length - 1;
+  return last ? a.map((x, k) => (k === 0 ? x.trimEnd() : k === last ? x.trimStart() : x.trim())) : a;
+}
+// /^(.*?)\s*<([^<>]+)>\s*$/.exec(v) as [whole, name, address] or null: the text ends (white space aside) with > and the
+// last < before it, something other than < > between; before the <, the name with the white space after it left out,
+// on one line (the . of the pattern does not take a line end)
+export function nameAndAddress(v) {
+  const t = v.trimEnd(), e = t.length - 1;
+  if (e < 0 || t[e] !== '>') return null;
+  const p = t.lastIndexOf('<', e - 1);
+  if (p < 0 || p === e - 1 || t.indexOf('>', p + 1) !== e) return null;
+  const name = t.slice(0, p).trimEnd();
+  if (/[\n\r\u2028\u2029]/.test(name)) return null;
+  return [v, name, t.slice(p + 1, e)];
+}
 export class VcsError extends Error {
   constructor(code, info = {}) { super(code); this.code = code; this.info = info; }
 }
@@ -634,7 +653,7 @@ export function convertFile(f, { charset = 'windows-1252', now = new Date(), onI
         if (r.offRule) note({ code: 'offRule', at, value: v });
         continue;
       }
-      const vals = v.split(/\s*;\s*/).filter(Boolean).map(parseVDate);
+      const vals = splitSemi(v).filter(Boolean).map(parseVDate);
       if (!vals.length || vals.some((x) => !x)) { repWhy = { why: 'repBadDate', what: p.name, value: v }; break; }
       if (vals.some((x) => formOf(x) !== formOf(start))) { repWhy = { why: 'repForm', what: p.name, value: v }; break; }
       rep.push(`${p.name}${start.date ? ';VALUE=DATE' : ''}:${vals.map(icsDate).join(',')}`);
@@ -707,7 +726,7 @@ export function convertFile(f, { charset = 'windows-1252', now = new Date(), onI
   function attendee(p, v, tail, at) {
     const ps = [];
     let addr = v, cn = '';
-    const m = /^(.*?)\s*<([^<>]+)>\s*$/.exec(v);
+    const m = nameAndAddress(v);
     if (m) { cn = m[1].trim(); if (/^"[^"]*"$/.test(cn)) cn = cn.slice(1, -1).trim(); addr = m[2].trim(); } // ("Name" <address>: the quotes taken off as a pair)
     let uri;
     if (param(p, 'VALUE').toUpperCase() === 'URL' || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(addr)) uri = oneLine(addr);

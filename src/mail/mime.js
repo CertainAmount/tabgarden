@@ -2,7 +2,7 @@
 
 import { indexOfBytes, decodeBase64, decodeQuotedPrintable, decodeUu, latin1, enc } from './bytes.js';
 import { decodeText } from './charset.js';
-import { splitHead, parseFields, Headers, decodeUnstructured, parseAddressList, parseIdList, parseDate, parseParams } from './header.js';
+import { splitHead, parseFields, Headers, decodeUnstructured, parseAddressList, parseIdList, parseDate, parseParams, noParens } from './header.js';
 import { htmlToText, escapeHtml } from './html.js';
 import { cmsContent } from './der.js';
 import { safeFilename, isRisky, cleanContentId } from './names.js';
@@ -33,7 +33,7 @@ export function toBytes(input) {
 
 /** Content-Transfer-Encoding decoding. Returns { bytes, notice? }. */
 export function decodeBody(b, start, end, cte) {
-  const c = (cte || '').replace(/\(.*?\)/g, '').trim().toLowerCase();
+  const c = noParens(cte || '').trim().toLowerCase();
   if (c === 'base64') return { bytes: decodeBase64(b, start, end) };
   if (c === 'quoted-printable') return { bytes: decodeQuotedPrintable(b, start, end) };
   if (c === 'x-uuencode' || c === 'uuencode' || c === 'x-uue' || c === 'uue') {
@@ -112,7 +112,7 @@ function parseEntity(ctx, b, start, end, defaultType, depth, msgDepth, id) {
   const disp = parseParams(h.get('content-disposition'));
   const node = {
     id, type, params: ct.params, headers: h,
-    cte: (h.get('content-transfer-encoding') || '').replace(/\(.*?\)/g, '').trim().toLowerCase(),
+    cte: noParens(h.get('content-transfer-encoding') || '').trim().toLowerCase(),
     disposition: disp.value || null, dispParams: disp.params,
     cid: null, start, bodyStart, end,
   };
@@ -204,9 +204,31 @@ export function unflow(text, delsp) {
   return out.join('\n');
 }
 
-function enrichedToText(s) {
+export function enrichedToText(s) {
   // RFC 1896: "<<" is a literal "<", other commands are dropped, single newlines are spaces
-  return s.replace(/<param>[\s\S]*?<\/param>/gi, '').replace(/<(?!<)[^>]*>/g, '').replace(/<</g, '<').replace(/\n(?!\n)/g, ' ').replace(/\n\n/g, '\n');
+  return noCommands(noParams(s)).replace(/<</g, '<').replace(/\n(?!\n)/g, ' ').replace(/\n\n/g, '\n');
+}
+// (2026-12-09) the same text as s.replace(/<param>[\s\S]*?<\/param>/gi, '') and then .replace(/<(?!<)[^>]*>/g, ''), which
+// looked from each <param> or < with no end after it to the end of the text (time in the square of a run of them): each
+// <param> to the first </param> after it (none: none for any later one either), and the commands only up to the last >
+const PARAM = /<param>/gi, PARAM_END = /<\/param>/gi;
+function noParams(s) {
+  const parts = [];
+  let last = 0, m;
+  PARAM.lastIndex = 0;
+  while ((m = PARAM.exec(s))) {
+    PARAM_END.lastIndex = m.index + 7;
+    const e = PARAM_END.exec(s);
+    if (!e) break;
+    parts.push(s.slice(last, m.index));
+    last = PARAM.lastIndex = e.index + 8;
+  }
+  parts.push(s.slice(last));
+  return parts.join('');
+}
+function noCommands(s) {
+  const k = s.lastIndexOf('>');
+  return k < 0 ? s : s.slice(0, k + 1).replace(/<(?!<)[^>]*>/g, '') + s.slice(k + 1);
 }
 
 const isMultipart = (n) => !!n.children;

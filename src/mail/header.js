@@ -328,13 +328,64 @@ export function parseAddressList(s) {
   return out;
 }
 
+// Read by index or split at the last place a pattern can end (2026-12-09): the patterns these give the same text as
+// looked from each ( or white space of a long run to its end (time in the square of the run; a field may be 1 MiB).
+const isLineEnd = (c) => c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029';
+// x.replace(/\s+|\([^)]*\)/g, ''): after the last ) no ( can end, so only white space is taken out there
+export function noSpaceOrParen(x) {
+  const k = x.lastIndexOf(')');
+  return k < 0 ? x.replace(/\s+/g, '') : x.slice(0, k + 1).replace(/\s+|\([^)]*\)/g, '') + x.slice(k + 1).replace(/\s+/g, '');
+}
+// x.replace(/\((?:[^()\\]|\\.)*\)/g, ' '): from each (, characters other than ( ) \ and pairs of \ and a character other
+// than a line end, up to ); a ( inside what one ( went through (an escaped one) goes the same way and ends the same
+export function commentsAsSpace(x) {
+  let p = x.indexOf('(');
+  if (p < 0) return x;
+  const parts = [];
+  let last = 0;
+  while (p >= 0) {
+    let k = p + 1;
+    for (; k < x.length; k++) {
+      const c = x[k];
+      if (c === ')' || c === '(') break;
+      if (c === '\\') { if (k + 1 < x.length && !isLineEnd(x[k + 1])) { k++; continue; } break; }
+    }
+    if (x[k] === ')') { parts.push(x.slice(last, p), ' '); last = k + 1; p = x.indexOf('(', k + 1); }
+    else p = x[k] === '(' ? k : x.indexOf('(', k + 1);
+  }
+  parts.push(x.slice(last));
+  return parts.join('');
+}
+// x.replace(/\s*:\s*/g, ':'): the white space on either side of each : taken off
+export function tightColons(x) {
+  if (x.indexOf(':') < 0) return x;
+  const a = x.split(':'), last = a.length - 1;
+  return a.map((v, k) => (k === 0 ? v.trimEnd() : k === last ? v.trimStart() : v.trim())).join(':');
+}
+// x.replace(/\(.*?\)/g, ''): from each ( to the first ) of the same line; a ( with no ) before the line ends, and every
+// ( after it on that line, is kept
+export function noParens(x) {
+  let p = x.indexOf('(');
+  if (p < 0) return x;
+  const parts = [];
+  let last = 0;
+  while (p >= 0) {
+    let k = p + 1;
+    while (k < x.length && x[k] !== ')' && !isLineEnd(x[k])) k++;
+    if (x[k] === ')') { parts.push(x.slice(last, p)); last = k + 1; p = x.indexOf('(', k + 1); }
+    else p = x.indexOf('(', k);
+  }
+  parts.push(x.slice(last));
+  return parts.join('');
+}
+
 /** Message-ID lists (Message-ID, In-Reply-To, References): the ids without angle brackets. */
 export function parseIdList(s) {
   if (s == null) return [];
   const ids = [];
   const re = /<([^<>]*)>/g;
   let m;
-  while ((m = re.exec(s))) ids.push(m[1].replace(/\s+|\([^)]*\)/g, ''));
+  while ((m = re.exec(s))) ids.push(noSpaceOrParen(m[1]));
   if (!ids.length && s.trim()) ids.push(s.trim());
   return ids;
 }
@@ -352,7 +403,7 @@ const ZONES = { ut: 0, utc: 0, gmt: 0, z: 0, est: -300, edt: -240, cst: -360, cd
 export function parseDate(s) {
   if (s == null) return null;
   // drop comments, then normalise white space around ':'
-  let t = s.replace(/\((?:[^()\\]|\\.)*\)/g, ' ').replace(/\s*:\s*/g, ':').replace(/,/g, ' ').trim().toLowerCase();
+  let t = tightColons(commentsAsSpace(s)).replace(/,/g, ' ').trim().toLowerCase();
   const parts = t.split(/\s+/);
   let i = 0;
   if (parts[i] && /^[a-z]{3,}$/.test(parts[i]) && !(parts[i].slice(0, 3) in MONTHS)) i++; // day name
@@ -411,7 +462,7 @@ export function parseParams(s) {
   skipCfws();
   let j = i;
   while (j < n && str[j] !== ';') j++;
-  let value = str.slice(i, j).replace(/\(.*?\)/g, '').trim().toLowerCase();
+  let value = noParens(str.slice(i, j)).trim().toLowerCase();
   // parameters written without the ';' separator ("type/sub name=value name2=value2"): read them
   // anyway, with unquoted values ending at white space
   let noSemi = false;

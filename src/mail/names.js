@@ -57,6 +57,9 @@ const RISKY_EXT = new Set(('htm html shtml xht xhtml svg svgz xml xsl xslt mht m
   // Office files that may carry macros
   'docm dotm xlsm xltm xlsb xlam pptm potm ppam ppsm sldm').split(' '));
 
+// the dots and spaces at the end taken off (what s.replace(/[. ]+$/, '') gives, by index: the pattern looked from each of
+// a run of them that does not end the name to the end of the run)
+export const noDotsAtEnd = (s) => { let e = s.length; while (e > 0 && (s[e - 1] === '.' || s[e - 1] === ' ')) e--; return s.slice(0, e); };
 /**
  * Whether opening the file in a browser tab or with a double click could run something: a page, an
  * SVG, a script or a program, judged by the MIME type and by the extension of either name.
@@ -65,7 +68,7 @@ export function isRisky(filename, rawName, mimeType) {
   if (mimeType && RISKY_TYPES.has(mimeType)) return true;
   for (const n of [filename, rawName]) {
     if (!n) continue;
-    const m = /\.([A-Za-z0-9-]{1,20})$/.exec(String(n).replace(INVISIBLE, '').trim().replace(/[. ]+$/, ''));
+    const m = /\.([A-Za-z0-9-]{1,20})$/.exec(noDotsAtEnd(String(n).replace(INVISIBLE, '').trim()));
     if (m && RISKY_EXT.has(m[1].toLowerCase())) return true;
   }
   return false;

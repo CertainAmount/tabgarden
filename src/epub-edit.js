@@ -200,6 +200,9 @@ function attrSpans(tag) {
   }
 }
 
+// an empty element's tag as a start tag: /> and the white space before it become > (tag.replace(/\s*\/>$/, '>'), which
+// looked from each place of a run of spaces inside the tag to its end; trimEnd takes off the characters of \s)
+export const openTag = (tag) => (tag.endsWith('/>') ? tag.slice(0, -2).trimEnd() + '>' : tag);
 // One part's text with its edits: element values, attributes, elements taken out or put in after another
 export function editor(s) {
   const edits = [];
@@ -216,7 +219,7 @@ export function editor(s) {
     withValue(el, value) {
       const whole = s.slice(el.at[0], el.at[3]);
       if (value === null) return whole;
-      if (empty(el)) return startTag(el).replace(/\s*\/>$/, '>') + xmlText(value) + `</${el.name}>`;
+      if (empty(el)) return openTag(startTag(el)) + xmlText(value) + `</${el.name}>`;
       return whole.slice(0, el.at[1] - el.at[0]) + xmlText(value) + whole.slice(el.at[2] - el.at[0]);
     },
     setValue(el, value) {
@@ -450,14 +453,51 @@ async function readEvery(src, st, L, onProgress, what = 'scan', look = null) {
 // the pages and style sheets (not the cover pages) that link to the cover picture's file: each src, href, xlink:href
 // and url() they hold, resolved from the folder of that page or style sheet (percent-encoding and ../ as a link has
 // them), counted when it is the cover picture's entry; a file of the same name in another folder is not counted
-const LINKS = /\b(?:src|href)\s*=\s*(?:"([^"]*)"|'([^']*)')|\burl\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"')]*))\s*\)/gi;
 const AMP = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 export function linksTo(text, from, target) {
-  for (const m of text.matchAll(LINKS)) {
-    const v = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? '').replace(/&(amp|lt|gt|quot|apos);/g, (_, k) => AMP[k]);
+  for (const { value } of linksIn(text)) {
+    const v = value.replace(/&(amp|lt|gt|quot|apos);/g, (_, k) => AMP[k]);
     if (v && resolveHref(from, v).path === target) return true;
   }
   return false;
+}
+// What the pattern /\b(?:src|href)\s*=\s*(?:"([^"]*)"|'([^']*)')|\burl\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"')]*))\s*\)/gi
+// finds ({ index, end, value }: value the group that took part, '' for url() with nothing in it), read once from the
+// start: the pattern looked from each url( of a long run of url(url(… or of white space to the end of the run (time in
+// its square). From src= / href= (not after a letter, digit or _; white space around =): a quoted value. From url(
+// (white space): a quoted value, or characters other than white space, quotes and ), then white space and ). The ends
+// that do not depend on where the search began (the next quote, ) or white space) are found once for each place.
+const NAME_AT = /\b(?:src|href|url\()/gi;
+export function linksIn(s) {
+  const out = [], n = s.length, ws = (k) => k < n && /\s/.test(s[k]);
+  const skipWs = (k) => { while (ws(k)) k++; return k; };
+  let stop = -1;                                          // the first white space, quote or ) at or after a place
+  const stopAt = (k) => { if (stop < k) { stop = k; while (stop < n && !/[\s"')]/.test(s[stop])) stop++; } return stop; };
+  const tails = new Map();                                // white space and ) after a run: the end, or -1
+  const closeAt = (k) => { if (!tails.has(k)) { const j = skipWs(k); tails.set(k, s[j] === ')' ? j + 1 : -1); } return tails.get(k); };
+  NAME_AT.lastIndex = 0;
+  for (let m; (m = NAME_AT.exec(s));) {
+    const p = m.index, url = m[0].endsWith('(');
+    let a = skipWs(p + m[0].length), hit = null;
+    if (!url) {
+      if (s[a] === '=') {
+        a = skipWs(a + 1);
+        const q = s[a];
+        if (q === '"' || q === "'") { const e = s.indexOf(q, a + 1); if (e >= 0) hit = { index: p, end: e + 1, value: s.slice(a + 1, e) }; }
+      }
+    } else {
+      const q = s[a];
+      if (q === '"' || q === "'") {
+        const e = s.indexOf(q, a + 1);
+        if (e >= 0) { const c = closeAt(e + 1); if (c >= 0) hit = { index: p, end: c, value: s.slice(a + 1, e) }; }
+      } else {
+        const r = stopAt(a), c = closeAt(r);
+        if (c >= 0) hit = { index: p, end: c, value: s.slice(a, r) };
+      }
+    }
+    if (hit) { out.push(hit); NAME_AT.lastIndex = hit.end; } else NAME_AT.lastIndex = p + 1;
+  }
+  return out;
 }
 function coverLook(st, only = false) {
   if (!st.cover || !st.cover.path) return null;

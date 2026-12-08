@@ -559,10 +559,18 @@ const RULES = { AutoFilter: 'filter', ConditionalFormatting: 'cf', DataValidatio
 const FORBIDDEN = /[\\/?*[\]:\u0000-\u001f]/g;
 // sheet names an .xlsx can hold: none of \ / ? * [ ] :, not starting or ending with ', at most 31 characters, not
 // "History", none empty, none the same as another ignoring case (the rule of src/sheet-read/xls-book.js outNames)
+// the quotes at either end each made _ (what n.replace(/^'+|'+$/g, (m) => '_'.repeat(m.length)) gives; the second pattern
+// looked from each quote of a run that does not end the name to the end of the run: time in the square of it)
+export function quoteEnds(n) {
+  let a = 0, b = n.length;
+  while (a < b && n[a] === "'") a++;
+  while (b > a && n[b - 1] === "'") b--;
+  return a === 0 && b === n.length ? n : '_'.repeat(a) + n.slice(a, b) + '_'.repeat(n.length - b);
+}
 export function sheetNames(list) {
   const used = new Set(), out = [];
   for (const [k, n0] of list.entries()) {
-    let n = n0.replace(FORBIDDEN, '_').replace(/^'+|'+$/g, (m) => '_'.repeat(m.length));
+    let n = quoteEnds(n0.replace(FORBIDDEN, '_'));
     if (/^history$/i.test(n)) n += '_';
     n = [...n].slice(0, 31).join('');
     if (!n) n = `Sheet${k + 1}`;

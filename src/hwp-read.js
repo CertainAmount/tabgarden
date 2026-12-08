@@ -689,13 +689,41 @@ async function headerX(xml, charSize, pace) {
   return styles;
 }
 
+// what /\bmajor="(\d+)"[^>]*\bminor="(\d+)"/ finds in version.xml ([major, minor], or null), by index: the pattern looked
+// from each major="1" to the next > (time in the square of a tag of many). From the first major="digits" (not after a
+// letter, digit or _), the last minor="digits" before the next >; when there is none, none for any major="…" before that >.
+// The minor="s are found going forward with one position that only moves on (each looked at once): a search back from
+// each > went to the start of the text when there was none (time in the square of major="1"> many times, 2026-12-09)
+export function versionOf(s) {
+  const word = (k) => k >= 0 && /\w/.test(s[k]);
+  const digitsTo = (k) => { let j = k; while (j < s.length && s.charCodeAt(j) >= 48 && s.charCodeAt(j) <= 57) j++; return j > k && s[j] === '"' ? j : -1; };
+  let mk = -2;                                            // the first minor=" at or after the last place asked (-1: none left)
+  const minorFrom = (x) => { if (mk === -1 || mk >= x) return mk; mk = s.indexOf('minor="', x); return mk; };
+  let pos = 0;
+  for (;;) {
+    const p = s.indexOf('major="', pos);
+    if (p < 0) return null;
+    const e = word(p - 1) ? -1 : digitsTo(p + 7);
+    if (e < 0) { pos = p + 1; continue; }
+    let g = s.indexOf('>', e + 1);
+    if (g < 0) g = s.length;
+    let found = null;
+    for (let k = minorFrom(e + 1); k >= 0 && k + 7 <= g; k = minorFrom(k + 1)) {
+      const f = word(k - 1) ? -1 : digitsTo(k + 7);
+      if (f >= 0) found = [k, f];
+    }
+    if (found) return [s.slice(p + 7, e), s.slice(found[0] + 7, found[1])];
+    if (g >= s.length) return null;
+    pos = g + 1;
+  }
+}
 export async function readHwpx(bytes) {
   const z = await zipOf(bytes);
   if (!isHwpx(z)) throw new HwpError('not-hwpx');
   const pace = pacer();
   const text = async (name) => { const e = z.byName.get(name); return e ? new TextDecoder('utf-8').decode(await z.read(e)) : null; };
   await encrypted(z);
-  const version = ((await text('version.xml')) || '').match(/\bmajor="(\d+)"[^>]*\bminor="(\d+)"/)?.slice(1).join('.') || '';
+  const version = versionOf((await text('version.xml')) || '')?.join('.') || '';
   const charSize = new Map();
   const header = await text('Contents/header.xml');
   const styles = header ? await headerX(header, charSize, pace) : { char: new Map(), para: new Map(), border: new Map() };
@@ -878,7 +906,17 @@ export async function openBytes(bytes) {
 export const partText = (x) => (typeof x === 'string' ? x : x.t === 'eq' ? x.script : x.t === 'note' ? `[${x.n}]` : '');
 export const paraText = (p) => p.parts.map(partText).join('');
 const blocksText = (blocks) => blocks.filter((x) => !x.empty).map((x) => (x.t === 'p' ? paraText(x) : tableText(x))).join('\n'); // an empty paragraph is a line on the page, not in the text
-const tableText = (t) => grid(t).map((row) => row.map((c) => c.replace(/\s*\n\s*/g, ' ')).join('\t')).join('\n');
+const tableText = (t) => grid(t).map((row) => row.map(cellLine).join('\t')).join('\n');
+// a cell on one line: each run of white space that holds a line end becomes one space (what c.replace(/\s*\n\s*/g, ' ')
+// gives; that pattern looked from each place of a run of spaces without a line end to its end: time in the square of it)
+export function cellLine(c) {
+  if (c.indexOf('\n') < 0) return c;
+  const parts = [], re = /\s+/g;
+  let m, last = 0;
+  while ((m = re.exec(c))) if (m[0].indexOf('\n') >= 0) { parts.push(c.slice(last, m.index), ' '); last = re.lastIndex; }
+  parts.push(c.slice(last));
+  return parts.join('');
+}
 // Where each cell goes (computed once per table, in finish, within LIMITS.gridAll for the whole document):
 // - the grid is as large as the cells' own addresses and spans reach, spans cut at the row and column counts the
 //   table declares; a declared size alone makes no grid (a 2 KB file declared 99,999 x 99,999 for one cell);

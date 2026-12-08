@@ -109,6 +109,35 @@ function blockEnd(css, i) {
   }
   return -1;
 }
+// what [...v.matchAll(/url\(\s*(["']?)([^"')]*)\1\s*\)/gi)].map((x) => x[2]) gives, read once from the start
+// (2026-12-09; the pattern looked from each url( of a run of url(url(… to the end of the run, and over a run of spaces
+// in every way, time in its square): after url( and white space, a quote, characters other than quotes and ), the same
+// quote, white space and ); or, with no quote, characters other than quotes and ) up to ). The end of such a run is the
+// same for every url( before it, found once.
+const URL_AT = /url\(/gi;
+export function fontUrls(v) {
+  const out = [], n = v.length, ws = (k) => k < n && /\s/.test(v[k]);
+  let stop = -1;
+  const stopAt = (k) => { if (stop < k) { stop = k; while (stop < n && v[stop] !== '"' && v[stop] !== "'" && v[stop] !== ')') stop++; } return stop; };
+  URL_AT.lastIndex = 0;
+  for (let m; (m = URL_AT.exec(v));) {
+    let a = m.index + 4;
+    while (ws(a)) a++;
+    const q = v[a];
+    let end = -1, from = a, to = -1;
+    if (q === '"' || q === "'") {
+      const r = stopAt(a + 1);
+      if (v[r] === q) { let k = r + 1; while (ws(k)) k++; if (v[k] === ')') { end = k + 1; from = a + 1; to = r; } }
+    } else {
+      const r = stopAt(a);
+      if (v[r] === ')') { end = r + 1; to = r; }
+    }
+    if (end < 0) { URL_AT.lastIndex = m.index + 1; continue; }
+    out.push(v.slice(from, to));
+    URL_AT.lastIndex = end;
+  }
+  return out;
+}
 const unquote = (v) => v.trim().replace(/^(["'])([\s\S]*)\1$/, '$2').trim();
 
 /**
@@ -131,7 +160,7 @@ function rewriteCss(css, base, st, depth) {
       const decl = new Map();
       for (const part of body.split(';')) { const c = part.indexOf(':'); if (c > 0) decl.set(part.slice(0, c).trim().toLowerCase(), part.slice(c + 1).trim()); }
       const family = unquote(decl.get('font-family') || '');
-      const urls = [...(decl.get('src') || '').matchAll(/url\(\s*(["']?)([^"')]*)\1\s*\)/gi)].map((x) => x[2].trim());
+      const urls = fontUrls(decl.get('src') || '').map((x) => x.trim());
       let font = null;
       for (const u of urls) { const r = st.find(resolve(u, base)); if (r && kindOf(r) === 'font') { font = r; break; } }
       if (!font || !family) { if (urls.length) st.counts.fontsMissing++; continue; } // left for safeHtml, which takes its addresses out
@@ -208,6 +237,11 @@ const attr = (n, v) => ` ${n}="${String(v).replace(/"/g, '&quot;')}"`;
 const attrText = (n, v) => ` ${n}="${escapeHtml(v)}"`;
 const get = (attrs, n) => { const a = attrs.find((x) => x[0] === n); return a ? decodeEntities(a[1]).text.trim() : null; };
 
+// an SVG file's start: white space, an XML declaration, comments, <svg. Comments one after another are the same as one
+// comment from the first <!-- to the last --> (what is between them can be anything), so one comment is looked for: with
+// a repeated lazy comment, /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i tried every way to split the
+// comments of a start with no <svg after them (2026-12-09: 2 to the power of their count, in 512 bytes)
+const SVG_START = /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*-->\s*)?<svg[\s>]/i;
 /**
  * The page of one frame, ready for the frame: { html, links, counts, text, blocked, uses: Set of resource numbers, notices }.
  * html is safeHtml's output (with its picture style first); counts say what was found, put in and left out.
@@ -241,7 +275,7 @@ export function makePage(archive, frameNo, options = {}) {
       uses.add(r.n);
       const id = 'wa-' + (r.same >= 0 ? r.same : r.n); // the same bytes under another address are one picture
       if (!cidMap.has(id)) {
-        const t = sniffPicture(r.data) || (r.mime === 'image/svg+xml' || /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(String.fromCharCode.apply(null, r.data.subarray(0, 512))) ? 'image/svg+xml' : r.mime);
+        const t = sniffPicture(r.data) || (r.mime === 'image/svg+xml' || SVG_START.test(String.fromCharCode.apply(null, r.data.subarray(0, 512))) ? 'image/svg+xml' : r.mime);
         // every picture of the page is made into data: text here, so their bytes are counted before (entries whose
         // ranges overlap could name far more bytes than the file holds): past PAGE_LIMITS.pictureChars, left out and said
         if (st.picBytes + r.data.length * 4 / 3 > PAGE_LIMITS.pictureChars) { counts.picturesOverLimit++; cidMap.set(id, null); return null; }

@@ -142,7 +142,7 @@ function lex(code) {
       const lb = body.toLowerCase();
       let m;
       if (COLORS.has(lb) || /^color\s*([1-9]|[1-4][0-9]|5[0-6])$/.test(lb)) sec.color = true;
-      else if ((m = /^(<=|>=|<>|<|>|=)\s*(-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)$/.exec(body))) sec.cond = { op: m[1], v: Number(m[2]) };
+      else if ((m = /^(<=|>=|<>|<|>|=)\s*(-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)$/.exec(body))) sec.cond = { op: m[1], v: Number(m[2]) };
       else if (body[0] === '$') {
         const dash = body.lastIndexOf('-');
         const cur = dash > 0 ? body.slice(1, dash) : body.slice(1);

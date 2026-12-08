@@ -118,8 +118,18 @@ export async function zipAndDownload(files, zipName, note) {
 // macOS refuse in file names (\ / : * ? " < > |) and control characters replaced by _, cut to 100 characters
 // (with the suffix, ZIP entries and downloads stay well under the usual 255-byte limit); "file" if nothing is left.
 export function baseName(name) {
-  const s = String(name || '').replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '_').replace(/^[\s.]+|[\s.]+$/g, '');
+  const s = trimSpaceDots(String(name || '').replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '_'));
   return [...s].slice(0, 100).join('').trim() || 'file';
+}
+// white space and dots taken off both ends, by index (what s.replace(/^[\s.]+|[\s.]+$/g, '') gives; the pattern looked
+// from each place of such a run inside the name to its end: time in the square of it, and a message's subject can be
+// long). Single characters tested with \s, the characters trim takes off.
+export function trimSpaceDots(s) {
+  const off = (c) => c === '.' || /\s/.test(c);
+  let a = 0, b = s.length;
+  while (a < b && off(s[a])) a++;
+  while (b > a && off(s[b - 1])) b--;
+  return s.slice(a, b);
 }
 
 // ---------- file types ----------

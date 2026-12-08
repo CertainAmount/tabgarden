@@ -62,10 +62,55 @@ async function readRels(doc, part) {
 
 // A defined name's formula as written can hold a path on the author's computer ('C:\\dir\\[Book.xlsx]Sheet1'!A1).
 // external: it refers to another workbook; refShown: the same text with folder paths taken out of quoted names.
+// Read in one pass each (2026-12-09): the patterns /\[[^\]]*\]/, /'(?:[^']|'')*[\\/:](?:[^']|'')*'!/ and
+// /'((?:[^']|'')*)'!/g looked from each quote to the end of the text (time in the square of a run of quotes, and in its
+// cube for the second); the same answers from the positions of the quotes.
 export function nameRef(ref) {
-  const external = /\[[^\]]*\]/.test(ref) || /'(?:[^']|'')*[\\/:](?:[^']|'')*'!/.test(ref);
-  const refShown = ref.replace(/'((?:[^']|'')*)'!/g, (m, inner) => `'${inner.replace(/^.*[\\/]/, '')}'!`);
-  return { ref, external, refShown };
+  const i = ref.indexOf('[');
+  const external = (i >= 0 && ref.indexOf(']', i + 1) > 0) || quotedPathBang(ref);
+  return { ref, external, refShown: shownRef(ref) };
+}
+// whether a quote, then characters with each quote doubled, one of them \ / or :, then '! is somewhere in the text: the
+// places the pattern can be part way through, kept as bits while the text is read once (1 inside before \ / :, 2 after
+// the first quote of a pair there, 4 inside after \ / :, 8 after the first quote of a pair there, 16 after the quote
+// that closes)
+function quotedPathBang(s) {
+  let st = 0;
+  for (let k = 0; k < s.length; k++) {
+    const c = s[k], q = c === "'";
+    if (st & 16 && c === '!') return true;
+    let nx = q ? 1 : 0;
+    if (st & 1) nx |= q ? 2 : c === '\\' || c === '/' || c === ':' ? 5 : 1;
+    if (st & 2 && q) nx |= 1;
+    if (st & 4) nx |= q ? 24 : 4;
+    if (st & 8 && q) nx |= 4;
+    st = nx;
+  }
+  return false;
+}
+// the text with the folder path taken out of each quoted name before ! (ref.replace(/'((?:[^']|'')*)'!/g, …)): from an
+// opening quote the name goes on through doubled quotes and ends at the last quote of the first run of quotes, counted
+// from there, that is odd; it is a name when ! follows. Each run of quotes is looked at once for where that is.
+function shownRef(s) {
+  const runs = [];
+  for (let k = 0; k < s.length;) { if (s[k] !== "'") { k++; continue; } let j = k; while (j < s.length && s[j] === "'") j++; runs.push([k, j]); k = j; }
+  const odd = new Int32Array(runs.length + 1); odd[runs.length] = -1;   // the first run at or after each of odd length
+  for (let r = runs.length - 1; r >= 0; r--) odd[r] = (runs[r][1] - runs[r][0]) % 2 ? r : odd[r + 1];
+  const parts = [];
+  let p = 0, r = 0, last = 0;
+  while (r < runs.length) {
+    const [a, b] = runs[r];
+    if (b <= p) { r++; continue; }
+    const st = Math.max(a, p);
+    let end;
+    if ((b - st - 1) % 2) end = b;
+    else { const o = odd[r + 1]; if (o < 0) { p = st + 1; continue; } end = runs[o][1]; }
+    if (s[end] !== '!') { p = st + 1; continue; }
+    parts.push(s.slice(last, st), `'${s.slice(st + 1, end - 1).replace(/^.*[\\/]/, '')}'!`);
+    last = p = end + 1;
+  }
+  parts.push(s.slice(last));
+  return parts.join('');
 }
 
 export function cellRef(ref) {

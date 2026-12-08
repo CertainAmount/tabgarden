@@ -118,7 +118,7 @@ export class Parser {
     const w = this.readRegular();
     if (w === 'true' || w === 'false') return { t: 'bool', v: w === 'true', buf: b, s, e: this.pos };
     if (w === 'null') return { t: 'null', buf: b, s, e: this.pos };
-    if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(w)) {
+    if (/^[+-]?(\d+(?:\.\d*)?|\.\d+)$/.test(w)) {
       const v = Number(w);
       const isInt = /^[+-]?\d+$/.test(w);
       if (isInt && v >= 0 && Number.isSafeInteger(v)) {

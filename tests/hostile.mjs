@@ -33,7 +33,9 @@
 // KNOWN: inputs that failed when this harness came in (2026-12-02). They are run and reported; the list may only
 // shrink (a new failure fails, and so does an entry here that passes now).
 //
-// Usage: node tests/hostile.mjs [--only <tool id>,…] [--jobs n] [--table]
+// Usage: node tests/hostile.mjs [--only <tool id>,…] [--case <case>,…] [--jobs n] [--table]
+//   --case: only these inputs (seed-nul …); a part of a tool's inputs, so the check that some reached the inside and
+//   the KNOWN entries of cases not run are not looked at (tests/harness.test.mjs runs one input of an old reader)
 //   HOSTILE_ROOT=<folder with src/>: read the tools' modules from there (tests/harness.test.mjs puts a reader from
 //   before a fix there to show the harness fails on it)
 import { spawn } from 'node:child_process';
@@ -163,7 +165,7 @@ function runChild(id, c) {
 }
 export async function main(argv) {
   const opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
-  const tests = toolTests(), only = opt('--only') ? opt('--only').split(',') : null, jobs = +(opt('--jobs') || Math.min(4, os.cpus().length));
+  const tests = toolTests(), only = opt('--only') ? opt('--only').split(',') : null, cases = opt('--case') ? opt('--case').split(',') : null, jobs = +(opt('--jobs') || Math.min(4, os.cpus().length));
   const ex = JSON.parse(fs.readFileSync(path.join(SITE, 'tests/tool-exemptions.json'), 'utf8')), notReached = ex.hostileNotReached || {};
   const known = process.env.HOSTILE_ROOT ? {} : KNOWN;   // a reader from elsewhere: every failure is reported as one
   const problems = [], declared = [], none = [];
@@ -171,7 +173,8 @@ export async function main(argv) {
     const p = checkDeclaration(id, t.hostile);
     if (p) problems.push(p); else if (typeof t.hostile === 'string') none.push(id); else if (!only || only.includes(id)) declared.push(id);
   }
-  const caseList = Object.fromEntries(declared.map((id) => [id, casesOf(tests[id].hostile)]));
+  const caseList = Object.fromEntries(declared.map((id) => [id, casesOf(tests[id].hostile).filter((c) => !cases || cases.includes(c))]));
+  if (cases) for (const c of cases) if (!declared.some((id) => casesOf(tests[id].hostile).includes(c))) problems.push(`--case ${c}: no tool run has that input`);
   const queue = declared.flatMap((id) => caseList[id].map((c) => [id, c])), results = [];
   await Promise.all(Array.from({ length: Math.max(1, jobs) }, async () => { for (let j; (j = queue.shift());) results.push(await runChild(...j)); }));
   results.sort((a, b) => declared.indexOf(a.id) - declared.indexOf(b.id) || caseList[a.id].indexOf(a.case) - caseList[a.id].indexOf(b.case));
@@ -184,13 +187,13 @@ export async function main(argv) {
   // how far the inputs got: a sized input that came back as a result at both sizes reached the reader's inside
   const reached = Object.fromEntries(declared.map((id) => [id, results.filter((r) => r.id === id && !r.skipped && r.case !== 'empty' && r.case !== 'one' && r.outcomes.length === 2 && r.outcomes.every((o) => o === 'result')).length]));
   const compared = results.filter((r) => r.ms && r.ms[0] >= 20).length;
-  for (const id of declared) {
+  for (const id of cases ? [] : declared) {
     if (!reached[id] && !notReached[id]) problems.push(`${id}: none of its sized inputs came back as a result (all refused at the start): declare hostile.seed (tests/hostile-seeds/<id>.mjs), or give the reason in tests/tool-exemptions.json hostileNotReached`);
     if (reached[id] && notReached[id]) problems.push(`tests/tool-exemptions.json hostileNotReached.${id}: ${reached[id]} inputs reach it now: take it out`);
   }
   for (const [id, l] of Object.entries(known)) {
     if (!tests[id]) problems.push(`tests/hostile.mjs KNOWN: ${id} is not a tool of TOOL_TESTS`);
-    else if (!only || only.includes(id)) for (const c of l) if (!results.some((r) => r.id === id && r.case === c && r.problems.length)) problems.push(`tests/hostile.mjs KNOWN ${id} ${c}: passes now (or was not run): take it out of KNOWN`);
+    else if (!only || only.includes(id)) for (const c of l) if ((!cases || cases.includes(c)) && !results.some((r) => r.id === id && r.case === c && r.problems.length)) problems.push(`tests/hostile.mjs KNOWN ${id} ${c}: passes now (or was not run): take it out of KNOWN`);
   }
   const total = Object.values(KNOWN).reduce((a, l) => a + l.length, 0);
   if (total > KNOWN_MAX) problems.push(`tests/hostile.mjs KNOWN: ${total} entries, more than ${KNOWN_MAX}: the list may only shrink`);

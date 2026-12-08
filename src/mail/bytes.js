@@ -163,7 +163,8 @@ export function decodePercent(s) {
 /** Classic uuencode body ("begin 644 name" ... "end"). Returns null if there is no begin line. */
 export function decodeUu(b) {
   const s = latin1(b);
-  const m = /^begin[ \t]+[0-7]{3,4}[ \t]+[^\r\n]*\r?\n/m.exec(s);
+  // ([ \t]+[^\r\n]* before: the same lines, but the two parts could share a run of spaces in every way, time in its square)
+  const m = /^begin[ \t]+[0-7]{3,4}[ \t][^\r\n]*\r?\n/m.exec(s);
   if (!m) return null;
   const out = [];
   let i = m.index + m[0].length;

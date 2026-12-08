@@ -82,7 +82,7 @@ export function tokenize(b) {
     if (isDelim(c)) { i++; continue; } // a stray ) ] > } : skipped
     let j = i; while (j < n && isReg(b[j])) j++;
     const word = latin(b, i, j);
-    if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(word)) { arg(Number(word), i, j); i = j; continue; }
+    if (/^[+-]?(\d+(?:\.\d*)?|\.\d+)$/.test(word)) { arg(Number(word), i, j); i = j; continue; }
     if (word === 'true' || word === 'false' || word === 'null') { arg(word, i, j); i = j; continue; }
     let end = j;
     if (word === 'BI') { // inline image: its dictionary, ID, one white-space byte, the data up to EI

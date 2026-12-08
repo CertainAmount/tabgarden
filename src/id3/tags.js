@@ -4,6 +4,9 @@ import { GENRES } from './genres.js';
 import { findFrames } from './mpeg.js';
 
 const ascii = (b, i, n) => { let s = ''; for (let k = i; k < i + n && k < b.length; k++) s += String.fromCharCode(b[k]); return s; };
+// the NUL characters at the end taken off (what s.replace(/\0+$/, '') gives; the pattern looked from each NUL of a run
+// that does not end the text to the end of the run: time in the square of it)
+export const noEndNul = (s) => { let e = s.length; while (e > 0 && s.charCodeAt(e - 1) === 0) e--; return s.slice(0, e); };
 export const syncsafe = (b, i) => ((b[i] & 0x7f) << 21) | ((b[i + 1] & 0x7f) << 14) | ((b[i + 2] & 0x7f) << 7) | (b[i + 3] & 0x7f);
 const isSyncsafe = (b, i) => !((b[i] | b[i + 1] | b[i + 2] | b[i + 3]) & 0x80);
 export const u32 = (b, i) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
@@ -217,7 +220,7 @@ export function readTag(b, at, position, index, limits) {
     if (fr.readable) {
       const m = textModel(f.id, fr.kind, data, v);
       if (m && m.bad) { fr.textError = m.bad; } else if (m) fr.model = m;
-      if (fr.kind === 'url') fr.url = ascii(data, 0, data.length).replace(/\0+$/, '');
+      if (fr.kind === 'url') fr.url = noEndNul(ascii(data, 0, data.length));
       if (fr.kind === 'picture' && m && !m.bad) {
         fr.picture = v === 2 ? { format: ascii(m.prefix, 0, 3), type: m.prefix[3], bytes: m.suffix.length } : { mime: ascii(m.prefix, 0, m.prefix.length - 2), type: m.prefix[m.prefix.length - 1], bytes: m.suffix.length };
       }

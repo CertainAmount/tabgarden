@@ -13,6 +13,7 @@
     "fflate": "^0.8.3",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "4.10.38",
+    "recheck": "4.6.2",
     "sharp": "0.35.5",
     "wrangler": "^4.169.0",
     "xslt-polyfill": "1.0.38"

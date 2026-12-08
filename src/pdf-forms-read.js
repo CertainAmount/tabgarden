@@ -93,11 +93,19 @@ export function richText(s) {
     if (/^<\/(p|div)\b|^<br\b/i.test(s.slice(lt, Math.min(gt + 1, lt + 6)))) out.push('\n');
     i = gt + 1;
   }
-  return out.join('').replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|amp|lt|gt|quot|apos);/gi, (m, e) => {
+  return trimLines(out.join('').replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|amp|lt|gt|quot|apos);/gi, (m, e) => {
     const k = e.toLowerCase();
     if (k[0] === '#') { const c = k[1] === 'x' ? parseInt(k.slice(2), 16) : parseInt(k.slice(1), 10); return c > 0 && c <= 0x10ffff && !(c >= 0xd800 && c <= 0xdfff) ? String.fromCodePoint(c) : '�'; }
     return { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[k];
-  }).replace(/^\n+|\n+$/g, '');
+  }));
+}
+// line ends taken off both ends (what s.replace(/^\n+|\n+$/g, '') gives; the second pattern looked from each line end of
+// a run that does not end the text to the end of the run: time in the square of it)
+export function trimLines(s) {
+  let a = 0, b = s.length;
+  while (a < b && s[a] === '\n') a++;
+  while (b > a && s[b - 1] === '\n') b--;
+  return s.slice(a, b);
 }
 
 // ---------- the document ----------

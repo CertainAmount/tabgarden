@@ -115,12 +115,23 @@ function storyText(el, info = { objects: 0, symbols: 0 }, bullets = true) {
 }
 function findDocPr(x) { for (const y of x.k) if (typeof y !== 'string') { if (y.n === 'wp:docPr') return y; const z = findDocPr(y); if (z) return z; } return null; }
 
+// line ends taken off both ends (what s.replace(/^\n+|\n+$/g, '') gives; the second pattern looked from each line end of a
+// run that does not end the text to the end of the run: time in the square of it)
+export function trimLines(s) {
+  let a = 0, b = s.length;
+  while (a < b && s[a] === '\n') a++;
+  while (b > a && s[b - 1] === '\n') b--;
+  return s.slice(a, b);
+}
 // ---------- dates ----------
 // xsd:dateTime as Word writes it. The value is kept as written (no time zone is applied): text "2026-12-01 09:30:00"
 // (with the zone suffix when the file gives one other than Z; "2026-12-01" when it has no time), and the Excel date
 // number of that wall-clock time (used for the UTC column only).
 export function dateOf(s) {
-  const m = /^\s*(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?\s*(Z|[+-]\d{2}:?\d{2})?\s*$/.exec(s || '');
+  // (2026-12-09) on the text without white space at its ends: the same groups as
+  // /^\s*(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?\s*(Z|[+-]\d{2}:?\d{2})?\s*$/, which looked at a long run of white space
+  // after the date from each of its places
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?\s*(Z|[+-]\d{2}:?\d{2})?$/.exec(String(s || '').trim());
   if (!m) return null;
   const [y, mo, d, h = 0, mi = 0, se = 0] = m.slice(1, 7).map((v) => (v === undefined ? undefined : Number(v)));
   if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || se > 60 || y < 1900 || y > 9999) return null;
@@ -393,7 +404,7 @@ async function read(bytes) {
     const page = c.at && c.at.page != null && pageMode === 'estimated' ? c.at.page : null;
     return {
       no: c.no, id: c.id, author: c.author, initials: c.initials, date: c.date, dateRaw: c.dateRaw, dateUtc: c.dateUtc, text: c.text,
-      anchor: c.anchor.replace(/^\n+|\n+$/g, '') /* line breaks at either end: a range that starts at a paragraph's end or ends at the next one's start */, page, heading: c.at ? c.at.heading : '', para: c.at ? c.at.para : null, where: c.at ? c.at.where : '',
+      anchor: trimLines(c.anchor) /* line breaks at either end: a range that starts at a paragraph's end or ends at the next one's start */, page, heading: c.at ? c.at.heading : '', para: c.at ? c.at.para : null, where: c.at ? c.at.where : '',
       parent: c.parent ? c.parent.no : null, depth: c.depth, done: !!(c.ext && c.ext.done), resolved: !!((c.ext && c.ext.done) || (c.root.ext && c.root.ext.done)), flags,
     };
   });

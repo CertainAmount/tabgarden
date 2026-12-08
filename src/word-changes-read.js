@@ -48,9 +48,12 @@ export function detect(b) {
 }
 
 // ---------- dates: kept as written; read only to tell whether they are dates ----------
-const DATE = /^\s*(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?\s*(Z|[+-]\d{2}:?\d{2})?\s*$/;
+// (2026-12-09) read on the text without white space at its ends (trim takes off the characters of \s): the same groups
+// as /^\s*(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?\s*(Z|[+-]\d{2}:?\d{2})?\s*$/, which looked at a
+// long run of white space after the date from each of its places (time in the square of it)
+const DATE = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?\s*(Z|[+-]\d{2}:?\d{2})?$/;
 export function dateOf(s) {
-  const m = DATE.exec(s || '');
+  const m = DATE.exec(String(s || '').trim());
   if (!m) return null;
   const [y, mo, d, h = 0, mi = 0, se = 0] = m.slice(1, 7).map((v) => (v === undefined ? undefined : Number(v)));
   if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || se > 60 || y < 1900 || y > 9999) return null;
@@ -123,6 +126,9 @@ export function describe(props, skip = null) {
   return list.length ? list.map(propWords).join('; ') : '(none)';
 }
 
+// the line ends at the end taken off (what s.replace(/\n+$/, '') gives, by index: the pattern looked from each line end of
+// a run that does not end the text to the end of the run, time in the square of it)
+export const noEndLines = (s) => { let e = s.length; while (e > 0 && s[e - 1] === '\n') e--; return s.slice(0, e); };
 // ---------- text of a whole element (a paragraph, table, row or cell whose properties changed): every w:t and
 // w:delText in order, a tab for w:tab, a line break after each paragraph, at most `cap` characters ----------
 function textAll(el, cap) {
@@ -138,7 +144,7 @@ function textAll(el, cap) {
     }
   };
   walk(el);
-  let s = parts.join('').replace(/\n+$/, '');
+  let s = noEndLines(parts.join(''));
   if (s.length > cap) { s = s.slice(0, cap); cut = true; }
   if (/[\ud800-\udbff]$/.test(s)) s = s.slice(0, -1);
   return { text: s + (cut ? '…' : ''), cut };

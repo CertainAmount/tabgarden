@@ -314,7 +314,13 @@ function packageText(out, C, sum) {
   return L.join('\n') + '\n';
 }
 
-const labelOf = (e) => e.label || (e.href ? decodeURIComponent(e.href.replace(/#.*$/, '').replace(/^.*\//, '')) : '');
+// the text before the fragment: before the first # that no line end follows (what s.replace(/#.*$/, '') leaves; the
+// pattern looked from each # of a line that does not end the text to the end of the line: time in the square of it)
+export function beforeHash(s) {
+  const k = s.indexOf('#', Math.max(s.lastIndexOf('\n'), s.lastIndexOf('\r'), s.lastIndexOf('\u2028'), s.lastIndexOf('\u2029')) + 1);
+  return k < 0 ? s : s.slice(0, k);
+}
+const labelOf = (e) => e.label || (e.href ? decodeURIComponent(beforeHash(e.href).replace(/^.*\//, '')) : '');
 function navText(list, C) {
   const L = [];
   L.push('<?xml version="1.0" encoding="UTF-8"?>');

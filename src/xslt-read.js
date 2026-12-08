@@ -255,10 +255,18 @@ export function refsOf(t) {
 
 // A reference as written: { remote: the address when it names a web or other non-file place, name: the file name at
 // its end ('' for none), self: '#id' fragment of the same file }
+// the text before a query or fragment: before the first ? or # that no line end follows (what s.replace(/[?#].*$/, '')
+// leaves; the pattern looked from each ? and # of a line that does not end the text to the end of the line)
+export function beforeQuery(s) {
+  const from = Math.max(s.lastIndexOf('\n'), s.lastIndexOf('\r'), s.lastIndexOf('\u2028'), s.lastIndexOf('\u2029')) + 1;
+  let k = s.indexOf('?', from); const h = s.indexOf('#', from);
+  if (k < 0 || (h >= 0 && h < k)) k = h;
+  return k < 0 ? s : s.slice(0, k);
+}
 export function refName(href) {
   const s = href.trim();
   if (s.startsWith('#')) return { self: s.slice(1), name: '', remote: '' };
-  const noQuery = s.replace(/[?#].*$/, '');
+  const noQuery = beforeQuery(s);
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(noQuery)?.[1]?.toLowerCase() || (noQuery.startsWith('//') ? 'http' : '');
   const last = noQuery.split(/[\\/]/).pop() || '';
   let name = last; try { name = decodeURIComponent(last); } catch { /* as written */ }

@@ -185,7 +185,8 @@ const indep = [];
 // ---------- the hostile harness on a reader from before a fix: it must fail ----------
 // Fix MP3 Tag Encoding's engine before 94ccac0a made an object per NUL of a text frame (250 MiB for 3 MB, 2026-12-02
 // judge): with that engine in place of src/id3, tests/hostile.mjs must report the memory of seed-nul. Skipped (said)
-// where the repository's history is not there.
+// where the repository's history is not there. Only seed-nul is run (--case): the engine is older than the URL frame
+// fix too, and its seed2-nul took the 180 s of its time limit (checked below on its own, at a small size).
 {
   const { execFileSync, spawnSync } = await import('node:child_process');
   const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path'), { fileURLToPath } = await import('node:url');
@@ -200,8 +201,43 @@ const indep = [];
       fs.rmSync(path.join(tmp, 'src/id3'), { recursive: true });
       fs.mkdirSync(path.join(tmp, 'src/id3'));
       for (const f of files) fs.writeFileSync(path.join(tmp, 'src/id3', path.basename(f)), execFileSync('git', ['show', `94ccac0a^:${f}`], { cwd: path.join(site, '../../..'), maxBuffer: 1 << 26 }));
-      const r = spawnSync(process.execPath, [path.join(site, 'tests/hostile.mjs'), '--only', 'fix-mp3-tag-encoding'], { encoding: 'utf8', env: { ...process.env, HOSTILE_ROOT: tmp }, timeout: 600000 });
+      const r = spawnSync(process.execPath, [path.join(site, 'tests/hostile.mjs'), '--only', 'fix-mp3-tag-encoding', '--case', 'seed-nul'], { encoding: 'utf8', env: { ...process.env, HOSTILE_ROOT: tmp }, timeout: 600000 });
       ok(r.status === 1 && /FAIL fix-mp3-tag-encoding seed-nul: memory grew/.test(r.stdout), 'the MP3 engine from before its NUL fix fails the hostile memory check: ' + r.stdout.split('\n').filter((l) => l.startsWith('FAIL')).join(' | '));
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  }
+}
+
+// The second MP3 seed (a URL frame, 2026-12-09) reaches the URL frame's end: with src/id3/tags.js from before its fix
+// (52c3c08f, /\0+$/ on the frame's text) the seed's NUL body takes time in the square of its size; with today's, in step.
+// Small sizes, each reader from its own copy of src/ (20,000 and 40,000 bytes: the old one a few hundred ms).
+{
+  const { execFileSync } = await import('node:child_process');
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path'), { fileURLToPath, pathToFileURL } = await import('node:url');
+  const site = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+  let old = null;
+  try { old = execFileSync('git', ['show', '52c3c08f:bets/webtools/site/src/id3/tags.js'], { cwd: path.join(site, '../../..'), maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { old = null; }
+  if (!old) console.log('note: commit 52c3c08f not in this checkout: the URL frame seed check on the old tags.js is skipped');
+  else {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-hostile-url-'));
+    try {
+      fs.cpSync(path.join(site, 'src'), path.join(tmp, 'src'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'src/id3/tags.js'), old);
+      const h = toolTests()['fix-mp3-tag-encoding'].hostile, { url } = await import('./hostile-seeds/fix-mp3-tag-encoding.mjs');
+      const [file, name] = h.read.split('#');
+      const times = async (root) => {
+        const open = (await import(pathToFileURL(path.join(root, file)).href))[name];
+        const t = [];
+        for (const x of [20000, 40000].map((k) => url(input(h, 'nul', k)))) {
+          let best = Infinity;
+          for (let i = 0; i < 3; i++) { const a = process.cpuUsage(); try { await open(new Blob([x])); } catch {} const b = process.cpuUsage(a); best = Math.min(best, (b.user + b.system) / 1000); }
+          t.push(best);
+        }
+        return t;
+      };
+      const [a, b] = await times(tmp), [c, d] = await times(site);
+      ok(b > 20 && b / a > 3, `the URL frame seed on the old tags.js: ${a.toFixed(1)} and ${b.toFixed(1)} ms at 20,000 and 40,000 bytes (square: about 4)`);
+      ok(d < 20 || d / c < 3, `the URL frame seed on today's tags.js: ${c.toFixed(1)} and ${d.toFixed(1)} ms`);
+      console.log(`URL frame seed: old tags.js ${a.toFixed(1)}/${b.toFixed(1)} ms, today's ${c.toFixed(1)}/${d.toFixed(1)} ms`);
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   }
 }

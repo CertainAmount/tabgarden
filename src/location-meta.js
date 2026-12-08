@@ -107,13 +107,54 @@ export function isLocationName(name) {
 }
 const isTimeName = (name) => words(name).some((x) => x === 'time' || x === 'date' || x === 'stamp' || x === 'timestamp' || x === 'datestamp');
 const PLACE_WORDS = /^(city|country|province|state|locality|location|sublocation|place|name|region|area|address)$/;
+// the texts the pattern /[+-]?\d{1,3}(?:[.,]\d+)*[.,]\d{3,}[NSEW]?(?:[+-]\d{1,3}[.,]\d{3,}(?:[+-][\d.]+)?\/?)?/g finds,
+// read once from the start: the pattern looked from each digit of a long run of digits and separators to the end of the
+// run (1.1.1.1…: time in the square of the run). From a start, the digits (1 to 3, a longer run fails) and the blocks
+// of a separator and digits after them up to the last block of 3 or more digits; then a letter N S E W, and a second
+// coordinate (sign, 1 to 3 digits, separator, 3 or more digits, a sign and digits and dots, /). A start that fails
+// because no block of 3 digits follows fails for every start up to the end of those blocks too.
+export function coordsIn(s) {
+  const out = [], n = s.length;
+  const dig = (k) => { const c = s.charCodeAt(k); return c >= 48 && c <= 57; };
+  const sep = (k) => s[k] === '.' || s[k] === ',';
+  const sign = (k) => s[k] === '+' || s[k] === '-';
+  const run = (k) => { while (k < n && dig(k)) k++; return k; };
+  let i = 0;
+  while (i < n) {
+    let j = i;
+    if (sign(i) && dig(i + 1)) j = i + 1;
+    else if (!dig(i)) { i++; continue; }
+    const e0 = run(j);
+    if (e0 - j > 3) { i = Math.max(i + 1, e0 - 3); continue; }
+    let k = e0, last = -1;
+    while (sep(k) && dig(k + 1)) { const e = run(k + 1); if (e - k - 1 >= 3) last = e; k = e; }
+    if (last < 0) { i = k; continue; }
+    let p = last;
+    if (s[p] === 'N' || s[p] === 'S' || s[p] === 'E' || s[p] === 'W') p++;
+    if (sign(p)) {
+      const a = p + 1, e = run(a);
+      if (e > a && e - a <= 3 && sep(e)) {
+        const f = run(e + 1);
+        if (f - e - 1 >= 3) {
+          let q = f;
+          if (sign(q) && (dig(q + 1) || s[q + 1] === '.')) { q++; while (q < n && (dig(q) || s[q] === '.')) q++; }
+          if (s[q] === '/') q++;
+          p = q;
+        }
+      }
+    }
+    out.push(s.slice(i, p));
+    i = p;
+  }
+  return out;
+}
 // values of a removed field to look for in the copy: coordinates (decimal numbers with 3+ decimals, ISO 6709) and
 // place names (from name-like fields); times and dates are not values to look for (they also sit in CreateDate)
 function valuesOf(name, text) {
   const coords = [], places = [];
   if (isTimeName(name)) return { coords, places };
   const w = words(name), placeField = w.some((x) => PLACE_WORDS.test(x)) && !w.some((x) => /^(gps|lat|lon|latitude|longitude|altitude)$/.test(x));
-  for (const m of String(text).matchAll(/[+-]?\d{1,3}(?:[.,]\d+)*[.,]\d{3,}[NSEW]?(?:[+-]\d{1,3}[.,]\d{3,}(?:[+-][\d.]+)?\/?)?/g)) coords.push(needleOf(m[0]));
+  for (const c of coordsIn(String(text))) coords.push(needleOf(c));
   // a place is a whole text value (one text node or attribute: "Olympic Park", not "Park")
   if (placeField) for (const v of String(text).split(/[\n\r\t]|\s{2,}/)) {
     const t = v.trim();

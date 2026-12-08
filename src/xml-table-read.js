@@ -585,7 +585,7 @@ export function pickRow(paths) {
 const NUMBER = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/;
 const LEADING_ZERO = /^[+-]?0[0-9]+(?:\.[0-9]*)?$/;
 const LONG_DIGITS = /^[+-]?[0-9]{16,}$/;
-const EXPONENT = /^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)[eE][+-]?[0-9]+$/;
+const EXPONENT = /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)[eE][+-]?[0-9]+$/;
 const DATE_FORM = /^(?:[0-9]{1,4}[-/][0-9]{1,2}(?:[-/][0-9]{1,4})?|[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{2,4})(?:[ T][0-9]{1,2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?)?$|^[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?$/;
 // white space (2.3: space, tab, CR, LF) off both ends, by index: the pattern /[ \t\n\r]+$/ took time in the square of
 // a long run of white space inside a value
@@ -596,7 +596,7 @@ export function trimXml(s) {
   while (b > a && ws(s.charCodeAt(b - 1))) b--;
   return a === 0 && b === s.length ? s : s.slice(a, b);
 }
-const NUMBER_FORM = /^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)$/;
+const NUMBER_FORM = /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/;
 export const KINDS = ['number', 'zero', 'long', 'exponent', 'date', 'form', 'text'];
 export function cellKind(s) {
   if (s.length > 40) return 'text';

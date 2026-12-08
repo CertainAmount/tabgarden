@@ -183,6 +183,37 @@ const gpsText = (g) => { const { t, at, le } = g.time || {}; return gpsShow(g.da
 const XMP_PROPS = [['http://ns.adobe.com/xap/1.0/', 'xmp', ['CreateDate', 'ModifyDate']], ['http://ns.adobe.com/photoshop/1.0/', 'photoshop', ['DateCreated']],
   ['http://ns.adobe.com/exif/1.0/', 'exif', ['DateTimeOriginal', 'DateTimeDigitized']]];
 const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
+// what new RegExp(`<${q}(?:\\s[^>]*)?>([^<]*)</${q}\\s*>`, 'g') finds (q the name lit written for a pattern), as
+// [where the text starts, the text], read by index: the pattern looked from each <name of a tag that does not end to the
+// next > (time in the square of the tag). From each <name: a > right after it, or white space and the next >; the text up
+// to the next <; there </name, white space and >. All that follows the > is the same for every <name before that >, so
+// it is worked out once for each >
+export function elementTexts(s, lit) {
+  const out = [], open = '<' + lit, close = '</' + lit, n = s.length, ws = (k) => k < n && /\s/.test(s[k]);
+  const after = new Map(); // > -> [text end, match end] or null
+  const tail = (gt) => {
+    if (after.has(gt)) return after.get(gt);
+    let lt = s.indexOf('<', gt + 1), r = null;
+    if (lt < 0) lt = n;
+    if (s.startsWith(close, lt)) { let k = lt + close.length; while (ws(k)) k++; if (s[k] === '>') r = [lt, k + 1]; }
+    after.set(gt, r);
+    return r;
+  };
+  let pos = 0, gt = -1;
+  for (;;) {
+    const p = s.indexOf(open, pos);
+    if (p < 0) break;
+    const a = p + open.length;
+    let end = -1;
+    if (s[a] === '>') end = a;
+    else if (ws(a)) { if (gt < a) gt = s.indexOf('>', a); if (gt < 0) break; end = gt; }
+    const r = end < 0 ? null : tail(end);
+    if (!r) { pos = p + 1; continue; }
+    out.push([end + 1, s.slice(end + 1, r[0])]);
+    pos = r[1];
+  }
+  return out;
+}
 function xmpDates(b, ctx, where) {
   if ((b[0] === 0xfe && b[1] === 0xff) || (b[0] === 0xff && b[1] === 0xfe) || (b.length > 3 && (b[0] === 0 || b[1] === 0))) { ctx.notes.add('xmp16'); return; }
   const s = str(b, 0, b.length), prefixes = new Map();
@@ -194,7 +225,7 @@ function xmpDates(b, ctx, where) {
       const q = `${reEsc(p)}:${n}`, field = `XMP ${std}:${n}`;
       const add = (at, text) => { const v = text.trim(), o = at + text.indexOf(v); if (!v || seen.has(o)) return; seen.add(o); ctx.xmp.push({ where, field, text: v, put: (x) => putStr(b, o, x) }); };
       for (const m of s.matchAll(new RegExp(`(?<![\\w:.-])${q}\\s*=\\s*(["'])([^"'<>]*)\\1`, 'g'))) add(m.index + m[0].length - 1 - m[2].length, m[2]);
-      for (const m of s.matchAll(new RegExp(`<${q}(?:\\s[^>]*)?>([^<]*)</${q}\\s*>`, 'g'))) add(m.index + m[0].indexOf('>') + 1, m[1]);
+      for (const [at, text] of elementTexts(s, `${p}:${n}`)) add(at, text);
     }
   }
 }

@@ -29,7 +29,7 @@ const WS = new Uint8Array(256);
 for (const c of [0, 9, 10, 12, 13, 32]) WS[c] = 1;
 const DELIM = new Uint8Array(256);
 for (const c of '()<>[]{}/%') DELIM[c.charCodeAt(0)] = 1;
-const NUM = /^[+-]?(\d+\.?\d*|\.\d+)$/;
+const NUM = /^[+-]?(\d+(?:\.\d*)?|\.\d+)$/;
 const REG = (c) => c !== undefined && !WS[c] && !DELIM[c];
 
 const ID = [1, 0, 0, 1, 0, 0];

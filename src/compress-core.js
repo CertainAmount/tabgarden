@@ -265,7 +265,7 @@ export function scanContent(s, op) {
     let tok = ''; for (let k = j0; k < j; k++) tok += String.fromCharCode(s[k]);
     i = j;
     if (c === 47) { st.push({ name: tok.replace(/#([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))) }); continue; }
-    if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(tok)) { st.push(lexNumber(tok)); continue; }
+    if (/^[+-]?(\d+(?:\.\d*)?|\.\d+)$/.test(tok)) { st.push(lexNumber(tok)); continue; }
     if (tok === 'true' || tok === 'false' || tok === 'null') { st.push(null); continue; }
     if (tok === 'BI') { // inline image: skip to "ID", then its data up to "EI" between white space
       while (i < n && !(s[i] === 73 && s[i + 1] === 68 && WS[s[i - 1]] && (WS[s[i + 2]] || i + 2 >= n))) i++;
@@ -622,7 +622,7 @@ export function parseLimit(text, unit) {
   if (m) { t = m[1]; unit = m[2].toUpperCase(); }
   if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, '');
   else if (/^\d*,\d+$/.test(t)) t = t.replace(',', '.');
-  if (!/^(\d+\.?\d*|\.\d+)$/.test(t)) return null;
+  if (!/^(\d+(?:\.\d*)?|\.\d+)$/.test(t)) return null;
   const value = Number(t), bytes = Math.floor(Math.round(value * (unit === 'MB' ? 1e6 : 1e3) * 1000) / 1000); // 4.1 x 1e6 is 4099999.9999999995 in floating point: rounded to 1/1000 byte first
   if (!Number.isFinite(value) || !(bytes >= 1)) return null;
   return { bytes, value, unit: unit === 'MB' ? 'MB' : 'KB' };
