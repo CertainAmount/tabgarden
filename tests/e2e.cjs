@@ -817,7 +817,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       };
       const gfiles = guideSlugs.map((g) => `content/en/guides/${g}.md`);
       const sourcesOf = (p) => {
-        if (p === '/') return bound(['content/en/_home.md'], ['content/en/guides', 'src/tools'], [R.ui(/^\s+siteName: .*tagline: /), R.inner(/^export const GROUPS = \[$/, /^\];$/), R.ui(/^\s+navGroups: /), R.ui(/^\s+comingNext: /), R.inner(/^ {4}homeMeasured: \{$/, /^ {4}\},$/), R.ui(/^\s+measuredData: /), MEAS, ...TOOLS.flatMap((x) => [R.key(x.id, 'name'), R.key(x.id, 'short')])], gfiles.map((f) => [f, 1, 1]));
+        if (p === '/') return bound(['content/en/_home.md'], ['content/en/guides', 'src/tools'], [R.ui(/^\s+siteName: .*tagline: /), R.inner(/^export const GROUPS = \[$/, /^\];$/), R.ui(/^\s+navGroups: /), R.ui(/^\s+comingNext: /), R.ui(/^\s+homeStart: /), R.inner(/^ {4}homeMeasured: \{$/, /^ {4}\},$/), R.ui(/^\s+measuredData: /), MEAS, ...TOOLS.flatMap((x) => [R.key(x.id, 'name'), R.key(x.id, 'short')])], gfiles.map((f) => [f, 1, 1]));
         // the Korean home: its intro, the Korean lines it shows (build.mjs: the same sources as the English home, read in
         // UI.ko, and its own lines: the "(영어)" note, title, headings, tool names) and the Korean pages added or removed
         if (p === '/ko/') return bound(['content/ko/_home.md'], ['content/ko/guides', 'src/tools', 'content/ko'], [R.uiKo(/^\s+siteName: .*tagline: /), R.inner(/^export const GROUPS = \[$/, /^\];$/), R.uiKo(/^\s+navGroups: /), R.uiKo(/^\s+comingNext: /), R.inner(/^ {4}homeMeasured: \{$/, /^ {4}\},$/), R.uiKo(/^\s+measuredData: /), MEAS, ...TOOLS.flatMap((x) => [R.key(x.id, 'name'), R.key(x.id, 'short')]), R.uiKo(/^\s+inEnglish: /), R.uiKo(/^\s+homeTitle: /), R.uiKo(/^\s+homeKoTools: /), R.uiKo(/^\s+toolNames: /), ...KO_IDS.map((id) => R.koTool(id))]);
@@ -1727,7 +1727,21 @@ PDFDocument.prototype.copyPages = function (...a) {
       { const home = await html('/'); // home page: a section per group, its h2, its cards, its coming line
         const secs = [...home.matchAll(/<section class="home-group" aria-labelledby="g-([a-z]+)"><h2 id="g-\1">([^<]+)<\/h2><ul class="cards">((?:(?!<\/ul>).)*)<\/ul>(?:<p class="coming">([^<]*)<\/p>)?<\/section>/g)];
         assert.deepEqual(secs.map((m) => [m[2], [...m[3].matchAll(/<li class="card"><a href="([^"]+)"/g)].map((x) => x[1]), m[4] ?? null]), wantGroups, 'home: one section per group, in GROUPS order, with its tools and coming names');
-        assert.ok(!/<p class="coming">[^<]*<a /.test(home) && !/<p class="coming">[^<]*(soon|20\d\d)/i.test(home), 'home: coming lines are plain text, no link, no date'); }
+        assert.ok(!/<p class="coming">[^<]*<a /.test(home) && !/<p class="coming">[^<]*(soon|20\d\d)/i.test(home), 'home: coming lines are plain text, no link, no date');
+        // the short list over the groups (test E4, 2026-12-08): right after the lead and before the first group, its h2, the
+        // tools in tools.mjs UI.en.homeStart (each a tool page, at most 2 per group), still in their group cards below;
+        // a heading that claims nothing that was not measured; not on the Korean home
+        const S = UU.en.homeStart, st = home.match(/<\/p><section class="home-start" aria-labelledby="start-h"><h2 id="start-h">([^<]+)<\/h2><ul>((?:(?!<\/ul>).)*)<\/ul><\/section><section class="home-group"/);
+        assert.ok(st && /<p class="lead">[^<]*$/.test(home.slice(0, home.indexOf(st[0]))), 'home: the short list sits between the lead and the first group section');
+        assert.equal(st[1], S.title, 'home: short list heading from tools.mjs');
+        assert.ok(!/\b(popular|most|best|top|trending|everyone|people|favou?rite|recommended)\b/i.test(S.title), 'home: short list heading claims nothing unmeasured: ' + S.title);
+        const startLinks = [...st[2].matchAll(/<li><a href="([^"]+)">([^<]+)<\/a><\/li>/g)];
+        assert.deepEqual(startLinks.map((x) => x[1]), S.ids.map((id) => `/en/${id}/`), 'home: short list links = homeStart ids, in order');
+        assert.ok(S.ids.length >= 4 && S.ids.length <= 8 && new Set(S.ids).size === S.ids.length, 'home: 4 to 8 tools, each once');
+        for (const [, href, name] of startLinks) { const id = href.slice(4, -1); assert.ok(PAGE_IDS.includes(id) && locs.includes(href), href + ': a tool page in the sitemap'); assert.equal(name, TT.find((x) => x.id === id).name.en.replace(/&/g, '&amp;'), href + ': its tool name'); }
+        const perGroup = {}; for (const id of S.ids) { const g = TT.find((x) => x.id === id).group; perGroup[g] = (perGroup[g] || 0) + 1; }
+        assert.ok(Object.values(perGroup).every((n) => n <= 2), 'home: at most 2 tools per group in the short list ' + JSON.stringify(perGroup));
+        assert.ok(!/home-start/.test(await html('/ko/')), 'Korean home: no short list (English only)'); }
       let indexed = 0;
       for (const u of [...locs, '/404.html']) {
         const h = await html(u), m = h.match(indexRe);
@@ -1825,6 +1839,19 @@ PDFDocument.prototype.copyPages = function (...a) {
         const m = await pg.$eval('.tool-index', (n) => ({ low: [...n.querySelectorAll('a')].filter((a) => a.getBoundingClientRect().height < 48).length,
           lefts: new Set([...n.querySelectorAll('section')].map((s) => Math.round(s.getBoundingClientRect().left))).size, hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth }));
         assert.deepEqual(m, { low: 0, lefts: 1, hscroll: 0 }, '360 px: tool list in one column, links >= 48 px, no sideways scroll');
+        await ctx.close(); }
+      { // the home's short list at 360 x 740: every link on the first screen, 48 x 48 px or more, no sideways scroll, no layout
+        // shift; Tab after the header reaches its links in screen order, before the first group card
+        const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }); const pg = await ctx.newPage();
+        await pg.addInitScript(() => { window.__ls = 0; new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__ls += e.value; }).observe({ type: 'layout-shift', buffered: true }); });
+        await pg.goto(`${base}/`, { waitUntil: 'load' });
+        const m = await WAIT.settled(pg, () => ({ links: [...document.querySelectorAll('.home-start a')].map((a) => { const b = a.getBoundingClientRect(), e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return b.width >= 48 && b.height >= 48 && b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight && (e === a || a.contains(e)); }),
+          before: document.querySelector('.home-start').compareDocumentPosition(document.querySelector('.home-group')) & Node.DOCUMENT_POSITION_FOLLOWING ? 1 : 0, hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth,
+          shift: window.__ls }));
+        assert.deepEqual(m, { links: UU.en.homeStart.ids.map(() => true), before: 1, hscroll: 0, shift: 0 }, '360 px home: short list links on the first screen, >= 48 x 48 px, before the groups, no sideways scroll, no layout shift');
+        const order = []; await pg.focus('header.top a.brand');
+        for (let i = 0; i < 40 && order.length < UU.en.homeStart.ids.length + 1; i++) { await pg.keyboard.press('Tab'); const f = await pg.evaluate(() => { const a = document.activeElement; return a.closest('.home-start') ? a.getAttribute('href') : a.closest('.home-group') ? 'group' : null; }); if (f) order.push(f); }
+        assert.deepEqual(order, [...UU.en.homeStart.ids.map((id) => `/en/${id}/`), 'group'], '360 px home: Tab reaches the short list in screen order, then the group cards');
         await ctx.close(); }
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } }); const pg = await ctx.newPage();
       await pg.goto(`${base}/en/crop-image/`, { waitUntil: 'load' });
@@ -4372,9 +4399,10 @@ PDFDocument.prototype.copyPages = function (...a) {
   // Dates' sections, tests/scope.mjs reads which section names a test)
   // every tool's own reader on the shared hostile inputs (tests/hostile.mjs, TOOL_TESTS hostile), and the shared
   // helpers' own test (tests/harness.test.mjs: time ratios, counts said, declarations, live-site browsers block ads), and
-  // the ad and statistics block in Chromium on a local page (tests/ad-block.test.cjs: its own browser, local hosts only)
+  // the ad and statistics block in Chromium on a local page (tests/ad-block.test.cjs: its own browser, local hosts only),
+  // and the words of the tool pages (tests/page-claims.test.mjs: limits against limits.csv, strong words with a basis)
   function toolHarnessChecks() {
-    for (const t of ['harness.test.mjs', 'hostile.mjs', 'ad-block.test.cjs']) {
+    for (const t of ['harness.test.mjs', 'hostile.mjs', 'ad-block.test.cjs', 'page-claims.test.mjs']) {
       const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, t)], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 600000 });
       assert.equal(r.status, 0, `tests/${t}:\n` + r.stdout + r.stderr);
       results.push(r.stdout.trim().split('\n').pop());

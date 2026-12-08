@@ -3590,6 +3590,9 @@ export const UI = {
       note: 'Measured November 28, 2026, before any ads were added, with the same scripts on this site and the other sites.',
     },
     guidesTitle: 'PDF, Image and Other File Guides, Measured', guidesDescription: '{n} guides on PDF page size, merging, splitting, scanning, JPG vs PNG vs WebP, compression, resizing, photo orientation, WAV and ZIP files, with raw data.',
+    // the short list over the group sections on the English home (test E4, 2026-12-08): fixed at build time, picked by
+    // Search Console impressions in the scorecard, at most 2 per group (bets/webtools/improve/2026-12-08-home-first-screen.md)
+    homeStart: { title: 'Start with a tool', ids: ['split-pdf', 'unlock-pdf', 'trello-json-to-excel', 'repair-wav', 'xml-xslt-viewer', 'shift-photo-dates', 'resize-image', 'fix-csv-for-excel'] },
     homeTitle: 'TabGarden: Private PDF, Image and File Tools in Your Browser',
     homeDescription: 'Free tools to merge, split and compress PDFs, resize images, repair WAV files and fix ZIP file names. All of it runs in your browser; nothing is uploaded.',
     siteMap: 'Site map', siteMapIntro: 'The pages of TabGarden we want you to find: the tools, the guides and the pages about the site, each with what it is for and the date it last changed.', siteMapSite: 'Start', siteMapTools: 'Tools', siteMapGuideList: 'All guides', siteMapAbout: 'About this site', siteMapXml: 'The same list for search engines:',
