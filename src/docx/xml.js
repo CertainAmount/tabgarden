@@ -43,7 +43,23 @@ const KEEP_SPACE = new Set(['w:t', 'w:delText', 'w:instrText', 'w:delInstrText',
 const ENT = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 const charRef = (n) => (Number.isInteger(n) && (n === 9 || n === 10 || n === 13 || (n >= 32 && n <= 0xd7ff) || (n >= 0xe000 && n <= 0xfffd) || (n >= 0x10000 && n <= 0x10ffff)) ? String.fromCodePoint(n) : '�');
 // &name; other than the five is left as written (it has no definition: there is no DTD)
-const unescape = (s) => (s.indexOf('&') < 0 ? s : s.replace(/&(#x[0-9a-fA-F]{1,8}|#[0-9]{1,10}|[A-Za-z][A-Za-z0-9]{0,15});/g, (m, e) => (e[0] === '#' ? charRef(e[1] === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : ENT[e] ?? m)));
+const REF = /&(#x[0-9a-fA-F]{1,8}|#[0-9]{1,10}|[A-Za-z][A-Za-z0-9]{0,15});/g;
+// s.replace(re, fn) for a global re, with the pieces joined every 8,192: replace with a function kept every piece until
+// the end (about 180 bytes for each reference: hundreds of MiB for a text of millions of them, 2026-12-09)
+function replaceJoined(s, re, fn) {
+  const out = [], part = [];
+  let last = 0, m;
+  re.lastIndex = 0;
+  while ((m = re.exec(s))) {
+    part.push(s.slice(last, m.index), fn(m[0], m[1]));
+    last = re.lastIndex;
+    if (part.length >= 8192) { out.push(part.join('')); part.length = 0; }
+  }
+  part.push(s.slice(last));
+  out.push(part.join(''));
+  return out.length === 1 ? out[0] : out.join('');
+}
+export const unescape = (s) => (s.indexOf('&') < 0 ? s : replaceJoined(s, REF, (m, e) => (e[0] === '#' ? charRef(e[1] === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : ENT[e] ?? m)));
 const isSpace = (c) => c === 32 || c === 9 || c === 10 || c === 13;
 
 // bytes -> string: UTF-8 (with or without a byte order mark) or UTF-16 with a byte order mark (Part 2, 6.2.5 a)

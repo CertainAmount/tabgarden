@@ -143,11 +143,20 @@ function toSeconds(v, units) {
 export const toIso = (sec) => sec == null ? '' : new Date(sec * 1000).toISOString().replace('.000Z', 'Z');
 
 // ---------------------------------------------------------------- URLs
+// The C0 controls and spaces at both ends are taken off by two indexes: the pattern of a run of them at either end
+// (^ or $ with [\u0000-\u0020]+) looked at a run inside the address from each of its places to its end (the square of
+// the run's length)
+export function trimC0(s) {
+  let a = 0, b = s.length;
+  while (a < b && s.charCodeAt(a) <= 0x20) a++;
+  while (b > a && s.charCodeAt(b - 1) <= 0x20) b--;
+  return a === 0 && b === s.length ? s : s.slice(a, b);
+}
 // Scheme and kind of an address, read the way a browser's URL parser reads it: leading and trailing C0 controls and
 // spaces are dropped and tabs and line breaks are removed anywhere (java<TAB>script: is javascript:). The engine never
 // opens or runs an address; kind is a label for the caller ('script' and 'data' must not become links).
 export function classify(url) {
-  const u = url.replace(/[\t\n\r]/g, '').replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '');
+  const u = trimC0(url.replace(/[\t\n\r]/g, ''));
   const m = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(u);
   const scheme = m ? m[1].toLowerCase() : '';
   let kind = 'other';
@@ -335,7 +344,9 @@ function read(bytes, options) {
     if (!collect) return null;
     const c = collect; collect = null;
     let t = unescapeHtml((c.chunks ? c.chunks.join('') : '') + c.parts.join(''));
-    if (c.kind === 'dd' || !c.closed) t = t.replace(/^[\s]+|[\s]+$/g, '');
+    // trim() takes off the same characters as \s (white space and line ends) without /^\s+|\s+$/g's look from each
+    // place of a long run of spaces inside the text to its end
+    if (c.kind === 'dd' || !c.closed) t = t.trim();
     if (c.kind === 'a') c.target.title = t;
     else if (c.kind === 'h3') c.target.title = t;
     else if (c.kind === 'h1') heading = t;

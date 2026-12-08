@@ -75,6 +75,39 @@ const unescapeXml = (s) => s.replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|(lt|gt|amp|quo
   return c > 0 && c <= 0x10ffff ? String.fromCodePoint(c) : m;
 });
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// The bodies of the elements <q …>…</q> in the text, in order: what the pattern <q(?:\s[^>]*)?>([\s\S]*?)</q\s*> (global)
+// finds, found by indexes. The pattern looked from each start tag with no end tag after it to the end of the text, the
+// square of its length for a text of start tags only
+const isSpace = (ch) => /\s/.test(ch);
+export function elementBodies(text, q) {
+  const out = [], open = '<' + q, close = '</' + q;
+  for (let i = 0; ;) {
+    const a = text.indexOf(open, i);
+    if (a < 0) return out;
+    let gt = a + open.length;
+    if (text[gt] !== '>') {
+      if (gt >= text.length || !isSpace(text[gt])) { i = a + 1; continue; }
+      gt = text.indexOf('>', gt);
+      if (gt < 0) return out; // no > after this start: none after a later one
+    }
+    let k = text.indexOf(close, gt + 1), end = -1;
+    while (k >= 0) {
+      let e = k + close.length;
+      while (e < text.length && isSpace(text[e])) e++;
+      if (text[e] === '>') { end = e + 1; break; }
+      k = text.indexOf(close, k + 1);
+    }
+    if (end < 0) return out; // no end tag after this start: none after a later one
+    out.push(text.slice(gt + 1, k));
+    i = end;
+  }
+}
+// the text with its tags (<…>) taken out, as replace(/<[^>]*>/g, '') does: only up to the last > (after it no < has a >
+// to end at; the pattern looked from each such < to the end of the text)
+export function noTags(v) {
+  const k = v.lastIndexOf('>');
+  return k < 0 ? v : v.slice(0, k + 1).replace(/<[^>]*>/g, '') + v.slice(k + 1);
+}
 // the value of one property, element form (<dc:title><rdf:Alt><rdf:li>…</rdf:li></rdf:Alt></dc:title>, or plain text)
 // or attribute form (xmp:CreatorTool="…"); several list items are joined with "; "
 export function xmpProp(text, name) {
@@ -82,10 +115,9 @@ export function xmpProp(text, name) {
   const out = [];
   for (const p of [pre, OLD_PREFIX[pre]].filter(Boolean)) {
     const q = esc(`${p}:${local}`);
-    const el = new RegExp(`<${q}(?:\\s[^>]*)?>([\\s\\S]*?)</${q}\\s*>`, 'g');
-    for (const m of text.matchAll(el)) {
-      const items = [...m[1].matchAll(/<rdf:li(?:\s[^>]*)?>([\s\S]*?)<\/rdf:li\s*>/g)].map((x) => x[1]);
-      for (const v of items.length ? items : [m[1]]) { const t = unescapeXml(v.replace(/<[^>]*>/g, '')).trim(); if (t) out.push(t); }
+    for (const body of elementBodies(text, `${p}:${local}`)) {
+      const items = elementBodies(body, 'rdf:li');
+      for (const v of items.length ? items : [body]) { const t = unescapeXml(noTags(v)).trim(); if (t) out.push(t); }
     }
     const at = new RegExp(`(?:^|[\\s<])${q}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'g');
     for (const m of text.matchAll(at)) { const t = unescapeXml(m[1] ?? m[2]).trim(); if (t) out.push(t); }

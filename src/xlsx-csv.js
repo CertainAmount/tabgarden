@@ -220,10 +220,14 @@ export async function scanBook(input, { onProgress = null, limits = null } = {})
   const notes = doc.notes.filter((x) => x.code !== 'bad-string-refs').map((x) => ({ ...x }));
   return { format: doc.format, date1904: doc.date1904, notes, sheets: out };
 }
-// the last row of a stated range ('A1:H120' -> 120), 0 when none
+// the last row of a stated range ('A1:H120' -> 120), 0 when none: the digits that end the text, white space after them
+// left out (trimEnd takes off the characters of \s), read from the end by index: the pattern ([0-9]+)\s*$ looked from
+// each digit of a long run of digits to the end of the text
 export function lastRowOf(dims) {
-  const m = /([0-9]+)\s*$/.exec(String(dims || ''));
-  return m ? Number(m[1]) : 0;
+  const s = String(dims || '').trimEnd();
+  let a = s.length;
+  while (a > 0 && s.charCodeAt(a - 1) >= 48 && s.charCodeAt(a - 1) <= 57) a--;
+  return a < s.length ? Number(s.slice(a)) : 0;
 }
 // a range's text from 1-based last row and column ('H120')
 export function cellName(row, col) {

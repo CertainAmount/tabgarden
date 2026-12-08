@@ -128,5 +128,33 @@ assert.equal(E.xmpProp('<x a:b="1" xmp:CreatorTool=\'T &lt;1&gt;\'/>', 'xmp:Crea
 assert.equal(E.xmpProp('<xap:CreateDate>2001</xap:CreateDate>', 'xmp:CreateDate'), '2001');
 assert.equal(E.xmpProp('<dc:title/>', 'dc:title'), null);
 checks += 5;
-fs.rmSync(DIR, { recursive: true, force: true });
+fs.rmSync(DIR, { recursive: true, force: true });// (2026-12-09) the bodies of the elements and the text without its tags found by index, as the patterns did
+// (<q(?:\s[^>]*)?>([\s\S]*?)</q\s*> and <[^>]*>, written out here): the same on chosen texts and on 20,000 texts made of
+// the pieces they turn on; time in step with start tags that no end tag follows and with < that no > follows (the
+// patterns took the square: 20,000 < in a value, 0.18 s; 40,000, 0.71 s)
+{
+  const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const oldBodies = (t, q) => [...t.matchAll(new RegExp(`<${reEsc(q)}(?:\\s[^>]*)?>([\\s\\S]*?)</${reEsc(q)}\\s*>`, 'g'))].map((m) => m[1]);
+  const oldNoTags = (v) => v.replace(/<[^>]*>/g, '');
+  const texts = ['', '<', '>', '<>', '<<<<', '<a><b', 'a < b > c <d', '<dc:title>', '</dc:title>', '<dc:title/>', '<dc:title>a</dc:title>', '<dc:title >a</dc:title >',
+    '<dc:title\u00a0x="1">a</dc:title\u3000>', '<dc:title\ufeff>x</dc:title\u2028>', '<dc:titlex>a</dc:title>', '<dc:title>a</dc:titlex></dc:title>', '<dc:title a="<">b</dc:title>',
+    '<dc:title>a</dc:title\n\t>b</dc:title>', '<dc:title>a<b>c</b>&lt;d</dc:title>', '<dc:title><dc:title>a</dc:title></dc:title>', '<dc:title a>b',
+    '<dc:title><rdf:Alt><rdf:li xml:lang="x-default">T</rdf:li><rdf:li>U</rdf:li></rdf:Alt></dc:title>', '<rdf:li>a<rdf:li>b</rdf:li>', '<rdf:li\n>a</rdf:li\r\n>'];
+  let seed = 7; const rnd = (k) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % k; };
+  const PIECES = ['<dc:title', '</dc:title', '<rdf:li', '</rdf:li', '<', '>', '/', ' ', '\t', '\n', '\u00a0', '\u3000', '\ufeff', 'a', 'x="1"', '&lt;', 'dc:title', 'rdf:li', '<b>', '"'];
+  for (let i = 0; i < 20000; i++) { let t = ''; for (let k = rnd(14); k >= 0; k--) t += PIECES[rnd(PIECES.length)]; texts.push(t); }
+  let same = 0;
+  for (const t of texts) {
+    const a = [E.elementBodies(t, 'dc:title'), E.elementBodies(t, 'rdf:li'), E.noTags(t)], b = [oldBodies(t, 'dc:title'), oldBodies(t, 'rdf:li'), oldNoTags(t)];
+    if (JSON.stringify(a) === JSON.stringify(b)) same++; else assert.deepStrictEqual(a, b, 'the same as the patterns on ' + JSON.stringify(t));
+  }
+  assert.equal(same, texts.length); checks++;
+  const { linear } = await import(pathToFileURL(path.join(SITE, 'tests/timing.mjs')).href);
+  const tc = (c, m) => { assert.ok(c, m); checks++; };
+  // (repeated in one timed call, so that the smaller size takes more than the 20 ms tests/timing.mjs compares)
+  await linear(tc, { name: 'XMP: start tags that no end tag follows', sizes: [1000000, 3000000], make: (k) => { const t = '<dc:title>'.repeat(k / 10); return () => { for (let i = 0; i < 60; i++) E.xmpProp(t, 'dc:title'); }; } });
+  await linear(tc, { name: 'XMP: < that no > follows, in a value', sizes: [1000000, 3000000], make: (k) => { const t = '<dc:title>' + '<'.repeat(k) + '</dc:title>'; return () => { for (let i = 0; i < 40; i++) E.xmpProp(t, 'dc:title'); }; } });
+  await linear(tc, { name: 'XMP: list items that no end tag follows, in a value', sizes: [1000000, 3000000], make: (k) => { const t = '<dc:title>' + '<rdf:li>'.repeat(k / 8) + '</dc:title>'; return () => { for (let i = 0; i < 20; i++) E.xmpProp(t, 'dc:title'); }; } });
+}
+
 console.log(`pdf-meta: ${LIST.length} test files, every marker of a removed value gone from each copy, ${checks} checks passed`);

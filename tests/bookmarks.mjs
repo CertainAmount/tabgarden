@@ -256,6 +256,30 @@ let fxFiles = 0, fxRows = 0, fxCases = 0;
   await linear(ok, { name: 'unpack a back-reference', sizes: [1000000, 3000000], make: (n) => { const b = moz(n + 6, bomb(n)); return () => F.unpackMozLz4(b); } });
 }
 
+// ---------- the ends of a description and of an address taken off by index (2026-12-09) ----------
+// They were /^[\s]+|[\s]+$/g and /^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, which looked at a run of spaces inside the text
+// from each of its places to its end (a, 20,000 spaces, a: 0.23 s in a description, 0.17 s in an address; 4 times that
+// at 40,000). trim() and trimC0 give the same text on every UTF-16 unit alone, around a letter and doubled, and on runs;
+// the reader's time is in step with the run
+{
+  const B = await import(path.join(ROOT, 'src/bookmarks/index.js'));
+  const oldTrim = (s) => s.replace(/^[\s]+|[\s]+$/g, ''), oldC0 = (s) => s.replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '');
+  const texts = ['', ' ', 'a', ' a ', '\t\n a b \r\n', 'a' + ' '.repeat(50) + 'a', '\u0000\u001f x \u0020\u0021', '\u00a0\u3000x\ufeff', '\u2028\u2029x\u0085', ' \u180e x \u200b ', '<a> x </a>', '  \u0000  ', '\u007f x \u007f'];
+  for (let c = 0; c < 0x10000; c++) { const ch = String.fromCharCode(c); texts.push(ch, ch + 'a' + ch, 'a' + ch + ch + 'a', ch + ch); }
+  let same = 0;
+  for (const s of texts) {
+    if (s.trim() === oldTrim(s) && B.trimC0(s) === oldC0(s)) same++;
+    else eq([s.trim(), B.trimC0(s)], [oldTrim(s), oldC0(s)], 'the ends of ' + JSON.stringify(s));
+  }
+  eq(same, texts.length, `${texts.length} texts: trim() and trimC0 the same as the two patterns`);
+  const te = new TextEncoder();
+  const page = (desc, href) => te.encode(`<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<DL><p>\n<DT><A HREF="${href}">x</A>\n<DD>${desc}\n</DL><p>\n`);
+  const one = B.open(page(' a  b ', '\u0001 javascript:alert(1) \u0002')).rows[0];
+  eq([one.description, one.scheme, one.kind], ['a  b', 'javascript', 'script'], 'a description trimmed; an address with controls and spaces around it read as its scheme');
+  const { linear } = await import(path.join(ROOT, 'tests/timing.mjs'));
+  // (repeated in one timed call, so that the smaller size takes more than the 20 ms tests/timing.mjs compares)
+  await linear(ok, { name: 'a run of spaces inside a description and an address', sizes: [1000000, 3000000], make: (k) => { const b = page('a' + ' '.repeat(k) + 'a', 'a' + ' '.repeat(k) + 'a'); return () => { for (let i = 0; i < 32; i++) B.open(b); }; } });
+}
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`bookmarks (node): Firefox files: ${fxFiles} read (${fxRows} rows the same as Python json reads, unpacked bytes = what liblz4 packed, CSV and .xlsx written with 4 choices), ${fxCases} broken or hostile blocks judged as liblz4 judges them, a header over the limit or over what its data can unpack to refused before memory is taken, a back-reference past the header's size stopped there`);
 console.log(`bookmarks (node): ${n} checks; reader = engine files; ${files} files x 4 choices + ${pairs.length} sets of several files = ${copiesN} copies, each the same as check.py (${rows} rows, ${dates} date cells with the defaults); ${refused} files refused with their reason; the judge reports 5 of 5 broken copies; 50,000 rows the same`);

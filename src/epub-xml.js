@@ -39,7 +39,22 @@ const PRE = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 const okChar = (n) => n === 9 || n === 10 || n === 13 || (n >= 32 && n <= 0xd7ff) || (n >= 0xe000 && n <= 0xfffd) || (n >= 0x10000 && n <= 0x10ffff);
 // one pass, no backtracking: &…; with at most 32 characters between
 const ENT = /&(#x[0-9a-fA-F]{1,8}|#[0-9]{1,10}|[A-Za-z_][\w.-]{0,31});/g;
-export const unescape = (s) => (s.indexOf('&') < 0 ? s : s.replace(ENT, (m, e) => {
+// s.replace(re, fn) for a global re, with the pieces joined every 8,192: replace with a function kept every piece until
+// the end (about 180 bytes for each reference: hundreds of MiB for a text of millions of them, 2026-12-09)
+function replaceJoined(s, re, fn) {
+  const out = [], part = [];
+  let last = 0, m;
+  re.lastIndex = 0;
+  while ((m = re.exec(s))) {
+    part.push(s.slice(last, m.index), fn(m[0], m[1]));
+    last = re.lastIndex;
+    if (part.length >= 8192) { out.push(part.join('')); part.length = 0; }
+  }
+  part.push(s.slice(last));
+  out.push(part.join(''));
+  return out.length === 1 ? out[0] : out.join('');
+}
+export const unescape = (s) => (s.indexOf('&') < 0 ? s : replaceJoined(s, ENT, (m, e) => {
   if (e[0] === '#') { const n = e[1] === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return okChar(n) ? String.fromCodePoint(n) : '�'; }
   return PRE[e] ?? m; // (no definition: there is no DTD read)
 }));

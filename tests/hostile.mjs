@@ -22,7 +22,8 @@
 // Inputs: empty (0 bytes), one byte, then at 1,000,000 and 3,000,000 bytes (at 100,000 and 300,000 most readers took
 // under 20 ms, too little to compare a time; 2026-12-02): the opening mark repeated (open), one line
 // without a line end (line), NUL bytes (nul), the nesting mark repeated (deep), the false length followed by filler
-// (lie); and, with a seed, the bodies open, line, nul and deep put inside a valid file (seed-…, and seed2-… for a second seed). Each input runs in its
+// (lie), a letter, spaces and a letter (space), < & repeated (unclosed); and, with a seed, the bodies open, line, nul,
+// deep, space and unclosed put inside a valid file (seed-…, and seed2-… for a second seed). Each input runs in its
 // own Node process. For each: (c, first, before anything else runs in that process) the input at MEM_SIZE (3,000,000)
 // bytes grows the process's peak resident size by at most RSS_BASE + RSS_PER_BYTE x MEM_SIZE; (a) it ends with a result
 // or the declared error, never another throw; (b) the time at 3,000,000 is under RATIO (6.5) times the time at 1,000,000
@@ -49,7 +50,12 @@ export const SIZES = [1000000, 3000000], MEM_SIZE = 3000000;
 // limit is 6.5, still well under 9
 export const RATIO = 6.5;
 export const RSS_BASE = 32 * 1048576, RSS_PER_BYTE = 40;
-export const RAW = ['empty', 'one', 'open', 'line', 'nul', 'deep', 'lie'], SEEDED = ['seed-open', 'seed-line', 'seed-nul', 'seed-deep'];
+// space and unclosed (2026-12-09): a run of white space inside a text (a, spaces, a: /^\s+|\s+$/ and /\s*\n\s*/ look
+// at the whole run from each of its places), and opening marks no closing mark follows (<&<&…: /<[^>]*>/ and
+// /&[^;]*;/ look to the end from each). Readers already shipped had patterns of these shapes (Bookmarks to CSV's
+// description and address, found with a seed that puts the body there), and in seeds the unclosed body, written as
+// references, made six XML readers hold every replaced piece to the end (290 to 440 MiB at 3,000,000 bytes)
+export const RAW = ['empty', 'one', 'open', 'line', 'nul', 'deep', 'lie', 'space', 'unclosed'], SEEDED = ['seed-open', 'seed-line', 'seed-nul', 'seed-deep', 'seed-space', 'seed-unclosed'];
 export const CASES = [...RAW, ...SEEDED];
 // the seeds a declaration names (hostile.seed: one reference or a list; 2026-12-03: Crop & Rotate Image's broken
 // orientation tag had taken the place of its plain JPEG); the cases of a tool: the bodies inside each seed, seed-… for
@@ -75,6 +81,8 @@ export function input(h, c, n, seed = null) {
   if (c === 'line') return repeat(new TextEncoder().encode('a'), n);
   if (c === 'nul') return new Uint8Array(n);
   if (c === 'deep') return h.deep ? repeat(mark(h.deep), n) : null;
+  if (c === 'space') { const o = repeat(new TextEncoder().encode(' '), n); if (n) { o[0] = 97; o[n - 1] = 97; } return o; }
+  if (c === 'unclosed') return repeat(new TextEncoder().encode('<&'), n);
   if (c === 'lie') { if (!h.lie) return null; const l = mark(h.lie), o = repeat(new TextEncoder().encode('a'), Math.max(n, l.length)); o.set(l); return o; }
   throw new Error('no case ' + c);
 }

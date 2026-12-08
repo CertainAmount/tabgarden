@@ -218,6 +218,82 @@ try {
     await linear(ok, { name: 'csvLine: many fields', make: (k) => { const f = Array.from({ length: k / 10 }, (_, i) => `v${i},"`); return () => X.csvLine(f, ','); } });
     lines.push('the CSV line writer in time linear in its input (tests/timing.mjs)');
   }
+
+  { // (2026-12-09) the last row of a stated range and a tag's attributes read by index, not by a pattern searched forward:
+    // the same results as the patterns they replace (written out here) on chosen and made-up texts, and time in step with
+    // a long run of digits or a long name with no = (the patterns took the square of it: 1.2 s and 0.3 s at 20,000)
+    const XM = await import(pathToFileURL(path.join(ROOT, 'src/sheet-read/xml.js')).href);
+    const oldLastRow = (dims) => { const m = /([0-9]+)\s*$/.exec(String(dims || '')); return m ? Number(m[1]) : 0; };
+    const OLD_ATTR = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+    const oldAttrs = (body, limits) => {
+      const a = {};
+      if (!body) return a;
+      OLD_ATTR.lastIndex = 0;
+      let m, k = 0, last = 0;
+      while ((m = OLD_ATTR.exec(body))) {
+        if (body.slice(last, m.index).trim()) throw Object.assign(new Error('XML: bad attribute'), { code: 'damaged' });
+        last = OLD_ATTR.lastIndex;
+        if (++k > limits.attrs) throw Object.assign(new Error('XML: too many attributes'), { code: 'too-big' });
+        let v = m[2] !== undefined ? m[2] : m[3];
+        if (v.indexOf('<') >= 0) throw Object.assign(new Error('XML: < in an attribute'), { code: 'damaged' });
+        v = XM.decodeEntities(v.replace(/[\t\n\r]/g, ' '));
+        a[m[1]] = v;
+      }
+      const rest = body.slice(last).trim();
+      if (rest && rest !== '/') throw Object.assign(new Error('XML: bad attribute'), { code: 'damaged' });
+      return a;
+    };
+    const outcome = (f) => { try { return { v: f() }; } catch (e) { return { error: `${e.code}: ${e.why ?? e.message}` }; } };
+    let seed = 11; const rnd = (k) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % k; };
+    const made = (pieces, count) => Array.from({ length: count }, () => { let t = ''; for (let k = rnd(12); k >= 0; k--) t += pieces[rnd(pieces.length)]; return t; });
+    const dims = [null, undefined, '', 'A1', 'A1:H120', 'A1:H120 ', ' 120\t\n', '120\u00a0', '120\u3000\ufeff', '12 34', 'A1:H\u0661\u0662', '00120', '9'.repeat(400), 'x', ' ',
+      ...made(['1', '0', '9', ' ', '\t', '\n', '\u00a0', '\u2028', '\u3000', '\ufeff', 'A', ':', 'x', '\u0661'], 20000)];
+    let same = 0;
+    for (const d of dims) { if (Object.is(X.lastRowOf(d), oldLastRow(d))) same++; else eq(X.lastRowOf(d), oldLastRow(d), 'lastRowOf ' + JSON.stringify(d)); }
+    eq(same, dims.length, `lastRowOf the same as ([0-9]+)\\s*$ on ${dims.length} texts`);
+    const bodies = ['', ' ', '/', ' /', 'a="1"', ' a="1" b=\'2\' /', 'a = "1"', 'a="1"b="2"', 'a="1"\u00a0b="2"', 'a="1"\u3000/', 'a', 'a=', 'a="1', '=a', '/ a="1"', 'a="<"', 'a="&amp;&lt;"', 'a="&x"', 'a="&#65;"', 'a="t\tn\nr\r"', 'x:y="1" x:y="2"', 'a="1" x',
+      ...made(['a', 'b:c', '=', '"', "'", ' ', '\t', '\n', '\u00a0', '\u3000', '\ufeff', '/', '>', '<', '&amp;', '&x', 'v', '"1"', "'2'", 'a="1"'], 20000)];
+    same = 0;
+    for (const b of bodies) for (const lim of [XM.XML_LIMITS, { ...XM.XML_LIMITS, attrs: 1 }]) {
+      const a = outcome(() => XM.parseAttrs(b, lim)), o = outcome(() => oldAttrs(b, lim));
+      if (JSON.stringify(a) === JSON.stringify(o)) same++; else eq(a, o, 'parseAttrs ' + JSON.stringify(b));
+    }
+    eq(same, bodies.length * 2, `parseAttrs the same as the pattern searched forward on ${bodies.length} attribute texts, with two limits`);
+    // references decoded with the pieces joined every 8,192 (replace with a function kept them all: 530 MiB for
+    // 3,000,000 references): the same text or the same refusal as replace with the same pattern
+    const OLD_ENTITY = /&(#[xX][0-9A-Fa-f]{1,8}|#[0-9]{1,10}|[A-Za-z][A-Za-z0-9]*);?/g, NAMED = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
+    const oldDecode = (t) => (t.indexOf('&') < 0 ? t : t.replace(OLD_ENTITY, (m0, e) => {
+      if (m0[m0.length - 1] !== ';') throw Object.assign(new Error('XML: & without ;'), { code: 'damaged' });
+      if (e[0] === '#') { const c = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return !(c > 0 && c <= 0x10ffff) || (c >= 0xd800 && c <= 0xdfff) ? String.fromCharCode(0xfffd) : String.fromCodePoint(c); }
+      if (NAMED[e] === undefined) throw Object.assign(new Error(`XML: unknown entity &${e};`), { code: 'damaged' });
+      return NAMED[e];
+    }));
+    const refs = [...made(['&', 'amp', ';', '&lt;', '&gt;', '&quot;', '&apos;', '&#65;', '&#x41;', '&#X1F600;', '&#0;', '&#xD800;', '&#x110000;', '&#123456789012;', '&#x123456789;', '&foo;', '&a1', 'a', ' ', '#', '&#', '&#x;'], 20000), ...[4095, 4096, 4097, 8192, 20000].map((k) => 'x&amp;'.repeat(k) + 'y')];
+    same = 0;
+    for (const t of refs) { const a = outcome(() => XM.decodeEntities(t)), o = outcome(() => oldDecode(t)); if (JSON.stringify(a) === JSON.stringify(o)) same++; else eq(a, o, 'decodeEntities ' + JSON.stringify(t)); }
+    eq(same, refs.length, `decodeEntities the same as replace with the pattern on ${refs.length} texts`);
+    // the other XML readers' references (src/docx/xml.js: Word comments and tracked changes; src/epub-xml.js: EPUB;
+    // src/hwp-read.js: HWPX) joined the same way (tests/hostile.mjs seed-unclosed: 290 to 440 MiB before): the same
+    // text as their replace, written out here
+    const DX = await import(pathToFileURL(path.join(ROOT, 'src/docx/xml.js')).href), EP = await import(pathToFileURL(path.join(ROOT, 'src/epub-xml.js')).href), HW = await import(pathToFileURL(path.join(ROOT, 'src/hwp-read.js')).href);
+    const BAD = String.fromCharCode(0xfffd), xmlChar = (c) => c === 9 || c === 10 || c === 13 || (c >= 32 && c <= 0xd7ff) || (c >= 0xe000 && c <= 0xfffd) || (c >= 0x10000 && c <= 0x10ffff);
+    const olds = {
+      'src/docx/xml.js': (t) => (t.indexOf('&') < 0 ? t : t.replace(/&(#x[0-9a-fA-F]{1,8}|#[0-9]{1,10}|[A-Za-z][A-Za-z0-9]{0,15});/g, (m0, e) => (e[0] === '#' ? (() => { const c = e[1] === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return Number.isInteger(c) && xmlChar(c) ? String.fromCodePoint(c) : BAD; })() : NAMED[e] ?? m0))),
+      'src/epub-xml.js': (t) => (t.indexOf('&') < 0 ? t : t.replace(/&(#x[0-9a-fA-F]{1,8}|#[0-9]{1,10}|[A-Za-z_][\w.-]{0,31});/g, (m0, e) => { if (e[0] === '#') { const c = e[1] === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return xmlChar(c) ? String.fromCodePoint(c) : BAD; } return NAMED[e] ?? m0; })),
+      'src/hwp-read.js': (t) => (t.indexOf('&') < 0 ? t : t.replace(/&(#x[0-9a-f]{1,8}|#\d{1,10}|[a-z]+);/gi, (m0, e) => (e[0] === '#' ? (() => { const c = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : +e.slice(1); return Number.isInteger(c) && c >= 0 && c <= 0x10ffff ? String.fromCodePoint(c) : BAD; })() : NAMED[e] ?? m0))),
+    };
+    const news = { 'src/docx/xml.js': DX.unescape, 'src/epub-xml.js': EP.unescape, 'src/hwp-read.js': HW.unescape };
+    const refs2 = [...refs, ...made(['&#X41;', '&#9;', '&a.b;', '&_x;', '&AMP;', '&#x1F600;', '\u00e9'], 2000)];
+    for (const [f, old] of Object.entries(olds)) {
+      same = 0;
+      for (const t of refs2) { const a = outcome(() => news[f](t)), o = outcome(() => old(t)); if (JSON.stringify(a) === JSON.stringify(o)) same++; else eq(a, o, `${f} unescape ${JSON.stringify(t)}`); }
+      eq(same, refs2.length, `${f} unescape the same as its replace on ${refs2.length} texts`);
+    }
+    // (repeated in one timed call, so that the smaller size takes more than the 20 ms tests/timing.mjs compares)
+    await linear(ok, { name: 'lastRowOf: digits, a letter, spaces', sizes: [1000000, 3000000], make: (k) => { const d = '1'.repeat(k) + 'x' + ' '.repeat(k); return () => { for (let i = 0; i < 100; i++) X.lastRowOf(d); }; } });
+    await linear(ok, { name: 'parseAttrs: a name with no =', sizes: [1000000, 3000000], make: (k) => { const b = ' ' + 'a'.repeat(k); return () => { for (let i = 0; i < 40; i++) { try { XM.parseAttrs(b, XM.XML_LIMITS); } catch { /* bad attribute */ } } }; } });
+    lines.push(`the last row of a range and a tag's attributes the same as the patterns they replace (${dims.length} ranges, ${bodies.length} attribute texts), references decoded the same (${refs.length} texts), in time linear in a long run (tests/timing.mjs)`);
+  }
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

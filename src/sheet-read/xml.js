@@ -11,31 +11,52 @@ export const XML_LIMITS = { depth: 256, tag: 1 << 16, attrs: 512, text: 1 << 24 
 const NAMED = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 const ENTITY = /&(#[xX][0-9A-Fa-f]{1,8}|#[0-9]{1,10}|[A-Za-z][A-Za-z0-9]*);?/g;
 
+const entity = (m, e) => {
+  if (m[m.length - 1] !== ';') throw new ReadError('damaged', 'XML: & without ;');
+  if (e[0] === '#') {
+    const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+    if (!(n > 0 && n <= 0x10ffff) || (n >= 0xd800 && n <= 0xdfff)) return '�';
+    return String.fromCodePoint(n);
+  }
+  const v = NAMED[e];
+  if (v === undefined) throw new ReadError('damaged', `XML: unknown entity &${e};`);
+  return v;
+};
+// What s.replace(ENTITY, entity) gives, with the pieces joined every 8,192: replace with a function kept every piece
+// until the end (about 180 bytes for each reference: 530 MiB for a text of 3,000,000 references, 2026-12-09)
 export function decodeEntities(s) {
   if (s.indexOf('&') < 0) return s;
-  return s.replace(ENTITY, (m, e) => {
-    if (m[m.length - 1] !== ';') throw new ReadError('damaged', 'XML: & without ;');
-    if (e[0] === '#') {
-      const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-      if (!(n > 0 && n <= 0x10ffff) || (n >= 0xd800 && n <= 0xdfff)) return '�';
-      return String.fromCodePoint(n);
-    }
-    const v = NAMED[e];
-    if (v === undefined) throw new ReadError('damaged', `XML: unknown entity &${e};`);
-    return v;
-  });
+  const out = [], part = [];
+  let last = 0, m;
+  ENTITY.lastIndex = 0;
+  while ((m = ENTITY.exec(s))) {
+    part.push(s.slice(last, m.index), entity(m[0], m[1]));
+    last = ENTITY.lastIndex;
+    if (part.length >= 8192) { out.push(part.join('')); part.length = 0; }
+  }
+  part.push(s.slice(last));
+  out.push(part.join(''));
+  return out.length === 1 ? out[0] : out.join('');
 }
 
-const ATTR = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+// one attribute, tried only where the next one has to start (y: at lastIndex, after the white space): the same pattern
+// searched forward (g) looked from each character of a long name with no = to the end of the tag, the square of the
+// tag's length (64 KiB at most: seconds for one tag)
+const ATTR = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/y;
 const localName = (q) => { const i = q.indexOf(':'); return i < 0 ? q : q.slice(i + 1); };
 
-function parseAttrs(body, limits) {
+export function parseAttrs(body, limits) {
   const a = {};
   if (!body) return a;
-  ATTR.lastIndex = 0;
   let m, n = 0, last = 0;
-  while ((m = ATTR.exec(body))) {
-    if (body.slice(last, m.index).trim()) throw new ReadError('damaged', 'XML: bad attribute');
+  for (;;) {
+    // an attribute cannot start on white space, so the next one found forward is the one at the first other character
+    // or a later one, and a later one leaves that character between them: 'bad attribute' either way (below or after
+    // the loop, where the rest is not white space or '/')
+    let p = last;
+    while (p < body.length && /\s/.test(body[p])) p++;
+    ATTR.lastIndex = p;
+    if (!(m = ATTR.exec(body))) break;
     last = ATTR.lastIndex;
     if (++n > limits.attrs) throw new ReadError('too-big', 'XML: too many attributes');
     let v = m[2] !== undefined ? m[2] : m[3];

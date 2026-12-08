@@ -528,7 +528,23 @@ const FILLX = { TILE: 'tile', TILE_HORZ_TOP: 'tile', TILE_HORZ_BOTTOM: 'tile', T
 // ---------- HWPX (OWPML: ZIP + XML) ----------
 const ENT = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 const codePoint = (n) => (Number.isInteger(n) && n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '\ufffd'); // &#x110000; is no character
-const unescape = (s) => (s.indexOf('&') < 0 ? s : s.replace(/&(#x[0-9a-f]{1,8}|#\d{1,10}|[a-z]+);/gi, (m, e) => (e[0] === '#' ? codePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : +e.slice(1)) : ENT[e] ?? m)));
+const REF = /&(#x[0-9a-f]{1,8}|#\d{1,10}|[a-z]+);/gi;
+// s.replace(re, fn) for a global re, with the pieces joined every 8,192: replace with a function kept every piece until
+// the end (about 180 bytes for each reference: hundreds of MiB for a text of millions of them, 2026-12-09)
+function replaceJoined(s, re, fn) {
+  const out = [], part = [];
+  let last = 0, m;
+  re.lastIndex = 0;
+  while ((m = re.exec(s))) {
+    part.push(s.slice(last, m.index), fn(m[0], m[1]));
+    last = re.lastIndex;
+    if (part.length >= 8192) { out.push(part.join('')); part.length = 0; }
+  }
+  part.push(s.slice(last));
+  out.push(part.join(''));
+  return out.length === 1 ? out[0] : out.join('');
+}
+export const unescape = (s) => (s.indexOf('&') < 0 ? s : replaceJoined(s, REF, (m, e) => (e[0] === '#' ? codePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : +e.slice(1)) : ENT[e] ?? m)));
 const isSpace = (c) => c === 32 || c === 9 || c === 10 || c === 13;
 // name="value" pairs of a tag, read left to right without going back (a regular expression here took 8 s on a
 // 100 KB attribute name and grew with its square, review 2026-11-30)

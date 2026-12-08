@@ -117,12 +117,15 @@ const indep = [];
   ok(/one reference or a list/.test(checkDeclaration('t', { read: 'src/a.js#f', arg: 'bytes', open: '<', seed: [] })), 'hostile.seed: an empty list refused');
   ok(/one reference or a list/.test(checkDeclaration('t', { read: 'src/a.js#f', arg: 'bytes', open: '<', seed: ['tests/hostile-seeds/t.mjs#a', 'tests/hostile-seeds/t.mjs#a'] })), 'hostile.seed: the same seed twice refused');
   eq(seedsOf({ seed: 'x' }), ['x'], 'one seed'); eq(seedsOf({ seed: ['x', 'y'] }), ['x', 'y'], 'a list of seeds'); eq(seedsOf('none: x'), [], 'no seed');
-  eq(casesOf({ seed: ['x', 'y'] }).filter((c) => c.startsWith('seed')), ['seed-open', 'seed-line', 'seed-nul', 'seed-deep', 'seed2-open', 'seed2-line', 'seed2-nul', 'seed2-deep'], 'two seeds: the bodies inside each');
+  eq(casesOf({ seed: ['x', 'y'] }).filter((c) => c.startsWith('seed')), ['seed-open', 'seed-line', 'seed-nul', 'seed-deep', 'seed-space', 'seed-unclosed', 'seed2-open', 'seed2-line', 'seed2-nul', 'seed2-deep', 'seed2-space', 'seed2-unclosed'], 'two seeds: the bodies inside each');
   eq(casesOf({ seed: 'x' }).length, casesOf({}).length, 'one seed or none: the same cases as before');
   const two = [(b) => Uint8Array.from([1, ...b]), (b) => Uint8Array.from([2, ...b])];
   eq([[...input({ open: 'a' }, 'seed-open', 2, two)], [...input({ open: 'a' }, 'seed2-open', 2, two)], input({ open: 'a' }, 'seed3-open', 2, two), [...input({ open: 'a' }, 'seed-open', 2, two[0])]], [[1, 97, 97], [2, 97, 97], null, [1, 97, 97]], 'seed-… takes the first seed, seed2-… the second; a third that is not there: no input');
   const h = { open: 'hex:ff00', deep: '[', lie: 'AB' };
   eq([input(h, 'empty', 5).length, [...input(h, 'one', 5)], [...input(h, 'open', 5)], new TextDecoder().decode(input(h, 'deep', 3)), new TextDecoder().decode(input(h, 'lie', 4)), input({ open: 'a' }, 'lie', 4)], [0, [255], [255, 0, 255, 0, 255], '[[[', 'ABaa', null], 'hostile inputs from the marks');
+  // (2026-12-09) for every reader: a run of spaces between two letters, and < & that nothing closes
+  eq([new TextDecoder().decode(input(h, 'space', 6)), new TextDecoder().decode(input(h, 'unclosed', 5)), input(h, 'space', 0).length, [...input({ open: 'a' }, 'seed-space', 3, (b) => Uint8Array.from([9, ...b]))]], ['a    a', '<&<&<', 0, [9, 97, 32, 97]], 'the white space run and the unclosed marks, raw and in a seed');
+  ok(['space', 'unclosed'].every((c) => casesOf({}).includes(c) && casesOf({ seed: 'x' }).includes('seed-' + c)), 'every reader gets the white space run and the unclosed marks');
   ok(/no indep field/.test(indepProblem('t', undefined)), 'no indep field: a sentence');
   for (const v of ['library:@ipld/car@6.2.1', 'library:Pillow@unrecorded', 'public:fixtures/public-samples/ics', 'none: no check on record']) eq(indepProblem('t', v), null, 'indep ' + v);
   for (const v of ['library:pillow', 'none:', 'none: x', 'somewhere']) ok(indepProblem('t', v), 'indep refused: ' + v);
