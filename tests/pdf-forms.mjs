@@ -45,7 +45,7 @@ const check = (srcs, copy, view) => JSON.parse(execFileSync('python3', ['-I', pa
 const entry = TOOLS.find((x) => x.id === 'pdf-form-data-to-excel'), STR = entry.strings.en;
 const fmt = (s, v) => String(s).replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m));
 // the page's sentence for a file not read (the same table of codes as src/tools/pdf-form-data-to-excel.js WHY)
-const WHY = { empty: 'pfEmpty', 'not-pdf': 'pfNotPdf', 'too-large': 'pfBig', damaged: 'pfDamaged', password: 'pfPassword', 'no-copy': 'pfNoCopy', encryption: 'pfEncryption', 'text-too-long': 'pfTextLimit', 'too-many-fields': 'pfFieldsLimit', 'too-many-pages': 'pfPagesLimit', 'unpacked-too-large': 'pfUnpacked', memory: 'pfMemory', unverifiable: 'pfUnverifiable', 'name-too-long': 'pfNameLimit', 'names-too-long': 'pfNamesLimit', 'too-many-parts': 'pfPartsLimit', 'too-many-choices': 'pfChoicesLimit' };
+const WHY = { empty: 'pfEmpty', 'not-pdf': 'pfNotPdf', 'too-large': 'pfBig', damaged: 'pfDamaged', password: 'pfPassword', 'no-copy': 'pfNoCopy', encryption: 'pfEncryption', 'text-too-long': 'pfTextLimit', 'too-many-fields': 'pfFieldsLimit', 'too-many-pages': 'pfPagesLimit', 'unpacked-too-large': 'pfUnpacked', memory: 'pfMemory', unverifiable: 'pfUnverifiable', 'name-too-long': 'pfNameLimit', 'names-too-long': 'pfNamesLimit', 'too-many-parts': 'pfPartsLimit', 'too-many-choices': 'pfChoicesLimit', 'too-deep': 'pfDepthLimit' };
 const pageSrc = fs.readFileSync(path.join(ROOT, 'src/tools/pdf-form-data-to-excel.js'), 'utf8');
 for (const [code, key] of Object.entries(WHY)) ok(pageSrc.includes(`'${code}': '${key}'`) || pageSrc.includes(`${code}: '${key}'`), `the page says ${code} with ${key}`);
 const why = (f, e) => fmt(STR[WHY[e.code]], { file: f, mib: (e.limit || 0) / 1048576, limit: e.limit || 0 });
@@ -233,6 +233,32 @@ lines.push(`${files} made-up forms: ${fields} fields, each name, kind, value, sh
     ['check', 'Yes', 'Y', null], ['check', 'Off', 'Off', false], ['check', 'Yes', 'true', null], ['radio', 'Off', '', false], ['radio', 'A', 'A', false],
     ['radio', 'Choice1', '', true], ['radio', 'Choice2', '2', null], ['radio', 'Off', '3', null], ['text', ' a ', 'a', false], ['text', 'a', 'b', true]];
   eq(DIFF.map(([k, a, d]) => X.valuesDiffer(k, a, d)), DIFF.map((x) => x[3]), 'what counts as a different value');
+  // drop-downs and lists (2026-12-09): the data holds the item's saved value, which the template (not read) may set
+  // apart from the AcroForm's export value and from the text shown; so the same only when equal to the value or the
+  // text shown, different only when the data is empty beside a choice, else not told. [kind, AcroForm, data, shown, said]
+  const CHOICE = [['combo', 'US', '2', 'United States', null], ['combo', 'US', 'United States', 'United States', false], ['combo', 'US', '', 'United States', true],
+    ['combo', 'US', 'US', 'United States', false], ['combo', '', 'KR', '', null], ['combo', 'KR', 'US', 'South Korea', null], ['combo', '', '', '', false],
+    ['list', 'Mon\nWed', 'Mon\nWed', '', false], ['list', 'Mon\nWed', '1 3', '', null], ['list', 'Tue', '', '', true], ['list', 'Mon\nWed', 'Mon', '', null],
+    ['list', '2', 'Tue', 'Tue', false], ['list', ' a ', 'a', '', false], ['combo', 'US', ' United States ', 'United States', null],
+    // (2026-12-10) the text shown is another option's export value: options [1, shown 2] and [2, shown 3], 1 chosen, the
+    // data 2 may be the other option's value, so not told; the same text shown that is no option's value: the same
+    ['combo', '1', '2', '2', null, ['1', '2']], ['combo', '1', '2', '2', false, ['1', '5']], ['combo', '1', '3', '2', null, ['1', '2']],
+    ['list', 'a\n1', 'a\nMon', 'a\nMon', false, ['a', '1']], ['list', 'a\n1', 'a\nb', 'a\nb', null, ['a', '1', 'b']], ['list', 'a\n1', 'Mon', 'a\nMon', null, ['a', '1']]];
+  eq(CHOICE.map(([k, a, d, s, , v]) => X.valuesDiffer(k, a, d, s, new Set(v || []))), CHOICE.map((x) => x[4]), 'drop-downs and lists: different only when sure');
+  // the same rule written again apart (research/pdf-form-data-to-excel/xfa_independent.py differs) on every row above,
+  // and on each drop-down and list of x03 and x14 as read (the field's value and shown text, the data's value of its name)
+  {
+    const rows = [...DIFF.map(([k, a, d]) => [k, a, d, '', []]), ...CHOICE.map(([k, a, d, s, , v]) => [k, a, d, s, v || []])];
+    for (const f of ['x03-xfa-mixed.pdf', 'x14-xfa-choices.pdf']) {
+      const r = await R.readForm(bytesOf(f), { keepXfa: true }), data = new Map(r.xfaValues.map((v) => [v.name, v.value]));
+      for (const fl of r.fields) if ((fl.kind === 'combo' || fl.kind === 'list') && data.has(fl.name)) rows.push([fl.kind, fl.value, data.get(fl.name), fl.shown, [...(fl.values ? fl.values.keys() : [])]]);
+    }
+    const theirs = JSON.parse(execFileSync('python3', ['-I', path.join(RES, 'xfa_independent.py'), 'differs'], { input: JSON.stringify(rows), encoding: 'utf8' }));
+    const mine = rows.map(([k, a, d, s, v]) => X.valuesDiffer(k, a, d, s, new Set(v))), apart = rows.filter((_, i) => mine[i] !== theirs[i]);
+    eq(apart, [], `different or not: the page and the rule written apart in Python agree on ${rows.length} pairs`);
+    ok(rows.length >= DIFF.length + CHOICE.length + 14, `the drop-downs and lists of x03 and x14 are among them (${rows.length - DIFF.length - CHOICE.length})`);
+    lines.push(`XFA beside AcroForm, different or not: ${rows.length} pairs the same by the page and by xfa_independent.py differs (drop-downs and lists of x03 and x14: ${rows.length - DIFF.length - CHOICE.length})`);
+  }
   eq(X.xfaValues(`<xfa:datasets xmlns:xfa="${X.XFA_DATA}"><xfa:data><f><a>1</a></f></xfa:data></xfa:datasets>`).values.map((v) => [v.name, v.value]), [['f.a', '1']], 'a datasets packet alone in one stream: read');
   eq(X.xfaValues(`<xfa:datasets xmlns:xfa="${X.XFA_DATA}"><xfa:data><f><a.b>1</a.b><a><b>2</b></a><a.b>3</a.b></f></xfa:data></xfa:datasets>`).values.map((v) => v.name), ['f.a.b[1]', 'f.a.b', 'f.a.b[2]'], 'names with a period: positions among the same names only');
   eq(X.xfaValues(`<xfa:datasets xmlns:xfa="${X.XFA_DATA}"><xfa:data><f><a.b>1</a.b><a><b>2</b></a><x><y>3</y></x><x.y>4</x.y><x.y.z>5</x.y.z><x><y.z>6</y.z></x></f></xfa:data></xfa:datasets>`).values.map((v) => v.name), ['f.a.b', 'f.a.b (2)', 'f.x[1].y', 'f.x.y', 'f.x.y.z', 'f.x[2].y.z'], 'names that come out the same: (2) after the later one');
@@ -425,6 +451,10 @@ const DAMAGE = {
 {
   const deep = (depth, len, leaves) => { const objs = []; for (let d = 0; d < depth; d++) { const n = 4 + d; const kids = d < depth - 1 ? `${n + 1} 0 R` : Array.from({ length: leaves }, (_, i) => `${4 + depth + i} 0 R`).join(' '); objs.push(`<< /T (${String.fromCharCode(97 + (d % 26)).repeat(len)}) /Kids [${kids}] >>`); } for (let i = 0; i < leaves; i++) objs.push(`<< /FT /Tx /T (f${i}) /V (v) >>`); return choicePdf(objs); };
   eq((await R.readForm(deep(60, 1000, 5000))).error, { code: 'name-too-long', limit: R.LIMITS.fullName }, '60 parents of 1,000 letters: a full name over the limit, refused');
+  // fields nested deeper than the limit: refused with a sentence (before 2026-12-09 the deeper ones were left out and
+  // nothing said it; found by tests/hostile.mjs over LIMITS.depth); at the limit, read
+  eq((await R.readForm(deep(R.LIMITS.depth + 1, 1, 1))).error, { code: 'too-deep', limit: R.LIMITS.depth }, `${R.LIMITS.depth + 1} parents: a field nested over the limit, refused`);
+  { const r = await R.readForm(deep(R.LIMITS.depth, 1, 1)); eq([r.error || null, r.fields.length], [null, 1], `${R.LIMITS.depth} parents: the field at the limit read`); }
   eq((await R.readForm(deep(1, 1001, 1))).error, { code: 'name-too-long', limit: R.LIMITS.partName }, 'a partial name over the limit, refused');
   eq((await R.readForm(deep(3, 1000, 1000))).error, { code: 'names-too-long', limit: R.LIMITS.names }, '1,000 names of 3,000 letters: over the total, refused');
   const free = { ...R.LIMITS, names: Infinity };

@@ -544,8 +544,8 @@ export const KIND = { text: 'Text', check: 'Check box', radio: 'Radio buttons', 
 //     value for this AcroForm field)
 //   counts: pushButtons, orphanWidgets (form boxes on pages that no field of the form names), loops (fields reached
 //     twice in the tree, read once), text (bytes of value text read: for the limit), xfaUnmatched (AcroForm fields not
-//     compared with the XFA data: no single value under the same name there, or a check box or radio button value
-//     that cannot be told apart without the form's template), xfaMixed (text in the XFA data beside elements, not a
+//     compared with the XFA data: no single value under the same name there, or a check box, radio button, drop-down
+//     or list value that cannot be told apart without the form's template), xfaMixed (text in the XFA data beside elements, not a
 //     value: not read), xfaRenamed (XFA values whose name came out the same as another's: named with (2), (3)…)
 // keepXfa: also { xfaValues: [{ name, value }] }, the XFA data's values whatever the fields are (for the tests)
 export async function readForm(bytes, { limits = LIMITS, onProgress = null, keepXfa = false } = {}) {
@@ -618,7 +618,8 @@ async function readFields(doc, limits, budget, onProgress, keepXfa) {
   let pages = 0, widgetsOnPages = 0;
   const widgetRefs = new Set();
   const visitPages = async (ref, depth) => {
-    if (depth > limits.depth || !ref || ref.t !== 'ref' || seenNodes.has(ref.n)) return;
+    if (depth > limits.depth) throw new ReadError('too-deep', { limit: limits.depth }); // (said, not left out quietly)
+    if (!ref || ref.t !== 'ref' || seenNodes.has(ref.n)) return;
     seenNodes.add(ref.n);
     const node = await doc.resolve(ref);
     if (node.t !== 'dict') return;
@@ -651,7 +652,7 @@ async function readFields(doc, limits, budget, onProgress, keepXfa) {
   let unnamed = 0, walked = 0;
   // one field dictionary: its own entries over what it inherits
   const visit = async (ref, up, depth) => {
-    if (depth > limits.depth) return;
+    if (depth > limits.depth) throw new ReadError('too-deep', { limit: limits.depth });
     if (ref && ref.t === 'ref') { if (seen.has(ref.n)) { counts.loops++; return; } seen.add(ref.n); reached.add(ref.n); }
     const f = await doc.resolve(ref);
     if (f.t !== 'dict') return;
@@ -690,7 +691,7 @@ async function readFields(doc, limits, budget, onProgress, keepXfa) {
     const widgets = [];
     const copies = []; // [V entry] of copies that give their own value
     const take = async (r, d, deep) => {
-      if (deep > limits.depth) return;
+      if (deep > limits.depth) throw new ReadError('too-deep', { limit: limits.depth });
       if (r && r.t === 'ref') { if (r !== ref && seen.has(r.n)) { counts.loops++; return; } seen.add(r.n); reached.add(r.n); }
       const x = r && r.t === 'ref' ? await doc.resolve(r) : r;
       if (!x || x.t !== 'dict') return;
@@ -795,14 +796,15 @@ async function withXfa(doc, entry, out, limits, budget, tell, keepXfa) {
   }
   // Both: the AcroForm values stay; each field is compared with the data's value of the same key (its full name with
   // positions) and only when the key is one value's. A field whose key no value has, or two values have, or whose
-  // value cannot be told apart without the form's template (valuesDiffer null: check boxes and radio buttons), is
+  // value cannot be told apart without the form's template (valuesDiffer null: check boxes, radio buttons, drop-downs and
+  // lists), is
   // counted (xfaUnmatched), not compared. Signatures are not compared.
   const byKey = new Map();
   for (const v of values) byKey.set(v.key, byKey.has(v.key) ? null : v);
   for (const f of out.fields) {
     if (f.kind === 'sig') continue;
     const v = byKey.get(acroKey(f.name));
-    const differs = v ? valuesDiffer(f.kind, f.value, v.value) : null;
+    const differs = v ? valuesDiffer(f.kind, f.value, v.value, f.shown, f.values) : null;
     if (differs === null) out.counts.xfaUnmatched++;
     else if (differs) f.flags.push('xfa-differs');
   }
@@ -895,7 +897,10 @@ async function valueOf(doc, t, budget, counts) {
     let shown = '';
     const sh = chosen.map((c) => { const x = byExp.get(c); return x && x.shown !== c ? x.shown : null; });
     if (sh.some((x) => x !== null)) { shown = chosen.map((c, i) => (sh[i] === null ? c : sh[i])).join('\n'); flags.push('shown-differs'); }
-    return field(t.ff & FF.combo ? 'combo' : 'list', chosen.join('\n'), shown);
+    const f = field(t.ff & FF.combo ? 'combo' : 'list', chosen.join('\n'), shown);
+    // the options' export values (the /Opt's own map, shared, not copied), for telling a text shown from a value
+    Object.defineProperty(f, 'values', { value: byExp, enumerable: false });
+    return f;
   }
   if (ft === 'Sig') {
     const vv = t.V ? await doc.resolve(t.V.v) : NULL;

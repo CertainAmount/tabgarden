@@ -237,9 +237,19 @@ export function acroKey(name) {
 //   radio      equal texts the same; an AcroForm button chosen and the data empty differ (PDF.js: an empty value is
 //              no item); any other pair cannot be told (the data holds the chosen item's value, such as 2, and the
 //              AcroForm the name of the chosen button's state, such as Choice2)
+//   drop-down and list (combo, list)  equal texts the same, also when the data's text is the one the AcroForm list
+//              shows for its choice (shown), line by line, but only where that text is no option's export value
+//              (values): with options [1, shown 2] and [2, shown 3], 1 chosen and the data 2, the data may be the
+//              other option's value (a review of 2026-12-10), so not told; an AcroForm choice and the data empty
+//              differ (as radio); any other pair
+//              cannot be told: the data holds the chosen item's saved value, and the template may give each item a
+//              saved value apart from the text it shows (PDF.js 4.10.38 ChoiceList [$toHTML]: with two lists of items,
+//              the one marked save holds the values compared with the data, the other the texts shown), while the
+//              AcroForm holds the export value of its /Opt (or the text shown), which need not be the same (a review
+//              of 2026-12-09: a drop-down stored as 2 in the data and as US in the AcroForm was said to differ)
 //   others     the text without the white space at its ends (the data's is taken off); lists as their lines
 const CHECK_OFF = new Set(['', '0', 'off']), CHECK_ON = new Set(['1', 'on']);
-export function valuesDiffer(kind, acro, data) {
+export function valuesDiffer(kind, acro, data, shown = '', values = null) {
   const a = trimXml(String(acro)), d = data;
   if (a === d) return false;
   if (kind === 'check') {
@@ -247,5 +257,12 @@ export function valuesDiffer(kind, acro, data) {
     return dataOn === null ? null : (a !== 'Off' && a !== '') !== dataOn;
   }
   if (kind === 'radio') return d === '' ? !(a === 'Off' || a === '') : null;
+  if (kind === 'combo' || kind === 'list') {
+    if (shown !== '' && d !== '') {
+      const al = a.split('\n'), sl = trimXml(String(shown)).split('\n'), dl = d.split('\n'), vs = values || new Set();
+      if (dl.length === al.length && dl.length === sl.length && dl.every((x, i) => x === al[i] || (x === sl[i] && !vs.has(x)))) return false;
+    }
+    return d === '' ? a !== '' : null;
+  }
   return true;
 }

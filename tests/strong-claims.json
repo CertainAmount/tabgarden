@@ -4401,8 +4401,8 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "A file is also refused when one field name is longer than 1,000 characters, a full name (with the names of the groups above it) longer than 4,000, or all its field names together longer than 2 MiB; when it is made of more than 1,000,000 parts (values, references and entries) or lists more than 1,000,000 objects, and when its drop-downs, lists and boxes add up to more than 1,000,000 options and chosen values (a list of options shared by many fields counts once for each field).",
-   "basis": "old sentence, basis not checked"
+   "s": "A file is also refused when one field name is longer than 1,000 characters, a full name (with the names of the groups above it) longer than 4,000, or all its field names together longer than 2 MiB; when it is made of more than 1,000,000 parts (values, references and entries) or lists more than 1,000,000 objects; when its fields or pages are nested more than 64 levels deep; and when its drop-downs, lists and boxes add up to more than 1,000,000 options and chosen values (a list of options shared by many fields counts once for each field).",
+   "basis": "tests/pdf-forms.mjs parents: a field nested over the limit, refused (65 levels deep; 64 read); tests/hostile.mjs over: one input past each of LIMITS (src/pdf-forms-read.js), refused with its code and a sentence holding its value"
   },
   {
    "s": "All the files of one choice together may hold up to 5,000 files, 1,000,000 fields and 64 MiB of field text, and their names may make up to 16,380 columns, which with the first four is the most an Excel sheet holds.",

@@ -242,6 +242,72 @@ const indep = [];
   }
 }
 
+// ---------- over the limits (tests/hostile.mjs over): declarations, the count without one, readers that must fail ----------
+// (2026-12-09: a fix moved where the XFA reader checked its name limits, and a file it had refused in 0.13 s took over
+// 108 s of processor time; the shared check runs each input over a declared limit and wants an answer in a sentence
+// within OVER_CPU_MS of processor time)
+{
+  const { spawnSync, execFileSync } = await import('node:child_process');
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path'), { fileURLToPath } = await import('node:url');
+  const site = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const H = await import('./hostile.mjs');
+  // declarations: every key of the limits named has a case or a reason; nothing else; at least one case runs
+  const L = 'src/sms-read.js#LIMITS', keys = Object.keys((await import('../src/sms-read.js')).LIMITS).map((k) => 'LIMITS.' + k);
+  const all = Object.fromEntries(keys.map((k) => [k, { make: () => new Uint8Array(1) }]));
+  eq(await H.overProblems('t', { limits: [L], cases: all }), [], 'over: a case for every key of the limits named');
+  ok((await H.overProblems('t', { limits: [L], cases: { ...all, [keys[0]]: undefined } })).some((p) => /make/.test(p)), 'over: a case that is neither a skip nor { make } fails');
+  { const c = { ...all }; delete c[keys[1]]; ok((await H.overProblems('t', { limits: [L], cases: c })).some((p) => p.includes(`no case for ${keys[1]}`)), 'over: a key of the limits without a case fails'); }
+  ok((await H.overProblems('t', { limits: [L], cases: { ...all, 'LIMITS.other': { make: () => 0 } } })).some((p) => /not a key/.test(p)), 'over: a case for no key of the limits fails');
+  ok((await H.overProblems('t', { limits: [L], cases: { ...all, [keys[0]]: 'skip: x' } })).some((p) => /reason of a few words/.test(p)), 'over: a skip without a reason fails');
+  ok((await H.overProblems('t', { limits: [L], cases: Object.fromEntries(keys.map((k) => [k, 'skip: not run for a reason'])) })).some((p) => /runs nothing/.test(p)), 'over: a declaration of skips only fails');
+  eq(await H.overProblems('t', { limits: ['src/vcs-read.js#MAX_ITEMS'], cases: { MAX_ITEMS: { make: () => 0 } } }), [], 'over: one exported number, by its own name');
+  // the sentence: words, a number, no placeholder left
+  eq([H.sentenceProblem('a.file has more than 20,000 fields.'), !!H.sentenceProblem('a.file is damaged, sorry.'), !!H.sentenceProblem('{file} has more than 5 fields.'), !!H.sentenceProblem(null), !!H.sentenceProblem('20000')], [null, true, true, true, true], 'over: what counts as a sentence that gives the limit');
+  // the sentence holds this limit's value as the page writes it, not another limit's (2026-12-10 review: cards over their
+  // limit said with the checklist items' sentence, a depth over its limit with the tag's, passed on any number)
+  eq([H.saysLimit('more than 250,000 cards.', 250000), H.saysLimit('more than 1,000,000 checklist items.', 250000), H.saysLimit('a file over 64 MiB.', 64 << 20),
+    H.saysLimit('nested more than 1,000 deep.', 1000), H.saysLimit('more than 11,000 deep.', 1000), H.saysLimit('more than 1,000.5 deep.', 1000), H.saysLimit('a tag longer than 16 MiB.', 1000),
+    H.saysLimit('values cut at 32,767 characters of an Excel cell.', 327680, '32,767 characters of an Excel cell'), H.saysLimit('more than 8 MiB.', 327680, '32,767 characters of an Excel cell')],
+  [true, false, true, true, false, false, false, true, false], 'over: the sentence says the value of its own limit');
+  ok((await H.overProblems('t', { limits: [L], cases: { ...all, [keys[0]]: { make: () => 0, shows: 'some words of it' } } })).some((p) => /why/.test(p)), 'over: shows without why fails');
+  ok((await H.overProblems('t', { limits: [L], cases: { ...all, [keys[0]]: { make: () => 0, code: 5 } } })).some((p) => /refusal code/.test(p)), 'over: a code that is no text fails');
+  // the readers without a declaration: listed, and their number may only go down (it was 38 of 38 before 2026-12-09)
+  const OVER_NONE_MAX = 29;
+  const none = await H.overUndeclared(toolTests());
+  ok(none.length <= OVER_NONE_MAX, `tests/hostile.mjs over: ${none.length} readers without inputs over their limits, more than ${OVER_NONE_MAX}: declare over in the new reader's seed file (tests/hostile-seeds/<id>.mjs)`);
+  console.log(`over the limits: ${none.length} readers without a declaration (at most ${OVER_NONE_MAX}): ${none.join(', ')}`);
+  const run = (root, args, kill) => spawnSync(process.execPath, [path.join(site, 'tests/hostile.mjs'), ...args], { encoding: 'utf8', env: { ...process.env, HOSTILE_ROOT: root, HOSTILE_OVER_KILL_S: String(kill) }, timeout: 300000 });
+  // a reader that leaves out what is over its limit without a word: SMS Backup's reader with its depth check taken out
+  {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-over-quiet-'));
+    try {
+      fs.cpSync(path.join(site, 'src'), path.join(tmp, 'src'), { recursive: true });
+      const f = path.join(tmp, 'src/sms-read.js'), s = fs.readFileSync(f, 'utf8'), line = "if (d >= LIMITS.depth) throw new SmsError('too-deep', { limit: LIMITS.depth });";
+      ok(s.includes(line), 'src/sms-read.js: its depth check as written');
+      fs.writeFileSync(f, s.replace(line, ''));
+      const r = run(tmp, ['--only', 'sms-backup-xml-to-excel', '--case', 'over:LIMITS.depth'], 30);
+      ok(r.status === 1 && /FAIL sms-backup-xml-to-excel over:LIMITS.depth: .*no sentence/.test(r.stdout), 'a reader without its depth check fails over LIMITS.depth: ' + r.stdout.split('\n').filter((l) => l.startsWith('FAIL')).join(' | '));
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  }
+  // the XFA reader of 16eb274f^ (its name limits checked after the names were keys of a map): cut off by the parent for its
+  // processor time (lowered to 8 s for this check), with the parent's sentence, not the child's own (5,000 ms) one, so the
+  // watch is seen to work (2026-12-10 review: ulimit -t did not stop node on this Mac; a check that took either sentence
+  // passed when the run ended at 180 s of wall time); skipped (said) where the history is not there
+  let old = null;
+  try { old = ['pdf-forms-xfa.js', 'pdf-forms-read.js'].map((f) => [f, execFileSync('git', ['show', `16eb274f^:bets/webtools/site/src/${f}`], { cwd: path.join(site, '../../..'), maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] })]); } catch { old = null; }
+  if (!old) console.log('note: commit 16eb274f not in this checkout: the old XFA reader check is skipped');
+  else {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-over-old-'));
+    try {
+      fs.cpSync(path.join(site, 'src'), path.join(tmp, 'src'), { recursive: true });
+      for (const [f, b] of old) fs.writeFileSync(path.join(tmp, 'src', f), b);
+      const r = run(tmp, ['--only', 'pdf-form-data-to-excel', '--case', 'over:LIMITS.fullName'], 8);
+      const fail = r.stdout.split('\n').filter((l) => l.startsWith('FAIL')).join(' | '), m = /cut off by the parent at ([\d.]+) s of processor time/.exec(fail);
+      ok(r.status === 1 && /FAIL pdf-form-data-to-excel over:LIMITS\.fullName: /.test(fail) && m && +m[1] >= 8 && +m[1] < 20, 'the XFA reader from before the fix of 2026-12-09 is cut off by the parent at 8 s of processor time over LIMITS.fullName: ' + fail);
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  }
+}
+
 // ---------- time is read only through tests/timing.mjs ----------
 // A limit in ms on one run fails on a loaded or slow machine (six false failures on 2026-12-02). Every call of
 // performance.now(), Date.now() or hrtime in tests/*.mjs and tests/*.cjs outside tests/timing.mjs must be one of

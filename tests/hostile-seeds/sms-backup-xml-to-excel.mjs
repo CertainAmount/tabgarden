@@ -1,6 +1,9 @@
 // Hostile seed of sms-backup-xml-to-excel (tests/hostile.mjs, TOOL_TESTS hostile.seed): a valid small backup of its
 // format with the hostile body put where its reader has to go through it.
 import { te } from './common.mjs';
+import { pageSays } from './limits.mjs';
+import { LIMITS } from '../../src/sms-read.js';
+import { fileNotes } from '../../src/sms-sheet.js';
 // an SMS backup whose message text holds the body (its bytes read as Latin-1, written as an attribute value with & < "
 // written as references) and an MMS whose picture holds it as attachment data, so the reader goes through it as text
 // it keeps (references, pairs of halves) and as data it skips
@@ -10,3 +13,22 @@ export function backup(body) {
   return te.encode(`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<smses count="2">\n<sms address="+15550000001" date="1764547200000" type="1" body="${attr}" contact_name="${attr.slice(0, 70000)}" />\n` +
     `<mms date="1764547200000" msg_box="1" address="+15550000001"><parts><part seq="0" ct="text/plain" text="${attr.slice(0, 70000)}" /><part seq="0" ct="image/jpeg" cl="a.jpg" data="${attr.replace(/[^A-Za-z0-9+/=]/g, 'A')}" /></parts><addrs><addr address="+15550000001" type="137" /></addrs></mms>\n</smses>\n`);
 }
+
+// ---------- over each limit of src/sms-read.js (tests/hostile.mjs over), sizes from LIMITS ----------
+const head = "<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<smses count=\"1\">\n";
+const sms = (body, more = '') => `<sms address="+15550000001" date="1764547200000" type="1" body="${body}"${more} />\n`;
+const refused = (o) => (o.refused && o.error ? pageSays('sms-backup-xml-to-excel', o.error.code, { limit: o.error.limit || 0 }) : null);
+// the file's note that holds the words given (a count over a limit: cut or left out, and said)
+const noted = (words) => (o) => (!o.refused && o.value ? (fileNotes(o.value.counts).find((n) => n.text.includes(words)) || {}).text || null : null);
+export const over = {
+  limits: ['src/sms-read.js#LIMITS'],
+  cases: {
+    'LIMITS.records': { code: 'too-many-records', make: () => te.encode(head + '<sms/>'.repeat(LIMITS.records + 1) + '</smses>\n'), says: refused },
+    'LIMITS.keepBytes': { make: () => te.encode(head + sms('&#55357;'.repeat(LIMITS.keepBytes / 8 + 1)) + '</smses>\n'), says: noted('Excel cell'),
+      shows: '32,767 characters of an Excel cell', why: 'keepBytes is the bytes kept so that a cell of 32,767 characters can be filled (8 bytes for each &#55357; reference); past it the value is cut, said with the cell note' },
+    'LIMITS.cell': { make: () => te.encode(head + sms('a'.repeat(LIMITS.cell + 1)) + '</smses>\n'), says: noted('Excel cell') },
+    'LIMITS.name': { make: () => te.encode(head + sms('a', ` ${'n'.repeat(LIMITS.name + 1)}="1"`) + '</smses>\n'), says: noted('attribute names') },
+    'LIMITS.depth': { code: 'too-deep', make: () => te.encode(head + '<x>'.repeat(LIMITS.depth + 1) + '</x>'.repeat(LIMITS.depth + 1) + '</smses>\n'), says: refused },
+    'LIMITS.parts': { make: () => te.encode(head + `<mms date="1764547200000" msg_box="1" address="+1555"><parts>${'<part seq="0" ct="text/plain" text="a" />'.repeat(LIMITS.parts + 1)}</parts></mms>\n</smses>\n`), says: noted('in one MMS') },
+  },
+};

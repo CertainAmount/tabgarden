@@ -3,6 +3,8 @@
 // each line kept as a piece of its own took about 190 bytes of memory for 4 bytes of file). A CR or LF of the body
 // becomes a space and, in the quoted-printable one, an = becomes x, so the shape of the lines stays; a NUL becomes x
 // too (a NUL every few bytes makes the file look like UTF-16, a path the case nul already runs).
+import { pageSays } from './limits.mjs';
+import { MAX_BYTES, MAX_FIELDS } from '../../src/vcard.js';
 const te = new TextEncoder();
 function lines(head, body, before, after) {
   const h = te.encode(head), tail = te.encode('\r\nEND:VCARD\r\n'), step = before.length + 1 + after.length;
@@ -21,3 +23,13 @@ function lines(head, body, before, after) {
 export const folded = (body) => lines('BEGIN:VCARD\r\nVERSION:3.0\r\nNOTE:a', body, te.encode('\r\n '), new Uint8Array(0));
 // quoted-printable: "NOTE;ENCODING=QUOTED-PRINTABLE:a=", then one byte of the body and "=" (a soft line break) on each line
 export const quotedPrintable = (body) => lines('BEGIN:VCARD\r\nVERSION:2.1\r\nNOTE;ENCODING=QUOTED-PRINTABLE:a=', body, te.encode('\r\n'), te.encode('='));
+
+// ---------- over each limit of src/vcard.js (tests/hostile.mjs over) ----------
+const refused = (o) => (o.refused && o.error ? pageSays('vcf-to-excel', o.error.code, { file: 'a.vcf', limit: (o.error.info || {}).limit || 0 }) : null);
+export const over = {
+  limits: ['src/vcard.js#MAX_BYTES', 'src/vcard.js#MAX_FIELDS'],
+  cases: {
+    MAX_BYTES: `skip: over ${MAX_BYTES / 1048576} MiB, and test inputs stay under 100 MB`,
+    MAX_FIELDS: { code: 'many', make: () => te.encode('BEGIN:VCARD\r\nVERSION:3.0\r\n' + 'N:a\r\n'.repeat(MAX_FIELDS + 1) + 'END:VCARD\r\n'), says: refused },
+  },
+};

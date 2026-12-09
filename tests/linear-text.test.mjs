@@ -17,7 +17,10 @@
 //           and 120,000 characters; a text over 8 ms at the larger size and over 3 times its time at the smaller
 //           (in step: about 2) is timed again (best of 3) and fails when it still is
 //   Not seen: a slow shape made of three or more different pieces, or of pieces not in a case's sweep list.
-// Usage: node tests/linear-text.test.mjs [--only <name part>] [--table]   exit 0 when every case holds
+// Usage: node tests/linear-text.test.mjs [--only <name part>] [--table] [--values]   exit 0 when every case holds
+//   --values: one line per time check on stdout, "value <json>": the check, the function, the two sizes' processor
+//   ms, their ratio, the limit, which side of it must hold, the tries and calls (to find a check that runs close to its
+//   limit over many runs). A failure line always says the same (2026-12-09: one failure in 16 runs left no line).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,7 +29,15 @@ import { linear, bestOf, cpu } from './timing.mjs';
 
 const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RATIO = 3;
-const argv = process.argv.slice(2), only = argv.includes('--only') ? argv[argv.indexOf('--only') + 1] : null, table = argv.includes('--table');
+const PATTERN_TRIES = 3; // measurements of a pattern at twice the text when the first is under RATIO (the middle one counts)
+const argv = process.argv.slice(2), only = argv.includes('--only') ? argv[argv.indexOf('--only') + 1] : null, table = argv.includes('--table'), values = argv.includes('--values');
+// a time check: its numbers in its message, and (--values) as a line. must: '<' (in step: under the limit) or '>='
+// (the pattern: at or over it)
+const timed = (check, name, a, b, limit, must, extra = {}) => {
+  const ratio = b / Math.max(a, extra.floorMs ?? 0.001), held = must === '<' ? ratio < limit : ratio >= limit;
+  if (values) console.log('value ' + JSON.stringify({ check, name, a: +a.toFixed(2), b: +b.toFixed(2), ratio: +ratio.toFixed(3), limit, must, held, ...extra }));
+  return { ratio, held, said: `${check} ${name}: ${a.toFixed(1)} and ${b.toFixed(1)} ms of processor time, ratio ${ratio.toFixed(2)} (must be ${must} ${limit})${Object.entries(extra).map(([k, v]) => `, ${k} ${v}`).join('')}` };
+};
 let n = 0;
 const failed = [];                                        // every case runs; the failures are listed at the end
 const ok = (c, m) => { n++; if (!c) failed.push(m); };
@@ -237,7 +248,8 @@ const timeNew = async (name, fn, tx, k1) => {
     if (r.a >= LEAST || reps >= MOST_CALLS) break;
     reps = Math.min(MOST_CALLS, Math.ceil(reps * TARGET / Math.max(r.a, 1)));
   }
-  for (const [c, m] of said) ok(c, m);
+  const t = timed('new function in step', name, r.a, r.b, RATIO, '<', { sizes: `${k1}/${2 * k1}`, tries: r.tries, calls: reps, compared: r.compared });
+  for (const [c, m] of said) ok(c, c ? m : `${m} — ${t.said}`);
   ok(r.compared, `${name}: the new function's time compared (${r.a.toFixed(1)} ms at the smaller size, ${reps} calls)`);
   return r;
 };
@@ -263,12 +275,21 @@ for (const c of CASES) {
     if (c.oldK) {
       const [x, y] = c.oldK.map((k) => c.attack(k)), ta = await bestOf(() => c.old(x)), tb = await bestOf(() => c.old(y));
       row.before = [ta, tb, tb / Math.max(ta, 0.001)];
-      ok(tb / Math.max(ta, 0.001) >= RATIO, `${c.name}: the pattern grows faster than the text (${c.oldK.join(' and ')}: ${ta.toFixed(1)} and ${tb.toFixed(1)} ms)`);
+      const t = timed('pattern grows faster than the text', c.name, ta, tb, RATIO, '>=', { sizes: c.oldK.join('/'), tries: 1, best: 3 });
+      ok(t.held, t.said);
     } else {
       const fx = [k0, 2 * k0].map((k) => c.attack(k));
-      const r = await linear(() => {}, { name: c.name + ' (pattern)', sizes: [k0, 2 * k0], ratio: RATIO, runs: 1, attempts: 1, floor: 2, make: (k) => { const t = fx[k === k0 ? 0 : 1]; return () => c.old(t); } });
+      // a ratio under the limit on the first measurement: PATTERN_TRIES measurements in all, and the middle one of them
+      // is the one compared (2026-12-09: measured once, mail enrichedToText (unclosed <) came to 2.93 at 11.4/33.5 ms in
+      // one of 20 whole runs, and its other runs 3.47 or more; 2026-12-10 review: passing on any one of three measurements
+      // let a pattern that is not square pass on one lucky one; the middle of three must be over the limit)
+      const once = () => linear(() => {}, { name: c.name + ' (pattern)', sizes: [k0, 2 * k0], ratio: RATIO, runs: 1, attempts: 1, floor: 2, make: (k) => { const t = fx[k === k0 ? 0 : 1]; return () => c.old(t); } });
+      const runs = [await once()];
+      if (runs[0].ratio < RATIO) while (runs.length < PATTERN_TRIES) runs.push(await once());
+      const tries = runs.length, r = runs.slice().sort((x, y) => x.ratio - y.ratio)[(tries - 1) >> 1];
       row.before = [r.a, r.b, r.ratio];
-      ok(r.ratio >= RATIO, `${c.name}: the pattern at twice the text took ${r.ratio.toFixed(2)} times as long (${r.a.toFixed(1)} and ${r.b.toFixed(1)} ms; square: about 4${c.cube ? ', cube: 8' : ''})`);
+      const t = timed('pattern at twice the text', c.name, r.a, r.b, RATIO, '>=', { sizes: `${k0}/${2 * k0}`, tries, square: c.cube ? 'cube: about 8' : 'about 4' });
+      ok(t.held, t.said);
     }
     // calls in each timed run: timeNew (at least LEAST ms of processor time at the smaller size; timing.mjs compares from 20)
     // (worst: a text that makes the new function go through all of it, when the pattern's text does not)
@@ -336,13 +357,14 @@ for (const c of CASES) {
     const mk = (n) => (Array.isArray(t) ? t[0].repeat(Math.ceil((n - t[1].length) / t[0].length)) + t[1] : t.repeat(Math.ceil(n / t.length)).slice(0, n));
     const x = mk(60000), y = mk(120000);
     shapes++;
-    let a = cpuOf(() => c.now(x)), b = cpuOf(() => c.now(y));
+    let a = cpuOf(() => c.now(x)), b = cpuOf(() => c.now(y)), tries = 1;
     if (b > 8 && b / Math.max(a, 0.5) > 3) {
-      a = Math.min(a, cpuOf(() => c.now(x)), cpuOf(() => c.now(x))); b = Math.min(b, cpuOf(() => c.now(y)), cpuOf(() => c.now(y)));
-      const bad = b > 8 && b / Math.max(a, 0.5) > 3;
-      if (bad) slow++;
-      ok(!bad, `${c.name}: ${JSON.stringify(t).slice(0, 80)} over and over: ${a.toFixed(1)} ms at 60,000 characters, ${b.toFixed(1)} ms at 120,000`);
+      a = Math.min(a, cpuOf(() => c.now(x)), cpuOf(() => c.now(x))); b = Math.min(b, cpuOf(() => c.now(y)), cpuOf(() => c.now(y))); tries = 2;
     }
+    const bad = b > 8 && b / Math.max(a, 0.5) > 3;
+    if (values && b > 8 && tries === 1) timed('sweep', `${c.name} ${JSON.stringify(t).slice(0, 40)}`, a, b, 3, '<', { floorMs: 0.5, tries });
+    if (bad) slow++;
+    if (tries > 1) ok(!bad, timed('sweep', `${c.name}: ${JSON.stringify(t).slice(0, 80)} over and over`, a, b, 3, '<', { floorMs: 0.5, sizes: '60000/120000', tries, best: 3, over: '8 ms at the larger size' }).said);
   }
 }
 // declaresPrefix reads the book's prefix as plain text, where the pattern read it as a pattern (2026-12-09): [ did not
@@ -352,8 +374,9 @@ if (!only || 'epub-edit declaresPrefix'.includes(only)) {
   try { new RegExp(`\\sxmlns:${'['}\\s*=`); } catch { threw = true; }
   ok(threw && EE.declaresPrefix('<x:title xmlns:[="u">', '[') === true, 'declaresPrefix: a prefix [ (the pattern did not compile) is found');
   ok(new RegExp(`\\sxmlns:${'a.b'}\\s*=`).test(' xmlns:aXb="u"') && EE.declaresPrefix(' xmlns:aXb="u"', 'a.b') === false && EE.declaresPrefix(' xmlns:a.b="u"', 'a.b') === true, 'declaresPrefix: the prefix a.b is not xmlns:aXb');
-  const t = ' xmlns:' + 'a'.repeat(28) + '!', c0 = cpu(), r = EE.declaresPrefix(t, '(a+)+');
-  ok(r === false && cpu() - c0 < 50, 'declaresPrefix: the prefix (a+)+ on xmlns:aaa…! answers at once');
+  const t = ' xmlns:' + 'a'.repeat(28) + '!', c0 = cpu(), r = EE.declaresPrefix(t, '(a+)+'), took = cpu() - c0;
+  if (values) console.log('value ' + JSON.stringify({ check: 'answers at once', name: 'epub-edit declaresPrefix (a+)+', a: +took.toFixed(2), limit: 50, must: '<', held: took < 50 }));
+  ok(r === false && took < 50, `declaresPrefix: the prefix (a+)+ on xmlns:aaa…! answers at once (${took.toFixed(1)} ms of processor time, must be < 50)`);
 }
 // the sweep catches the first versionOf (kept here as it was): its slow shape is one of the sweep's
 {
@@ -377,11 +400,14 @@ if (!only || 'epub-edit declaresPrefix'.includes(only)) {
     }
   };
   const t = 'major="1">', x = t.repeat(6000), y = t.repeat(12000), a = cpuOf(() => versionOfFirst(x)), b = cpuOf(() => versionOfFirst(y));
-  ok(b > 8 && b / Math.max(a, 0.5) > 3, `the sweep's rule catches the first versionOf on "major=\\"1\\">" over and over (${a.toFixed(1)} and ${b.toFixed(1)} ms)`);
+  const v = timed('sweep rule catches a square function', 'the first versionOf, "major=\\"1\\">" over and over', a, b, 3, '>=', { floorMs: 0.5, sizes: '60000/120000', tries: 1, over: '8 ms at the larger size' });
+  ok(b > 8 && b / Math.max(a, 0.5) > 3, v.said);
 }
 if (table) console.error(`sweep: ${shapes} texts of one or two pieces, ${slow} slow`);
 const f = (x) => (x ? `${x[0].toFixed(1)}/${x[1].toFixed(1)} ms x${x[2].toFixed(2)}${x[3] === false ? ' (not compared)' : ''}` : '-');
 if (table) for (const r of rows) console.log(`${r.name}\t${r.texts}\tbroken differs on ${r.differ}\tbefore ${f(r.before)}\tafter ${f(r.after)}`);
 for (const m of failed) console.log('FAIL ' + m);
-assert.equal(failed.length, 0, `${failed.length} of ${n} checks failed`);
+// the failures in the error itself too: whatever keeps only the end of the output keeps them (2026-12-09: a run whose
+// output was not kept left no trace of which check failed)
+assert.equal(failed.length, 0, `${failed.length} of ${n} checks failed:\n${failed.map((m) => 'FAIL ' + m).join('\n')}`);
 console.log(`linear-text.test: ${n} checks, ${rows.length} replaced patterns, the same results on ${rows.reduce((a, r) => a + r.texts, 0).toLocaleString('en-US')} texts, in time in step with the text (and on ${shapes.toLocaleString('en-US')} texts of one or two pieces over and over)`);

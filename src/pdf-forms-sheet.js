@@ -45,7 +45,7 @@ export const FILE_NOTES = [
   ['orphanWidgets', 'form boxes on the pages that the form does not list, not read: {n}', 'pfSayOrphans', true],
   ['pushButtons', 'buttons left out (they hold no value): {n}', 'pfSayButtons', false],
   ['loops', 'fields listed twice in the form, read once: {n}', 'pfSayLoops', false],
-  ['xfaUnmatched', 'AcroForm fields not compared with the XFA data (no value or two values of the same name there, or a check box or radio button value that needs the form\'s template to be told): {n}', 'pfSayXfaUnmatched', false],
+  ['xfaUnmatched', 'AcroForm fields not compared with the XFA data (no value or two values of the same name there, or a check box, radio button, drop-down or list value that needs the form\'s template to be told): {n}', 'pfSayXfaUnmatched', false],
   ['repaired', 'the file is cut off or damaged; its parts were found by searching it, so these values may not be from its last save', 'pfSayRepaired', true],
   ['encrypted', 'encrypted, opens without a password and allows copying, so its values were read', 'pfSayEncrypted', false],
 ];

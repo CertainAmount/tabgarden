@@ -33,7 +33,7 @@ if (!saveData) afterLoad(warm);
 // a file not read, in words: the reader's or the worker runner's code
 const WHY = { empty: 'pfEmpty', 'not-pdf': 'pfNotPdf', 'too-large': 'pfBig', damaged: 'pfDamaged', password: 'pfPassword', 'no-copy': 'pfNoCopy', encryption: 'pfEncryption',
   'text-too-long': 'pfTextLimit', 'too-many-fields': 'pfFieldsLimit', 'too-many-pages': 'pfPagesLimit', 'unpacked-too-large': 'pfUnpacked', memory: 'pfMemory', unreadable: 'pfUnreadable',
-  unverifiable: 'pfUnverifiable', 'name-too-long': 'pfNameLimit', 'names-too-long': 'pfNamesLimit', 'too-many-parts': 'pfPartsLimit', 'too-many-choices': 'pfChoicesLimit', time: 'pfTime', crashed: 'pfCrashed', engine: 'pfEngine', 'total-fields': 'pfTotalFields', 'total-text': 'pfTotalText', 'total-columns': 'pfColumns', 'total-files': 'pfTooManyFiles' };
+  unverifiable: 'pfUnverifiable', 'name-too-long': 'pfNameLimit', 'names-too-long': 'pfNamesLimit', 'too-many-parts': 'pfPartsLimit', 'too-many-choices': 'pfChoicesLimit', 'too-deep': 'pfDepthLimit', time: 'pfTime', crashed: 'pfCrashed', engine: 'pfEngine', 'total-fields': 'pfTotalFields', 'total-text': 'pfTotalText', 'total-columns': 'pfColumns', 'total-files': 'pfTooManyFiles' };
 const why = (name, e) => fmt(T[e.code === 'unverifiable' && e.why === 'names' ? 'pfUnverifiableNames' : WHY[e.code] || 'pfDamaged'], { file: name, mib: num((e.limit || 0) / MiB), limit: num(e.limit || 0), minutes: num(QUIET / 60000) });
 const LOCKED = ['password', 'no-copy'];
 
