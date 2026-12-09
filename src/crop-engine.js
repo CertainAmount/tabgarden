@@ -193,12 +193,61 @@ export function exifOrientation(b, segs, seen = null) {
 }
 
 // ---------- XMP ----------
+// What s.replace(new RegExp(String.raw`<([\w.-]+:[\w.-]+)\b[^>]*>${B64}<\/\1>`, 'g'), '') gives (B64 as in cleanXmp:
+// 1,024 or more of [A-Za-z0-9+/=\s] or &#…; references), by index: the pattern looked from each <name of a tag that
+// does not end to the next > (time in the square of the tag). From each <name: the first > after it (a name holds no
+// >); after that >, the run of base64 (worked out once for each >; it ends at a <, which the run cannot hold, so the
+// closing tag can only start there); there </ and the name or a part of it that ends where \b holds after it in the
+// opening tag, then >. Each part of the name is read once from its own <, so the whole is in step with the text.
+const B64_CH = new Uint8Array(128);
+for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/= \t\n\r\v\f') B64_CH[c.charCodeAt(0)] = 1;
+const B64_SPACE = new Set([0xa0, 0x1680, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff]); // the rest of \s
+const isB64 = (x) => (x < 128 ? B64_CH[x] === 1 : B64_SPACE.has(x) || (x >= 0x2000 && x <= 0x200a));
+const isWordCh = (s, k) => k >= 0 && k < s.length && /\w/.test(s[k]);
+// from k: the end of the run of base64 and references, and how many of them (references counted once each)
+function b64Run(s, k) {
+  let count = 0;
+  for (const n = s.length; k < n;) {
+    const x = s.charCodeAt(k);
+    if (isB64(x)) { k++; count++; continue; }
+    if (x === 38 && s[k + 1] === '#') { // &#x0A; (1 or 2 hex digits) or &#10; (1 to 3 digits)
+      let j = k + 2, d = 0;
+      if (s[j] === 'x') { j++; while (d < 2 && /[0-9A-Fa-f]/.test(s[j] || '')) { j++; d++; } } else while (d < 3 && /[0-9]/.test(s[j] || '')) { j++; d++; }
+      if (d > 0 && s[j] === ';') { k = j + 1; count++; continue; }
+    }
+    break;
+  }
+  return [k, count];
+}
+export function noEncodedElements(s) {
+  const open = /<([\w.-]+):([\w.-]+)/g, after = new Map(); // > -> where its run ends when it is 1,024 or more, else -1
+  let out = '', at = 0, gt = -1;
+  for (let m; (m = open.exec(s));) {
+    const a = m.index + m[0].length;
+    if (gt < a) gt = s.indexOf('>', a);
+    if (gt < 0) break;
+    let end = after.get(gt);
+    if (end === undefined) { const [e, c] = b64Run(s, gt + 1); end = c >= 1024 ? e : -1; after.set(gt, end); }
+    let len = -1;
+    if (end >= 0 && s.startsWith('</', end)) { // the closing name: as far as it is the same as the opening one, then >
+      const name = m[1] + ':' + m[2], k = end + 2;
+      let j = 0;
+      while (j < name.length && s[k + j] === name[j]) j++;
+      if (s[k + j] === '>' && j > m[1].length + 1 && isWordCh(s, m.index + j) !== isWordCh(s, m.index + 1 + j)) len = j;
+    }
+    if (len < 0) { open.lastIndex = m.index + 1; continue; }
+    out += s.slice(at, m.index);
+    at = open.lastIndex = end + 3 + len;
+  }
+  return out + s.slice(at);
+}
+
 // Takes out of the XMP text: xmp:Thumbnails, Google GImage/GDepth data (a second picture and a depth map), the
 // note that an extended XMP block exists (it is left out), and any value of 1,024 or more base64 characters
 // (images and other binary data written as text). tiff:Orientation is set to 1 and the pixel sizes to the new size.
 export function cleanXmp(text, w, h) {
   const left = []; let s = text; const was = s;
-  const drop = (re, what) => { const n = s.replace(re, ''); if (n !== s) { s = n; if (what && !left.includes(what)) left.push(what); } };
+  const drop = (re, what) => { const n = typeof re === 'function' ? re(s) : s.replace(re, ''); if (n !== s) { s = n; if (what && !left.includes(what)) left.push(what); } };
   drop(/<xmp:Thumbnails\b[^>]*\/>|<xmp:Thumbnails\b[\s\S]*?<\/xmp:Thumbnails>/g, 'an XMP thumbnail');
   drop(/\s(GImage|GDepth):Data\s*=\s*(["'])[\s\S]*?\2/g, 'a second picture or depth map stored in XMP');
   drop(/<(GImage|GDepth):Data\b[\s\S]*?<\/\1:Data>/g, 'a second picture or depth map stored in XMP');
@@ -207,7 +256,7 @@ export function cleanXmp(text, w, h) {
   // base64 may be broken into lines written as character references (&#xA; &#10; &#xD;) instead of raw newlines
   const B64 = String.raw`(?:[A-Za-z0-9+/=\s]|&#(?:x[0-9A-Fa-f]{1,2}|\d{1,3});){1024,}`;
   drop(new RegExp(String.raw`\s[\w.-]+:[\w.-]+\s*=\s*(["'])${B64}\1`, 'g'), 'encoded data stored in XMP');
-  drop(new RegExp(String.raw`<([\w.-]+:[\w.-]+)\b[^>]*>${B64}<\/\1>`, 'g'), 'encoded data stored in XMP');
+  drop(noEncodedElements, 'encoded data stored in XMP');
   s = s.replace(/(tiff:Orientation\s*=\s*["'])\d(["'])/g, '$11$2').replace(/(<tiff:Orientation>)\d(<\/tiff:Orientation>)/g, '$11$2');
   for (const [k, v] of [['exif:PixelXDimension', w], ['exif:PixelYDimension', h]]) s = s.replace(new RegExp(`(${k}\\s*=\\s*["'])\\d+(["'])`, 'g'), `$1${v}$2`).replace(new RegExp(`(<${k}>)\\d+(</${k}>)`, 'g'), `$1${v}$2`);
   return { text: s, left, changed: s !== was };

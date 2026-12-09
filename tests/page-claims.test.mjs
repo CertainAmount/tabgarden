@@ -38,7 +38,7 @@ const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASELINE = path.join(SITE, 'tests', 'strong-claims.json');
 export const OLD = 'old sentence, basis not checked';
 // the frozen sentences (2026-12-08) and the ids that hold them: may only shrink
-const OLD_MAX = 1848;
+const OLD_MAX = 1841;
 const OLD_IDS_MAX = 54;
 
 // The words, from what the reviews before publishing found (the review files are under bets/webtools/improve/; the

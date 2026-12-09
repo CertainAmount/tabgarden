@@ -4357,27 +4357,11 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "This page reads the ordinary fields and says, for each such file, that an XFA part is there too: a program that fills only the XFA part may leave the ordinary fields empty or out of date.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A form made only in XFA, with no ordinary fields, is not read; its row says so.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "A PDF that opens without a password but has a permissions password is read only if that password allows copying its contents.",
    "basis": "old sentence, basis not checked"
   },
   {
    "s": "None of these checks uses this page's own code to decide what the right answer is:",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Made-up forms written object by object by a script that also records every value it puts in: text in several encodings, Korean and other non-Latin text, line breaks, check boxes, radio buttons, drop-downs with codes, lists with several choices, signatures, nested names, a value given by a parent field, a file whose cross-reference is damaged, a file updated after saving, fields packed into compressed object streams, and an encrypted file that allows copying.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Every field of 12 such forms came out as recorded, 151 fields in all, and 5 more files were refused with the expected reason.",
    "basis": "old sentence, basis not checked"
   },
   {
@@ -4437,15 +4421,7 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "The file has no fields left to read (flattened or scanned), or it is an XFA-only form; the row's Notes say which.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "Is anything sent to a server?",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A flattened form, a scan or an XFA-only form has no fields to read; its row says so.",
    "basis": "old sentence, basis not checked"
   },
   {
@@ -4454,10 +4430,6 @@
   },
   {
    "s": "{files}: {read} read, {forms} with form fields, {fields} fields in all ({filled} filled in), {cols} columns of fields.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "{files}: an XFA form only, with no AcroForm fields, which this page does not read.",
    "basis": "old sentence, basis not checked"
   },
   {
@@ -4499,6 +4471,14 @@
   {
    "s": "{file}: its field names read as encrypted bytes, but the file holds no protection information to check, so whether it forbids copying cannot be told; its values were not read.",
    "basis": "old sentence, basis not checked"
+  },
+  {
+   "s": "Made-up forms written object by object by a script that also records every value it puts in: text in several encodings, Korean and other non-Latin text, line breaks, check boxes, radio buttons, drop-downs with codes, lists with several choices, signatures, nested names, a value given by a parent field, a file whose cross-reference is damaged, a file updated after saving, fields packed into compressed object streams, an encrypted file that allows copying, and XFA forms with and without ordinary fields.",
+   "basis": "tests/pdf-forms.mjs every made-up file: fields as expected.json says (research/pdf-form-data-to-excel/make_samples.py writes each value into expected.json as it writes it)"
+  },
+  {
+   "s": "Every field of 24 such forms came out as recorded, 236 fields in all, and 5 more files were refused with the expected reason.",
+   "basis": "tests/pdf-forms.mjs every made-up file: fields as expected.json says (its line: 24 made-up forms: 236 fields ...; 5 files refused, 2026-12-09, after the review)"
   }
  ],
  "trello-json-to-excel": [

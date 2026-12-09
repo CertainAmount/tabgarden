@@ -28,6 +28,14 @@ export class VcfError extends Error {
 }
 
 export const MAX_BYTES = 1 << 30; // 1 GiB: larger files are refused before they are read
+// fields (property lines with their folded lines) kept from one file; at the next one the file is refused (VcfError
+// 'many'). What it guards: each field costs memory of its own besides its bytes (its place, its row cells), so a file
+// of many short fields is stopped here. The lines of one field (folded, or quoted-printable soft line breaks) are not
+// counted: they are joined into one buffer, so their memory follows the bytes of the value (a NOTE over 5,000,000
+// lines, 20 MB: 85 and 96 MiB at most for the whole work, folded and quoted-printable). Measured in Node.js 24 on
+// 2026-12-09 (research/vcf-to-excel/memory.csv): 1,100,000 fields (100,000 contacts) took 982 MiB at most for the whole page's
+// work (read, table, .xlsx)
+export const MAX_FIELDS = 2000000;
 const CHUNK = 4 << 20; // bytes read at a time
 const SAMPLE_CAP = 4 << 20; // bytes collected to guess the encoding of text without a CHARSET
 
@@ -38,7 +46,29 @@ export const setDecoderFactory = (f) => { makeDecoder = f; decoders.clear(); };
 
 const readBytes = async (blob, from, to) => new Uint8Array(await blob.slice(from, Math.min(to, blob.size)).arrayBuffer());
 const latin1 = (b) => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return s; };
-const concat = (parts, len) => { if (parts.length === 1) return parts[0]; const u = new Uint8Array(len); let o = 0; for (const p of parts) { u.set(p, o); o += p.length; } return u; };
+// The bytes the cards keep are copied into shared blocks of BLOCK bytes: a property's head and then its value, one
+// after the other, and the property holds only where they are (block, h, m, e: the head is h to m, the value m to e,
+// e -1 for a binary value that is measured, not kept). A copy of its own for each head and value (slice()) gave every
+// property two buffers and two views: 260 MiB at most for a 3,000,000-byte file of short lines (2026-12-09). A
+// property longer than a quarter of a block gets a buffer of its own; the rest of a block that a property does not
+// fit in is left unused.
+const BLOCK = 1 << 16;
+const EMPTY = new Uint8Array(0);
+function store() {
+  let block = new Uint8Array(0), used = 0;
+  // put(parts, len): the parts one after another; returns [buffer, start]
+  return (parts, len) => {
+    let to, at;
+    if (len > BLOCK >> 2) { to = new Uint8Array(len); at = 0; } else {
+      if (used + len > block.length) { block = new Uint8Array(BLOCK); used = 0; }
+      to = block; at = used; used += len;
+    }
+    let o = at; for (const p of parts) { to.set(p, o); o += p.length; }
+    return [to, at];
+  };
+}
+export const headOf = (p) => p.block.subarray(p.h, p.m);
+export const valueOf = (p) => (p.e < 0 ? null : p.block.subarray(p.m, p.e));
 
 // ---------- step 1: lines and properties ----------
 // The head of a property line is everything before the first colon that is not inside double quotes:
@@ -90,21 +120,32 @@ const B64_LINE = /^[\sA-Za-z0-9+/=]*$/;
 
 // Reads the file's bytes into cards. Each property keeps the bytes of its head and of its value (quoted-printable
 // lines joined, not yet decoded); binary values keep only their length. onProgress(done, total) after each slice.
-export async function scan(blob, { onProgress } = {}) {
-  const cards = [];
+export async function scan(blob, { onProgress, maxFields = MAX_FIELDS } = {}) {
+  const cards = []; let fields = 0;
   const stats = { lines: 0, outside: 0, outsideAt: [], noColon: 0, noColonAt: [], nested: 0, unclosed: 0, endWithout: 0 };
   let card = null, depth = 0; // depth > 0: inside a card inside this card (vCard 2.1 AGENT), left out
-  let prop = null; // { line, head, parts, len, enc, binary, binLen, qpOpen }
+  let prop = null; // { line, head, buf, len, enc, binary, binLen, qpOpen }
+  const put = store();
   const finish = () => {
     if (!prop) return;
     const p = prop; prop = null;
     if (depth > 0 || !card) return;
-    card.props.push({ line: p.line, head: p.head, value: p.binary ? null : concat(p.parts, p.len), binLen: p.binLen, enc: p.enc, binary: p.binary });
+    if (++fields > maxFields) throw new VcfError('many', { limit: maxFields });
+    const hl = p.head.length, [block, h] = p.binary ? put([p.head], hl) : put([p.head, p.buf.subarray(0, p.len)], hl + p.len);
+    card.props.push({ line: p.line, block, h, m: h + hl, e: p.binary ? -1 : h + hl + p.len, binLen: p.binLen, enc: p.enc, binary: p.binary });
   };
-  const add = (u) => { if (prop.binary) prop.binLen += u.length; else { prop.parts.push(u.slice()); prop.len += u.length; } };
+  // the value's bytes into one buffer of its own that grows by doubling (copied into the blocks at finish()): a value
+  // folded over millions of lines kept a view for each line before, about 190 bytes of memory for a line of 4 bytes
+  // (963 MiB for 5,000,000 folds, 2026-12-09); now the memory is at most about twice the value's bytes
+  const add = (u) => {
+    if (prop.binary) { prop.binLen += u.length; return; }
+    const need = prop.len + u.length;
+    if (need > prop.buf.length) { const b = new Uint8Array(Math.max(need, prop.buf.length * 2, 64)); b.set(prop.buf.subarray(0, prop.len)); prop.buf = b; }
+    prop.buf.set(u, prop.len); prop.len = need;
+  };
   // a line of a quoted-printable value: a "=" at its end is a soft line break, so the value goes on with the next line
   const addQp = (u) => { const open = u.length > 0 && u[u.length - 1] === 0x3d; add(open ? u.subarray(0, u.length - 1) : u); prop.qpOpen = open; };
-  const isMark = (b) => /^\s*(BEGIN|END)\s*:\s*VCARD\s*$/i.test(latin1(b.subarray(0, 40))) && b.length < 40;
+  const isMark = (b) => b.length < 40 && /^\s*(BEGIN|END)\s*:\s*VCARD\s*$/i.test(latin1(b)); // the length first: no string for each long line
   const physical = (b, lineNo) => {
     if (prop) { // does this line go on with the property being read?
       if (prop.qpOpen && !isMark(b)) { addQp(b); return; }
@@ -129,7 +170,7 @@ export async function scan(blob, { onProgress } = {}) {
     const { name, params } = parseHead(latin1(head));
     const enc = encodingOf(params);
     const binary = enc === 'b64' || (BINARY_NAMES.has(name) && /^data:/i.test(latin1(value.subarray(0, 5))));
-    prop = { line: lineNo, head: head.slice(), parts: [], len: 0, enc, binary, binLen: 0, qpOpen: false };
+    prop = { line: lineNo, head, buf: EMPTY, len: 0, enc, binary, binLen: 0, qpOpen: false };
     if (enc === 'qp') addQp(value); else add(value);
   };
   // physical lines: CR LF, LF, CR, and CR CR LF (one break)
@@ -184,19 +225,22 @@ export const resetDecoders = () => decoders.clear();
 // the bytes of a value as stored (quoted-printable decoded), and its CHARSET
 function rawValue(p, params) {
   const charset = paramValues(params, 'CHARSET')[0] || null;
-  return { bytes: p.enc === 'qp' ? qpDecode(p.value) : p.value, charset };
+  return { bytes: p.enc === 'qp' ? qpDecode(p.value) : p.value, charset }; // (p: a property of readContacts, with head and value)
 }
 
 // The encoding for text without a CHARSET: Fix CSV for Excel's guess (BOM, UTF-16 by zeros, ASCII, valid UTF-8,
 // then CP949 or Shift_JIS) on the bytes that need it.
+const NL = new Uint8Array([10]); // one line end between the pieces, the same for all (a buffer each held 100,000s)
 export async function guessEncoding(scanned) {
   const parts = []; let len = 0;
   all: for (const c of scanned.cards) for (const p of c.props) {
     if (p.binary) continue;
-    const { params } = parseHead(latin1(p.head));
-    const { bytes, charset } = rawValue(p, params);
-    if (nonAscii(p.head)) { parts.push(p.head, new Uint8Array([10])); len += p.head.length + 1; }
-    if (!charset && nonAscii(bytes)) { parts.push(bytes, new Uint8Array([10])); len += bytes.length + 1; }
+    // the head is parsed only for a value that has bytes outside ASCII (its CHARSET decides whether they count)
+    const head = headOf(p), value = valueOf(p);
+    const bytes = p.enc === 'qp' ? qpDecode(value) : value, high = nonAscii(bytes);
+    const charset = high ? paramValues(parseHead(latin1(head)).params, 'CHARSET')[0] || null : null;
+    if (nonAscii(head)) { parts.push(head, NL); len += head.length + 1; }
+    if (high && !charset) { parts.push(bytes, NL); len += bytes.length + 1; }
     if (len > SAMPLE_CAP) break all;
   }
   if (!len) return { encoding: 'utf-8', how: 'ascii' };
@@ -204,14 +248,17 @@ export async function guessEncoding(scanned) {
   // letters inside words of ASCII letters. Korean and Japanese text has its high bytes in runs of two or more, and
   // Shift_JIS would read a lone 0xDC as a half-width katakana without any unreadable character to warn about.
   if (looksWestern(parts)) return { encoding: 'windows-1252', how: 'western' };
-  try { const d = await detect(new Blob(parts)); return { encoding: d.encoding, how: d.how, doubt: d.doubt || null }; } catch { return { encoding: 'utf-8', how: 'unreadable' }; }
+  // one buffer for the Blob: a Blob of 100,000s of small parts held memory for each part
+  const one = new Uint8Array(len); let o = 0; for (const b of parts) { one.set(b, o); o += b.length; }
+  try { const d = await detect(new Blob([one])); return { encoding: d.encoding, how: d.how, doubt: d.doubt || null }; } catch { return { encoding: 'utf-8', how: 'unreadable' }; }
 }
 
 // true when the bytes are not valid UTF-8 and at least 9 in 10 of their high bytes are a lone Latin-1 letter (0xC0-0xFF)
 // next to an ASCII letter, with no run of two high bytes in more than 1 in 10 (the shape of Müller, José, Ünal)
 export function looksWestern(parts) {
   let n = 0, lone = 0, pairs = 0; const bufs = parts.filter((b) => b.length > 1 || b[0] !== 10);
-  try { for (const b of bufs) new TextDecoder('utf-8', { fatal: true }).decode(b); return false; } catch { /* not UTF-8: go on */ }
+  const utf8 = new TextDecoder('utf-8', { fatal: true }); // one decoder for all (each call without stream starts afresh)
+  try { for (const b of bufs) utf8.decode(b); return false; } catch { /* not UTF-8: go on */ }
   const letter = (c) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
   for (const b of bufs) for (let i = 0; i < b.length; i++) {
     if (b[i] < 0x80) continue;
@@ -226,21 +273,23 @@ export function looksWestern(parts) {
 // ---------- step 3: values ----------
 // 3.0 and 4.0: \n \N line break, a backslash before an ASCII sign (\, \; \\ \: \") gives the sign, before other
 // letters it is kept; 2.1: \; only (its grammar escapes nothing else). Splitting at unescaped semicolons for compound values.
+// The text between escapes is taken as slices, not a letter at a time: adding one letter at a time made a piece of
+// memory for each letter (a note of 5,000,000 letters: about 270 MiB more, 2026-12-09).
 function unescapeParts(s, version, compound) {
-  const out = []; let cur = '';
+  const out = []; let pieces = [], from = 0;
   for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (c === '\\' && i + 1 < s.length) {
+    const c = s.charCodeAt(i);
+    if (c === 92 && i + 1 < s.length) { // a backslash
       const d = s[i + 1];
-      if (version !== '2.1' && (d === 'n' || d === 'N')) { cur += '\n'; i++; continue; }
+      if (version !== '2.1' && (d === 'n' || d === 'N')) { pieces.push(s.slice(from, i), '\n'); from = ++i + 1; continue; }
       // 3.0 and 4.0: \, \; \\ (RFC 6350 3.4), and any other ASCII sign after a backslash (Gmail writes \" and \:)
-      if (d === ';' || (version !== '2.1' && /[\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]/.test(d))) { cur += d; i++; continue; }
-      cur += c; continue;
+      if (d === ';' || (version !== '2.1' && /[\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]/.test(d))) { pieces.push(s.slice(from, i), d); from = ++i + 1; continue; }
+      continue; // kept, with the letter after it read as usual
     }
-    if (c === ';' && compound) { out.push(cur); cur = ''; continue; }
-    cur += c;
+    if (c === 59 && compound) { pieces.push(s.slice(from, i)); out.push(pieces.join('')); pieces = []; from = i + 1; }
   }
-  out.push(cur);
+  pieces.push(s.slice(from));
+  out.push(pieces.join(''));
   return out.map((x) => x.replace(/\r\n?/g, '\n'));
 }
 const COMPOUND = new Set(['N', 'ADR', 'ORG']);
@@ -259,7 +308,7 @@ export function readContacts(scanned, encoding) {
   const notes = { photos: 0, binary: 0, other: new Map(), otherContacts: 0, unreadable: 0, unreadableValues: 0, versions: {}, noVersion: 0, empty: 0, emptyAt: [], charsets: new Map() };
   const contacts = [];
   scanned.cards.forEach((card, ci) => {
-    const props = card.props.map((p) => { const h = parseHead(fallback.decode(p.head)); return { ...p, ...h }; });
+    const props = card.props.map((p) => { const head = headOf(p), h = parseHead(fallback.decode(head)); return { ...p, head, value: valueOf(p), ...h }; });
     const vp = props.find((p) => p.name === 'VERSION' && p.value), ver = vp ? fallback.decode(vp.value).trim() : '';
     if (!ver) notes.noVersion++;
     const v = ver === '3.0' || ver === '4.0' ? ver : '2.1'; // no VERSION line, or another one: read by the 2.1 rules
@@ -418,7 +467,7 @@ export async function xlsxBlob(header, rows, { fflate, name }) {
 
 // ---------- the whole file ----------
 // What the page calls when a file is chosen: refuses what is not a vCard file, scans it, guesses the encoding.
-export async function open(blob, { onProgress } = {}) {
+export async function open(blob, { onProgress, maxFields } = {}) {
   if (!blob.size) throw new VcfError('empty');
   if (blob.size > MAX_BYTES) throw new VcfError('big', { limit: MAX_BYTES });
   let file = blob, found;
@@ -429,7 +478,7 @@ export async function open(blob, { onProgress } = {}) {
     const s = makeDecoder(found.encoding, false).decode(await readBytes(blob, 0, blob.size));
     file = new Blob([new TextEncoder().encode(s.replace(/^﻿/, ''))]);
   } else if (found.how === 'bom' && found.encoding === 'utf-8') file = blob.slice(3);
-  const scanned = await scan(file, { onProgress });
+  const scanned = await scan(file, { onProgress, maxFields });
   if (!scanned.cards.length) throw new VcfError('noCards');
   // a UTF-16 file or a UTF-8 BOM decides for the whole file; `shown` is what the page names
   const guess = utf16 || found.how === 'bom' ? { encoding: 'utf-8', how: found.how, shown: utf16 || 'utf-8' } : await guessEncoding(scanned);

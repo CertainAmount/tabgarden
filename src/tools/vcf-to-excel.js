@@ -19,7 +19,7 @@ const opts = document.getElementById('options');
 let current = null; // { file, reading, error, found: open() result }
 
 function sentence(e, f) {
-  if (e instanceof VcfError) return fmt({ empty: T.errEmpty, notVcf: T.vcNotVcf, noCards: T.vcNoCards, big: T.vcBig }[e.code] || T.errUnknownFile, { file: f.name });
+  if (e instanceof VcfError) return fmt({ empty: T.errEmpty, notVcf: T.vcNotVcf, noCards: T.vcNoCards, big: T.vcBig, many: T.vcMany }[e.code] || T.errUnknownFile, { file: f.name, limit: num(e.info.limit || 0) });
   if (e instanceof CsvError && e.code === 'cell') return fmt(T.vcCell, { file: f.name, row: num(e.info.row - 1), col: e.info.col });
   return null;
 }

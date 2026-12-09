@@ -182,6 +182,30 @@ async function xmlChecks({ browser, base, results, external, errors, axeJs }) {
       assert.equal(csv.split('\r\n')[0].split(',').length, 16385, 'the CSV has the 16,385 columns');
       await ctx.close(); out.push('over the depth limit: said with 1,000, the next file saved; 16,385 columns: .xlsx refused with the limit, CSV saved');
     }
+    { // nested 900 deep, 16 MB: while the rows are laid out the count moves on inside a piece of 4 MiB, and Stop works
+      // there (pressed from the page when the third count of the layout is shown); then the next file is read
+      const [ctx, pg] = await open();
+      const block = Array.from({ length: 900 }, (_, i) => `<e${i % 7} k="${i}">`).join('') + 'v' + Array.from({ length: 900 }, (_, i) => `</e${(899 - i) % 7}>`).join('');
+      const deep = Buffer.from('<r>' + block.repeat(Math.floor(16000000 / block.length)) + '</r>');
+      await pg.evaluate(() => {
+        window.__seen = [];
+        new MutationObserver(() => {
+          const p = document.getElementById('xe-progress'), t = p && p.textContent;
+          if (!t || window.__seen[window.__seen.length - 1] === t) return;
+          window.__seen.push(t);
+          const m = /^Laying out the rows: ([\d.]+) of ([\d.]+) MB read\.$/.exec(t);
+          if (m && +m[1] < +m[2] && window.__seen.filter((x) => x.startsWith('Laying out')).length === 3) document.getElementById('xe-stop').click();
+        }).observe(document.getElementById('options'), { subtree: true, childList: true, characterData: true });
+      });
+      await pg.setInputFiles('#file', [{ name: 'deep.xml', mimeType: 'application/xml', buffer: deep }]);
+      await until(pg, () => !!document.getElementById('xe-stopped') || !!document.getElementById('xe-row-said'), 'stopped while laying out', 120000);
+      const seen = await pg.evaluate(() => window.__seen), lay = seen.filter((x) => x.startsWith('Laying out')).map((x) => +/: ([\d.]+) of/.exec(x)[1]);
+      assert.ok(await pg.$('#xe-stopped'), 'Stop during the layout: said; counts seen: ' + seen.join(' | '));
+      // (the ends of the pieces are 4.2, 8.4 and 12.6 MB: one count a piece showed only those)
+      assert.ok(lay.length === 3 && lay[0] < lay[1] && lay[1] < lay[2] && lay.some((x) => ![4.2, 8.4, 12.6].includes(x)), 'the layout count moved on inside a piece: ' + lay.join(', '));
+      await pg.setInputFiles('#file', D('x01-catalog.xml')); await until(pg, () => !!document.getElementById('xe-row-said'), 'the next file');
+      await ctx.close(); out.push('nested 900 deep (16 MB): the layout count moved on inside a piece of 4 MiB, Stop during the layout said, the next file read');
+    }
     { // no value in the table: said before Start, Start says it again, no file in either format; then the next file saves
       const [ctx, pg] = await open();
       for (const [name, xml, said] of [['empty.xml', '<r><i/><i/></r>', /empty\.xml has no values to put in a table: its elements hold no text and no attributes\. No file was made\./],

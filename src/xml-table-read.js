@@ -21,6 +21,10 @@ import { xlsxText, csvFormula } from './safe-out.js';
 export class XmlTableError extends Error { constructor(code, info = {}) { super(code); this.name = 'XmlTableError'; this.code = code; this.info = info; } }
 
 export const PIECE = 4 * 1048576; // bytes read at a time
+// characters of a piece between two progress calls: the reader says how far it is inside a piece, so the count on the
+// page moves on during a piece that takes long (2026-12-09: a piece of elements nested 900 deep took about 21 s of the
+// layout pass with one count for the whole piece; tests/xml-to-excel.mjs counts the bytes between two calls)
+export const TICK = 1 << 18;
 export const LIMITS = {
   bytes: 256 * 1048576,      // one file (a larger one is refused before it is read)
   depth: 1000,               // elements inside one another
@@ -157,6 +161,7 @@ export class XmlReader {
     this.names = []; // the open elements' qnames
     this.line = 1; this.linePos = 0; this.lineBuf = ''; this.cr = false; this.textAmp = '';
     this.bracket = 0; this.inSub = 0;
+    this.onTick = null; this.from = 0; this.tickAt = Infinity; // onTick(characters of the last piece read, its length)
   }
   // the line of position p of the current buffer (counted forward only: linear over the file)
   lineAt(p) {
@@ -177,6 +182,7 @@ export class XmlReader {
     if (this.pos > 0) { this.lineAt(this.pos); this.buf = this.buf.slice(this.pos); this.pos = 0; this.linePos = 0; }
     const bad = s.search(NOT_CHAR);
     this.buf += s; this.lineBuf = this.buf;
+    this.from = this.buf.length - s.length; this.tickAt = this.onTick ? this.from + TICK : Infinity;
     if (bad >= 0) { this.pos = this.buf.length - s.length + bad; this.fail('bad-char', { char: s.charCodeAt(bad) }); }
     this.run(last);
   }
@@ -194,6 +200,7 @@ export class XmlReader {
     let p = this.pos;
     for (;;) {
       this.pos = p;
+      if (p >= this.tickAt) { this.tickAt = p + TICK; this.onTick(p - this.from, n - this.from); }
       if (this.state === T_TEXT) {
         let lt = buf.indexOf('<', p);
         const to = lt < 0 ? n : lt;
@@ -493,12 +500,16 @@ export async function read(file, h, onBytes = () => {}, limits = LIMITS) {
   const enc = encodingOf(head);
   const decode = decoderFor(enc);
   const r = new XmlReader(h, limits);
-  for (let at = 0; at < total; at += PIECE) {
-    let b = new Uint8Array(await file.slice(at, Math.min(total, at + PIECE)).arrayBuffer());
+  let at = 0, to = 0;
+  // inside a piece: its bytes in step with its characters read (counted at least every TICK characters)
+  r.onTick = (done, chars) => { if (chars > 0) onBytes(at + Math.floor(((to - at) * done) / chars), total); };
+  for (; at < total; at = to) {
+    to = Math.min(total, at + PIECE);
+    let b = new Uint8Array(await file.slice(at, to).arrayBuffer());
     if (at === 0 && enc.bom) b = b.subarray(enc.bom);
-    const last = at + PIECE >= total;
+    const last = to >= total;
     r.write(decode(b, last), false);
-    onBytes(Math.min(total, at + PIECE), total);
+    onBytes(to, total);
   }
   r.end();
   return { counts: r.counts, encoding: enc.declared || (enc.label === 'utf-8' ? 'UTF-8' : enc.label.toUpperCase()), bom: !!enc.bom };
@@ -618,31 +629,71 @@ export function cellKind(s) {
 // A qname that stands for a second namespace name at the same place gets ~2 (~3 …) at its end.
 // Text nodes of one element are joined by a space (each with the white space at its ends taken off), or as they are
 // inside xml:space="preserve"; with repeat 'join', the values of repeated elements share one cell, one per line.
-const SEP = '\u0000';
+// The names and keys of the steps are not made again for each element (2026-12-09: making them as text for each
+// element took time in step with its depth: about 2.7 s of processor time a MB, nested 900 deep). Each element finds
+// its shape (its steps' names from the row element) and its key in a tree from its parent's in one step: a shape is
+// made once per different shape (and shapes with the same text, a name may hold a dot, share their counts as before),
+// a key only when a value is put under it (then once), with the columns of its text and attributes kept on it.
 export class Flattener {
   constructor(paths, plan, limits = LIMITS) {
     this.paths = paths; this.plan = plan; this.limits = limits;
     this.rowId = plan.row; this.join = plan.repeat === 'join'; this.anc = !!plan.ancestors;
     this.stack = []; this.inRow = -1; // stack index of the row element
     this.cols = new Map(); this.colList = []; // key -> index, in the order they first come
-    this.stepMax = new Map(); // shape step (parent shape + SEP + name) -> most of it under one parent in a row
-    this.stepUri = new Map(); // shape key (parent shape + SEP + qname) -> [uris] (for ~2)
+    this.shapes = new Map(); // shape text -> { uris: Map(qname -> [uris]) (for ~2), max: Map(name -> most under one parent in a row) }
+    this.shapeRoot = { str: '', kids: new Map(), info: this.infoOf('') };
+    this.keyRoot = { str: '', kids: null, text: undefined, attrs: null, up: null, step: '', name: '', pinfo: null, disp: '' };
+    this.colOf = []; // column index -> { n: its key node, an: attribute name or null } (for names())
+    this.ancs = []; // the open elements above the row with attributes, outermost first
     this.rows = 0; this.placed = 0; this.values = 0; this.outside = new Map(); // path id -> values outside the rows
     this.cells = 0; this.chars = 0; this.joined = 0; this.nsSplit = new Map(); // qname -> uris
     this.row = null; this.serial = 0; this.run = null;
     this.onRow = null; // (cells: Map key -> string) when a row is complete
   }
-  // the key of a step: its qname, with ~n when that qname is a second namespace at the same place
-  stepName(parentShape, q, uri) {
-    const k = parentShape + SEP + q;
-    let list = this.stepUri.get(k);
-    if (!list) { list = [uri]; this.stepUri.set(k, list); return q; }
+  infoOf(str) { let i = this.shapes.get(str); if (!i) this.shapes.set(str, (i = { uris: new Map(), max: new Map() })); return i; }
+  // the shape of a child named name (with ~n) of the shape node `parent`
+  shapeOf(parent, name) {
+    let n = parent.kids.get(name);
+    if (!n) { const str = parent.str ? parent.str + '.' + name : name; n = { str, kids: new Map(), info: this.infoOf(str) }; parent.kids.set(name, n); }
+    return n;
+  }
+  // the key of a step: its qname, with ~n when that qname is a second namespace at the same place (info: the shape's)
+  stepName(info, q, uri) {
+    let list = info.uris.get(q);
+    if (!list) { info.uris.set(q, [uri]); return q; }
     let i = list.indexOf(uri);
     if (i < 0) {
       i = list.push(uri) - 1;
       let u = this.nsSplit.get(q); if (!u) this.nsSplit.set(q, (u = new Set())); u.add(list[0]); u.add(uri);
     }
     return i === 0 ? q : `${q}~${i + 1}`;
+  }
+  // the key node of an element of a row (made with those of its parents that have none yet)
+  keyNode(e) {
+    if (e.kn) return e.kn;
+    const chain = [];
+    let x = e; while (!x.kn) { chain.push(x); x = x.kp; }
+    let n = x.kn;
+    for (let i = chain.length - 1; i >= 0; i--) {
+      const c = chain[i];
+      if (!n.kids) n.kids = new Map();
+      let k = n.kids.get(c.step);
+      if (!k) { k = { str: n.str ? n.str + '.' + c.step : c.step, kids: null, text: undefined, attrs: null, up: n, step: c.step, name: c.name, pinfo: c.kp.shape.info, disp: null }; n.kids.set(c.step, k); }
+      c.kn = n = k;
+    }
+    return n;
+  }
+  textCol(e) {
+    const n = this.keyNode(e);
+    if (n.text === undefined) { n.text = this.key(n.str === '' ? '#text' : n.str); if (!this.colOf[n.text]) this.colOf[n.text] = { n, an: null }; }
+    return n.text;
+  }
+  attrCol(e, an) {
+    const n = this.keyNode(e);
+    if (!n.attrs) n.attrs = new Map();
+    let i = n.attrs.get(an);
+    if (i === undefined) { i = this.key(n.str === '' ? '@' + an : n.str + '.@' + an); n.attrs.set(an, i); if (!this.colOf[i]) this.colOf[i] = { n, an }; }
+    return i;
   }
   key(k) {
     let i = this.cols.get(k);
@@ -653,10 +704,10 @@ export class Flattener {
     }
     return i;
   }
-  // a value into its cell: a second text node of the same element after a space ('' inside xml:space="preserve"),
-  // a value of another element (repeats sharing a cell) on a new line
-  put(k, v, owner, glue = ' ') {
-    const i = this.key(k), cell = this.row.get(i);
+  // a value into its cell (i: its column): a second text node of the same element after a space ('' inside
+  // xml:space="preserve"), a value of another element (repeats sharing a cell) on a new line
+  put(i, v, owner, glue = ' ') {
+    const cell = this.row.get(i);
     let add = 0;
     if (cell === undefined) { this.row.set(i, { v, owner }); this.cells++; }
     else { const g = cell.owner === owner ? glue : '\n'; cell.v += g + v; add = g.length; if (cell.owner !== owner) this.joined++; cell.owner = owner; }
@@ -674,7 +725,7 @@ export class Flattener {
     this.values++;
     if (this.inRow < 0) { this.outside.set(e.id, (this.outside.get(e.id) || 0) + 1); return; }
     const v = e.preserve ? s : trimXml(s);
-    this.put(e.key === '' ? '#text' : e.key, v, e.serial, e.preserve ? '' : ' ');
+    this.put(this.textCol(e), v, e.serial, e.preserve ? '' : ' ');
   }
   open(q, uri, as) {
     this.endRun();
@@ -683,35 +734,30 @@ export class Flattener {
     if (id === undefined) throw new XmlTableError('changed');
     let preserve = p ? p.preserve : false;
     for (const a of as) if (a.q === 'xml:space') preserve = a.v === 'preserve' ? true : a.v === 'default' ? false : preserve;
-    const e = { id, q, preserve, serial: ++this.serial, key: null, shape: null, kids: null, rows: 0, attrs: as };
+    const e = { id, q, preserve, serial: ++this.serial, shape: null, kids: null, rows: 0, attrs: as, kp: null, name: '', step: '', kn: null, ancCols: null };
     this.stack.push(e);
     if (this.inRow < 0 && id === this.rowId) {
       // a new row: ancestors' attributes first (with that choice), then its own
-      this.inRow = this.stack.length - 1; this.row = new Map(); e.key = ''; e.shape = ''; e.kids = new Map();
-      for (let k = 0; k < this.stack.length - 1; k++) this.stack[k].rows++;
-      if (this.anc) for (let k = 0; k < this.stack.length - 1; k++) {
-        const a = this.stack[k];
-        for (const x of a.attrs) this.putAncestor(a, x);
-      }
-      for (const x of as) { this.values++; this.put('@' + this.stepName('', '@' + x.q, x.uri).slice(1), x.v, e.serial); }
+      this.inRow = this.stack.length - 1; this.row = new Map(); e.kn = this.keyRoot; e.shape = this.shapeRoot; e.kids = new Map();
+      if (p) p.rows++;
+      if (this.anc) for (const a of this.ancs) this.putAncestors(a);
+      for (const x of as) { this.values++; this.put(this.attrCol(e, this.stepName(e.shape.info, '@' + x.q, x.uri).slice(1)), x.v, e.serial); }
       return;
     }
-    if (this.inRow < 0) return;
+    if (this.inRow < 0) { if (as.length) this.ancs.push(e); return; }
     // inside a row: the step's number among its parent's children of the same name
-    const name = this.stepName(p.shape, q, uri);
+    const name = this.stepName(p.shape.info, q, uri);
     const c = (p.kids.get(name) || 0) + 1; p.kids.set(name, c);
-    const sk = p.shape + SEP + name;
-    if (c > (this.stepMax.get(sk) || 0)) this.stepMax.set(sk, c);
-    e.shape = p.shape ? p.shape + '.' + name : name;
-    const step = this.join ? name : `${name}[${c}]`;
-    e.key = p.key ? p.key + '.' + step : step;
+    if (c > (p.shape.info.max.get(name) || 0)) p.shape.info.max.set(name, c);
+    e.shape = this.shapeOf(p.shape, name);
+    e.kp = p; e.name = name; e.step = this.join ? name : `${name}[${c}]`;
     e.kids = new Map();
-    for (const x of as) { this.values++; this.put(e.key + '.@' + this.stepName(e.shape, '@' + x.q, x.uri).slice(1), x.v, e.serial); }
+    for (const x of as) { this.values++; this.put(this.attrCol(e, this.stepName(e.shape.info, '@' + x.q, x.uri).slice(1)), x.v, e.serial); }
   }
-  putAncestor(a, x) {
-    const k = this.paths.path(a.id) + '/@' + x.q;
-    this.put(k, x.v, -a.serial);
-    this.placed--; // (counted once, when its element ends with rows under it)
+  // the attributes of an element above the rows, into the row (their columns found once for each such element)
+  putAncestors(a) {
+    if (!a.ancCols) { const at = this.paths.path(a.id) + '/@'; a.ancCols = a.attrs.map((x) => this.key(at + x.q)); }
+    a.attrs.forEach((x, j) => { this.put(a.ancCols[j], x.v, -a.serial); this.placed--; }); // (counted once, when its element ends with rows under it)
   }
   close() {
     this.endRun();
@@ -723,8 +769,11 @@ export class Flattener {
       return;
     }
     if (this.inRow < 0) {
+      // rows under it count for the element above (whether an element has rows under it: its attributes below)
+      if (e.rows && this.stack.length) this.stack[this.stack.length - 1].rows += e.rows;
       // attributes of an element outside the rows: in the table once when ancestors are put in and rows are under it
       if (e.attrs.length) {
+        this.ancs.pop();
         this.values += e.attrs.length;
         if (this.anc && e.rows > 0) this.placed += e.attrs.length;
         else this.outside.set(e.id, (this.outside.get(e.id) || 0) + e.attrs.length);
@@ -733,37 +782,25 @@ export class Flattener {
   }
   text(s) { (this.run || (this.run = [])).push(s); }
   mark() { this.endRun(); }
-  // the column names as the table shows them: [1] taken off a step that is never more than one in a row
+  // the column names as the table shows them: [1] taken off a step that is never more than one in a row (from the key
+  // nodes, each named once: reading the steps again from each key's text took time in its depth times the depth)
   names() {
     if (this.join) return this.colList.slice();
-    return this.colList.map((k) => {
+    return this.colList.map((k, i) => {
       if (k[0] === '/' || k === '#text' || k[0] === '@') return k;
-      const steps = splitKey(k);
-      let shape = '', out = '';
-      for (const st of steps) {
-        if (st[0] === '@') { out += '.' + st; break; }
-        const m = /^(.*)\[([0-9]+)\]$/.exec(st);
-        const name = m[1];
-        const max = this.stepMax.get(shape + SEP + name) || 1;
-        out += (out ? '.' : '') + (max > 1 ? st : name);
-        shape = shape ? shape + '.' + name : name;
-      }
-      return out;
+      const c = this.colOf[i], d = this.shown(c.n);
+      return c.an === null ? d : d + '.@' + c.an;
     });
   }
-}
-// a key's steps: split at the dots that are not inside a name (a qname may hold a dot: a.b is a name in XML)
-function splitKey(k) {
-  const out = [];
-  let i = 0;
-  while (i < k.length) {
-    if (k[i] === '@') { out.push(k.slice(i)); break; }
-    const m = /\[[0-9]+\](\.|$)/g; m.lastIndex = i;
-    const x = m.exec(k);
-    out.push(k.slice(i, x.index + x[0].length - (x[1] ? 1 : 0)));
-    i = x.index + x[0].length;
+  shown(n) {
+    const chain = [];
+    for (let x = n; x.disp === null; x = x.up) chain.push(x);
+    for (let j = chain.length - 1; j >= 0; j--) {
+      const x = chain[j], max = x.pinfo.max.get(x.name) || 1, st = max > 1 ? x.step : x.name;
+      x.disp = x.up.disp ? x.up.disp + '.' + st : st;
+    }
+    return n.disp;
   }
-  return out;
 }
 
 // plan a table: the columns and counts, the kinds of the cells, the first rows; plan: as for Flattener. With a

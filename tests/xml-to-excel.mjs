@@ -12,7 +12,7 @@ import os from 'os';
 import path from 'path';
 import assert from 'assert';
 import { execFileSync } from 'child_process';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RES = path.join(ROOT, 'research/xml-to-excel');
@@ -373,9 +373,93 @@ if (!process.env.XML_SEED && !process.env.XML_RANDOM) {
   eq(missed, [], 'every mutation caught by check.py, the read-back or a refusal');
 }
 
+const said = [], deepSaid = [];
+// ---------- deep structures: the reader before the change of 2026-12-09 and now give the same tables ----------
+// Before, each element of a row made its shape and key as text from its parent's (time in step with its depth: about
+// 2.7 s of processor time a MB nested 900 deep, research/xml-to-excel/deep.csv), and the progress count moved once a
+// piece (4 MiB). The old engine is read from the repository's history; on every input and choice below, the scan, the
+// layout, the .xlsx written (with its read-back) and the CSV must be the same. A copy broken on purpose (a column's
+// name without its parents' steps) must differ, so the comparison would see such a mistake.
+const deepText = (shape, depth, bytes) => {
+  let block;
+  if (shape === 'one-text') block = '<a>'.repeat(depth) + 'x' + '</a>'.repeat(depth);
+  else if (shape === 'repeats') block = '<a>'.repeat(depth) + '<b>1</b><b>2</b>' + '</a>'.repeat(depth);
+  else if (shape === 'attributes') block = Array.from({ length: depth }, (_, i) => `<e${i % 7} k="${i}">`).join('') + 'v' + Array.from({ length: depth }, (_, i) => `</e${(depth - 1 - i) % 7}>`).join('');
+  else { // rows under elements with attributes, nested depth deep (for the choice of their attributes in each row)
+    const head = Array.from({ length: depth }, (_, i) => `<g${i % 5} k="${i}">`).join(''), tail = Array.from({ length: depth }, (_, i) => `</g${(depth - 1 - i) % 5}>`).join('');
+    const rows = '<row a="1"><v>1</v><w x="2"/></row>'.repeat(Math.max(2, Math.floor((bytes - head.length - tail.length) / 34)));
+    return '<r>' + head + rows + tail + '</r>';
+  }
+  return '<r>' + block.repeat(Math.max(2, Math.floor(bytes / block.length))) + '</r>';
+};
+const DEEP = ['one-text', 'repeats', 'attributes', 'ancestors'];
+{
+  const OLD_COMMIT = 'd3f29a05';
+  let oldSrc = null;
+  try { oldSrc = execFileSync('git', ['show', `${OLD_COMMIT}:bets/webtools/site/src/xml-table-read.js`], { cwd: path.join(ROOT, '../../..'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { oldSrc = null; }
+  if (!oldSrc) console.log(`note: commit ${OLD_COMMIT} not in this checkout: the old and new engines are not compared`);
+  else {
+    const copy = (name, text) => { const d = path.join(tmp, name); fs.mkdirSync(d); fs.writeFileSync(path.join(d, 'xml-table-read.js'), text); fs.writeFileSync(path.join(d, 'safe-out.js'), `export * from ${JSON.stringify(pathToFileURL(path.join(ROOT, 'src/safe-out.js')).href)};\n`); return d; };
+    const nowSrc = fs.readFileSync(path.join(ROOT, 'src/xml-table-read.js'), 'utf8'), wrong = "x.disp = x.up.disp ? x.up.disp + '.' + st : st;";
+    ok(nowSrc.includes(wrong), 'the broken copy: its line is in src/xml-table-read.js');
+    const OLD = await M.jobsOf(copy('old-engine', oldSrc), 'old'), BROKEN = await M.jobsOf(copy('broken-engine', nowSrc.replace(wrong, 'x.disp = st;')), 'broken'), NOW = { R: E, jobs };
+    const whole = async (K, bytes, settings) => {
+      const r = await M.runJobs(K.jobs, K.R, T, bytes, 't.xml', settings);
+      if (r.error) return JSON.stringify({ error: r.error });
+      const x = r.xlsx && { error: r.xlsx.error, written: r.xlsx.written, back: r.xlsx.back, same: r.xlsx.same };
+      const c = r.csv.error ? { error: r.csv.error } : { written: r.csv.written, text: Buffer.from(await r.csv.blob.arrayBuffer()).toString('base64') };
+      return JSON.stringify({ scan: r.scan, view: r.view, settings: r.settings, x, c });
+    };
+    const inputs = [];
+    const CHOICES = [{}, { repeat: 'join' }, { ancestors: true }, { repeat: 'join', ancestors: true }];
+    for (const shape of DEEP) for (const depth of [2, 40, 900]) for (const st of CHOICES) inputs.push([`${shape} ${depth} deep ${JSON.stringify(st)}`, enc.encode(deepText(shape, depth, 60000)), st]);
+    // names with a dot: a key of one element and of two can be the same text (a.b[1].c[1])
+    for (const x of ['<r><i><a.b><c>1</c></a.b><a><b><c>2</c></b></a></i><i><a><b><c>3</c></b></a><a.b><c>4</c></a.b></i></r>', '<r><i><a.b x="1"/><a><b x="2"/></a><a><b x="3"/></a></i><i/></r>', '<r xmlns:p="urn:1" xmlns:q="urn:2"><i><p:a>1</p:a><q:a>2</q:a><p:a>3</p:a></i><i><q:a>4</q:a></i></r>'])
+      for (const st of CHOICES) inputs.push([`${x} ${JSON.stringify(st)}`, enc.encode(x), st]);
+    for (const f of fs.readdirSync(samples).filter((x) => x.endsWith('.xml')).sort()) for (const st of CHOICES) inputs.push([`${f} ${JSON.stringify(st)}`, fs.readFileSync(path.join(samples, f)), st]);
+    for (let seed = 1; seed <= 400; seed++) { const { xml, settings } = randomXml(seed); inputs.push([`seed ${seed}`, enc.encode(xml), { repeat: settings.repeat, ancestors: settings.ancestors }]); }
+    let same = 0, caught = 0;
+    for (const [name, bytes, st] of inputs) {
+      const a = await whole(OLD, bytes, st), b = await whole(NOW, bytes, st);
+      if (a === b) same++; else eq(b, a, `old and new engine differ on ${name}`);
+      if ((await whole(BROKEN, bytes, st)) !== a) caught++;
+    }
+    eq(same, inputs.length, 'old and new engine: the same on every input');
+    ok(caught > 0, `the broken copy differs from the old engine on ${caught} of ${inputs.length} inputs`);
+    deepSaid.push(`old (${OLD_COMMIT}) and new engine the same on ${same} of ${inputs.length} inputs, the broken copy differs on ${caught}`);
+    // the old engine's progress: one count a piece (the check below would have failed on it)
+    const calls = []; await OLD.R.scanXml(file(deepText('one-text', 900, 9000000)), (d) => calls.push(d));
+    ok(calls.length === 3 && calls[0] === 4 * 1048576, `old engine: one count for each piece of 4 MiB (${calls.join(', ')})`);
+  }
+}
+// ---------- the progress count moves on inside a piece ----------
+// Each pass (scan, layout, writing) on files nested 900 deep of 9,000,000 bytes (three pieces): the counts given to the
+// page go up, end at the file's size, and no two counts one after the other (nor 0 and the first) are more than
+// GAP bytes apart. Bytes, not time: research/xml-to-excel/deep.csv has the processor time of a MB of each shape.
+const GAP = 1048576;
+{
+  const most = [];
+  for (const shape of DEEP) {
+    const f = file(deepText(shape, 900, 9000000)), total = f.size;
+    const passes = [], plan = { row: 0, repeat: 'columns', ancestors: false }; // (with ancestors, the rows of the shape ancestors hold 900 cells each: past the 512 Mi characters of a table)
+    const take = () => { const l = []; passes.push(l); return (d, t) => { ok(t === total, 'the total is the file size'); l.push(d); }; };
+    const s2 = await E.scanXml(f, take());
+    plan.row = E.pickRow(s2.paths).id;
+    const v = await E.planTable(f, s2.paths, plan, take());
+    await E.writeTable(f, s2.paths, plan, v, { csv: new E.CsvOut(), onBytes: take() });
+    passes.forEach((l, k) => {
+      let gap = l[0], up = true;
+      for (let j = 1; j < l.length; j++) { gap = Math.max(gap, l[j] - l[j - 1]); if (l[j] < l[j - 1]) up = false; }
+      ok(up && l[l.length - 1] === total, `${shape} pass ${k + 1}: the counts go up to the file size`);
+      ok(gap <= GAP, `${shape} pass ${k + 1}: ${gap} bytes between two counts (at most ${GAP})`);
+      most.push(gap);
+    });
+  }
+  deepSaid.push(`progress inside a piece: at most ${Math.max(...most).toLocaleString('en-US')} bytes between two counts on files nested 900 deep`);
+}
+
 // ---------- hostile inputs: time grows with the size ----------
 const { linear: timeRatio } = await import(path.join(ROOT, 'tests/timing.mjs'));
-const said = [];
 {
   const run = (text) => { const b = enc.encode(text); return async () => { const J = jobs(); const o = await J.run({ type: 'open', file: file(b) }, () => {}); if (o.error) return; const s = { row: o.scan.pick.id, repeat: 'columns' }; await J.run({ type: 'save', settings: s, out: 'csv', sep: ',', bom: true }, () => {}); }; };
   const cases = [
@@ -412,4 +496,5 @@ const said = [];
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });
+console.log(`xml-to-excel: ${deepSaid.join('; ')}`);
 console.log(`xml-to-excel: ${n} checks passed (${judged} sample tables judged, ${randomJudged} random files judged, ${randomRefused} refused; ${engineMutations.length} mutations caught; CPU time of hostile inputs at 100,000 / 300,000: ${said.join(', ')})`);

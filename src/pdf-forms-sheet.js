@@ -12,7 +12,7 @@ import { sheetName, LIMITS } from './csv-excel.js';
 import { noPace } from './heavy.js';
 import { xlsxText, xlsxAttr, csvFormula } from './safe-out.js';
 
-export const KIND = { text: 'Text', check: 'Check box', radio: 'Radio buttons', combo: 'Drop-down', list: 'List', sig: 'Signature', other: 'No type' };
+export const KIND = { text: 'Text', check: 'Check box', radio: 'Radio buttons', combo: 'Drop-down', list: 'List', sig: 'Signature', other: 'No type', xfa: 'XFA data' };
 export const FIXED = ['File', 'Pages', 'Fields', 'Notes'];
 export const FIELD_HEAD = ['File', 'Field', 'Type', 'Value', 'Shown as', 'Page', 'Notes'];
 // what a field's note says in the saved file (Notes), and the page's sentence for how many fields have it, in the order
@@ -22,6 +22,7 @@ export const FIELD_FLAGS = [
   ['from-appearance', 'no stored value; read from how the box is shown', 'pfSayFromAppearance', true],
   ['from-index', 'no stored value; read from the chosen positions of the list', 'pfSayFromIndex', true],
   ['same-name-differs', 'other fields of the same name hold other values; the first is used', 'pfSaySameName', true],
+  ['xfa-differs', 'the XFA data of the file stores another value for this field (a display format can make the two look the same on the form); the AcroForm value is used', 'pfSayXfaDiffers', true],
   ['odd-text', 'the text in the file is not whole; a broken last character was left out', 'pfSayOddText', true],
   ['rich-only', 'only formatted text in the file; its plain text is used', 'pfSayRich', false],
   ['formatted', 'the form shows this value through a format script (dates, numbers); here it is as stored', 'pfSayFormatted', false],
@@ -33,20 +34,32 @@ const FLAG_WORDS = Object.fromEntries(FIELD_FLAGS.map(([f, w]) => [f, w]));
 // [test on the read, words, string key in tools.mjs, said first]
 export const FILE_NOTES = [
   ['noFields', 'no form fields to read: the form may have been flattened (its answers printed into the page), or it is a scan', 'pfSayNoFields', true],
-  ['xfaOnly', 'an XFA form only (no AcroForm fields), which this page does not read', 'pfSayXfaOnly', true],
+  ['xfaOnly', 'an XFA form without AcroForm fields: the values are read from its XFA data as stored, each named by the elements that hold it; no field type, script or layout of the form is read', 'pfSayXfaOnly', true],
+  ['xfaNoData', 'an XFA form without AcroForm fields, and its XFA data holds no filled-in value', 'pfSayXfaNoData', true],
+  ['xfaDamaged', 'its XFA data could not be read: its XML is damaged or a stream of it could not be unpacked', 'pfSayXfaDamaged', true],
+  ['xfaTooLarge', 'its XFA data was not read, as it is over a limit this page sets: more than 16 MiB of text, 80,000 elements, elements nested more than 256 deep, 20,000 values, 8 MiB of value text in one file (counted with its AcroForm fields), a name of more than 1,000 characters (4,000 with the groups above it) or 2 MiB of names together, or more than 64 MiB unpacked from one file', 'pfSayXfaTooLarge', true],
+  ['xfaMixed', 'text in the XFA data beside other elements, not the value of one field, not read: {n}', 'pfSayXfaMixed', true],
+  ['xfaRenamed', 'values in the XFA data whose name came out the same as another\'s (an element name with a period in it), kept and named with (2), (3) and so on: {n}', 'pfSayXfaRenamed', true],
   ['xfaDynamic', 'also holds a dynamic XFA form; the values here are its AcroForm fields, which may be empty or out of date', 'pfSayXfaDynamic', true],
   ['xfa', 'also holds an XFA form; the values here are its AcroForm fields, which a program that fills the XFA form may not keep up to date', 'pfSayXfa', true],
   ['orphanWidgets', 'form boxes on the pages that the form does not list, not read: {n}', 'pfSayOrphans', true],
   ['pushButtons', 'buttons left out (they hold no value): {n}', 'pfSayButtons', false],
   ['loops', 'fields listed twice in the form, read once: {n}', 'pfSayLoops', false],
+  ['xfaUnmatched', 'AcroForm fields not compared with the XFA data (no value or two values of the same name there, or a check box or radio button value that needs the form\'s template to be told): {n}', 'pfSayXfaUnmatched', false],
   ['repaired', 'the file is cut off or damaged; its parts were found by searching it, so these values may not be from its last save', 'pfSayRepaired', true],
   ['encrypted', 'encrypted, opens without a password and allows copying, so its values were read', 'pfSayEncrypted', false],
 ];
 const fileTest = {
   noFields: (r) => !r.fields.length && !r.xfa ? 1 : 0,
-  xfaOnly: (r) => (!r.fields.length && r.xfa ? 1 : 0),
-  xfaDynamic: (r) => (r.fields.length && r.xfaDynamic ? 1 : 0),
-  xfa: (r) => (r.fields.length && r.xfa && !r.xfaDynamic ? 1 : 0),
+  xfaOnly: (r) => (r.fromXfa ? 1 : 0),
+  xfaNoData: (r) => (!r.fields.length && r.xfa && (r.xfaData === 'none' || r.xfaData === 'read') ? 1 : 0),
+  xfaDamaged: (r) => (r.xfa && r.xfaData === 'damaged' ? 1 : 0),
+  xfaTooLarge: (r) => (r.xfa && r.xfaData === 'too-large' ? 1 : 0),
+  xfaMixed: (r) => r.counts.xfaMixed || 0,
+  xfaDynamic: (r) => (r.fields.length && !r.fromXfa && r.xfaDynamic ? 1 : 0),
+  xfa: (r) => (r.fields.length && !r.fromXfa && r.xfa && !r.xfaDynamic ? 1 : 0),
+  xfaUnmatched: (r) => r.counts.xfaUnmatched || 0,
+  xfaRenamed: (r) => r.counts.xfaRenamed || 0,
   orphanWidgets: (r) => r.counts.orphanWidgets, pushButtons: (r) => r.counts.pushButtons, loops: (r) => r.counts.loops,
   repaired: (r) => (r.repaired ? 1 : 0), encrypted: (r) => (r.encrypted ? 1 : 0),
 };

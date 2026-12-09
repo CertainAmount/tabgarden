@@ -5,10 +5,11 @@
 //   node tests/vcard.mjs
 import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'fs'; import path from 'path'; import os from 'os'; import assert from 'assert'; import { execFileSync } from 'child_process';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import * as fflate from 'fflate';
 import { setDecoderFactory as setCsvDecoder } from '../src/csv-excel.js';
-import { open, readContacts, tableFor, xlsxBlob, csvBlob, csvText, formulaCells, setDecoderFactory, scan, qpDecode, parseHead, VcfError, OUTLOOK, looksWestern } from '../src/vcard.js';
+import { open, readContacts, tableFor, xlsxBlob, csvBlob, csvText, formulaCells, setDecoderFactory, scan, qpDecode, parseHead, VcfError, OUTLOOK, looksWestern, MAX_FIELDS } from '../src/vcard.js';
+import * as NOW from '../src/vcard.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RES = path.join(HERE, '../research/vcf-to-excel');
@@ -20,6 +21,7 @@ let n = 0;
 const ok = (c, m) => { assert.ok(c, m); n++; };
 const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
 
+let decoderFactory = null; // (the same decoders for the reader as it was, below)
 // CP949 as Python's codec has it (Node's ICU euc-kr lacks the CP949 extension that browsers decode)
 {
   const table = JSON.parse(execFileSync('python3', ['-I', '-c', `import json
@@ -43,7 +45,7 @@ print(json.dumps(t))`], { encoding: 'utf8', maxBuffer: 1 << 24 }));
     return s;
   } }; };
   const f = (label, fatal) => (['euc-kr', 'cp949', 'ks_c_5601-1987'].includes(String(label).toLowerCase()) ? cp949(fatal) : new TextDecoder(label, { fatal }));
-  setCsvDecoder(f); setDecoderFactory(f);
+  setCsvDecoder(f); setDecoderFactory(f); decoderFactory = f;
 }
 const save = async (blob, name) => { const p = path.join(TMP, 'out-' + name); fs.writeFileSync(p, Buffer.from(await blob.arrayBuffer())); return p; };
 const check = (src, copy, codec, extra = []) => JSON.parse(execFileSync('python3', ['-I', path.join(RES, 'check.py'), src, copy, '--codec', codec, ...extra], { encoding: 'utf8', maxBuffer: 1 << 26 }));
@@ -158,6 +160,85 @@ if (fs.existsSync(PUBLIC)) {
     eq(o.guess.encoding, want, `${want}: still its own guess`);
   }
   ok(!looksWestern([new TextEncoder().encode('M\u00fcller')]), 'valid UTF-8 is not taken for Windows-1252');
+}
+// ---------- the fields a file may hold ----------
+{
+  const card = (k) => new Blob(['BEGIN:VCARD\r\nVERSION:3.0\r\n' + Array.from({ length: k - 1 }, (_, i) => `TEL:${i}\r\n`).join('') + 'END:VCARD\r\n']);
+  eq((await open(card(3), { maxFields: 3 })).scanned.cards[0].props.length, 3, 'fields: as many as the limit are read');
+  let e = null; try { await open(card(4), { maxFields: 3 }); } catch (x) { e = x; }
+  ok(e instanceof VcfError && e.code === 'many' && e.info.limit === 3, 'fields: one over the limit is refused with the limit: ' + (e && e.message));
+  eq(MAX_FIELDS, 2000000, 'fields: the limit the page names (tools.mjs vcMany, content/en/vcf-to-excel.md)');
+}
+
+// ---------- the reader as it was before the memory change of 2026-12-09, and now: the same results ----------
+// Before, each property kept its head and value in buffers of its own (260 MiB at most for a 3,000,000-byte file of
+// short lines, tests/hostile.mjs vcf-to-excel deep); now they share blocks (src/vcard.js store()). The old reader is
+// read from the repository's history; every file and choice below must give the same scan counts, encoding guess,
+// contacts, notes and tables. A copy broken on purpose (the blocks' place not moved on, so a property overwrites the
+// one before) must differ, so the comparison would see such a mistake.
+{
+  const OLD_COMMIT = 'd3f29a05';
+  let oldSrc = null;
+  try { oldSrc = execFileSync('git', ['show', `${OLD_COMMIT}:bets/webtools/site/src/vcard.js`], { cwd: path.join(HERE, '../../../..'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { oldSrc = null; }
+  if (!oldSrc) results.push(`old and new reader: commit ${OLD_COMMIT} not in this checkout, not compared`);
+  else {
+    const dir = path.join(TMP, 'old', 'src'); fs.mkdirSync(dir, { recursive: true });
+    // the old reader with today's csv-excel.js (one module, so one decoder factory)
+    fs.writeFileSync(path.join(dir, 'csv-excel.js'), `export * from ${JSON.stringify(pathToFileURL(path.join(HERE, '../src/csv-excel.js')).href)};\n`);
+    const load = async (name, text) => { fs.writeFileSync(path.join(dir, name), text); const m = await import(pathToFileURL(path.join(dir, name)).href); m.setDecoderFactory(decoderFactory); return m; };
+    const OLD = await load('vcard-old.js', oldSrc);
+    const nowSrc = fs.readFileSync(path.join(HERE, '../src/vcard.js'), 'utf8'), wrong = 'to = block; at = used; used += len;';
+    ok(nowSrc.includes(wrong), 'the broken copy: its line is in src/vcard.js');
+    const BROKEN = await load('vcard-broken.js', nowSrc.replace(wrong, 'to = block; at = used;'));
+    const plain = (v) => JSON.stringify(v, (k, x) => (x instanceof Map ? [...x] : x));
+    const whole = async (V, bytes) => {
+      let o; try { o = await V.open(new Blob([bytes])); } catch (e) { return plain({ error: e instanceof V.VcfError ? e.code : String(e) }); }
+      const out = { guess: o.guess, utf16: o.utf16, stats: o.scanned.stats, cards: o.scanned.cards.map((c) => [c.line, c.props.length, c.props.map((p) => [p.line, p.binLen, p.enc, p.binary])]) };
+      for (const enc of new Set([o.guess.encoding, 'utf-8', 'euc-kr'])) {
+        const read = V.readContacts(o.scanned, enc);
+        out[enc] = { notes: read.notes, contacts: read.contacts, t: ['standard', 'other', 'outlook'].map((l) => { const t = V.tableFor(read, { layout: l === 'outlook' ? 'outlook' : 'standard', other: l === 'other' }); return [t.header, t.rows, t.left, t.skipped.map((c) => c.card)]; }) };
+      }
+      return plain(out);
+    };
+    // made-up files from pieces that matter to the reader: folds (inside a letter too), quoted-printable soft breaks,
+    // base64 lines with and without indent, data: photos, nested cards, CHARSET, groups and labels, CR CR LF, text in
+    // CP949 and Windows-1252 without a CHARSET, and values longer than a quarter of a block (16 KiB)
+    let seed = 11;
+    const rnd = (k) => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return (seed >>> 8) % k; };
+    const B = (s) => Buffer.from(s, 'latin1');
+    const PIECES = [
+      () => B('VERSION:3.0\r\n'), () => B('VERSION:2.1\r\n'), () => B('FN:Ann Lee\r\n'), () => B('N:Lee;Ann;;;\r\n'),
+      () => Buffer.concat([B('FN:'), Buffer.from('김민수', 'utf8'), B('\r\n')]), () => Buffer.concat([B('N:'), Buffer.from([0xb1, 0xe8, 0xb9, 0xce]), B(';X;;;\r\n')]),
+      () => B('N:M\xfcller;Jos\xe9;;;\r\n'), () => Buffer.concat([B('NOTE:'), Buffer.from('가나다라', 'utf8').subarray(0, 4), B('\r\n '), Buffer.from('가나다라', 'utf8').subarray(4), B('\r\n')]),
+      () => B('TEL;TYPE=cell:010-0000-1234\r\n'), () => B('TEL;HOME;FAX:02-0000-1234\r\n'), () => B('item1.EMAIL;TYPE=INTERNET:a' + String.fromCharCode(64) + 'example.com\r\nitem1.X-ABLabel:_$!<Other>!$_\r\n'),
+      () => B('NOTE;ENCODING=QUOTED-PRINTABLE;CHARSET=UTF-8:=EA=B0=80=\r\n=EB=82=98\r\n'), () => B('ADR;WORK:;;1 Main St;Town;;00000;KR\r\n'),
+      () => B('PHOTO;ENCODING=BASE64;TYPE=JPEG:\r\n /9j/4AAQSkZJRgABAQ\r\n AAAQABAAD\r\n\r\n'), () => B('LOGO;ENCODING=b:AAAA\r\nAAAA\r\n'), () => B('PHOTO:data:image/png;base64,AAAA\r\n'),
+      () => B('AGENT:\r\nBEGIN:VCARD\r\nFN:Inner\r\nEND:VCARD\r\n'), () => B('ORG:Co\;Inc;Dept\r\n'), () => B('X-CUSTOM;CHARSET=SHIFT_JIS:abc\r\n'), () => B('NOCOLON\r\n'),
+      () => B('NOTE:' + 'x'.repeat(16000 + rnd(3000)) + '\r\n'), () => B('NOTE:a\\nb\\,c\;d\r\r\n'), () => B('TITLE:' + 'y'.repeat(rnd(200)) + '\n'), () => B('URL:http://example.com/\r'),
+      // a value over thousands of lines: folded (escapes cut by a fold), quoted-printable soft breaks (a letter cut by
+      // one), a compound value of hundreds of parts with escapes
+      () => B('NOTE:a' + Array.from({ length: 2000 + rnd(2000) }, (_, k) => '\r\n ' + ['x', '\\', 'n', ';', '\\,', 'y\\;z'][k % 6]).join('') + '\r\n'),
+      () => B('NOTE;ENCODING=QUOTED-PRINTABLE;CHARSET=UTF-8:a=\r\n' + 'x=EA=B0=\r\n=80=\r\n'.repeat(1000 + rnd(1000)) + 'end\r\n'),
+      () => B('ORG:' + Array.from({ length: 500 + rnd(500) }, (_, k) => ['a', 'b\\;c', '\\\\', 'd\\x'][k % 4]).join(';') + '\r\n'),
+    ];
+    const madeFile = () => { const parts = []; if (rnd(5) === 0) parts.push(B('text before\r\n')); for (let c = rnd(4) + 1; c > 0; c--) { parts.push(B('BEGIN:VCARD\r\n')); for (let k = rnd(12); k >= 0; k--) parts.push(PIECES[rnd(PIECES.length)]()); if (rnd(8)) parts.push(B('END:VCARD\r\n')); } return Buffer.concat(parts); };
+    const inputs = [...Object.keys(EXP).map((f) => [f, fs.readFileSync(path.join(TMP, f))]), ...(fs.existsSync(PUBLIC) ? fs.readdirSync(PUBLIC).filter((x) => x.endsWith('.vcf')).sort().map((f) => ['public ' + f, fs.readFileSync(path.join(PUBLIC, f))]) : [])];
+    for (let i = 0; i < 400; i++) inputs.push([`made ${i}`, madeFile()]);
+    // many short fields: the shape of the hostile input, across several blocks
+    inputs.push(['short fields', B('BEGIN:VCARD\r\n' + 'AGENT:BEGIN:VCARD\r\nTEL:1\r\n'.repeat(20000) + 'END:VCARD\r\n')]);
+    // one value over 50,000 lines, folded and quoted-printable (the shapes of tests/hostile-seeds/vcf-to-excel.mjs)
+    inputs.push(['folded note', B('BEGIN:VCARD\r\nVERSION:3.0\r\nNOTE:a' + '\r\n x'.repeat(50000) + '\r\nEND:VCARD\r\n')]);
+    inputs.push(['quoted-printable note', B('BEGIN:VCARD\r\nVERSION:2.1\r\nNOTE;ENCODING=QUOTED-PRINTABLE:a=' + '\r\nx='.repeat(50000) + '\r\nEND:VCARD\r\n')]);
+    let same = 0, caught = 0;
+    for (const [name, bytes] of inputs) {
+      const a = await whole(OLD, bytes), b = await whole(NOW, bytes);
+      if (a === b) same++; else ok(false, `old and new reader differ on ${name}`);
+      if ((await whole(BROKEN, bytes)) !== a) caught++;
+    }
+    eq(same, inputs.length, 'old and new reader: the same on every input');
+    ok(caught > 0, `the broken copy differs from the old reader on ${caught} of ${inputs.length} inputs`);
+    results.push(`old (${OLD_COMMIT}) and new reader: the same on ${same} of ${inputs.length} inputs (${Object.keys(EXP).length} made-up files, public samples, 400 made of pieces, one of short fields, two of one value over 50,000 lines); the broken copy differs on ${caught}`);
+  }
 }
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(results.join('\n'));

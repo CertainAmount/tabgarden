@@ -10,17 +10,26 @@
 // it only a part on which the pattern cannot take long. An ALLOW line that no longer matches a pattern the checker
 // flags fails too (take it out).
 //
-// Limits: only literals are read. A pattern built with new RegExp(…) and work that is not a pattern (indexOf or slice in
-// a loop over the text) are not checked here: tests/linear-text.test.mjs and tests/hostile.mjs time those (src/photo-
-// dates.js elementTexts replaced such a new RegExp). The reading of literals is a small tokenizer, not a parser: each
+// Patterns built with RegExp(…) or new RegExp(…) (2026-12-09): a call whose arguments are strings, template text and
+// constants of the file is worked out from its text and checked the same way (callsOf). A call with a value known only
+// when the code runs must be in RUNTIME, with why no text from a user's file can make the pattern slow or wrong, and
+// sample values to build it with and check it; a new such call not in RUNTIME fails (src/epub-edit.js declaresPrefix
+// and src/crop-engine.js noEncodedElements replaced two found this way).
+//
+// Limits: work that is not a pattern (indexOf or slice in a loop over the text) is not checked here: tests/linear-
+// text.test.mjs and tests/hostile.mjs time those (src/photo-dates.js elementTexts replaced such a new RegExp). A
+// RUNTIME line's pattern is checked with its sample values only. The reading is a small tokenizer, not a parser: each
 // literal it finds must compile, so a misreading shows as a failure.
 //
-// Also checked: patterns planted in a made-up file are all flagged (the check catches them), a safe one is not, and the
-// processor time of the whole run (this process and the checker's) is under 60 s.
-// Usage: node tests/regex-scan.test.mjs [--list]   (--list: every flagged pattern with its file and line)
+// Also checked: patterns planted in a made-up file are all flagged (the check catches them), a safe one is not; calls
+// planted in another are worked out or found not listed; and the processor time of the whole run (this process and the
+// checker's) is under 60 s.
+// Usage: node tests/regex-scan.test.mjs [--list] [--calls]   (--list: every flagged pattern with its file and line;
+// --calls: every RegExp(…) call, what it builds or that it is known only when run)
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -55,6 +64,7 @@ export const ALLOW = [
   ['src/pdf-text.js', String.raw`/^(\d{0,9})\s*(-)?\s*(\d{0,9})$/`, "a part of the page range typed into the page's box, not text from a file"],
   ['src/png/licenses.mjs', String.raw`/ \(.*\)$/`, "a build script reading cargo tree's lines, not run on the site"],
   ['src/png/licenses.mjs', String.raw`/"((?:[^"\\]|\\.)*)"/g`, 'a build script reading Cargo.toml, not run on the site'],
+  ['src/png/licenses.mjs', String.raw`/^license\s*=\s*(\[[^\]]*\]|"[^"]*")/m`, "a build script reading Cargo.toml, not run on the site (built from RUNTIME's sample k)"],
   ['src/safe-out.js', String.raw`/^[\s.]+|[\s.]+$/g`, 'the name was cut to maxChars characters before (0.2 ms at 502 built to be slow)'],
   ['src/safe-out.js', String.raw`/[\s.]+$/`, 'the name was cut to maxBytes bytes before (0.8 ms at 1,000)'],
   ['src/sheet-read/numfmt.js', String.raw`/0+$/`, 'the digits of one double (toExponential(14), or as many decimals as the format has places): the zeros before its last digit that is not 0 are about 340 at most (5e-324 and 17 digits); the zeros after it end the text and are taken from the first'],
@@ -74,27 +84,33 @@ export const ALLOW = [
   ['src/xslt-read.js', String.raw`/(<[a-z][^>]*?\s)style="/gi`, "forFrame gets safeHtml's output: each < there starts a tag it wrote, ended by > (text and attribute values are escaped)"],
 ];
 
-// ---------- the pattern literals of a script ----------
+// ---------- the pattern literals and the RegExp(…) calls of a script ----------
 // after these words a / starts a pattern (after a name, a number, ) or ] it divides)
 const BEFORE = new Set(['return', 'typeof', 'case', 'do', 'else', 'in', 'of', 'new', 'delete', 'void', 'throw', 'instanceof', 'yield', 'await']);
-export function literals(src) {
-  const out = [], n = src.length, opens = [];
-  let i = 0, prev = 'op', depth = 0;
+// literals: { source, flags, text, line }; calls: { line, args: [each argument as written] } of each RegExp( and
+// new RegExp(; spans: [start, end) of each string, pattern literal and piece of template text (from its ` or } to its
+// ` or ${)
+export function scan(src) {
+  const out = [], calls = [], spans = [], n = src.length, stack = []; // stack: ( [ { and ${; a ( of RegExp keeps its commas
+  let i = 0, prev = 'op', afterRegExp = false;
   const lineOf = (k) => { let c = 1; for (let j = src.indexOf('\n'); j >= 0 && j < k; j = src.indexOf('\n', j + 1)) c++; return c; };
-  const template = () => { // from after ` (or the } of ${…}) to the closing ` or the next ${
+  const template = (from) => { // from after ` (or the } of ${…}) to the closing ` or the next ${
     for (; i < n; i++) {
       if (src[i] === '\\') { i++; continue; }
-      if (src[i] === '`') { i++; prev = 'value'; return; }
-      if (src[i] === '$' && src[i + 1] === '{') { i += 2; opens.push(depth++); prev = 'op'; return; }
+      if (src[i] === '`') { i++; spans.push([from, i]); prev = 'value'; return; }
+      if (src[i] === '$' && src[i + 1] === '{') { i += 2; spans.push([from, i]); stack.push({ ch: '${' }); prev = 'op'; return; }
     }
+    spans.push([from, n]);
   };
   while (i < n) {
     const c = src[i];
     if (/\s/.test(c)) { i++; continue; }
     if (c === '/' && src[i + 1] === '/') { const e = src.indexOf('\n', i); i = e < 0 ? n : e; continue; }
     if (c === '/' && src[i + 1] === '*') { const e = src.indexOf('*/', i + 2); i = e < 0 ? n : e + 2; continue; }
-    if (c === '"' || c === "'") { for (i++; i < n && src[i] !== c; i++) if (src[i] === '\\') i++; i++; prev = 'value'; continue; }
-    if (c === '`') { i++; template(); continue; }
+    const call = afterRegExp; // the word just before this was RegExp
+    afterRegExp = false;
+    if (c === '"' || c === "'") { const s = i; for (i++; i < n && src[i] !== c; i++) if (src[i] === '\\') i++; i++; spans.push([s, i]); prev = 'value'; continue; }
+    if (c === '`') { i++; template(i - 1); continue; }
     if (c === '/') {
       if (prev === 'value') { i++; prev = 'op'; continue; }
       const start = i;
@@ -109,32 +125,118 @@ export function literals(src) {
       let flags = '';
       for (i++; i < n && /[a-z]/.test(src[i]); i++) flags += src[i];
       out.push({ source: body, flags, text: `/${body}/${flags}`, line: lineOf(start) });
+      spans.push([start, i]);
       prev = 'value';
       continue;
     }
     if (/[A-Za-z_$\\]/.test(c) || c.charCodeAt(0) > 127) {
       const s = i;
       while (i < n && (/[\w$\\]/.test(src[i]) || src.charCodeAt(i) > 127)) i++;
-      prev = BEFORE.has(src.slice(s, i)) ? 'op' : 'value';
+      const word = src.slice(s, i);
+      prev = BEFORE.has(word) ? 'op' : 'value';
+      afterRegExp = word === 'RegExp' && src[s - 1] !== '.';
       continue;
     }
     if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(src[i + 1]))) { while (i < n && /[\w.]/.test(src[i])) i++; prev = 'value'; continue; }
-    if (c === ')' || c === ']') { i++; prev = 'value'; continue; }
-    if (c === '{') { depth++; i++; prev = 'op'; continue; }
+    if (c === '(' || c === '[' || c === '{') { stack.push(c === '(' && call ? { ch: c, at: i, commas: [] } : { ch: c }); i++; prev = 'op'; continue; }
+    if (c === ',' && stack.length && stack[stack.length - 1].commas) { stack[stack.length - 1].commas.push(i); i++; prev = 'op'; continue; }
+    if (c === ')' || c === ']') {
+      const top = stack.pop();
+      if (top && top.commas) {
+        const cuts = [top.at, ...top.commas, i];
+        calls.push({ line: lineOf(top.at), args: cuts.slice(1).map((e, k) => src.slice(cuts[k] + 1, e).trim()).filter((a) => a) });
+      }
+      i++; prev = 'value'; continue;
+    }
     if (c === '}') {
+      const top = stack.pop();
       i++;
-      if (opens.length && opens[opens.length - 1] === depth - 1) { opens.pop(); depth--; template(); continue; }
-      depth--; prev = 'op'; continue;
+      if (top && top.ch === '${') { template(i - 1); continue; }
+      prev = 'op'; continue;
     }
     if ((c === '+' || c === '-') && src[i + 1] === c) { i += 2; continue; } // x++ / x-- leave what came before
     i++; prev = 'op';
   }
-  return out;
+  return { literals: out, calls, spans };
 }
+export const literals = (src) => scan(src).literals;
 const scripts = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
   const p = path.join(dir, e.name);
   return e.isDirectory() ? scripts(p) : /\.m?js$/.test(e.name) ? [p] : [];
 }).sort();
+
+// ---------- what a RegExp(…) call builds ----------
+// A call is worked out when its arguments are made only of strings, template text, pattern literals, String.raw,
+// .source, .flags, + and names of constants. A constant: a name in capitals declared once in the file, with const on
+// one line, made the same way, and not also the name of a parameter, a loop's value or a part taken out of an array or
+// object (then which one a call means is not known from the text). Anything else is known only when the code runs: it
+// is looked up in RUNTIME, and with that line's sample values (try) built and checked like the rest.
+const KNOWN = new Set(['String', 'raw', 'source', 'flags', 'RegExp', 'new']);
+const blanked = (text) => { let s = '', at = 0; for (const [a, b] of scan(text).spans) { s += text.slice(at, a) + ' 0 '; at = b; } return s + text.slice(at); };
+const onlyOf = (text, names) => {
+  const r = blanked(text);
+  return /^[\s\w$+.(),=;]*$/.test(r) && (r.match(/[A-Za-z_$][\w$]*/g) || []).every((w) => KNOWN.has(w) || names.has(w));
+};
+const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function declaredOnce(src, name) {
+  const w = reEsc(name), b = `(?<![\\w$])${w}(?![\\w$])`;
+  // given a value once (const NAME = or , NAME = ), never declared with let, var, function or class
+  if ((src.match(new RegExp(`${b}\\s*=(?![=>])`, 'g')) || []).length !== 1 || new RegExp(`\\b(?:let|var|function|class)\\s+${w}(?![\\w$])`).test(src)) return false;
+  // a parameter, a loop's value or a part taken out: not one constant
+  for (const m of src.matchAll(/function\s*[\w$]*\s*\(([^)]*)\)|\(([^()]*)\)\s*=>|catch\s*\(([^)]*)\)|\b(?:const|let|var)\s*([[{][^=;]*)/g)) if (new RegExp(b).test(m[1] ?? m[2] ?? m[3] ?? m[4])) return false;
+  return !new RegExp(`${b}\\s*=>`).test(src);
+}
+// the constants of a file: name -> value (a string or a pattern)
+function constantsOf(src) {
+  const vals = {};
+  for (const line of src.split('\n')) {
+    const m = /^\s*(?:export\s+)?const\s+(?=[A-Z][A-Z0-9_]*\s*=)/.exec(line);
+    if (!m) continue;
+    const rest = line.slice(m[0].length), end = rest.lastIndexOf(';');
+    if (end < 0) continue;
+    const decl = rest.slice(0, end), lhs = [...blanked(decl).matchAll(/(?:^|,)\s*([A-Za-z_$][\w$]*)\s*=(?![=>])/g)].map((x) => x[1]);
+    if (!lhs.length || !lhs.every((x) => /^[A-Z][A-Z0-9_]*$/.test(x) && declaredOnce(src, x))) continue;
+    if (!onlyOf(decl, new Set([...Object.keys(vals), ...lhs]))) continue;
+    const ctx = vm.createContext({ ...vals });
+    try { vm.runInContext(`var ${decl};`, ctx, { timeout: 1000 }); } catch { continue; }
+    for (const x of lhs) if (typeof ctx[x] === 'string' || (ctx[x] && typeof ctx[x].source === 'string')) vals[x] = ctx[x];
+  }
+  return vals;
+}
+// file, the arguments as written (joined with ", "), why the value that comes when the code runs is no danger, sample
+// values of its names (try) to build the pattern with and check it like the others (null: not built here)
+export const RUNTIME = [
+  ['src/crop-engine.js', "`(${k}\\\\s*=\\\\s*[\"'])\\\\d+([\"'])`, 'g'", "k is one of the two names of the loop's own list (exif:PixelXDimension, exif:PixelYDimension), not from the file", { k: 'exif:PixelXDimension' }],
+  ['src/crop-engine.js', "`(<${k}>)\\\\d+(</${k}>)`, 'g'", "k is one of the two names of the loop's own list (exif:PixelXDimension, exif:PixelYDimension), not from the file", { k: 'exif:PixelYDimension' }],
+  ['src/csv-excel.js', "`[${delimiter === '\\t' ? '\\\\t' : delimiter}\\\\r\\\\n\"]`, 'g'", 'the delimiter is one of DELIMITERS (, tab ;), from the page\'s list or guessDelimiter, which picks from the same three', { delimiter: ';' }],
+  ['src/mail/html.js', "'</' + name + '(?=[\\\\t\\\\n\\\\f\\\\r />])', 'ig'", 'name is one of the RAWTEXT element names (RAWTEXT.has(name) just before): script, style, title and six more', { name: 'textarea' }],
+  ['src/pdf-meta.js', "`(?:^|[\\\\s<])${q}\\\\s*=\\\\s*(?:\"([^\"]*)\"|'([^']*)')`, 'g'", 'q is esc() of one of XMP_PROPS or its OLD_PREFIX form, names in the code, not from the file', { q: 'xmpMM:DocumentID' }],
+  ['src/pdf-pages.js', '`^/TgPage-${nonce}-(-?\\\\d+)$`', "nonce: Math.random().toString(36), letters and digits made here; the pattern is tried on PDF names, ^…$ whole", { nonce: 'k3j9x0aa' }],
+  ['src/photo-dates.js', "`(?<![\\\\w:.-])${q}\\\\s*=\\\\s*([\"'])([^\"'<>]*)\\\\1`, 'g'", "q is reEsc() of a prefix the file declares (matched [A-Za-z_][\\w.-]*) and a property name of XMP_PROPS: written as plain text in the pattern", { q: 'xmp:CreateDate' }],
+  ['src/png/licenses.mjs', "`^${k}\\\\s*=\\\\s*(\\\\[[^\\\\]]*\\\\]|\"[^\"]*\")`, 'm'", "a build script; k is a field name the script passes (license, authors…), not run on the site", { k: 'license' }],
+  ['src/xlsx-csv.js', "`[\"\\\\r\\\\n${delim.replace(/[\\\\\\]^-]/g, '\\\\$&')}]`", "the delimiter of the page's list, its \\ ] ^ - escaped: one class of single characters", { delim: '|' }],
+  ['src/xml-table-read.js', "`[${sep === '\\t' ? '\\\\t' : sep}\"\\\\r\\\\n]`", "sep is , ; or tab: the worker passes job.sep only as one of those three", { sep: ';' }],
+];
+// the patterns a file's RegExp(…) calls build: built (worked out, or from RUNTIME's samples) and runtime (not known)
+export function callsOf(rel, src, runtime = RUNTIME) {
+  const vals = constantsOf(src), names = new Set(Object.keys(vals)), built = [], open = [];
+  const make = (args, extra) => {
+    const ctx = vm.createContext({ ...vals, ...extra });
+    const v = vm.runInContext(`(${args[0] ?? "''"})`, ctx, { timeout: 1000 });
+    const source = typeof v === 'string' ? v : v && typeof v.source === 'string' ? v.source : null;
+    if (source === null) throw new Error('not a string or a pattern');
+    const flags = args[1] !== undefined ? vm.runInContext(`(${args[1]})`, ctx, { timeout: 1000 }) : typeof v === 'string' ? '' : v.flags;
+    return { source, flags, text: `/${source}/${flags}` };
+  };
+  for (const c of scan(src).calls) {
+    const as = c.args.join(', ');
+    if (c.args.length <= 2 && c.args.every((a) => onlyOf(a, names))) { built.push({ file: rel, line: c.line, via: 'RegExp(…)', ...make(c.args, {}) }); continue; }
+    const r = runtime.find(([f, t]) => f === rel && t === as);
+    open.push({ file: rel, line: c.line, args: as, listed: r || null });
+    if (r && r[3]) built.push({ file: rel, line: c.line, via: 'RegExp(…) with ' + JSON.stringify(r[3]), ...make(c.args, r[3]) });
+  }
+  return { built, open };
+}
 
 // ---------- the checker ----------
 // recheck's program for this machine (its package names: recheck-linux-x64, recheck-macos-x64, recheck-macos-arm64,
@@ -180,25 +282,60 @@ async function checkAll(list) {
 
 const cpu = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
 const t0 = cpu();
-const found = [];
+const found = [], opens = [];
+let literalCount = 0, worked = 0, sampled = 0;
 for (const f of scripts(path.join(SITE, 'src'))) {
-  const rel = path.relative(SITE, f).split(path.sep).join('/');
-  for (const l of literals(fs.readFileSync(f, 'utf8'))) {
+  const rel = path.relative(SITE, f).split(path.sep).join('/'), src = fs.readFileSync(f, 'utf8');
+  for (const l of literals(src)) {
     let compiles = true; try { new RegExp(l.source, l.flags); } catch { compiles = false; }
     ok(compiles, `${rel}:${l.line}: ${l.text} read as a pattern does not compile (the tokenizer misread the file)`);
     found.push({ file: rel, ...l });
+    literalCount++;
   }
+  let c;
+  try { c = callsOf(rel, src); } catch (e) { ok(false, `${rel}: a RegExp(…) call could not be built (${e.message})`); continue; }
+  for (const l of c.built) {
+    let compiles = true; try { new RegExp(l.source, l.flags); } catch { compiles = false; }
+    ok(compiles, `${rel}:${l.line}: RegExp(…) builds ${l.text}, which does not compile`);
+    found.push(l);
+    if (l.via === 'RegExp(…)') worked++; else sampled++;
+  }
+  opens.push(...c.open);
 }
-ok(found.length > 1000, `pattern literals found in src/: ${found.length}`);
+ok(literalCount > 1000, `pattern literals found in src/: ${literalCount}`);
+if (process.argv.includes('--calls')) {
+  for (const l of found.filter((x) => x.via)) console.log(`${l.file}:${l.line} ${l.via} ${l.text.slice(0, 160)}`);
+  for (const o of opens) console.log(`${o.file}:${o.line} known when it runs: ${o.args}${o.listed ? '' : '   NOT IN RUNTIME'}`);
+}
+ok(worked > 20, `RegExp(…) calls worked out from their text: ${worked}`);
+// RegExp(…) calls with a value known only when the code runs: each in RUNTIME with a reason, and no line there unused
+const unlisted = opens.filter((o) => !o.listed);
+ok(!unlisted.length, `RegExp(…) calls built from values known only when the code runs, not in RUNTIME (read what reaches them: if text from a user's file can reach the pattern, make it plain text or do the work by index, tests/linear-text.test.mjs; else add [file, arguments, why, sample values]):\n${unlisted.map((o) => `${o.file}:${o.line} ${o.args}`).join('\n')}`);
+const unused = RUNTIME.filter((r) => !opens.some((o) => o.listed === r));
+ok(!unused.length, `RUNTIME lines that match no call now (take them out):\n${unused.map((r) => r.slice(0, 2).join(' ')).join('\n')}`);
 // planted: a made-up script with patterns of the shapes that were slow, and one that is not
 const PLANTED = 'const a = /\\s+$/;\nconst b = (s) => s.replace(/<[^>]*>/g, "");\nconst c = /^(a+)+$/;\nconst d = (s) => s.split(/\\s*,\\s*/);\nconst e = /^abc$/;\n';
 const planted = literals(PLANTED).map((l) => ({ file: 'planted.js', ...l }));
 ok(planted.length === 5, `the made-up script's 5 patterns read (${planted.length})`);
-const { results, ms: checkerMs } = await checkAll([...found, ...planted]);
+// planted calls: two built from constants that are slow, one safe, and two known only when run (one through a name that
+// is a constant and also a parameter): the slow two are flagged and the other two found not listed
+const PLANTED_CALLS = [
+  "const SPACE = '\\\\s+';", "const TAG = 'b', END = '$';", 'const SHADOW = "x";',
+  'const a = new RegExp(SPACE + END);', 'const b = (s) => s.replace(new RegExp(`<${TAG}[^>]*>`, "g"), "");',
+  "const c = (word) => new RegExp(word + '+$', 'i');", 'const d = RegExp(String.raw`^abc$`);',
+  'function e(SHADOW) { return new RegExp(SHADOW); }', '',
+].join('\n');
+const pc = callsOf('planted-calls.js', PLANTED_CALLS, []);
+ok(JSON.stringify(pc.built.map((l) => l.text)) === JSON.stringify(['/\\s+$/', '/<b[^>]*>/g', '/^abc$/']), `the made-up calls worked out from their text: ${pc.built.map((l) => l.text).join(' ')}`);
+ok(JSON.stringify(pc.open.map((o) => o.args)) === JSON.stringify(["word + '+$', 'i'", 'SHADOW']) && pc.open.every((o) => !o.listed), `the made-up calls known only when run, found and not listed: ${pc.open.map((o) => o.args).join(' | ')}`);
+const plantedCalls = pc.built;
+const { results, ms: checkerMs } = await checkAll([...found, ...planted, ...plantedCalls]);
 const flagged = (l) => { const r = results.get(l.text); return r && r.status !== 'safe' ? r : null; };
 const allowed = (l) => ALLOW.some(([f, t]) => f === l.file && t === l.text);
 for (const l of planted.slice(0, 4)) ok(flagged(l) && !allowed(l), `planted ${l.text}: flagged`);
 ok(!flagged(planted[4]), `planted ${planted[4].text}: safe`);
+for (const l of plantedCalls.slice(0, 2)) ok(flagged(l) && !allowed(l), `planted call ${l.text}: flagged`);
+ok(!flagged(plantedCalls[2]), `planted call ${plantedCalls[2].text}: safe`);
 const bad = [], list = [];
 for (const l of found) {
   const r = flagged(l);
@@ -214,4 +351,4 @@ ok(!stale.length, `ALLOW lines that match no flagged pattern now (take them out)
 const own = cpu() - t0, total = own + checkerMs;
 ok(Number.isFinite(checkerMs), "the checker's processor time read from bash's times");
 ok(total < CPU_LIMIT_MS, `processor time ${(total / 1000).toFixed(1)} s (this process ${(own / 1000).toFixed(1)} s, the checker ${(checkerMs / 1000).toFixed(1)} s), limit ${CPU_LIMIT_MS / 1000} s`);
-console.log(`regex-scan.test: ${n} checks, ${found.length} pattern literals in src/ (${results.size - planted.length} different), ${list.length} flagged, all ${ALLOW.length} in ALLOW with a reason, 4 planted ones flagged; processor time ${(total / 1000).toFixed(1)} s (checker ${(checkerMs / 1000).toFixed(1)} s)`);
+console.log(`regex-scan.test: ${n} checks, ${literalCount} pattern literals and ${worked} RegExp(…) calls worked out in src/, ${opens.length} calls known only when run (all in RUNTIME, ${sampled} built from samples), ${results.size} different patterns, ${list.length} flagged, all ${ALLOW.length} in ALLOW with a reason, 4 planted literals and 2 planted calls flagged; processor time ${(total / 1000).toFixed(1)} s (checker ${(checkerMs / 1000).toFixed(1)} s)`);

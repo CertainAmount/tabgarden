@@ -105,8 +105,21 @@ async function pdfFormsChecks({ browser, base, results, external, errors, axeJs 
     assert.ok(/[0-9]+ cells start with =, \+, - or @/.test(said), 'formula note after CSV: ' + said.slice(0, 600));
     await choose(pg, [D('f06-xfa-and-fields.pdf'), D('f05-flattened.pdf'), D('f07-xfa-only.pdf'), D('f11-damaged-xref.pdf'), D('f12-rc4-copy-allowed.pdf'), D('f03-form.pdf'), D('f04-other-form.pdf')]);
     const t2 = await listText(pg);
-    for (const must of ['f06-xfa-and-fields.pdf: also an XFA form.', 'No form fields to read in f05-flattened.pdf: the form may have been flattened', 'f07-xfa-only.pdf: an XFA form only, with no AcroForm fields', 'f11-damaged-xref.pdf: cut off or damaged. Its parts were found by searching the file, so the values read may not be from its last save', 'f12-rc4-copy-allowed.pdf: encrypted, but it opens without a password and allows copying', 'Files that lack some of the table\'s fields, their cells left empty and the number in Notes: 5.'])
+    // (2026-12-09: f07, an XFA form without AcroForm fields, is read from its XFA data: one value, so it is also one of
+    // the files that lack some of the table's fields, 6 where there were 5)
+    for (const must of ['f06-xfa-and-fields.pdf: also an XFA form.', 'No form fields to read in f05-flattened.pdf: the form may have been flattened', 'f07-xfa-only.pdf: an XFA form without AcroForm fields. Its values come from the form\'s XFA data as stored', 'f11-damaged-xref.pdf: cut off or damaged. Its parts were found by searching the file, so the values read may not be from its last save', 'f12-rc4-copy-allowed.pdf: encrypted, but it opens without a password and allows copying', 'Files that lack some of the table\'s fields, their cells left empty and the number in Notes: 6.'])
       assert.ok(t2.includes(must), 'notes: missing ' + must + ' in ' + t2.slice(0, 2000));
+    assert.ok((await preview(pg)).head.includes('form1.first'), 'the XFA value of f07 has its column');
+    // XFA forms: read from the data, compared with the AcroForm fields, or said why not
+    await choose(pg, [D('x01-xfa-static.pdf'), D('x03-xfa-mixed.pdf'), D('x06-xfa-no-data.pdf'), D('x07-xfa-damaged.pdf'), D('x10-xfa-dot-names.pdf'), D('x12-xfa-over-fields.pdf')]);
+    const t3 = await listText(pg), pv3 = await preview(pg);
+    for (const must of ['2 files: an XFA form without AcroForm fields. Its values come from the form\'s XFA data as stored', 'Text in the XFA data beside other elements, which is not the value of one field, not read: 1 (in x01-xfa-static.pdf).', 'Fields whose stored value in the file\'s XFA data is different (a display format, such as one for dates, can make the two look the same on the form); the table has the AcroForm value, while a program that shows the XFA form may show the other one: 3.', `AcroForm fields not compared with the XFA data, as it holds no value or two values under the same name, or the field is a check box or radio button whose value there needs the form's template to be told (the template is not read): ${EXP['x03-xfa-mixed.pdf'].counts.xfaUnmatched} (in x03-xfa-mixed.pdf).`, 'x06-xfa-no-data.pdf: an XFA form without AcroForm fields, and its XFA data holds no filled-in value.', 'x07-xfa-damaged.pdf: its XFA data could not be read, as its XML is damaged', 'Values in the XFA data whose name came out the same as another\'s, as an element name holds a period: 1 (in x10-xfa-dot-names.pdf).', 'x12-xfa-over-fields.pdf: its XFA data was not read, as it is over a limit this page sets: more than 16 MiB of text, 80,000 elements, elements nested more than 256 deep, 20,000 values'])
+      assert.ok(t3.includes(must), 'XFA notes: missing ' + must + ' in ' + t3.slice(0, 2500));
+    // (x01 and x10 are the two XFA-only files of this choice: the note says 2 files)
+    assert.ok(['form1.item[2].code', 'form1.rich', 'form1.applicant.first'].every((h) => pv3.head.includes(h)) && pv3.cells.includes('B&2') && pv3.cells.includes('Mina') && pv3.head.includes('r.a.b (2)') && pv3.cells.includes('K'), 'XFA values in the preview, a name that came out twice kept, the AcroForm field of a file whose XFA data is over a limit');
+    await pg.selectOption('#pf-out', 'csv'); await pg.waitForTimeout(50);
+    const [cls3, st3] = await start(pg);
+    { assert.ok(/\bok\b/.test(cls3), st3); const c = check(['x01-xfa-static.pdf', 'x03-xfa-mixed.pdf', 'x06-xfa-no-data.pdf', 'x07-xfa-damaged.pdf', 'x10-xfa-dot-names.pdf', 'x12-xfa-over-fields.pdf'], await saved(pg, 'xfa.csv'), 'form'); assert.ok(c.same, 'XFA forms saved: ' + JSON.stringify(c).slice(0, 1500)); }
     // a hostile name, other types, a refused file then a good one, a broken file chosen with good ones
     await pg.goto(URL_, { waitUntil: 'networkidle' });
     await pg.setInputFiles('#file', [{ name: '<img src=x onerror=alert(2)>.pdf', mimeType: 'application/pdf', buffer: fs.readFileSync(D('f01-form.pdf')) }]);
@@ -134,7 +147,7 @@ async function pdfFormsChecks({ browser, base, results, external, errors, axeJs 
       assert.deepEqual(v, [], `axe ${scheme} ${ID} with the preview and a result: ${v.join(' | ')}`);
     }
     await ctx.close();
-    out.push('notes: what the copy changes or leaves out first (box shown otherwise, shown state, list positions, same name, broken text, boxes not in the form, long cell), the rest after; XFA, flattened, XFA-only, damaged cross-reference, encrypted read, files lacking fields; markup, formulas, zeros and long numbers as text; formula count after CSV; hostile name; other types skipped; a damaged, password or empty file and one over 8 MiB chosen with good ones: a row each, said, the good ones read; axe 0 light/dark');
+    out.push('notes: what the copy changes or leaves out first (box shown otherwise, shown state, list positions, same name, broken text, boxes not in the form, long cell), the rest after; XFA, flattened, XFA-only read from its data, damaged cross-reference, encrypted read, files lacking fields; XFA forms read, compared, without data, damaged, saved and judged; markup, formulas, zeros and long numbers as text; formula count after CSV; hostile name; other types skipped; a damaged, password or empty file and one over 8 MiB chosen with good ones: a row each, said, the good ones read; axe 0 light/dark');
   }
   { // 300 forms, and saving 15,000 rows stopped part way
     const [ctx, pg] = await open();
@@ -199,10 +212,10 @@ async function pdfFormsChecks({ browser, base, results, external, errors, axeJs 
   }
   { // page text: what it does and its limits; no claims the tests do not back
     const html = await (await fetch(URL_)).text();
-    assert.ok(html.includes('<p class="tool-limit">Reads the fillable fields (AcroForm) as stored in each file. A flattened form, a scan or an XFA-only form has no fields to read; its row says so.</p>'), 'one-line limit above the tool');
+    assert.ok(html.includes('<p class="tool-limit">Reads the fillable fields (AcroForm) as stored in each file, and the filled-in data of an XFA form without AcroForm fields. A flattened form or a scan has no fields to read; its row says so.</p>'), 'one-line limit above the tool');
     const own = [/<p class="lead">([\s\S]*?)<\/p>/, /<article class="article">([\s\S]*?)<\/article>/].map((re) => (html.match(re) || [, ''])[1].replace(/<[^>]+>/g, ' ')).join(' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ');
     assert.ok(own.length > 3000, 'page text found');
-    for (const must of ['Free, no sign-up', 'XFA', 'flattened', 'Not tested', 'W-9', '500 of 500', '460 of 460', 'reportlab', 'pypdf', '8 MiB', 'Stop', 'as stored', 'One row per form', 'One row per field'])
+    for (const must of ['Free, no sign-up', 'XFA', 'flattened', 'Not tested', 'W-9', '500 of 500', '460 of 460', '763 of 763', 'IRS Forms W-9 and W-4', '256 deep', 'reportlab', 'pypdf', '8 MiB', 'Stop', 'as stored', 'One row per form', 'One row per field'])
       assert.ok(own.includes(must), `${ID} page: missing "${must}"`);
     const banned = /\b(only tool|the only|unique|unlimited|no (file )?size limit|100 ?%|always|never|best|guarantee[ds]?|safe|perfect|clean)\b/i;
     assert.ok(!banned.test(own), `${ID} page: claim not backed by the tests: ` + (own.match(banned) || [])[0]);

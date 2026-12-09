@@ -4,9 +4,12 @@
 // (zipfile, ElementTree and csv; nothing shared with the page), which is first given broken copies and must report
 // each. A second reader, pdf-lib's form API, reads the same files. Encrypted copies are made by a third program
 // (@cantoo/pdf-lib, AES-128 and AES-256). Every count the reader keeps has a sentence; limits, refusals, the memory of
-// files over a limit and the time on long inputs are checked.
+// files over a limit and the time on long inputs are checked. XFA forms: the values of their data against a second
+// reader (research/pdf-form-data-to-excel/xfa_independent.py) on made-up forms and on copies of the public IRS forms;
+// copies of the reader with one rule changed must each be seen.
 import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
@@ -117,10 +120,131 @@ for (const [f, x] of Object.entries(EXP)) {
   eq(r.pages, x.pages, f + ': pages');
   eq(r.fields.map((y) => [y.name, y.kind, y.value, y.shown, y.page, y.flags]), x.fields, f + ': every field');
   eq(!!r.xfa, !!x.xfa, f + ': XFA'); eq(!!r.xfaDynamic, !!x.xfaDynamic, f + ': dynamic XFA'); eq(!!r.repaired, !!x.repaired, f + ': repaired'); eq(!!r.encrypted, !!x.encrypted, f + ': encrypted');
+  eq(r.xfaData, x.xfaData || '', f + ': what became of the XFA data'); eq(r.fromXfa, !!x.fromXfa, f + ': fields from the XFA data');
   if (x.counts) for (const [k, v] of Object.entries(x.counts)) eq(r.counts[k], v, `${f}: ${k}`);
   fields += x.fields.length; files++;
 }
 lines.push(`${files} made-up forms: ${fields} fields, each name, kind, value, shown text, page and note as expected.json; ${refused} files refused with the expected code (password, no copying, empty, not a PDF, damaged)`);
+
+// ---------- XFA forms: the data's values, against a second reader (research/pdf-form-data-to-excel/xfa_independent.py) ----------
+// The made-up XFA forms (x01 … x07, x09 … x11, f06, f07), the public IRS Forms W-9 and W-4 as published (their XFA data blank) and
+// XFA-only filled copies of them made by xfa_independent.py: the page's reader and the second reader (Python's standard
+// library: its own search of the PDF, zlib, ElementTree) give the same names and values in the same order, and the
+// copies the values put in. research/pdf-form-data-to-excel/xfa-independent.csv records the run; it must be what this
+// run gives. Then the comparison is shown to see mistakes: copies of the reader with one rule changed each give values
+// the second reader does not.
+{
+  const XC = await import(pathToFileURL(path.join(RES, 'xfa_compare.mjs')).href);
+  const PUBX = path.join(tmp, 'xfa-public');
+  execFileSync('python3', ['-I', path.join(RES, 'xfa_independent.py'), 'public', PUBX, path.join(XC.PUBLIC, 'fw9.pdf'), path.join(XC.PUBLIC, 'fw4.pdf'), '10'], { stdio: 'ignore' });
+  const files = XC.filesOf(DEV, PUBX), filled = JSON.parse(fs.readFileSync(path.join(PUBX, 'xfa-public-expected.json'), 'utf8'));
+  const { rows, differences } = await XC.compare(R.readForm, files, filled);
+  eq(differences, [], 'XFA data: the page and the second reader give the same values');
+  eq(XC.csvOf(rows), fs.readFileSync(path.join(RES, 'xfa-independent.csv'), 'utf8'), 'research/pdf-form-data-to-excel/xfa-independent.csv is this run');
+  const sum = (g, k) => rows.filter((r) => r[1] === g).reduce((a, r) => a + (Number(r[k]) || 0), 0);
+  // the copies of the public forms: no AcroForm field, so every value is a field of the table
+  for (const f of fs.readdirSync(PUBX).filter((x) => x.endsWith('.pdf'))) {
+    const r = await read(f, PUBX);
+    ok(!r.error && r.fromXfa && r.fields.length === filled[f].length && r.fields.every((x, i) => x.kind === 'xfa' && x.name === filled[f][i][0] && x.value === filled[f][i][1]), `${f}: its XFA values are the fields`);
+  }
+  // the public forms read are the ones research/pdf-form-data-to-excel/public-files.csv names, byte for byte (its sha256)
+  const listed = fs.readFileSync(path.join(RES, 'public-files.csv'), 'utf8').trim().split('\n').slice(1).map((l) => l.split(','));
+  for (const f of ['fw9.pdf', 'fw4.pdf']) {
+    const row = listed.find((x) => x[0] === f), bytes = fs.readFileSync(path.join(XC.PUBLIC, f));
+    ok(row && row[1] === `https://www.irs.gov/pub/irs-pdf/${f}` && row[2] === crypto.createHash('sha256').update(bytes).digest('hex') && Number(row[3]) === bytes.length, `${f} is listed in public-files.csv with its source, sha256 and size`);
+  }
+  // copies of the reader, one rule changed each (in a copy of src/ in the temporary folder)
+  const MUTANTS = [
+    ['positions from 0', '`${k.local}[${i + 1}]`', '`${k.local}[${i}]`'],
+    ['a position on every name', 'seen.get(k.local) > 1', 'seen.get(k.local) > 0'],
+    ['line ends of CDATA kept', 'trimXml(lineFeeds(value))', 'trimXml(value)'],
+    ['white space kept', 'trimXml(lineFeeds(value))', 'lineFeeds(value)'],
+    ['dataGroup read as a value', "node === 'dataGroup'", "node === 'dataGroupX'"],
+    ['dataValue with elements read as a group', "node === 'dataValue' || !kids.length", '!kids.length'],
+    ['rich text read as a group', 'kids[0].ns === XHTML', "kids[0].ns === 'none'"],
+    ['rich text without line breaks', "(y.local === 'p' || y.local === 'div' || y.local === 'br')", 'false'],
+    ['the namespace prefix kept', 'localOf(q) === \'datasets\'', 'q === \'datasets\''],
+    ['names that came out the same left so', 'if (n > 1) { v.name', 'if (n > 99) { v.name'],
+    ['a datasets packet alone not read', "rootIsData = localOf(q) === 'datasets'", 'rootIsData = false'],
+  ];
+  const caught = [];
+  for (const [what, from, to] of MUTANTS) {
+    const dir = fs.mkdtempSync(path.join(tmp, 'mutant-'));
+    fs.cpSync(path.join(ROOT, 'src'), path.join(dir, 'src'), { recursive: true });
+    const f = path.join(dir, 'src/pdf-forms-xfa.js'), src = fs.readFileSync(f, 'utf8');
+    ok(src.includes(from), `mutant ${what}: ${from} is in src/pdf-forms-xfa.js`);
+    fs.writeFileSync(f, src.split(from).join(to));
+    const M = await import(pathToFileURL(path.join(dir, 'src/pdf-forms-read.js')).href);
+    const got = await XC.compare(M.readForm, files, filled);
+    const n = got.rows.reduce((a, r) => a + r[7], 0);
+    ok(n > 0, `the comparison sees a reader with ${what}`);
+    caught.push(`${what} (${n})`);
+  }
+  lines.push(`XFA data against a second reader (Python standard library): made-up ${sum('made-up', 6)} of ${sum('made-up', 5)} values the same in ${rows.filter((r) => r[1] === 'made-up').length} files, public W-9 and W-4 ${sum('public', 6)} of ${sum('public', 5)}, their XFA-only filled copies ${sum('public-xfa-only', 6)} of ${sum('public-xfa-only', 5)} (${sum('public-xfa-only', 8)} as filled in); ${caught.length} copies of the reader with one rule changed each seen: ${caught.join(', ')}`);
+}
+// ---------- XFA forms: limits, damaged data, the notes ----------
+{
+  const X = await import(pathToFileURL(path.join(ROOT, 'src/pdf-forms-xfa.js')).href);
+  // every limit the XFA data can be over is in the words of the note and of the page's sentence, as its value
+  const L = R.LIMITS, n = (x) => x.toLocaleString('en-US'), mib = (x) => `${x / 1048576} MiB`;
+  const limitWords = [mib(L.xfaChars), n(L.xfaNodes), `${L.xfaDepth} deep`, `${n(L.fields)} values`, `${mib(L.text)} of value text`, n(L.partName), n(L.fullName), `${mib(L.names)} of names`, mib(L.unpacked)];
+  ok(L.xfaDepth === X.XFA_LIMITS.depth && L.xfaChars === X.XFA_LIMITS.chars && L.xfaNodes === X.XFA_LIMITS.nodes, 'LIMITS holds the XFA reader\'s own limits');
+  const words = S.FILE_NOTES.find(([k]) => k === 'xfaTooLarge')[1];
+  for (const w of limitWords) { ok(words.includes(w), `the note on XFA limits says ${w}: ${words}`); ok(STR.pfSayXfaTooLarge.includes(w), `the page's sentence on XFA limits says ${w}`); }
+  // over a limit: the data not read, said; an AcroForm form is still read
+  for (const [what, lim] of [['characters', { xfaChars: 200 }], ['elements', { xfaNodes: 5 }]]) {
+    const r = await R.readForm(bytesOf('x01-xfa-static.pdf'), { limits: { ...R.LIMITS, ...lim } });
+    eq([r.xfaData, r.fields.length, S.fileCount('xfaTooLarge', r)], ['too-large', 0, 1], `x01 over the XFA ${what}: not read, said`);
+    const m = await R.readForm(bytesOf('x03-xfa-mixed.pdf'), { limits: { ...R.LIMITS, ...lim } });
+    eq([m.xfaData, m.fields.length, m.fields.some((x) => x.flags.includes('xfa-differs'))], ['too-large', 14, false], `x03 over the XFA ${what}: AcroForm read, not compared`);
+  }
+  // over any other limit of one file: the XFA data alone is left out and said, the file not refused (review of
+  // 2026-12-09: a form with AcroForm fields and 20,001 XFA values was refused whole); x12 at the real fields limit
+  const over = [['fields', { fields: 10 }], ['full name', { fullName: 12 }], ['part name', { partName: 3 }], ['text', { text: 20 }], ['names', { names: 30 }], ['unpacked', { unpacked: 1000 }], ['depth', { xfaDepth: 3 }]];
+  for (const [what, lim] of over) {
+    const r = await R.readForm(bytesOf('x01-xfa-static.pdf'), { limits: { ...R.LIMITS, ...lim } });
+    eq([r.error || null, r.xfaData, r.fields.length, S.fileCount('xfaTooLarge', r)], [null, 'too-large', 0, 1], `x01 over the ${what} limit: the XFA data not read, said, the file not refused`);
+  }
+  // x13: names of about 225,000 characters (250 elements of 900 deep) on 5,000 values: left out before a name is used,
+  // in little processor time (before the review of 2026-12-09 it ran past 100 s and 1 GB)
+  {
+    const c = process.cpuUsage(), r = await R.readForm(bytesOf('x13-xfa-long-names.pdf')), u = process.cpuUsage(c), ms = (u.user + u.system) / 1000;
+    eq([r.error || null, r.xfaData, r.fields.map((x) => [x.name, x.value]), S.fileCount('xfaTooLarge', r)], [null, 'too-large', [['keep', 'K']], 1], 'x13 (long names deep down): the XFA data left out and said, the AcroForm field read');
+    ok(ms < 3000, `x13 read in ${ms.toFixed(0)} ms of processor time (under 3,000)`);
+    lines.push(`x13, 5,000 XFA values with names of about 225,000 characters: left out in ${ms.toFixed(0)} ms of processor time`);
+  }
+  for (const [what, lim] of [['fields (20,000)', {}], ['text', { text: 20 }], ['full name', { fullName: 5 }], ['unpacked', { unpacked: 300 }]]) {
+    const r = await R.readForm(bytesOf('x12-xfa-over-fields.pdf'), { limits: { ...R.LIMITS, ...lim } });
+    eq([r.error || null, r.xfaData, r.fields.map((x) => [x.name, x.value])], [null, 'too-large', [['keep', 'K']]], `x12 over the ${what} limit: its AcroForm field read`);
+  }
+  // rules the second reader cannot show (its XML reader refuses these): an entity no DTD defines is kept as written;
+  // a prefix declared nowhere still names the data
+  const one = (data) => X.xfaValues(`<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><xfa:datasets xmlns:xfa="${X.XFA_DATA}"><xfa:data>${data}</xfa:data></xfa:datasets></xdp:xdp>`);
+  eq(one('<f><a>x &nbsp; y</a></f>').values.map((v) => v.value), ['x &nbsp; y'], 'an undefined entity is kept as written');
+  eq(X.xfaValues('<xfa:datasets><xfa:data><f><a>1</a></f></xfa:data></xfa:datasets>', { whole: false }).values.map((v) => [v.name, v.value]), [['f.a', '1']], 'xfa prefix declared nowhere: still the data');
+  eq(one('<f><a>&#0;</a></f>').values[0].value, '�', 'a character reference XML does not allow: U+FFFD');
+  eq(X.xfaValues('<xdp:xdp xmlns:xdp="x"><template/></xdp:xdp>').state, 'none', 'no datasets packet: none');
+  eq(X.xfaValues('<xdp:xdp xmlns:xdp="x"><xfa:datasets xmlns:xfa="u"><xfa:data><a>1</a>').state, 'damaged', 'a packet cut off: damaged');
+  eq(X.xfaValues('<!-- <xfa:datasets> --><xdp:xdp><!-- x --><t><xfa:datasets/></t><?pi <xfa:datasets>?></xdp:xdp>').state, 'none', 'datasets in a comment, a processing instruction or deeper: not the packet');
+  eq(['a.b', 'a[2].b', 'a[x].b', 'a[].b'].map(X.acroKey), ['a[0].b[0]', 'a[2].b[0]', 'a[x][0].b[0]', 'a[][0].b[0]'], 'AcroForm names as keys');
+  // what counts as a different value: true only when sure, null when it cannot be told without the template
+  const DIFF = [['check', 'Off', '0', false], ['check', 'Yes', '1', false], ['check', 'Off', '', false], ['check', 'Off', 'off', false], ['check', 'Yes', 'on', false],
+    ['check', 'Yes', 'Yes', false], ['check', 'Yes', '0', true], ['check', 'Off', 'on', true], ['check', 'Off', 'N', null], ['check', 'Off', 'false', null],
+    ['check', 'Yes', 'Y', null], ['check', 'Off', 'Off', false], ['check', 'Yes', 'true', null], ['radio', 'Off', '', false], ['radio', 'A', 'A', false],
+    ['radio', 'Choice1', '', true], ['radio', 'Choice2', '2', null], ['radio', 'Off', '3', null], ['text', ' a ', 'a', false], ['text', 'a', 'b', true]];
+  eq(DIFF.map(([k, a, d]) => X.valuesDiffer(k, a, d)), DIFF.map((x) => x[3]), 'what counts as a different value');
+  eq(X.xfaValues(`<xfa:datasets xmlns:xfa="${X.XFA_DATA}"><xfa:data><f><a>1</a></f></xfa:data></xfa:datasets>`).values.map((v) => [v.name, v.value]), [['f.a', '1']], 'a datasets packet alone in one stream: read');
+  eq(X.xfaValues(`<xfa:datasets xmlns:xfa="${X.XFA_DATA}"><xfa:data><f><a.b>1</a.b><a><b>2</b></a><a.b>3</a.b></f></xfa:data></xfa:datasets>`).values.map((v) => v.name), ['f.a.b[1]', 'f.a.b', 'f.a.b[2]'], 'names with a period: positions among the same names only');
+  eq(X.xfaValues(`<xfa:datasets xmlns:xfa="${X.XFA_DATA}"><xfa:data><f><a.b>1</a.b><a><b>2</b></a><x><y>3</y></x><x.y>4</x.y><x.y.z>5</x.y.z><x><y.z>6</y.z></x></f></xfa:data></xfa:datasets>`).values.map((v) => v.name), ['f.a.b', 'f.a.b (2)', 'f.x[1].y', 'f.x.y', 'f.x.y.z', 'f.x[2].y.z'], 'names that come out the same: (2) after the later one');
+  // time in step with the data: many values, a long value, many unclosed tags, a deep run of groups (processor time)
+  const wrap = (body) => `<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><xfa:datasets xmlns:xfa="${X.XFA_DATA}"><xfa:data><f>${body}</f></xfa:data></xfa:datasets></xdp:xdp>`;
+  const big = { chars: 64 * 1048576, nodes: 4000000 };
+  const t1 = await linear((c, m) => ok(c, m), { name: 'XFA data of many values', make: (k) => { const s = wrap('<a>v</a>'.repeat(k / 8)); return () => X.xfaValues(s, { limits: big }); }, sizes: [300000, 900000] });
+  const t2 = await linear((c, m) => ok(c, m), { name: 'XFA data, one value of CR LF and spaces', make: (k) => { const s = wrap('<a><![CDATA[' + ' \r\n'.repeat(k / 3) + ']]></a>'); return () => X.xfaValues(s, { limits: big }); }, sizes: [1000000, 3000000] });
+  const t3 = await linear((c, m) => ok(c, m), { name: 'XFA document of comments and unclosed tags', make: (k) => { const s = '<x><!-- -->'.repeat(k / 11) + '<'; return () => X.xfaValues(s, { limits: big }); }, sizes: [1000000, 3000000] });
+  const t4 = await linear((c, m) => ok(c, m), { name: 'XFA data of many repeated names', make: (k) => { const s = wrap('<g><a>1</a><a>2</a></g>'.repeat(k / 24)); return () => X.xfaValues(s, { limits: big }); }, sizes: [300000, 900000] });
+  lines.push(`XFA limits: over ${R.LIMITS.xfaChars / 1048576} MiB of data, ${R.LIMITS.xfaNodes.toLocaleString('en-US')} elements, ${R.LIMITS.xfaDepth} deep or any limit of one file (fields, names, text, unpacked; tried with the limits lowered, and 20,001 values beside an AcroForm field) the data not read and said, the AcroForm fields still read; processor time ${[t1, t2, t3, t4].map((t) => `${t.a.toFixed(0)}/${t.b.toFixed(0)}`).join(', ')} ms (3 times the input each)`);
+}
 { // all files in one table, both row choices, .xlsx and CSV with and without BOM
   const docs = [];
   for (const f of allNames) docs.push(await docOf(f));

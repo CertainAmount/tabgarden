@@ -27,6 +27,8 @@ import { Doc, DEFAULT_LIMITS } from './pdf-append/doc.js';
 import { Parser, PdfError, get, isInt, isName } from './pdf-append/parse.js';
 import { md5, rc4, classify, permissions, opensWithoutPassword, aes256Key, permsMatch } from './pdf-password.js';
 import { tally, LimitError } from './heavy.js';
+import { decodeXml } from './epub-xml.js';
+import { xfaValues, acroKey, valuesDiffer, XFA_LIMITS } from './pdf-forms-xfa.js';
 
 const MiB = 1048576;
 // Per file. text: bytes of value strings read (each time a value is read: one string given as the value of several
@@ -37,11 +39,15 @@ const MiB = 1048576;
 // 60 MB file took 1.43 GB); objects: the most objects a cross-reference may list; choices: for each choice and
 // button field, its options plus its chosen values, added up (a review of 2026-12-03: 100,000 options and 100,000
 // chosen values in one field, or 25,000 empty options shared by 2,000 fields, took tens of seconds)
-export const LIMITS = Object.freeze({ bytes: 256 * MiB, fields: 20000, text: 8 * MiB, object: 16 * MiB + 65536, unpacked: 64 * MiB, pages: 50000, widgets: 200000, depth: 64, parts: 1000000, objects: 1000000, choices: 1000000, partName: 1000, fullName: 4000, names: 2 * MiB });
+export const LIMITS = Object.freeze({ bytes: 256 * MiB, fields: 20000, text: 8 * MiB, object: 16 * MiB + 65536, unpacked: 64 * MiB, pages: 50000, widgets: 200000, depth: 64, parts: 1000000, objects: 1000000, choices: 1000000, partName: 1000, fullName: 4000, names: 2 * MiB, xfaDepth: XFA_LIMITS.depth, xfaChars: XFA_LIMITS.chars, xfaNodes: XFA_LIMITS.nodes });
 // partName, fullName: the most characters of one field's partial name (/T) and of its full name; names: the full names
 // of all the file's fields added up. Full names are keys of the maps that merge fields and columns, and the JavaScript
 // engine hashes a string longer than 16,383 characters by its length only: 2,500 names of 60,000 characters (60
 // parents of 1,000) took 8.9 s of CPU, almost all of it in map lookups comparing whole names (a review of 2026-12-03).
+// xfaChars, xfaNodes, xfaDepth: the most characters and elements of an XFA form's data (its datasets packet,
+// src/pdf-forms-xfa.js) and how deep its elements may be inside each other. Its values count against fields, text,
+// partName, fullName and names like AcroForm fields, and its streams against unpacked. Over any of these limits the
+// XFA data is not read and the file's notes say so; its AcroForm fields, if any, are still read.
 
 const te = new TextEncoder();
 const NULL = Object.freeze({ t: 'null' });
@@ -518,20 +524,31 @@ class FormDoc extends Doc {
 // ---------- the form ----------
 const FF = { radio: 1 << 15, push: 1 << 16, combo: 1 << 17, multi: 1 << 21, multiline: 1 << 12, password: 1 << 13 };
 // what each kind of field is called in the table
-export const KIND = { text: 'Text', check: 'Check box', radio: 'Radio buttons', combo: 'Drop-down', list: 'List', sig: 'Signature', other: 'No type' };
+export const KIND = { text: 'Text', check: 'Check box', radio: 'Radio buttons', combo: 'Drop-down', list: 'List', sig: 'Signature', other: 'No type', xfa: 'XFA data' };
 
 // What the reader gives (no error):
-//   { pages, fields: [{ name, kind, value, shown, page, flags }], counts, xfa, xfaDynamic, form, repaired, encrypted }
+//   { pages, fields: [{ name, kind, value, shown, page, flags }], counts, xfa, xfaDynamic, xfaData, fromXfa, form, repaired,
+//     encrypted }
+//   xfaData: what became of the XFA form's data (src/pdf-forms-xfa.js): '' (no XFA), 'read', 'none' (no data or no value
+//     in it), 'damaged' (its XML is not well formed, or its stream could not be unpacked), 'too-large' (over xfaChars,
+//     xfaNodes or xfaDepth, or its values over fields, text, partName, fullName or names, or its streams over unpacked)
+//   fromXfa: the fields are the XFA data's values (kind 'xfa', page ''): the file has no AcroForm field with a value
+//     (an XFA-only form); else the fields are the AcroForm ones and each one the data holds another value for is flagged
 //   value: the text written in the cell; shown: for a choice, the text the list shows for it when that differs (else '')
 //   flags (per field): 'as-differs' (a box's shown state is not its stored value; the stored one is used),
 //     'from-appearance' (no stored value; the box's shown state is used), 'rich-only' (only rich text: its text),
 //     'from-index' (a choice with no stored value: the chosen positions /I), 'shown-differs' (a choice stores a value
 //     the list shows as other text), 'same-name-differs' (fields of the same name hold different values: the first
 //     one's), 'formatted' (a format or keystroke script shows the value its own way), 'odd-text' (a text string that
-//     could not be read whole), 'unnamed' (no name: called "(no name N)")
+//     could not be read whole), 'unnamed' (no name: called "(no name N)"), 'xfa-differs' (the XFA data holds another
+//     value for this AcroForm field)
 //   counts: pushButtons, orphanWidgets (form boxes on pages that no field of the form names), loops (fields reached
-//     twice in the tree, read once), text (bytes of value text read: for the limit)
-export async function readForm(bytes, { limits = LIMITS, onProgress = null } = {}) {
+//     twice in the tree, read once), text (bytes of value text read: for the limit), xfaUnmatched (AcroForm fields not
+//     compared with the XFA data: no single value under the same name there, or a check box or radio button value
+//     that cannot be told apart without the form's template), xfaMixed (text in the XFA data beside elements, not a
+//     value: not read), xfaRenamed (XFA values whose name came out the same as another's: named with (2), (3)…)
+// keepXfa: also { xfaValues: [{ name, value }] }, the XFA data's values whatever the fields are (for the tests)
+export async function readForm(bytes, { limits = LIMITS, onProgress = null, keepXfa = false } = {}) {
   if (!(bytes instanceof Uint8Array)) return { error: { code: 'damaged' } };
   if (!bytes.length) return { error: { code: 'empty' } };
   if (bytes.length > limits.bytes) return { error: { code: 'too-large', limit: limits.bytes } };
@@ -542,13 +559,13 @@ export async function readForm(bytes, { limits = LIMITS, onProgress = null } = {
   try {
     await doc.open();
     let r;
-    try { r = await readFields(doc, limits, budget, onProgress); } catch (e) {
+    try { r = await readFields(doc, limits, budget, onProgress, keepXfa); } catch (e) {
       // an object the cross-reference names is not where it says: read again from the objects found in the bytes
       if (doc.repaired || !(e instanceof PdfError) || !/^(xref|object-broken|dangling|stream-length)/.test(e.code)) throw e;
       await doc.rebuild();
       await doc.setUpCrypt();
       if (doc.crypt) await doc.indexObjStms();
-      r = await readFields(doc, limits, budget, onProgress);
+      r = await readFields(doc, limits, budget, onProgress, keepXfa);
     }
     // a damaged file whose fields could not be found is not said to have none (it may be cut before them), and a file
     // without a page is not a whole PDF
@@ -592,7 +609,7 @@ export function looksEncrypted(fields, repaired) {
   return badNames > 0 || (texts.length > 0 && badTexts * 2 >= texts.length);
 }
 
-async function readFields(doc, limits, budget, onProgress) {
+async function readFields(doc, limits, budget, onProgress, keepXfa) {
   const root = await doc.resolve(doc.rootRef);
   if (root.t !== 'dict') throw new ReadError('damaged');
   const tell = (x) => { if (onProgress) onProgress(x); };
@@ -623,11 +640,11 @@ async function readFields(doc, limits, budget, onProgress) {
   await visitPages(get(root, 'Pages'), 0);
   tell({ what: 'pages', pages });
 
-  const counts = { pushButtons: 0, orphanWidgets: 0, loops: 0 };
+  const counts = { pushButtons: 0, orphanWidgets: 0, loops: 0, xfaUnmatched: 0, xfaMixed: 0, xfaRenamed: 0 };
   const af = await doc.resolve(get(root, 'AcroForm'));
   const nr = await doc.resolve(get(root, 'NeedsRendering'));
   const xfa = af.t === 'dict' && get(af, 'XFA') !== undefined;
-  const out = { pages, fields: [], counts, xfa, xfaDynamic: xfa && nr.t === 'bool' && nr.v === true, form: af.t === 'dict' };
+  const out = { pages, fields: [], counts, xfa, xfaDynamic: xfa && nr.t === 'bool' && nr.v === true, xfaData: '', fromXfa: false, form: af.t === 'dict' };
   const list = af.t === 'dict' ? await doc.resolve(get(af, 'Fields')) : NULL;
   const reached = new Set(), seen = new Set();
   const terminals = [];
@@ -707,7 +724,88 @@ async function readFields(doc, limits, budget, onProgress) {
     out.fields.push(field);
   }
   tell({ what: 'values', done: terminals.length, total: terminals.length });
+  if (xfa) await withXfa(doc, get(af, 'XFA'), out, limits, budget, tell, keepXfa);
   return out;
+}
+
+// ---------- the XFA form's data (src/pdf-forms-xfa.js) ----------
+// The text of the XDP document of /XFA: { bytes: [parts], whole } (whole: one stream, the whole document; else the
+// preamble, datasets and postamble streams of the array, put together), or null (no datasets). A name given twice in
+// the array (a datasets packet split in two) is not joined: the first stream of the name is read, which alone is not
+// well-formed XML, so the data is said to be damaged; PDF.js 4.10.38 (_xfaStreams) does not join them either (the last
+// stream of a name replaces the earlier ones), and nothing found says such pieces are one packet.
+async function xfaParts(doc, entry) {
+  const x = await doc.resolve(entry);
+  if (x.t === 'stream') return { parts: [x], whole: true };
+  if (x.t !== 'arr') return null;
+  const by = new Map();
+  for (let i = 0; i + 1 < x.v.length; i += 2) {
+    const n = await doc.resolve(x.v[i]);
+    const label = n.t === 'str' ? decodeText(n.v).text : isName(n) ? nameText(n.v) : '';
+    if (!by.has(label)) by.set(label, x.v[i + 1]);
+  }
+  if (!by.has('datasets')) return null;
+  const parts = [];
+  for (const k of ['preamble', 'datasets', 'postamble']) {
+    if (!by.has(k)) continue;
+    const st = await doc.resolve(by.get(k));
+    if (st.t === 'stream') parts.push(st); else if (k === 'datasets') return null;
+  }
+  return { parts, whole: false };
+}
+async function withXfa(doc, entry, out, limits, budget, tell, keepXfa) {
+  let got;
+  tell({ what: 'xfa' });
+  try {
+    const p = await xfaParts(doc, entry);
+    if (!p) got = { state: 'none' };
+    else {
+      const bytes = [];
+      for (const st of p.parts) { const info = {}; bytes.push(await doc.streamData(st, false, info)); if (info.incomplete) throw new PdfError('object-broken', 'an XFA stream ends in an error'); }
+      const text = decodeXml(concat(bytes));
+      got = xfaValues(text, { whole: p.whole, limits: { chars: limits.xfaChars, nodes: limits.xfaNodes, depth: limits.xfaDepth, values: limits.fields, partName: limits.partName, fullName: limits.fullName, names: limits.names }, onStep: (n) => tell({ what: 'fields', done: n }) });
+    }
+  } catch (e) {
+    // over a limit of the file's unpacked bytes while unpacking the XFA streams: the XFA data alone is left out
+    if (e instanceof LimitError && e.code === 'unpacked-too-large') got = { state: 'too-large' };
+    else if (e instanceof ReadError || e instanceof LimitError || !(e instanceof PdfError)) throw e;
+    else got = { state: e.code === 'stream-too-large' ? 'too-large' : 'damaged' };
+  }
+  out.xfaData = got.state;
+  if (got.state !== 'read') return;
+  // Over any limit of the file (fields, name lengths, field text, names in all) the XFA data is left out, said in a
+  // sentence (xfaData 'too-large'), and the file's AcroForm fields stay read: checked before anything is counted
+  const values = got.values, only = !out.fields.length;
+  let text = 0, names = 0;
+  for (const v of values) {
+    if (v.local.length > limits.partName || v.name.length > limits.fullName) { out.xfaData = 'too-large'; return; }
+    text += v.value.length; names += v.name.length;
+  }
+  if (values.length > limits.fields || !budget.fits('text', text) || (only && !budget.fits('names', names))) { out.xfaData = 'too-large'; return; }
+  budget.add('text', text);
+  out.counts.xfaMixed = got.mixed;
+  out.counts.xfaRenamed = got.renamed;
+  if (keepXfa) out.xfaValues = values.map((v) => ({ name: v.name, value: v.value }));
+  // An XFA-only form: no AcroForm field (or none that holds a value: push buttons only). Its data's values are the fields.
+  if (only) {
+    budget.add('names', names);
+    for (const v of values) out.fields.push({ name: v.name, kind: 'xfa', value: v.value, shown: '', page: '', flags: v.rich ? ['rich-only'] : [] });
+    out.fromXfa = out.fields.length > 0;
+    return;
+  }
+  // Both: the AcroForm values stay; each field is compared with the data's value of the same key (its full name with
+  // positions) and only when the key is one value's. A field whose key no value has, or two values have, or whose
+  // value cannot be told apart without the form's template (valuesDiffer null: check boxes and radio buttons), is
+  // counted (xfaUnmatched), not compared. Signatures are not compared.
+  const byKey = new Map();
+  for (const v of values) byKey.set(v.key, byKey.has(v.key) ? null : v);
+  for (const f of out.fields) {
+    if (f.kind === 'sig') continue;
+    const v = byKey.get(acroKey(f.name));
+    const differs = v ? valuesDiffer(f.kind, f.value, v.value) : null;
+    if (differs === null) out.counts.xfaUnmatched++;
+    else if (differs) f.flags.push('xfa-differs');
+  }
 }
 
 // the text of a value entry: a string, a name, or (text fields) a stream

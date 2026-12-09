@@ -461,6 +461,20 @@ export function linksTo(text, from, target) {
   }
   return false;
 }
+// Whether the text of a start tag declares the prefix p: white space, xmlns:p, white space, =. What
+// new RegExp(`\\sxmlns:${p}\\s*=`).test(tag) gave for a prefix of letters, with p read as plain text: the prefix comes
+// from the book, where a name may hold ( + [ . and other characters a pattern reads as its own (a [ made the pattern
+// fail to compile, (a+)+ made it slow, a.b matched xmlns:aXb)
+export function declaresPrefix(tag, p) {
+  const needle = 'xmlns:' + p, n = tag.length;
+  for (let k = tag.indexOf(needle, 1); k >= 0; k = tag.indexOf(needle, k + 1)) {
+    if (!/\s/.test(tag[k - 1])) continue;
+    let j = k + needle.length;
+    while (j < n && /\s/.test(tag[j])) j++;
+    if (tag[j] === '=') return true;
+  }
+  return false;
+}
 // What the pattern /\b(?:src|href)\s*=\s*(?:"([^"]*)"|'([^']*)')|\burl\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"')]*))\s*\)/gi
 // finds ({ index, end, value }: value the group that took part, '' for url() with nothing in it), read once from the
 // start: the pattern looked from each url( of a long run of url(url(… or of white space to the end of the run (time in
@@ -555,7 +569,7 @@ export async function editBook(input, changes, { limits = LIMITS, onProgress = n
   const lastDc = opf.dcEls.at(-1) || null, lastMeta = opf.metaEls.at(-1) || null;
   const anyDc = opf.dcEls[0];
   let dcPrefix = anyDc && anyDc.name.includes(':') ? anyDc.name.split(':')[0] : null;
-  if (dcPrefix && new RegExp(`\\sxmlns:${dcPrefix}\\s*=`).test(opf.s.slice(anyDc.at[0], anyDc.at[1]))) dcPrefix = null; // (declared on that element alone)
+  if (dcPrefix && declaresPrefix(opf.s.slice(anyDc.at[0], anyDc.at[1]), dcPrefix)) dcPrefix = null; // (declared on that element alone)
   const dcNew = (local, value) => (dcPrefix ? `<${dcPrefix}:${local}>${xmlText(value)}</${dcPrefix}:${local}>` : `<dc:${local} xmlns:dc="${DC}">${xmlText(value)}</dc:${local}>`);
   const mp = opf.meta.name.includes(':') ? opf.meta.name.split(':')[0] + ':' : '';
   const metaNew = (attrs, value) => `<${mp}meta${Object.entries(attrs).map(([k, v]) => ` ${k}="${xmlAttr(v)}"`).join('')}${value === null ? '/>' : `>${xmlText(value)}</${mp}meta>`}`;

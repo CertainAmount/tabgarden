@@ -123,6 +123,12 @@ async function vcfChecks({ browser, base, results, external, errors, axeJs }) {
     await until(pg, () => /no VERSION line: 1/.test(((document.getElementById('vc-list') || {}).textContent || '')), 'untyped .vcf and no VERSION');
     await pg.setInputFiles('#file', [{ name: 'photo.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('xx') }]);
     assert.ok(/Skipped, not a VCF file by its name or type: photo\.jpg/.test(await pg.$eval('#status', (e) => e.textContent)), 'other types skipped in words');
+    // one field over the 2,000,000 the page holds (8 MB of short lines): refused in words with the limit, and the next
+    // file is read (src/vcard.js MAX_FIELDS)
+    await choose(pg, { name: 'many.vcf', mimeType: 'text/vcard', buffer: Buffer.from('BEGIN:VCARD\r\n' + 'A:\r\n'.repeat(2000001) + 'END:VCARD\r\n') });
+    assert.match(await pg.$eval('#options .cx-err', (e) => e.textContent), /^many\.vcf has more than 2,000,000 fields \(lines such as TEL or EMAIL\), more than this tab holds at once, so it was not read\./, 'too many fields: the sentence');
+    await pg.setInputFiles('#file', path.join(DEV, 's01-v30-utf8.vcf'));
+    await until(pg, () => !document.querySelector('#options .cx-err') && !!document.querySelector('#vc-list .cx-table'), 'too many fields: the next file is read');
     // axe with the preview table and a result on screen, light and dark
     await choose(pg, path.join(DEV, 's01-v30-utf8.vcf')); await start(pg);
     const axeSrc = fs.readFileSync(axeJs, 'utf8');
@@ -132,7 +138,7 @@ async function vcfChecks({ browser, base, results, external, errors, axeJs }) {
       assert.deepEqual(v, [], `axe ${scheme} vcf-to-excel with the preview and a result: ${v.join(' | ')}`);
     }
     await ctx.close();
-    out.push('left-out notes for a messy file (skipped cards, nested card, line without colon, text outside cards, no END); Other column; encoding by hand said and undone; markup in values and names as text; x-vcard and untyped .vcf taken, other types skipped; axe 0 light/dark');
+    out.push('left-out notes for a messy file (skipped cards, nested card, line without colon, text outside cards, no END); Other column; encoding by hand said and undone; markup in values and names as text; x-vcard and untyped .vcf taken, other types skipped; a file over 2,000,000 fields refused in words, the next one read; axe 0 light/dark');
   }
   { // keyboard only: picker, the choices, Start, then the download
     const [ctx, pg] = await open();

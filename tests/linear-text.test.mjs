@@ -49,7 +49,7 @@ const L = await mod('src/location-meta.js'), PD = await mod('src/photo-dates.js'
 const EE = await mod('src/epub-edit.js'), EM = await mod('src/epub-merge.js'), XS = await mod('src/xslt-read.js'), WC = await mod('src/word-changes-read.js');
 const WM = await mod('src/word-comments-read.js'), PF = await mod('src/pdf-forms-read.js'), FX = await mod('src/fake-xls-read.js'), ID = await mod('src/id3/tags.js');
 const MH = await mod('src/mail/header.js'), MM = await mod('src/mail/mime.js'), MN = await mod('src/mail/names.js'), VC = await mod('src/vcs-read.js');
-const WA = await mod('src/webarchive/page.js'), CM = fromSource('src/common.js', ['baseName', 'trimSpaceDots']);
+const WA = await mod('src/webarchive/page.js'), CE = await mod('src/crop-engine.js'), CM = fromSource('src/common.js', ['baseName', 'trimSpaceDots']), PX = await mod('src/pdf-forms-xfa.js');
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
 
 // the date functions as they were: the same function with the pattern and its argument as before
@@ -79,6 +79,8 @@ const execAt = (re) => (s) => { re.lastIndex = 0; const m = re.exec(s); return m
 const testBy = (re) => (s) => { re.lastIndex = 0; return re.test(s); };
 const groups = (re) => (s) => { const m = re.exec(s); return m ? [...m] : null; };
 const ws = [' ', '\t', '\n', '\r', '\u00a0', '\u3000', '\u2028', '\ufeff', '\v', '\f'];
+// src/crop-engine.js cleanXmp's pattern for an element holding 1,024 or more base64 characters, as it was there
+const XMP_B64_EL = new RegExp(String.raw`<([\w.-]+:[\w.-]+)\b[^>]*>(?:[A-Za-z0-9+/=\s]|&#(?:x[0-9A-Fa-f]{1,2}|\d{1,3});){1024,}<\/\1>`, 'g'), B64_RUN = 'QUJD'.repeat(260);
 
 // name, new, old, broken, pieces (made texts; most: pieces in one), chosen texts, attack(k): a text of about k characters
 // (sameK: the k of the attack texts compared too, 300 and 1,000 when not given); sizes [old, new]: the smaller of the two
@@ -136,6 +138,9 @@ const CASES = [
     pieces: ['\n', '\r', 'a', ' '], chosen: ['\n\na\n', '\n\n', 'a'], attack: (k) => '\u0000' + '\n'.repeat(k) + '\n\u0000', sizes: [6000, 200000] },
   { name: 'pdf-forms-read trimLines', worst: (k) => '\n'.repeat(k), now: PF.trimLines, old: (s) => s.replace(/^\n+|\n+$/g, ''), broken: (s) => s.replace(/^[\r\n]+|[\r\n]+$/g, ''),
     pieces: ['\n', '\r', 'a', ' '], chosen: ['\n\na\n', '\n\n', 'a'], attack: (k) => '\u0000' + '\n'.repeat(k) + '\n\u0000', sizes: [6000, 200000] },
+  // (written by index from the start, 2026-12-09: the pattern is what it stands for)
+  { name: 'pdf-forms-xfa trimXml', worst: (k) => ' '.repeat(k), now: PX.trimXml, old: (s) => s.replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, ''), broken: (s) => s.trim(),
+    pieces: [' ', '\t', '\n', '\r', 'a', '\u00a0', '\u2028'], chosen: ['  a  ', '\u00a0a\u00a0', '\r\n', '', 'a b'], attack: (k) => '\u0000' + ' '.repeat(k) + ' \u0000', sizes: [6000, 200000] },
   { name: 'fake-xls-read quoteEnds', worst: (k) => "'".repeat(k), now: FX.quoteEnds, old: (s) => s.replace(/^'+|'+$/g, (m) => '_'.repeat(m.length)), broken: (s) => s.replace(/^'+/g, (m) => '_'.repeat(m.length)),
     pieces: ["'", 'a', ' ', '_'], chosen: ["'a'", "'''", "a''b", ''], attack: (k) => "a" + "'".repeat(k) + "a", sizes: [6000, 200000] },
   { name: 'id3 noEndNul', worst: (k) => '\u0000'.repeat(k), now: ID.noEndNul, old: (s) => s.replace(/\0+$/, ''), broken: (s) => s.replace(/[\0 ]+$/, ''),
@@ -163,6 +168,13 @@ const CASES = [
     pieces: ['url(', 'URL(', '"', "'", ')', '(', ' ', '\t', '\n', 'a.woff2', 'x', ','], chosen: ['url("a.woff2") format("woff2"), url(b.ttf)', "url( 'c' )", 'url("d)', 'url()'],
     attack: (k) => 'URL('.repeat(k / 4), sizes: [4000, 100000] },
   { name: 'webarchive fontUrls (white space)', now: WA.fontUrls, old: (v) => [...v.matchAll(/url\(\s*(["']?)([^"')]*)\1\s*\)/gi)].map((x) => x[2]), attack: (k) => 'url(' + ' '.repeat(k) + '"', sizes: [300, 100000] },
+  { name: 'crop-engine noEncodedElements', now: CE.noEncodedElements, old: (s) => s.replace(XMP_B64_EL, ''), broken: (s) => s.replace(new RegExp(XMP_B64_EL.source.replace('\\b', ''), 'g'), ''),
+    pieces: ['<a:b', '<a:b>', '</a:b>', '<a:b-', '</a:b->', '<a:bc', '</a:bc>', '<x.y:z.', '>', ' ', '<', 'a="1"', B64_RUN, '&#xA;'.repeat(1030), 'QUJD'.repeat(200), '&#10;', '&#1234;', '&#x0AB;',
+      '　', '-', '.', ':', 'x', '</a:', '<a:b.c d="e">', '</a:b.c>', '<a:b>' + B64_RUN, '<a:b.c>' + B64_RUN + '</a:b', '<a:b-c d>' + '&#xA;'.repeat(1030) + '</a:b', '>' + B64_RUN + '</a:b.', '<a:b_c>' + B64_RUN],
+    most: 8, chosen: ['<a:b>' + B64_RUN + '</a:b>', '<a:b->' + B64_RUN + '</a:b>', '<a:b-c d="1">' + B64_RUN + '</a:b-c>', '<a:b>' + B64_RUN.slice(4) + '</a:b>', 'x<p:q r="s">' + B64_RUN + '</p:q>y<p:q>z</p:q>'],
+    attack: (k) => '0' + '<x:-A'.repeat(k / 5), sizes: [12000, 100000] },
+  { name: 'epub-edit declaresPrefix', now: (t) => EE.declaresPrefix(t, 'opf'), old: (t) => new RegExp(`\\sxmlns:${'opf'}\\s*=`).test(t), broken: (t) => /xmlns:opf\s*=/.test(t),
+    pieces: ['xmlns:opf', 'xmlns:op', 'xmlns:opfx', 'xmlns:', '=', '"', ...ws, 'a', '<dc:title', ' xmlns:opf="x"'], chosen: ['<dc:title xmlns:opf="x">', '<opf:title\txmlns:opf =\n"x">', '<a xmlns:opfx="x">', 'xmlns:opf="x"'] },
   { name: 'common trimSpaceDots', worst: (k) => ' '.repeat(k), now: CM.trimSpaceDots, old: (s) => s.replace(/^[\s.]+|[\s.]+$/g, ''), broken: (s) => s.replace(/^[ .]+|[ .]+$/g, ''),
     pieces: ['.', ...ws, 'a', 'b'], chosen: [' .a. ', '...', 'a b'], attack: (k) => 'x' + ' '.repeat(k) + 'x ', sizes: [6000, 200000] },
   { name: 'common baseName', now: CM.baseName, old: (name) => { const s = String(name || '').replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '_').replace(/^[\s.]+|[\s.]+$/g, ''); return [...s].slice(0, 100).join('').trim() || 'file'; },
@@ -290,6 +302,7 @@ const SWEEP = {
   'word-changes noEndLines': ['\n', 'a'],
   'word-comments trimLines': ['\n', 'a'],
   'pdf-forms-read trimLines': ['\n', 'a'],
+  'pdf-forms-xfa trimXml': [' ', '\t', 'a'],
   'fake-xls-read quoteEnds': ["'", 'a'],
   'id3 noEndNul': ['\u0000', 'a'],
   'mail noSpaceOrParen': ['(', ')', ' ', 'a', '\\'],
@@ -301,6 +314,8 @@ const SWEEP = {
   'vcs-read splitSemi': [';', ' ', 'a'],
   'vcs-read nameAndAddress': ['<', '>', ' ', '\n', 'a'],
   'webarchive fontUrls': ['url(', ')', '"', "'", ' ', 'a'],
+  'crop-engine noEncodedElements': ['<a:b', '</a:b>', '>', 'QUJD', '&#10;', ' ', '<', 'a'],
+  'epub-edit declaresPrefix': ['xmlns:opf', ' ', '=', 'a'],
   'common trimSpaceDots': ['.', ' ', 'a'],
   'common baseName': ['.', ' ', 'a', ':'],
   'mail decodeUu begin line': ['begin 644', ' ', '\t', '\n', 'x'],
@@ -329,6 +344,16 @@ for (const c of CASES) {
       ok(!bad, `${c.name}: ${JSON.stringify(t).slice(0, 80)} over and over: ${a.toFixed(1)} ms at 60,000 characters, ${b.toFixed(1)} ms at 120,000`);
     }
   }
+}
+// declaresPrefix reads the book's prefix as plain text, where the pattern read it as a pattern (2026-12-09): [ did not
+// compile (the edit stopped), a.b matched xmlns:aXb, (a+)+ took time
+if (!only || 'epub-edit declaresPrefix'.includes(only)) {
+  let threw = false;
+  try { new RegExp(`\\sxmlns:${'['}\\s*=`); } catch { threw = true; }
+  ok(threw && EE.declaresPrefix('<x:title xmlns:[="u">', '[') === true, 'declaresPrefix: a prefix [ (the pattern did not compile) is found');
+  ok(new RegExp(`\\sxmlns:${'a.b'}\\s*=`).test(' xmlns:aXb="u"') && EE.declaresPrefix(' xmlns:aXb="u"', 'a.b') === false && EE.declaresPrefix(' xmlns:a.b="u"', 'a.b') === true, 'declaresPrefix: the prefix a.b is not xmlns:aXb');
+  const t = ' xmlns:' + 'a'.repeat(28) + '!', c0 = cpu(), r = EE.declaresPrefix(t, '(a+)+');
+  ok(r === false && cpu() - c0 < 50, 'declaresPrefix: the prefix (a+)+ on xmlns:aaa…! answers at once');
 }
 // the sweep catches the first versionOf (kept here as it was): its slow shape is one of the sweep's
 {

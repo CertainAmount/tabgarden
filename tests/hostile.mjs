@@ -64,10 +64,9 @@ export const CASES = [...RAW, ...SEEDED];
 // the first, seed2-…, seed3-… for the others
 export const seedsOf = (h) => (h && typeof h === 'object' && h.seed ? (Array.isArray(h.seed) ? h.seed : [h.seed]) : []);
 export const casesOf = (h) => [...RAW, ...seedsOf(h).slice(1).reduce((a, _, k) => a.concat(SEEDED.map((c) => c.replace(/^seed-/, `seed${k + 2}-`))), [...SEEDED])];
-export const KNOWN = {
-  'vcf-to-excel': ['deep'],
-};
-const KNOWN_MAX = 1;                                    // the number of entries above; it may go down, never up
+// (2026-12-09: vcf-to-excel deep left the list: 257 MiB, now 68 MiB, src/vcard.js store())
+export const KNOWN = {};
+const KNOWN_MAX = 0;                                    // the number of entries above; it may go down, never up
 
 const mark = (s) => (s.startsWith('hex:') ? Uint8Array.from(s.slice(4).match(/../g) || [], (h) => parseInt(h, 16)) : new TextEncoder().encode(s));
 const repeat = (u, n) => { const o = new Uint8Array(n); if (!u.length) return o; for (let i = 0; i < n; i += u.length) o.set(u.subarray(0, Math.min(u.length, n - i)), i); return o; };
