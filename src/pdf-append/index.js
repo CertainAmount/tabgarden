@@ -80,7 +80,8 @@ export async function open(bytes, options = {}) {
 /**
  * Signature facts of an opened document (also on the open() result).
  * @returns {{sigFlags:number, signed:number, unsignedFields:number, docMDP:(number|null),
- *   usageRights:boolean, xfa:boolean, lastSignatureCoversFile:(boolean|null)} | {error}}
+ *   usageRights:boolean, xfa:boolean, lastSignatureCoversFile:(boolean|null), fieldsCut:boolean} | {error}}
+ *   fieldsCut: form fields past limits.maxFields, or nested deeper than limits.maxTreeDepth, were not looked at
  */
 export function signatureInfo(doc) {
   const d = doc && doc[INTERNAL];

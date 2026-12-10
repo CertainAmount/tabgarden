@@ -1,8 +1,7 @@
 import { T, el, fmt, filePicker, run, addDownload, afterLoad, UserError, setStatus } from '../common.js';
 import { workerJobs, progressLine, clip } from '../heavy.js';
-import { fileStem } from '../safe-out.js';
 import { LIMITS, CHECKS, PICTURE_TYPES, pictureInfo, validDate, validPosition } from '../epub-edit.js';
-import { validLanguage } from '../epub-merge.js';
+import { validLanguage, bookName } from '../epub-merge.js';
 
 // Edit EPUB Metadata. The person chooses one EPUB file; a worker (src/epub-edit-worker.js, with src/epub-edit.js) reads
 // it: its details (title, authors, language, publisher, date, description, subjects, rights, series, identifier), its
@@ -155,6 +154,10 @@ function changesOf(F) {
 }
 // the line under the form: how many details differ from the book's now
 const one = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+// the edited book's file name, from its title (a value, not a file name): / and \ become _ like the other characters
+// a name cannot hold, before fileStem, which takes what is before a slash for a folder ("A/B Test" was saved as
+// "B Test.epub")
+const outName = (title) => bookName(one(title), 'edited');
 function differences(c, r) {
   const f = r.fields, n = [];
   for (const k of ['title', 'language', 'publisher', 'date', 'rights', 'identifier']) if (one(c[k]) !== f[k]) n.push(k);
@@ -354,7 +357,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
     throw new UserError(T.emFailed, info.detail);
   }
   const s = res.summary;
-  const name = `${fileStem(one(ch.title), { ext: /\.epub$/i, fallback: 'edited' })}.epub`;
+  const name = outName(ch.title);
   const a = addDownload(res.blob, name);
   const out = a.parentElement;
   const changes = res.rows.filter((x) => x.field !== 'modified').length;

@@ -287,8 +287,41 @@ function clearDoc() {
   st = null; items = []; sel = null; lastPage = null; // (the figures go with the pages)
   if (S.built) { S.pages.replaceChildren(); S.warn.replaceChildren(); S.warn.hidden = true; S.box.hidden = true; S.info.textContent = ''; selBar(); }
 }
-const engineError = (file, e) => {
+const num = (n) => Number(n).toLocaleString('en-US');
+// a size limit in MiB, as the other numbers of the page
+const mib = (n) => `${num(n / 1048576)} MiB`;
+// the limits the engine holds while it opens a file (src/pdf-append/doc.js DEFAULT_LIMITS, given as L), by the
+// refusal's code and, where one code has several causes, its words: the sentence of what is over, with the limit's value
+// (the file-size limit is also held from the file's size before it is read; a too-large of another cause, such as
+// memory, keeps the general sentence)
+const OPEN_LIMITS = [
+  ['too-large', /^file is larger than/, 'spOverSize', (L) => mib(L.maxFileBytes)],
+  ['too-many-objects', null, 'spOverObjects', (L) => num(L.maxObjects)],
+  ['too-many-pages', null, 'spOverPages', (L) => num(L.maxPages)],
+  ['xref-chain-too-long', null, 'spOverSections', (L) => num(L.maxXrefSections)],
+  ['stream-too-large', null, 'spOverStream', (L) => mib(L.maxDecodedStream)],
+  ['page-tree-broken', /^page tree is too deep$/, 'spOverDepth', (L) => num(L.maxTreeDepth)],
+];
+const openLimit = (file, e, L) => {
+  const m = L && OPEN_LIMITS.find(([code, words]) => e.code === code && (!words || words.test(e.message || '')));
+  return m ? fmt(T[m[2]], { file: file.name, limit: m[3](L) }) : null;
+};
+// why items cannot be put on a page whose drawing instructions were not followed: over a limit of the engine (its
+// words, src/pdf-append/content.js, and the limit's value), else the general sentence
+const CONTENT_LIMITS = {
+  'too many content streams': ['spWhatStreams', (L) => num(L.maxContentStreams)],
+  'content too large': ['spWhatContent', (L) => mib(L.maxContentBytes)],
+  'too many tokens': ['spWhatTokens', (L) => num(L.maxContentTokens)],
+  'sections nested too deeply': ['spWhatNesting', (L) => num(L.maxContentNesting)],
+  'too many Q without q': ['spWhatExtraQ', (L) => num(L.maxExtraQ)],
+  'took too long': ['spWhatTime', (L) => num(L.maxContentMs)],
+};
+const contentWhy = (reason, L) => { const k = L && CONTENT_LIMITS[reason]; return k ? fmt(T.spBlockLimit, { what: T[k[0]], limit: k[1](L) }) : T.spBlockContent; };
+// L: the engine's limits (E.DEFAULT_LIMITS)
+const engineError = (file, e, L) => {
   const c = e.code, v = { file: file.name };
+  const over = openLimit(file, e, L);
+  if (over) return new UserError(over, `${c}: ${e.message}`);
   if (c === 'encrypted') return new UserError(fmt(T.spErrEncrypted, v), c, unlockLink());
   if (c === 'certified-no-changes') return new UserError(fmt(T.spErrCertified, v), c);
   if (c === 'content-unknown') return new UserError(fmt(T.spErrContent, { ...v, page: ((e.detail && e.detail.page) ?? 0) + 1 }), `${c}: ${(e.detail && e.detail.reason) || ''}`);
@@ -306,10 +339,12 @@ async function open(file) {
     const [E, P] = await Promise.all([loadEngine(), loadPdfjs().catch((e) => { throw new UserError(T.spErrViewer, String((e && e.detail) || e)); })]);
     if (my !== token) return;
     if (!file.size) throw new UserError(fmt(T.errEmpty, { file: file.name }));
+    // over the engine's size limit: said from the file's size, before the whole file is read into memory
+    if (file.size > E.DEFAULT_LIMITS.maxFileBytes) throw engineError(file, { code: 'too-large', message: `file is larger than ${E.DEFAULT_LIMITS.maxFileBytes} bytes` }, E.DEFAULT_LIMITS);
     const bytes = new Uint8Array(await file.arrayBuffer());
     const doc = await E.open(bytes);
     if (my !== token) return;
-    if (doc.error) throw engineError(file, doc.error);
+    if (doc.error) throw engineError(file, doc.error, E.DEFAULT_LIMITS);
     const sg = doc.signatures;
     if (sg.docMDP === 1) throw engineError(file, { code: 'certified-no-changes' });
     const task = openByRanges(P.pdfjs, P.worker, file, true);
@@ -317,7 +352,7 @@ async function open(file) {
     if (my !== token) { task.destroy().catch(() => {}); return; }
     if (pdf.numPages !== doc.pages.length) { task.destroy().catch(() => {}); throw new UserError(fmt(T.errBadPdf, { file: file.name }), `pages: engine ${doc.pages.length}, PDF.js ${pdf.numPages}`); }
     st = { file, bytes, doc, E, pdf, task, pages: [] };
-    showSignatures(file, sg);
+    showSignatures(file, sg, E.DEFAULT_LIMITS);
     const frag = document.createDocumentFragment();
     for (const pg of doc.pages) {
       const holder = el('div', { class: 'sg-sheet' });
@@ -330,7 +365,7 @@ async function open(file) {
       fig.style.maxWidth = `${Math.min(720, Math.max(160, (pg.width / Math.max(pg.width, pg.height)) * 720))}px`;
       const p = { i: pg.index, w: pg.width, h: pg.height, fig, holder, layer, note, canvas: null, blocked: null, failed: false };
       if (pg.problem) block(p, pg.problem === 'rotate-not-multiple-of-90' ? T.spBlockRotate : T.spBlockShape);
-      else if (pg.contentState === 'unknown') block(p, T.spBlockContent);
+      else if (pg.contentState === 'unknown') block(p, contentWhy(pg.contentReason, E.DEFAULT_LIMITS));
       fig.addEventListener('pointerdown', () => setPage(p));
       st.pages.push(p); frag.append(fig);
     }
@@ -351,13 +386,20 @@ async function open(file) {
 }
 // what the file's signatures allow (ISO 32000-1, 12.8.2.2): approval signatures get a note; a certification that
 // allows form filling or notes only, and usage rights signatures, need the box ticked; P = 1 was refused above
-function showSignatures(file, sg) {
-  S.warn.replaceChildren(); S.consent = null;
+// the warnings above the pages: signatures, forms, certification, and form fields past the engine's limits (L), which
+// were not looked at for signatures
+function sigLines(name, sg, L) {
   const lines = [];
-  if (sg.signed > 0) lines.push(fmt(T.spSigned, { file: file.name }));
+  if (sg.signed > 0) lines.push(fmt(T.spSigned, { file: name }));
+  if (sg.fieldsCut) lines.push(fmt(T.spFieldsCut, { file: name, fields: num(L.maxFields), depth: num(L.maxTreeDepth) }));
   if (sg.xfa) lines.push(T.spXfa);
   const strict = sg.docMDP === 2 || sg.docMDP === 3 || sg.usageRights;
-  if (strict) lines.push(fmt(sg.docMDP === 2 ? T.spCertified2 : sg.docMDP === 3 ? T.spCertified3 : T.spUsageRights, { file: file.name }));
+  if (strict) lines.push(fmt(sg.docMDP === 2 ? T.spCertified2 : sg.docMDP === 3 ? T.spCertified3 : T.spUsageRights, { file: name }));
+  return { lines, strict };
+}
+function showSignatures(file, sg, L) {
+  S.warn.replaceChildren(); S.consent = null;
+  const { lines, strict } = sigLines(file.name, sg, L);
   if (!lines.length) { S.warn.hidden = true; return; }
   for (const l of lines) S.warn.append(el('p', {}, l));
   if (strict) { S.consent = el('input', { type: 'checkbox', id: 'sg-consent' }); S.warn.append(el('label', {}, S.consent, ' ' + T.spConsent)); }
@@ -476,7 +518,7 @@ function everyPage(it) {
 function ensureReadable(p) {
   const s = st.doc.pages[p.i].contentState;
   if (s !== 'unread' || p.reading) return;
-  p.reading = st.E.pageContentState(st.doc, p.i).then((r) => { if (r && (r.error || r.contentState === 'unknown')) { block(p, T.spBlockContent); setStatus(fmt(T.spBlockedNow, { page: p.i + 1 }), 'err'); } });
+  p.reading = st.E.pageContentState(st.doc, p.i).then((r) => { if (r && (r.error || r.contentState === 'unknown')) { block(p, r.error ? T.spBlockContent : contentWhy(r.contentReason, st.E.DEFAULT_LIMITS)); setStatus(fmt(T.spBlockedNow, { page: p.i + 1 }), 'err'); } });
 }
 function placePicture(m) {
   if (!isOpen()) { setStatus(T.spPlaceLater); return; }
@@ -559,7 +601,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
     .map((it) => (it.kind === 'check' ? { page: it.page, kind: 'check', x: it.x, y: it.y, width: it.w, height: it.h } : { page: it.page, kind: 'image', data: it.made.bytes, x: it.x, y: it.y, width: it.w, height: it.h }));
   if (!list.length) throw new UserError(T.spErrNothing);
   const out = await st.E.append(st.doc, list);
-  if (out.error) throw engineError(file, out.error);
+  if (out.error) throw engineError(file, out.error, st.E.DEFAULT_LIMITS);
   // the promise of this tool, checked on the result before it is offered: the original bytes come first, unchanged
   const src = st.bytes;
   let same = out.length > src.length;

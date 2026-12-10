@@ -294,6 +294,12 @@ try {
     await linear(ok, { name: 'parseAttrs: a name with no =', sizes: [1000000, 3000000], make: (k) => { const b = ' ' + 'a'.repeat(k); return () => { for (let i = 0; i < 40; i++) { try { XM.parseAttrs(b, XM.XML_LIMITS); } catch { /* bad attribute */ } } }; } });
     lines.push(`the last row of a range and a tag's attributes the same as the patterns they replace (${dims.length} ranges, ${bodies.length} attribute texts), references decoded the same (${refs.length} texts), in time linear in a long run (tests/timing.mjs)`);
   }
+  { // a sheet name is a value, not a path: its slashes stay as _ (the workbook's file name still loses a folder before it);
+    // two sheets that differ only there are told apart
+    const { names } = X.csvNames([['dir/Book.xlsx', 'A/B'], ['Book.xlsx', 'A\\B'], ['Book.xlsx', 'a/b/c'], ['Book.xlsx', 'Q1/'], ['Book.xlsx', 'A_B']]);
+    eq(names, ['Book-A_B.csv', 'Book-A_B (2).csv', 'Book-a_b_c.csv', 'Book-Q1_.csv', 'Book-A_B (3).csv'], 'sheet names with slashes');
+    lines.push('sheet names with / and \\ kept as _ in the CSV names, the same names told apart');
+  }
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

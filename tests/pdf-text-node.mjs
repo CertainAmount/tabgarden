@@ -2,14 +2,14 @@
 // build for Node), its character maps from node_modules, no standard font files (not needed to read text); the same
 // Node set-up as Search Text in Multiple PDFs (tests/pdf-search-node.mjs). Used by tests/pdf-text.mjs, the measures and
 // the comparison of research/pdf-to-text/ and the shared hostile check (TOOL_TESTS hostile).
-import { pdfjs, nodeOptions, decrypt, fileBlob, blobOf } from './pdf-search-node.mjs';
+import { pdfjs, nodeOptions, decrypt, asBlob } from './pdf-search-node.mjs';
 import { textFile, fileEnd, READ } from '../src/pdf-text.js';
 
 // one file's text file as the page writes it, with the reader's answer and each page's report
 // -> { result, text, pages: [onPage reports] }
 export async function fileText(file, { ranges = null, sep = true, join = false, limits = READ, cmaps = true, decrypting = true, stopAfter = Infinity } = {}) {
   const lib = await pdfjs();
-  const blob = typeof file === 'string' ? await fileBlob(file) : file instanceof Blob ? file : blobOf(file);
+  const blob = await asBlob(file);
   const pages = [], parts = [];
   let stopped = null;
   try {
@@ -29,5 +29,6 @@ export async function fileText(file, { ranges = null, sep = true, join = false, 
 // page keeps it
 export async function readBytes(bytes) {
   const r = await fileText(bytes);
-  return r.result.error ? { error: r.result.error } : { result: r.result, length: r.text.length };
+  // (with the pages each report gave as over the letter limit, as the page lists them)
+  return r.result.error ? { error: r.result.error } : { result: r.result, length: r.text.length, over: r.pages.filter((p) => p.over).map((p) => p.page) };
 }

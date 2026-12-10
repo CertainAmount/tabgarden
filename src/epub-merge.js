@@ -22,7 +22,7 @@ import { ReadError, byteSource, openZip, entryChunks, entryBytes, crc32 } from '
 import { parseXml, XmlError, NS, attr, kids, kid, walk, textOf, oneSpace } from './epub-xml.js';
 import { openBook, resolveHref, exactEntries, LIMITS as BOOK_LIMITS } from './epub-read.js';
 import { tally } from './heavy.js';
-import { xmlText, xmlAttr } from './safe-out.js';
+import { xmlText, xmlAttr, fileStem } from './safe-out.js';
 
 // The limits of one merge. books: books merged at once; input: their bytes together; unpacked: the bytes of every file
 // unpacked while they are copied (an entry that claims less than it unpacks to is stopped by the shared reader at its
@@ -53,6 +53,9 @@ export const hrefOf = (p) => p.split('/').map((s) => encodeURIComponent(s).repla
 const idPart = (s) => String(s || 'item').replace(/[^\p{L}\p{N}._-]/gu, '_') || 'item';
 const LANG = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/;
 export const validLanguage = (s) => LANG.test(String(s || '').trim());
+// the file name of a book written (merge-epub, edit-epub-metadata) from its title: a title is a value, so a slash in it
+// stays in the name as _ (fileStem alone takes what is before a slash off, as the folder of a file name)
+export const bookName = (title, fallback) => `${fileStem(String(title || '').replace(/[\\/]/g, '_'), { ext: /\.epub$/i, fallback })}.epub`;
 
 // ---------- a ZIP with sizes and CRC in every local header (no data descriptors) ----------
 // (also used by Edit EPUB Metadata, src/epub-edit.js, with deflate, dataStart and PACKED)

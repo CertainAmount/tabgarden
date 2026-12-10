@@ -797,6 +797,10 @@
  ],
  "sign-pdf": [
   {
+   "s": "Items cannot be put on this page: its drawing instructions are over a limit of this tool ({what}: {limit}), so an item could end up in the wrong place.",
+   "basis": "tests/hostile.mjs over the limits: tests/hostile-seeds/sign-pdf.mjs DEFAULT_LIMITS.maxExtraQ and the other content limits, a page over each content limit opened, the page not taking items, said with the limit"
+  },
+  {
    "s": "It is not a certificate-based digital signature: nothing here proves who signed or detects later changes.",
    "basis": "old sentence, basis not checked"
   },
@@ -4291,8 +4295,8 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "Marks on pages of more than 2,000,000 letters, where only the first 2,000,000 were searched for their text: {n}.",
-   "basis": "old sentence, basis not checked"
+   "s": "Marks on pages of more than {glyphs} letters, where only the first {glyphs} were searched for their text: {n}.",
+   "basis": "tests/hostile.mjs over the limits: tests/hostile-seeds/pdf-comments-to-excel.mjs LIMITS.glyphsPerPage, a page one letter over the limit, cut there, said with the limit"
   },
   {
    "s": "Comments with only formatted text (RC), taken as plain text: {n}.",

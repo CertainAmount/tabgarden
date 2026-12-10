@@ -135,6 +135,7 @@ export const newCounts = () => ({
   hiddenRows: 0, hiddenCols: 0,             // hidden (or filtered out) within the used range
   hiddenRowsVis: 0, hiddenColsVis: 0,       // hidden within rowsVis and colsVis (the lines and fields left out)
   merges: 0, noValue: 0, outside: 0, outOfOrder: 0, badNumbers: 0, badRefs: 0,
+  textCut: 0,                               // text cells of the sheet longer than the engine's limit, cut there (sheet-read text-cut)
   chars: 0,                                 // characters of text in the cells with a value (what gathering rows holds)
 });
 
@@ -211,6 +212,7 @@ export async function scanBook(input, { onProgress = null, limits = null } = {})
     for (const x of info.notes) {
       if (x.code === 'cells-outside') k.outside += x.detail;
       else if (x.code === 'bad-numbers') k.badNumbers += x.detail;
+      else if (x.code === 'text-cut') k.textCut += x.detail;
       else if (x.code === 'bad-string-refs') k.badRefs += x.detail;
     }
     out.push({ ...base, index: i, dims: info.dims || sh.dims, counts: k, preview, merges: info.merges, hiddenCols: info.hiddenCols, lastRow: prevRow, error: info.error });

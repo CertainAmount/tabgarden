@@ -200,5 +200,17 @@ eq([M.validLanguage('en'), M.validLanguage('en-US'), M.validLanguage('zh-Hant-TW
   lines.push('entities of a document type declaration kept as written; the XML reader takes time in step with the input (lists, & runs, declarations)');
 }
 
+{ // the merged book's file name from the title typed (src/epub-merge.js bookName, which the page's outName calls): a
+  // title is a value, so a slash in it stays in the name as _ (fileStem alone takes what is before it for a folder,
+  // and that stays so for file names)
+  const { fileStem } = await import(pathToFileURL(path.join(ROOT, 'src/safe-out.js')).href);
+  const outName = (t) => M.bookName(t, 'merged');
+  assert.ok(/const outName = \(title\) => bookName\(title, 'merged'\);/.test(fs.readFileSync(path.join(ROOT, 'src/tools/merge-epub.js'), 'utf8')), 'the page names the merged book with bookName'); n++;
+  eq(['A/B Test', 'A\\B Test', 'a/b/c', 'Season 1/', '1/2 Price Book.epub', 'Plain', '', 'CON'].map(outName),
+    ['A_B Test.epub', 'A_B Test.epub', 'a_b_c.epub', 'Season 1_.epub', '1_2 Price Book.epub', 'Plain.epub', 'merged.epub', '_CON.epub'], 'merged book names from titles with slashes');
+  eq([fileStem('A/B Test.epub', { ext: /\.epub$/i }), fileStem('dir\\x.epub', { ext: /\.epub$/i })], ['B Test', 'x'], 'fileStem of a file name still takes the folder off');
+  lines.push('the merged book\'s file name keeps a title\'s slashes as _');
+}
+
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(lines.join('\n') + `\n${n} checks passed`);

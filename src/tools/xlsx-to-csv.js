@@ -2,6 +2,9 @@ import { T, el, fmt, filePicker, run, addDownload, afterLoad, preloadZip, zipBlo
 import { workerJobs, progressLine, begun, clip, zipCounted, StopError } from '../heavy.js';
 import { fileStem } from '../safe-out.js';
 import { fieldOf, sizeOf, cellName, csvNames, BOOK_EXT, DELIMS, PREVIEW_ROWS, PREVIEW_COLS, GATHER_CELLS, GATHER_CHARS } from '../xlsx-csv.js';
+import { LIMITS as SHEET_LIMITS } from '../sheet-read/xlsx.js';
+import { ZIP_LIMITS } from '../sheet-read/zip.js';
+import { XML_LIMITS } from '../sheet-read/xml.js';
 
 // XLSX to CSV. The person picks workbooks (.xlsx, .xlsm, .xls); a worker (src/xlsx-csv-worker.js with src/xlsx-csv.js
 // and the sheet-read engine) reads every worksheet once and sends back counts and the first rows. The page lists the
@@ -34,7 +37,7 @@ const KIND = { ods: 'xcKindOds', numbers: 'xcKindNumbers', xlsb: 'xcKindXlsb', '
 const WHY = { empty: 'xcEmptyFile', encrypted: 'xcEncrypted', damaged: 'xcDamaged', 'not-a-spreadsheet': 'xcNotBook', memory: 'xcMemory', unreadable: 'xcUnreadable', time: 'xcTime', crashed: 'xcCrashed', engine: 'xcEngine', 'too-many-files': 'xcTooManyFiles' };
 async function refusal(f, code, detail) {
   if (code === 'unsupported') return fmt(T.xcUnsupported, { file: f.name, kind: T[KIND[detail]] || detail }) + (detail === 'html' || detail === 'xml-spreadsheet-2003' ? ' ' + T.xcTryXlsToXlsx : '');
-  if (code === 'too-big') return fmt(T.xcFileTooBig, { file: f.name, why: limitWords(detail) });
+  if (overLimit(code, detail)) return fmt(T.xcFileTooBig, { file: f.name, why: limitWords(detail) });
   if (code === 'not-a-spreadsheet' && f.size) {
     // text with commas or tabs saved under a spreadsheet name
     const head = new Uint8Array(await f.slice(0, 4096).arrayBuffer());
@@ -42,15 +45,28 @@ async function refusal(f, code, detail) {
   }
   return fmt(T[WHY[code] || 'xcNotBook'], { file: f.name, minutes: num(QUIET / 60000), limit: num(MAX_FILES) });
 }
-// the engine's reason for a limit, in the page's words with the limit's number
+// a refusal for a limit: the engine's too-big, and a tag over the XML reader's limit (the engine calls that damaged)
+const overLimit = (code, detail) => code === 'too-big' || (code === 'damaged' && /^XML: tag too long/.test(String(detail || '')));
+const mib = (n) => `${num(n / 1048576)} MiB`;
+// the engine's reason for a limit, in the page's words with the limit's number (src/sheet-read: its words, and the
+// limits of xlsx.js, zip.js and xml.js)
 function limitWords(detail) {
   const d = String(detail || '');
   let m;
   if ((m = /more than (\d+) cells/.exec(d))) return fmt(T.xcLimitCells, { limit: num(+m[1]) });
   if ((m = /took more than (\d+) ms/.exec(d))) return fmt(T.xcLimitTime, { minutes: num(+m[1] / 60000) });
   if ((m = /more than (\d+) characters/.exec(d))) return fmt(T.xcLimitChars, { limit: num(+m[1]) });
-  if (/too many merged/.test(d)) return T.xcLimitMerges;
-  if (/too many sheets/.test(d)) return T.xcLimitSheets;
+  if ((m = /expands to \d+ bytes \(limit (\d+)\)/.exec(d))) return fmt(T.xcLimitPart, { limit: mib(+m[1]) });
+  if ((m = /more than (\d+) entries in the ZIP/.exec(d))) return fmt(T.xcLimitEntries, { limit: num(+m[1]) });
+  if (/claims a compression ratio/.test(d)) return fmt(T.xcLimitRatio, { limit: num(ZIP_LIMITS.ratio) });
+  if (/too many merged/.test(d)) return fmt(T.xcLimitMerges, { limit: num(SHEET_LIMITS.merges) });
+  if (/too many sheets/.test(d)) return fmt(T.xcLimitSheets, { limit: num(SHEET_LIMITS.sheets) });
+  if (/too many shared strings/.test(d)) return fmt(T.xcLimitStrings, { limit: num(SHEET_LIMITS.strings) });
+  if (/(a shared string|a cell value) is too long/.test(d)) return fmt(T.xcLimitText, { limit: num(SHEET_LIMITS.text * 4) });
+  if (/^XML: too many attributes/.test(d)) return fmt(T.xcLimitAttrs, { limit: num(XML_LIMITS.attrs) });
+  if (/^XML: (text|comment|CDATA) too long/.test(d)) return fmt(T.xcLimitXmlText, { limit: num(XML_LIMITS.text) });
+  if (/^XML: nested too deep/.test(d)) return fmt(T.xcLimitDepth, { limit: num(XML_LIMITS.depth) });
+  if (/^XML: tag too long/.test(d)) return fmt(T.xcLimitTag, { limit: num(XML_LIMITS.tag) });
   return T.xcLimitOther;
 }
 
@@ -108,7 +124,7 @@ function notesFor(c, s, list) {
     for (const sheet of sc.sheets) {
       const w = where(c, doc, sheet);
       if (sheet.kind !== 'worksheet') rest.push(fmt(T.xcNotWorksheet, { where: w, kind: T['xcSheetKind_' + sheet.kind] || T.xcSheetKind_other }));
-      else if (sheet.error) first.push(fmt(T.xcSheetError, { where: w, why: sheet.error.error === 'too-big' ? limitWords(sheet.error.detail) : T.xcSheetDamaged }));
+      else if (sheet.error) first.push(fmt(T.xcSheetError, { where: w, why: overLimit(sheet.error.error, sheet.error.detail) ? limitWords(sheet.error.detail) : T.xcSheetDamaged }));
     }
     const hiddenOff = sc.sheets.filter((x) => x.kind === 'worksheet' && !x.error && x.state !== 'visible' && !picked.has(x));
     if (hiddenOff.length) rest.push(fmt(T.xcHiddenSheets, { ...file, list: hiddenOff.map((x) => `“${x.name}” (${x.state === 'veryHidden' ? T.xcVeryHidden : T.xcHidden})`).join(', ') }));
@@ -134,7 +150,8 @@ function notesFor(c, s, list) {
     if (k.hiddenCols) (leave ? first : rest).push(fmt(leave ? T.xcHiddenColsOut : T.xcHiddenColsIn, { where: w, n: count(k.hiddenCols, 'column') }));
     say('xcMerges', k.merges, 'range', rest);
     say('xcBadRefs', k.badRefs, 'cell');
-    say('xcOutside', k.outside, 'cell');
+    if (k.textCut) first.push(fmt(T.xcCellsCut, { where: w, n: count(k.textCut, 'cell'), limit: num(SHEET_LIMITS.text) }));
+    if (k.outside) first.push(fmt(T.xcOutside, { where: w, n: count(k.outside, 'cell'), rows: num(SHEET_LIMITS.rows), cols: num(SHEET_LIMITS.cols) }));
     say('xcBadNumbers', k.badNumbers, 'cell', rest);
     say('xcOutOfOrder', k.outOfOrder, 'row', rest);
     if (gatherOver(sheet)) first.push(gatherSaid(w, sheet));
@@ -295,7 +312,7 @@ async function choose(files) {
       await readAll(c);
       if (c.ctrl.signal.aborted || c.stopped) { c.stopped = true; throw new UserError(T.xcStopped); }
       const usable = c.docs.some((d) => d.scan && d.scan.sheets.some((x) => x.kind === 'worksheet' && !x.error));
-      if (!usable) c.error = c.docs.flatMap((d) => (d.scan ? d.scan.sheets.filter((x) => x.kind === 'worksheet' || x.error).map((x) => fmt(T.xcSheetError, { where: fmt(T.xcWhereFile, { file: d.name, sheet: x.name }), why: x.error ? (x.error.error === 'too-big' ? limitWords(x.error.detail) : T.xcSheetDamaged) : T.xcNoWorksheet })) : [d.why]));
+      if (!usable) c.error = c.docs.flatMap((d) => (d.scan ? d.scan.sheets.filter((x) => x.kind === 'worksheet' || x.error).map((x) => fmt(T.xcSheetError, { where: fmt(T.xcWhereFile, { file: d.name, sheet: x.name }), why: x.error ? (overLimit(x.error.error, x.error.detail) ? limitWords(x.error.detail) : T.xcSheetDamaged) : T.xcNoWorksheet })) : [d.why]));
       if (!usable && !c.error.length) c.error = c.docs.map((d) => fmt(T.xcNoWorksheets, { file: d.name }));
     } catch (e) { c.error = e instanceof UserError ? e.message : fmt(T.xcNotBook, { file: files.map((f) => f.name).join(', ') }); if (!(e instanceof UserError)) console.warn(e); }
     c.reading = false;

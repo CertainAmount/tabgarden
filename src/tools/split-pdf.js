@@ -355,7 +355,16 @@ async function bySize(file, note) {
   if (done.cleared.length) note(fmt(done.cleared.length === 1 ? T.formClearedOne : T.formCleared, { n: done.cleared.length, fields: listNames(done.cleared) }));
   output.append(el('p', { class: 'hint', id: 'sz-summary' }, fmt(T.szSummary, { n: parts.length, pages: nf(done.pages), max: nf(Math.max(...within.map((x) => x.size))), limit: limitFull, saves: nf(done.saves) })));
   if (over.length) { const l = compressLink(); output.append(el('p', { class: 'err-link' }, el('a', { href: l.href }, l.text))); }
-  await zipAndDownload(out, `${stem}-parts.zip`, note);
+  const all = await zipAndDownload(out, `${stem}-parts.zip`, note);
+  // the ZIP's size in the limit's unit too (1,000s, as the parts and their cards): the shared link writes it in 1,024s.
+  // Its bytes from the length a fetch of a blob URL gives (Fetch standard, blob scheme), its body not read
+  if (all) {
+    try {
+      const r = await fetch(all.href), n = Number(r.headers.get('content-length'));
+      if (r.body) r.body.cancel().catch(() => {});
+      if (r.headers.has('content-length') && Number.isSafeInteger(n)) all.textContent = `${T.downloadAll}: ${all.getAttribute('download')} (${size(n)})`;
+    } catch { /* the shared line stays */ }
+  }
   await previewFiles(out, { size: (item) => item.size });
 }
 

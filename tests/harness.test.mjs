@@ -276,7 +276,7 @@ const indep = [];
   ok((await H.overProblems('t', { limits: [L], cases: { ...all, [keys[0]]: { make: () => 0, shows: 'some words of it' } } })).some((p) => /why/.test(p)), 'over: shows without why fails');
   ok((await H.overProblems('t', { limits: [L], cases: { ...all, [keys[0]]: { make: () => 0, code: 5 } } })).some((p) => /refusal code/.test(p)), 'over: a code that is no text fails');
   // the readers without a declaration: listed, and their number may only go down (it was 38 of 38 before 2026-12-09)
-  const OVER_NONE_MAX = 7;
+  const OVER_NONE_MAX = 2;
   const none = await H.overUndeclared(toolTests());
   ok(none.length <= OVER_NONE_MAX, `tests/hostile.mjs over: ${none.length} readers without inputs over their limits, more than ${OVER_NONE_MAX}: declare over in the new reader's seed file (tests/hostile-seeds/<id>.mjs)`);
   console.log(`over the limits: ${none.length} readers without a declaration (at most ${OVER_NONE_MAX}): ${none.join(', ')}`);

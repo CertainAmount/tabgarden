@@ -406,6 +406,8 @@ export async function* xlsxRows(doc, sh, opts, info) {
     if (outside) info.notes.push({ code: 'cells-outside', detail: outside });
     if (backwards) info.notes.push({ code: 'rows-out-of-order', detail: backwards });
     if (doc.badNumbers) { info.notes.push({ code: 'bad-numbers', detail: doc.badNumbers }); doc.badNumbers = 0; }
+    // text cells (inline, or formula results) longer than limits.text, cut there: counted as the shared strings are
+    if (doc.cut) { info.notes.push({ code: 'text-cut', detail: doc.cut }); doc.cut = 0; }
   };
   let tok = null, dec = null;
   try {

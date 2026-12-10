@@ -244,5 +244,18 @@ lines.push(`${MU.edits.length} edits (research/edit-epub-metadata/mutate.mjs) an
   lines.push('the XML reader with offsets, the edits of a text and finding the refines of many creators take time in step with the input');
 }
 
+{ // the edited book's file name from its title (src/epub-merge.js bookName, which the page's outName calls after
+  // putting the title on one line): a title is a value, so a slash in it stays in the name as _ (fileStem alone takes
+  // what is before it for a folder, and that stays so for file names)
+  const { fileStem } = await import(pathToFileURL(path.join(ROOT, 'src/safe-out.js')).href);
+  const { bookName } = await import(pathToFileURL(path.join(ROOT, 'src/epub-merge.js')).href);
+  const outName = (t) => bookName(t, 'edited');
+  assert.ok(/const outName = \(title\) => bookName\(one\(title\), 'edited'\);/.test(fs.readFileSync(path.join(ROOT, 'src/tools/edit-epub-metadata.js'), 'utf8')), 'the page names the edited book with bookName'); n++;
+  eq(['A/B Test', 'A\\B Test', 'a/b/c', 'Season 1/', '1/2 Price', 'Plain', ''].map(outName),
+    ['A_B Test.epub', 'A_B Test.epub', 'a_b_c.epub', 'Season 1_.epub', '1_2 Price.epub', 'Plain.epub', 'edited.epub'], 'edited book names from titles with slashes');
+  eq([fileStem('A/B Test.epub', { ext: /\.epub$/i }), fileStem('dir\\x.epub', { ext: /\.epub$/i })], ['B Test', 'x'], 'fileStem of a file name still takes the folder off');
+  lines.push('the edited book\'s file name keeps a title\'s slashes as _');
+}
+
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(lines.join('\n') + `\n${n} checks passed`);

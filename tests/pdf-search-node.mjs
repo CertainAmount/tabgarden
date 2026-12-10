@@ -25,6 +25,9 @@ let PL = null;
 export const decrypt = async (bytes) => { PL ||= await import(pathToFileURL(path.join(SITE, 'node_modules/@cantoo/pdf-lib/dist/pdf-lib.esm.min.js')).href); return decryptForCount(PL, bytes); };
 export const blobOf = (bytes) => new Blob([bytes]);
 export const fileBlob = (p) => fs.openAsBlob(p);
+// a path, bytes, a Blob, or a stand-in of a file too large to make (tests/hostile-seeds/limits.mjs bigFile: a size and
+// slice, given as it is, as the page gives the reader a chosen File) -> what the reader is given
+export const asBlob = async (file) => (typeof file === 'string' ? fileBlob(file) : file instanceof Blob || (file && !ArrayBuffer.isView(file) && typeof file.slice === 'function' && typeof file.size === 'number') ? file : blobOf(file));
 
 // one file searched for the words (one per line in `words`) -> { terms, result, pages: [{ page, counts, across, hits, … }] }
 export async function search(file, words, { matchCase = false, wholeWord = false, context, keep = Infinity, pageRows = Infinity, limits = LIMITS, cmaps = true, decrypting = true } = {}) {
@@ -34,7 +37,7 @@ export async function search(file, words, { matchCase = false, wholeWord = false
   const m = compile(t.terms);
   const pages = [];
   let left = keep;
-  const blob = typeof file === 'string' ? await fileBlob(file) : file instanceof Blob ? file : blobOf(file);
+  const blob = await asBlob(file);
   const result = await searchFile(lib, blob, m, { matchCase, wholeWord, context }, { options: nodeOptions(cmaps), limits, decrypt: decrypting ? decrypt : null, keep: () => Math.min(left, pageRows), onPage: async (p) => { pages.push(p); if (p.hits) left -= p.hits.length; } });
   const totals = new Array(t.terms.length).fill(0), across = new Array(t.terms.length).fill(0);
   for (const p of pages) if (p.counts) p.counts.forEach((n, i) => { totals[i] += n; across[i] += p.across[i]; });
@@ -42,12 +45,14 @@ export async function search(file, words, { matchCase = false, wholeWord = false
 }
 export async function scan(file, { limits = LIMITS } = {}) {
   const lib = await pdfjs();
-  const blob = typeof file === 'string' ? await fileBlob(file) : file instanceof Blob ? file : blobOf(file);
+  const blob = await asBlob(file);
   return scanFile(lib, blob, nodeOptions(), limits);
 }
 // the shared hostile check: bytes in, the reader's answer out (it must not throw nor run away); the finds kept with their
 // text as the page's worker keeps them (matches.csv: up to LIMITS.pageRows a page)
 export async function readBytes(bytes) {
   const r = await search(bytes, 'a\nthe', { pageRows: MATCH.pageRows });
-  return r.error ? { error: r.error } : { result: r.result, totals: r.totals };
+  // (a file refused comes back in result.error: a refusal, as the page shows it, not a result)
+  const e = r.error || (r.result && r.result.error);
+  return e ? { error: e } : { result: r.result, totals: r.totals };
 }

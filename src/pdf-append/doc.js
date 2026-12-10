@@ -508,7 +508,7 @@ export class Doc {
   }
 
   async readSignatures() {
-    const info = { sigFlags: 0, signed: 0, unsignedFields: 0, docMDP: null, usageRights: false, xfa: false, lastSignatureCoversFile: null };
+    const info = { sigFlags: 0, signed: 0, unsignedFields: 0, docMDP: null, usageRights: false, xfa: false, lastSignatureCoversFile: null, fieldsCut: false };
     const af = await this.resolveStrict(get(this.root, 'AcroForm'), 'AcroForm');
     let maxEnd = -1;
     if (af.t === 'dict') {
@@ -519,7 +519,8 @@ export class Doc {
       const seen = new Set();
       let count = 0;
       const visit = async (ref, inheritedFT, depth) => {
-        if (depth > this.limits.maxTreeDepth || count++ > this.limits.maxFields) return;
+        // (past the limits the fields are not looked at, and fieldsCut says so: a signature there is not counted)
+        if (depth > this.limits.maxTreeDepth || count++ > this.limits.maxFields) { info.fieldsCut = true; return; }
         if (ref && ref.t === 'ref') {
           if (seen.has(ref.n)) return;
           seen.add(ref.n);

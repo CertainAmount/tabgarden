@@ -91,6 +91,8 @@ async function splitSizeChecks({ browser, base, results, external, errors, axeJs
     assert.ok(/\bok\b/.test(cls), st);
     const ls = await links(pg), parts = ls.filter((l) => l.name.endsWith('.pdf')), zip = ls.find((l) => l.name.endsWith('.zip'));
     assert.ok(zip && zip.name === 'text-40-parts.zip' && parts.length >= 5, ls.map((l) => l.name).join(', '));
+    // the ZIP's size in KB of 1,000 bytes as the limit and the parts (2026-12-10: the shared link wrote it in 1,024s)
+    assert.equal(zip.text, `Download all (ZIP): text-40-parts.zip (${inUnit(zip.buf.length, 'KB', false)[1]})`, 'the ZIP link: its size in the unit of the limit');
     const seen = [];
     for (const [k, p] of parts.entries()) {
       assert.equal(p.name, `text-40-part${k + 1}.pdf`);

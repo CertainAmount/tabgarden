@@ -1,6 +1,10 @@
 // Hostile seed of sign-pdf (tests/hostile.mjs, TOOL_TESTS hostile.seed): a valid small file of its format with the
 // hostile body put where its reader has to go through it.
+import { deflateSync } from 'node:zlib';
 import { te, cat } from './common.mjs';
+import { pageCode } from './limits.mjs';
+import { pdfOf, pagesPdf } from './pdf-to-text.mjs';
+import { DEFAULT_LIMITS } from '../../src/pdf-append/doc.js';
 // PDF: one page whose content stream is the body, with a right cross-reference table
 export function pdf(body) {
   const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>'];
@@ -12,3 +16,55 @@ export function pdf(body) {
   push(te.encode(`xref\n0 5\n0000000000 65535 f \n${offs.map((o) => String(o).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`));
   return cat(...parts);
 }
+
+// ---------- over the limits (tests/hostile.mjs over) ----------
+const L = DEFAULT_LIMITS;
+const latin = (u) => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return s; };
+const bytesOf = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0));
+const CAT = '<< /Type /Catalog /Pages 2 0 R >>', ONE = '<< /Type /Pages /Kids [3 0 R] /Count 1 >>';
+// one page whose content stream is the bytes given (deflated when asked)
+const contentPdf = (content, deflate = false) => pdfOf([CAT, ONE, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>', [deflate ? '<< /Filter /FlateDecode >>' : '<< >>', deflate ? deflateSync(content, { level: 9 }) : content]]);
+// the page's own sentences (src/tools/sign-pdf.js): a refusal at open, a page items cannot go on, the warnings above the pages
+const page = () => pageCode('sign-pdf', ['mib', 'OPEN_LIMITS', 'openLimit', 'CONTENT_LIMITS', 'contentWhy', 'sigLines']);
+const refused = async (o) => (o.refused ? (await page()).openLimit({ name: 'a.pdf' }, o.error, L) : null);
+const blocked = async (o) => { const pg = o.value && o.value.pages && o.value.pages[0]; return pg && pg.contentState === 'unknown' ? (await page()).contentWhy(pg.contentReason, L) : null; };
+const saving = 'skip: held when items are saved (src/pdf-append/write.js append), not by open, the reader a chosen file is given to';
+export const over = {
+  limits: ['src/pdf-append/doc.js#DEFAULT_LIMITS'],
+  cases: {
+    'DEFAULT_LIMITS.maxFileBytes': 'skip: over 512 MiB, past the 100 MB a test may make; the page refuses such a file from its size before reading it (src/tools/sign-pdf.js open), with the sentence of this limit',
+    // a cross-reference table whose subsection names more objects than the limit (refused before its entries are read)
+    'DEFAULT_LIMITS.maxObjects': { code: 'too-many-objects', make: () => bytesOf(latin(pagesPdf(1)).replace('xref\n0 4\n', `xref\n0 ${L.maxObjects + 1}\n`)), says: refused },
+    'DEFAULT_LIMITS.maxPages': { code: 'too-many-pages', make: () => pagesPdf(L.maxPages + 1), says: refused },
+    // a file saved over itself once more than the sections followed: each section names object 1 again and the one before
+    'DEFAULT_LIMITS.maxXrefSections': { code: 'xref-chain-too-long', make: () => {
+      let s = latin(pagesPdf(1));
+      for (let k = 0; k < L.maxXrefSections; k++) {
+        const prev = +/startxref\n(\d+)\n%%EOF\n$/.exec(s)[1], at = s.length, one = s.indexOf('1 0 obj');
+        s += `xref\n1 1\n${String(one).padStart(10, '0')} 00000 n \ntrailer\n<< /Size 4 /Root 1 0 R /Prev ${prev} >>\nstartxref\n${at}\n%%EOF\n`;
+      }
+      return bytesOf(s);
+    }, says: refused },
+    // the cross-reference stream itself packed to more than the limit unpacked
+    'DEFAULT_LIMITS.maxDecodedStream': { code: 'stream-too-large', make: () => {
+      const head = latin(pagesPdf(1)), at = head.lastIndexOf('xref\n'), packed = deflateSync(new Uint8Array(L.maxDecodedStream + 1), { level: 9 });
+      return cat(head.slice(0, at), `4 0 obj\n<< /Type /XRef /Size 5 /W [1 4 2] /Root 1 0 R /Filter /FlateDecode /Length ${packed.length} >>\nstream\n`, packed, `\nendstream\nendobj\nstartxref\n${at}\n%%EOF\n`);
+    }, says: refused },
+    // page lists inside page lists, one level deeper than the limit, a page at the bottom
+    'DEFAULT_LIMITS.maxTreeDepth': { code: 'page-tree-broken', make: () => { const d = L.maxTreeDepth + 2; return pdfOf(['<< /Type /Catalog /Pages 2 0 R >>', ...Array.from({ length: d }, (_, i) => `<< /Type /Pages /Kids [${i + 3} 0 R] /Count 1${i ? ` /Parent ${i + 1} 0 R` : ''} >>`), `<< /Type /Page /Parent ${d + 1} 0 R /MediaBox [0 0 10 10] >>`]); }, says: refused },
+    // a form of more fields than are looked through for signatures: opened, and said above the pages
+    'DEFAULT_LIMITS.maxFields': { cut: true, make: () => pdfOf(['<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [' + Array.from({ length: L.maxFields + 2 }, (_, i) => `${i + 4} 0 R`).join(' ') + '] >> >>', ONE, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>', ...Array.from({ length: L.maxFields + 2 }, () => '<< /FT /Tx /T (f) >>')]),
+      says: async (o) => (o.value && o.value.signatures ? (await page()).sigLines('a.pdf', o.value.signatures, L).lines.join(' ') : null) },
+    'DEFAULT_LIMITS.maxItems': saving, 'DEFAULT_LIMITS.maxImagePixels': saving, 'DEFAULT_LIMITS.maxPathPoints': saving, 'DEFAULT_LIMITS.maxTextChars': saving,
+    'DEFAULT_LIMITS.maxAppendMs': saving, 'DEFAULT_LIMITS.maxOutputFactor': saving, 'DEFAULT_LIMITS.maxOutputExtraBytes': saving,
+    // a page's instructions packed to more than the limit unpacked: opened, the page said as not taking items
+    'DEFAULT_LIMITS.maxContentBytes': { cut: true, make: () => contentPdf(new Uint8Array(L.maxContentBytes + 1).fill(32), true), says: blocked },
+    'DEFAULT_LIMITS.maxContentTokens': 'skip: 20,000,001 instructions took 1,637 ms of processor time to reach on the machine of 2026-12-10, near the 2,000 ms of clock time a page may take (maxContentMs), so which of the two a busy machine reaches first varies; each has its sentence with its value (src/tools/sign-pdf.js CONTENT_LIMITS)',
+    'DEFAULT_LIMITS.maxContentMs': 'skip: a time limit (2,000 ms to read one page): reached by taking that long, not by an input of a size',
+    'DEFAULT_LIMITS.maxContentScanMs': 'skip: a time limit (pages not read in it at open are read when an item is put on them), not a refusal',
+    'DEFAULT_LIMITS.maxExtraQ': { cut: true, make: () => contentPdf(te.encode('Q\n'.repeat(L.maxExtraQ + 1))), says: blocked },
+    'DEFAULT_LIMITS.maxContentNesting': { cut: true, make: () => contentPdf(te.encode('q\n'.repeat(L.maxContentNesting + 1) + 'Q\n'.repeat(L.maxContentNesting + 1))), says: blocked },
+    // one page whose contents name the same small stream more times than the limit
+    'DEFAULT_LIMITS.maxContentStreams': { cut: true, make: () => pdfOf([CAT, ONE, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents [${'4 0 R '.repeat(L.maxContentStreams + 1)}] >>`, ['<< >>', te.encode('0 0 m\n')]]), says: blocked },
+  },
+};

@@ -1,8 +1,7 @@
 import { T, el, fmt, filePicker, run, addDownload, afterLoad, UserError } from '../common.js';
 import { workerJobs, progressLine, clip } from '../heavy.js';
-import { fileStem } from '../safe-out.js';
 import { LIMITS as BOOK } from '../epub-read.js';
-import { LIMITS as MERGE, CHECKS, validLanguage } from '../epub-merge.js';
+import { LIMITS as MERGE, CHECKS, validLanguage, bookName } from '../epub-merge.js';
 
 // Merge EPUB. The person adds two or more EPUB files; a worker (src/epub-worker.js, with src/epub-read.js) reads each
 // one for the list: its cover picture, title, authors, chapters and contents, and anything that keeps it out of the
@@ -312,7 +311,11 @@ function scrollHint() {
   if (box && hint) hint.hidden = box.scrollWidth <= box.clientWidth + 1;
 }
 addEventListener('resize', scrollHint);
-const decodeURIComponentSafe =(s) => { try { return decodeURIComponent(s || ''); } catch { return s || ''; } };
+// the merged book's file name, from the title typed (a value, not a file name): / and \ become _ like the other
+// characters a name cannot hold, before fileStem, which takes what is before a slash for a folder ("A/B Test" was
+// saved as "B Test.epub", and "Season 1/" as "merged.epub")
+const outName = (title) => bookName(title, 'merged');
+const decodeURIComponentSafe =(s) =>{ try { return decodeURIComponent(s || ''); } catch { return s || ''; } };
 
 document.getElementById('run').addEventListener('click', () => run(async (note) => {
   const c = current;
@@ -353,7 +356,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
     throw new UserError(T.meFailed, info.detail);
   }
   const s = r.summary;
-  const name = `${fileStem(form.title.value || choices.title, { ext: /\.epub$/i, fallback: 'merged' })}.epub`;
+  const name = outName(form.title.value || choices.title);
   const a = addDownload(r.blob, name);
   const out = a.parentElement;
   out.append(el('p', { class: 'sl-result', id: 'me-done' }, fmt(T.meDone, { out: name, books: num(s.books), chapters: num(s.chapters), toc: num(s.toc), files: num(s.files), images: num(s.images), fonts: num(s.fonts), styles: num(s.styles), deflated: num(s.deflated), copied: num(s.copied), stored: num(s.stored) })));

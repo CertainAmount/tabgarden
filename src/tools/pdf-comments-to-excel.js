@@ -37,6 +37,10 @@ const readingLine = (f, i, n, s) => {
   return at;
 };
 
+// a file the reader refused, in words: each code its sentence, with the limit it is over
+const REFUSE = { password: 'errPassword', damaged: 'errBadPdf', 'too-many': 'pcMany', 'text-too-long': 'pcTextLimit', 'damaged-large': 'pcDamagedLarge', 'letters-too-many': 'pcLettersLimit', empty: 'errEmpty', 'not-pdf': 'pcNotPdf' };
+const refusal = (file, code) => fmt(T[REFUSE[code] || 'errBadPdf'], { file, mib: num(READ.text / 1048576), unsafe: num(READ.unsafeBytes / 1048576), letters: num(READ.letters), limit: num(READ.comments) });
+
 async function readOne(f, i, n, c) {
   if (!f.size) return { refuse: fmt(T.errEmpty, { file: f.name }) };
   if (f.size > MAX_BYTES) return { refuse: fmt(T.pcBig, { file: f.name, mib: num(MAX_BYTES / 1048576) }) };
@@ -57,10 +61,7 @@ async function readOne(f, i, n, c) {
       if (timedOut) { await unloadPdfjs(); return { refuse: fmt(T.pcTime, { file: f.name }) }; }
       return { stopped: true };
     }
-    if (read.error) {
-      const k = { password: 'errPassword', damaged: 'errBadPdf', 'too-many': 'pcMany', 'text-too-long': 'pcTextLimit', 'damaged-large': 'pcDamagedLarge', 'letters-too-many': 'pcLettersLimit', empty: 'errEmpty', 'not-pdf': 'pcNotPdf' }[read.error.code] || 'errBadPdf';
-      return { refuse: fmt(T[k], { file: f.name, mib: num(READ.text / 1048576), unsafe: num(READ.unsafeBytes / 1048576), letters: num(READ.letters) }), locked: read.error.code === 'password' };
-    }
+    if (read.error) return { refuse: refusal(f.name, read.error.code), locked: read.error.code === 'password' };
     return { read };
   } catch (e) {
     // anything else about this file (the reader is written not to throw; this keeps the other files readable if it does)
@@ -87,11 +88,11 @@ function notesFor(c, t, s) {
     if (!read.comments.length) { rest.push(at + T.pcNone); }
     for (const [flag, key, lead] of SAY_FLAGS) {
       const n = read.comments.filter((x) => (flag === 'no-author' ? !x.author.trim() : flag === 'date-no-zone' ? x.mod && x.mod.zone === 'none' : flag === 'date-unread' ? (x.mod && x.mod.zone === 'bad') || (x.created && x.created.zone === 'bad') : x.flags.includes(flag))).length;
-      if (n) (lead ? first : rest).push(at + fmt(T[key], { n: num(n) }));
+      if (n) (lead ? first : rest).push(at + fmt(T[key], { n: num(n), checks: num(READ.checks), glyphs: num(READ.glyphsPerPage) }));
     }
     for (const [field, key, lead] of SAY_COUNTS) {
       const v = field === 'stateRows' ? read.stateRows : field === 'raw' ? (read.raw ? 0 : 1) : read.counts[field];
-      if (v) (lead ? first : rest).push(at + fmt(T[key], { n: num(v), of: num(read.counts.textPages), kinds: read.counts.otherKinds.map(([k, x]) => `${k} ${num(x)}`).join(', ') }));
+      if (v) (lead ? first : rest).push(at + fmt(T[key], { n: num(v), of: num(read.counts.textPages), glyphs: num(READ.glyphsPerPage), kinds: read.counts.otherKinds.map(([k, x]) => `${k} ${num(x)}`).join(', ') }));
     }
   }
   if (c.fonts) first.push(T.pcFonts);
