@@ -251,11 +251,12 @@ export function pdf(blob, name, n, { unload = false } = {}) {
 }
 
 // Several PDFs (Split PDF's parts): the first page of each, its name and its page count read from the file (data-pages).
-// Each file is opened, drawn and closed again.
-export function pdfFiles(items) {
+// Each file is opened, drawn and closed again. size(item): the size text of a card when the page writes it in its own
+// unit (Split PDF by size: the unit of the typed limit, 1,000s); without it, humanSize as on every other page.
+export function pdfFiles(items, { size = null } = {}) {
   return place(grid('pages', items, (item) => {
     const { frame, li } = cell('rp-cell rp-page', fmt(T.rpOf, { file: item.name }));
-    const count = el('span', {}), meta = el('span', { class: 'rp-meta' }, count, el('br'), humanSize(item.blob.size));
+    const count = el('span', {}), meta = el('span', { class: 'rp-meta' }, count, el('br'), size ? size(item) : humanSize(item.blob.size));
     li.append(el('span', { class: 'rp-name' }, item.name), meta);
     li.dataset.name = item.name;
     return {

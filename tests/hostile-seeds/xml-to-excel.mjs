@@ -32,6 +32,9 @@ export const over = {
     'LIMITS.entityChars': { code: 'entities', make: entities, says: refused },
     'LIMITS.columns': { code: 'columns', make: () => doc('<r><row>' + Array.from({ length: LIMITS.columns + 1 }, (_, i) => `<c${i}>1</c${i}>`).join('') + '</row><row><c0>2</c0></row></r>'), says: refused },
     'LIMITS.chars': `skip: over ${LIMITS.chars / MiB} MiB of cell text needs a file over 100 MB, and entity references stop at ${LIMITS.entityChars / MiB} MiB`,
-    'LIMITS.xlsxCells': 'skip: counted when the .xlsx is read back after it is written, which csvOf does not do',
+    // (2026-12-10) tried as an after case (scanXml, planTable, xlsxProblem on the same file): 8,000,001 cells need
+    // 8,000,001 values with different element names (repeated names are joined into one cell), about 80 MB, and the
+    // plan pass alone took 11 s of processor time for a 64 MB file here, past the 5 s an over case has
+    'LIMITS.xlsxCells': 'skip: counted at conversion time (planTable, then xlsxProblem before an .xlsx is written), from a table of more than 8,000,000 cells: a file of about 80 MB whose plan pass takes over 10 s of processor time',
   },
 };

@@ -23,7 +23,6 @@
    "images-to-pdf": "no reader of its own (the browser decodes the image)",
    "pdf-to-images": "no reader of its own (pdf-lib or PDF.js reads the file)",
    "merge-pdf": "no reader of its own (pdf-lib or PDF.js reads the file)",
-   "split-pdf": "no reader of its own (pdf-lib or PDF.js reads the file)",
    "organize-pdf": "no reader of its own (pdf-lib or PDF.js reads the file)",
    "compress-pdf": "no reader of its own (pdf-lib or PDF.js reads the file)",
    "watermark-pdf": "no reader of its own (pdf-lib or PDF.js reads the file)",

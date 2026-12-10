@@ -1,5 +1,7 @@
-import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, importAgain, baseName, withFile, readPdf, progress, UserError } from '../common.js';
+import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, importAgain, baseName, withFile, readPdf, progress, UserError, unlockLink } from '../common.js';
 import { copyPagesClean, dropUnreachable } from '../pdf-pages.js';
+import { workerJobs, progressLine } from '../heavy.js';
+import { parseSize } from '../pdf-size-split.js';
 import * as PL from '../../vendor/pdf-lib.esm.min.js';
 const { PDFDocument } = PL;
 preloadZip(); // the ZIP writer, fetched when idle after load and used only for "Download all"
@@ -11,7 +13,15 @@ ranges.setAttribute('aria-describedby', 'pages-hint');
 // "One file per range": fills the field with three parts that fit the chosen file (1-4; 5-8; 9- for 12 pages), so the
 // ";" form can be seen and edited instead of guessed; before a file is chosen, a general example
 const perRange = el('button', { id: 'per-range', type: 'button', class: 'btn small', 'aria-describedby': 'pages-hint' }, T.spPerRange);
-opts.append(el('label', {}, T.pages + ' ', ranges), perRange, el('label', {}, each, ' ' + T.eachPage), el('p', { id: 'pages-hint', class: 'hint' }, T.pagesHint));
+const pagesHint = el('p', { id: 'pages-hint', class: 'hint' }, T.pagesHint);
+opts.append(el('label', {}, T.pages + ' ', ranges), perRange, el('label', {}, each, ' ' + T.eachPage), pagesHint);
+// Split by file size (optional): a number and its unit, as Compress PDF's size limit; three common limits fill it in.
+// Empty = the Pages field as before (the run below takes the same path). While a size is typed, Pages, its button and
+// box and the ✂ marks are off: the parts are found by saving (src/pdf-size-split.js, in a worker).
+const szInput = el('input', { id: 'sz-limit', type: 'text', inputmode: 'decimal', autocomplete: 'off', spellcheck: 'false', size: '6', 'aria-describedby': 'sz-help' });
+const szUnit = el('select', { id: 'sz-unit', 'aria-label': T.szUnit }, el('option', { value: 'MB' }, 'MB'), el('option', { value: 'KB' }, 'KB'));
+const szPresets = el('span', { class: 'sz-presets', role: 'group', 'aria-label': T.szPresets }, ...[10, 25, 50].map((v) => el('button', { type: 'button', class: 'btn small', 'data-mb': String(v) }, `${v} MB`)));
+opts.append(el('label', {}, T.szLimit + ' ', szInput, ' ', szUnit, ' ' + T.szPerFile), szPresets, el('p', { id: 'sz-help', class: 'hint' }, T.szHelp));
 
 
 export function suggest(n) {
@@ -269,11 +279,90 @@ grid.addEventListener('keydown', (e) => {
 });
 ranges.addEventListener('input', showPlan);
 each.addEventListener('change', showPlan);
-const picker = filePicker({ accept: 'application/pdf', multiple: false, reorder: false, onChange: (files) => { if (files[0] && files[0] !== gridFile) openGrid(files[0]); else if (!files[0]) clearGrid(); } });
+// ---------- split by file size ----------
+// The worker (src/pdf-size-split-worker.js) is started when a size is typed or a common limit pressed, so its scripts
+// are fetched before Start; it stays quiet while pdf-lib opens or saves a large file in one call, hence the long wait.
+// Choosing another file while it works stops it.
+const szJobs = workerJobs(import.meta.resolve('../pdf-size-split-worker.js'), { quiet: 120000 });
+const picker = filePicker({ accept: 'application/pdf', multiple: false, reorder: false, onChange: (files) => { if (szJobs.busy) szJobs.stop(); if (files[0] && files[0] !== gridFile) openGrid(files[0]); else if (!files[0]) clearGrid(); } });
+const szOn = () => szInput.value.trim() !== '';
+function szSync() {
+  const on = szOn();
+  for (const x of [ranges, perRange, each]) x.disabled = on;
+  gridBox.classList.toggle('sz-off', on); // the ✂ marks and "File k" under the pages would not be what Start makes
+  // the hint under Pages says why Pages is grey and the pages are gone, and how to get them back
+  pagesHint.textContent = on ? T.szPagesOff : T.pagesHint;
+  if (on) szJobs.warm();
+}
+szInput.addEventListener('input', () => { szSync(); opts.dispatchEvent(new Event('change')); });
+szUnit.addEventListener('change', szSync);
+szPresets.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-mb]'); if (!b) return;
+  szInput.value = b.dataset.mb; szUnit.value = 'MB';
+  szSync(); opts.dispatchEvent(new Event('change'));
+});
+const nf = (n) => n.toLocaleString('en-US');
+// bytes in the unit of the typed limit (1 MB = 1,000,000 bytes, 1 KB = 1,000) with two decimals, rounded down for a
+// file within the limit and up for one over it, so the shortened number never puts a file on the other side of the
+// limit (2026-12-10 review: 202,029 bytes shown as 197.3 KB, counted in 1,024s, next to a limit of 203 KB)
+const inUnit = (n, unit, up = false) => { const d = (unit === 'MB' ? 1e6 : 1e3) / 100; return `${((up ? Math.ceil(n / d) : Math.floor(n / d)) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\u00a0${unit}`; };
+// a refusal or a worker that did not answer, in words (code -> string key)
+const SZ_SAYS = { 'empty': 'errEmpty', 'too-large': 'szTooLarge', 'too-many-pages': 'szTooManyPages', 'encrypted': 'errEncrypted', 'damaged': 'errBadPdf', 'no-pages': 'errNoPagesInPdf', 'limit': 'szErrLimit', 'all-over': 'szAllOver', 'memory': 'errMemory', 'unreadable': 'szUnreadable', 'engine': 'szEngine', 'time': 'szTime', 'crashed': 'szCrashed', 'failed': 'errUnknownFile' };
+const compressLink = () => ({ href: `/${document.documentElement.lang || 'en'}/compress-pdf/`, text: T.szCompress });
+let szUrls = [];
+async function bySize(file, note) {
+  for (const u of szUrls.splice(0)) URL.revokeObjectURL(u);
+  const lim = parseSize(szInput.value, szUnit.value);
+  if (!lim || !lim.bytes) throw new UserError(fmt(T.szErrLimit, { file: file.name }));
+  // a limit past the largest whole number a byte count is held in (9 PB): every file is within it, so it is given as
+  // that number and said as typed (Number would write 1e23 as 99,999,999,999,999,990,000,000), without a byte count
+  const huge = lim.bytes > Number.MAX_SAFE_INTEGER, unit = lim.unit, size = (n, up) => inUnit(n, unit, up);
+  const typed = szInput.value.trim();
+  const limitText = huge ? `${/[km]b$/i.test(typed) ? typed.slice(0, -2).trimEnd() : typed} ${unit}` :`${lim.value.toLocaleString('en-US', { maximumFractionDigits: 6 })} ${unit}`;
+  const limitFull = huge ? limitText : `${limitText} (${nf(lim.bytes)} bytes)`;
+  const line = progressLine({ id: 'sz-progress', stopId: 'sz-stop', stopLabel: T.szStop, onStop: () => szJobs.stop(), boxClass: 'sz-line' });
+  gridBox.before(line.box);
+  line.say(fmt(T.szReading, { file: file.name }), true);
+  const parts = [];
+  let ans;
+  try {
+    ans = await szJobs.work({ file, limit: huge ? Number.MAX_SAFE_INTEGER : lim.bytes }, { onProgress: (p) => {
+      if (p.what === 'try') line.say(fmt(T.szTrying, { part: p.part, placed: nf(p.placed), pages: nf(p.pages), range: p.from === p.to ? fmt(T.szPage, { page: p.from }) : fmt(T.szPages, { from: p.from, to: p.to }), saves: nf(p.saves + 1) }));
+      else if (p.what === 'part') parts.push(p.part); // the next try, sent next, says how far it is
+    } });
+  } finally { line.end(); }
+  if (ans.error) {
+    const er = ans.error, v = { file: file.name, limit: nf(er.limit || 0), pages: nf(er.pages || 0), page: er.page, bytes: nf(er.smallest || 0), need: size(er.smallest || 0, true), size: limitFull };
+    if (er.code === 'stopped') return { say: fmt(T.szStopped, { file: file.name }), kind: 'ok' };
+    const key = er.code === 'all-over' && er.pages === 1 ? 'szAllOverOne' : SZ_SAYS[er.code] || 'errUnknownFile';
+    throw new UserError(fmt(T[key], v), er.detail, er.code === 'encrypted' ? unlockLink() : er.code === 'all-over' ? compressLink() : undefined);
+  }
+  const done = ans.done;
+  if (done.within) return { say: fmt(T.szWithin, { file: file.name, bytes: nf(done.size), size: size(done.size), limit: limitFull }), kind: 'ok' };
+  const stem = baseName(file.name), w = String(parts.length).length, out = [], output = document.getElementById('output');
+  for (const [k, x] of parts.entries()) {
+    const name = `${stem}-part${String(k + 1).padStart(w, '0')}.pdf`, blob = new Blob([x.bytes], { type: 'application/pdf' });
+    x.bytes = null; out.push({ name, blob, size: size(blob.size, x.over) }); // size: on its card too, as in the list
+    const url = URL.createObjectURL(blob); szUrls.push(url);
+    const a = el('a', { href: url, download: name, class: 'dl btn' }, fmt(T.szLink, { label: T.download, file: name, bytes: nf(blob.size) }));
+    const info = fmt(x.over ? T.szInfoOver : T.szInfo, { range: x.from === x.to ? fmt(T.szPage, { page: x.from }) : fmt(T.szPages, { from: x.from, to: x.to }), size: size(blob.size, x.over), limit: limitText });
+    output.append(el('div', { class: 'dl-row sz-row' }, a, el('span', { class: 'hint sz-info' }, info)));
+  }
+  const over = parts.filter((x) => x.over), within = parts.filter((x) => !x.over);
+  // what is not within the limit first, then the forms, then the summary under the links
+  if (over.length === 1) note(fmt(T.szOverOne, { page: over[0].from, bytes: nf(over[0].size), size: size(over[0].size, true), limit: limitText, file: out[parts.indexOf(over[0])].name }));
+  else if (over.length > 1) note(fmt(T.szOverMany, { n: over.length, list: over.slice(0, 8).map((x) => x.from).join(', ') + (over.length > 8 ? ` (+${over.length - 8})` : ''), limit: limitText }));
+  if (done.cleared.length) note(fmt(done.cleared.length === 1 ? T.formClearedOne : T.formCleared, { n: done.cleared.length, fields: listNames(done.cleared) }));
+  output.append(el('p', { class: 'hint', id: 'sz-summary' }, fmt(T.szSummary, { n: parts.length, pages: nf(done.pages), max: nf(Math.max(...within.map((x) => x.size))), limit: limitFull, saves: nf(done.saves) })));
+  if (over.length) { const l = compressLink(); output.append(el('p', { class: 'err-link' }, el('a', { href: l.href }, l.text))); }
+  await zipAndDownload(out, `${stem}-parts.zip`, note);
+  await previewFiles(out, { size: (item) => item.size });
+}
 
 document.getElementById('run').addEventListener('click', () => run(async (note) => {
   const [file] = picker.files;
   if (!file) throw new UserError(T.needFile);
+  if (szOn()) return bySize(file, note);
   const src = await readPdf(PDFDocument, file);
   const n = src.getPageCount();
   // Empty Pages field: every page as its own PDF (plus a ZIP). A copy of the whole file is never the result.
@@ -341,8 +430,9 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
 // field names in a sentence: the first five, then (+ the rest counted)
 const listNames = (names) => names.slice(0, 5).join(', ') + (names.length > 5 ? ` (+${names.length - 5})` : '');
 // the first page and page count of each file made, under the links (one file: its pages)
-async function previewFiles(out) {
+// (opts.size: the size written on each card, for the split by size; else the cards' own)
+async function previewFiles(out, opts) {
   const show = await loadPreview();
   if (!show) return;
-  if (out.length === 1) show.pdf(out[0].blob, out[0].name, 1); else show.pdfFiles(out);
+  if (out.length === 1) show.pdf(out[0].blob, out[0].name, 1); else show.pdfFiles(out, opts);
 }

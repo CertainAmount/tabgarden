@@ -61,7 +61,7 @@ for (const f of Object.keys(EXP).sort()) {
     eq(repo.records.length, want.records, f + ': records');
     eq(Object.fromEntries(Object.entries(sorted.groups).filter(([, v]) => v.length).map(([k, v]) => [k, v.length])), want.kinds, f + ': records per kind');
     const nt = repo.notes;
-    eq({ missingNodes: nt.missingNodes, badNodes: nt.badNodes, badEntries: nt.badEntries, cut: nt.cut, deep: nt.deep, order: nt.order, dupKeys: nt.dupKeys, badKeys: nt.badKeys, damagedNodes: nt.damaged.length }, want.notes, f + ': notes');
+    eq({ missingNodes: nt.missingNodes, badNodes: nt.badNodes, largeNodes: nt.largeNodes, badEntries: nt.badEntries, cut: nt.cut, deep: nt.deep, order: nt.order, dupKeys: nt.dupKeys, badKeys: nt.badKeys, damagedNodes: nt.damaged.length }, want.notes, f + ': notes');
     eq([repo.car.truncated, repo.car.badSection, repo.car.duplicates], [want.truncated, want.badSection, want.duplicates], f + ': file');
     eq(repo.leftOver(), want.left, f + ': blocks the tree does not reach');
     const got = tables(repo, sorted, zone);

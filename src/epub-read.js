@@ -421,7 +421,7 @@ export async function readBook(input, { limits = LIMITS, cover: withCover = true
   }
   return {
     version: b.version, epub2: b.epub2, title: b.title, authors: b.authors, language: b.language,
-    chapters: b.spine.length, toc: b.toc, tocFrom: b.tocFrom, hasCover: !!b.cover, picture, fixed: b.fixed, counts: b.counts, notTested: b.notTested, key: b.key,
+    chapters: b.spine.length, toc: b.toc, tocFrom: b.tocFrom, hasCover: !!b.cover, picture, pictureOver: !!(withCover && b.cover && b.cover.entry && b.cover.entry.usize > L.cover), fixed: b.fixed, counts: b.counts, notTested: b.notTested, key: b.key,
     files: b.items.filter((x) => x.keep && x.path).length, unpacked: b.items.filter((x) => x.keep && x.entry).reduce((a, x) => a + x.entry.usize, 0),
     firstPath: (b.spine.find((s) => s.linear) || b.spine[0] || {}).item?.path || null,
   };

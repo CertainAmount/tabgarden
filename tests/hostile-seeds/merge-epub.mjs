@@ -1,7 +1,10 @@
 // Hostile seed of merge-epub (tests/hostile.mjs, TOOL_TESTS hostile.seed): a valid small EPUB 3 book, and the hostile
 // body as its title in the package document and as the label of a contents entry in its navigation document, which
 // src/epub-read.js readBook parses (src/epub-xml.js) and walks for the list and the contents tree.
-import { zip, cat, utf8Of } from './common.mjs';
+import { zip, cat, utf8Of, le16 } from './common.mjs';
+import { toolString, pageCode, declare } from './limits.mjs';
+import { LIMITS } from '../../src/epub-read.js';
+import { clip } from '../../src/heavy.js';
 const OPF = 'http://www.idpf.org/2007/opf', DC = 'http://purl.org/dc/elements/1.1/', XH = 'http://www.w3.org/1999/xhtml', OPS = 'http://www.idpf.org/2007/ops';
 export function epub(body) {
   const text = utf8Of(body);
@@ -13,3 +16,36 @@ export function epub(body) {
     { name: 'EPUB/c1.xhtml', data: `<?xml version="1.0" encoding="UTF-8"?><html xmlns="${XH}"><head><title>One</title></head><body><p>One</p></body></html>` },
   ]);
 }
+
+// ---------- over the limits of src/epub-read.js (tests/hostile.mjs over) ----------
+// a book whose navigation document lists the contents given (an <ol> of the list items), with a cover picture
+const book = (items) => zip([
+  { name: 'mimetype', data: 'application/epub+zip' },
+  { name: 'META-INF/container.xml', data: '<?xml version="1.0" encoding="UTF-8"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="EPUB/package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>' },
+  { name: 'EPUB/package.opf', data: `<?xml version="1.0" encoding="UTF-8"?><package xmlns="${OPF}" version="3.0" unique-identifier="uid"><metadata xmlns:dc="${DC}"><dc:identifier id="uid">urn:uuid:00000000-0000-4000-8000-00000000000a</dc:identifier><dc:title>T</dc:title><dc:language>en</dc:language><meta property="dcterms:modified">2026-12-07T00:00:00Z</meta></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/><item id="cv" href="cover.png" media-type="image/png" properties="cover-image"/></manifest><spine><itemref idref="c1"/></spine></package>` },
+  { name: 'EPUB/nav.xhtml', data: `<?xml version="1.0" encoding="UTF-8"?><html xmlns="${XH}" xmlns:epub="${OPS}"><head><title>Contents</title></head><body><nav epub:type="toc"><ol>${items}</ol></nav></body></html>` },
+  { name: 'EPUB/c1.xhtml', data: `<?xml version="1.0" encoding="UTF-8"?><html xmlns="${XH}"><head><title>One</title></head><body><p>One</p></body></html>` },
+  { name: 'EPUB/cover.png', data: new Uint8Array([0x89, 0x50, 0x4e, 0x47]) },
+]);
+const LI = '<li><a href="c1.xhtml">One</a></li>';
+// a ZIP whose end record counts the entries given
+const counted = (z, n) => { z.set(le16(n), z.length - 22 + 8); z.set(le16(n), z.length - 22 + 10); return z; };
+// the page's sentences (src/tools/merge-epub.js): a refusal by its code and limit (why()) and a book's line in the
+// list (bookLine()), run as the page has them; what the merge says
+const page = () => pageCode('merge-epub', ['MB', 'SHOW', 'WHY', 'why', 'bookLine'], { BOOK: LIMITS, clip });
+const refused = async (o) => (o.value && o.value.error ? (await page()).why(o.value.error.code, o.value.error.limit) : null);
+const counts = (key, field, vars) => (o) => (o.value && o.value.counts && o.value.counts[field] ? toolString('merge-epub', key, { n: o.value.counts[field], ...vars }) : null);
+export const over = {
+  limits: ['src/epub-read.js#LIMITS'],
+  cases: {
+    'LIMITS.bytes': 'skip: more than 100 MB of input would be needed (1,000,000,000 bytes); the page refuses a book over it from its size before reading it',
+    'LIMITS.entries': { code: 'entries', make: () => counted(book(LI), LIMITS.entries + 1), says: refused },
+    // the package document declares one byte more unpacked than a part read whole may take
+    'LIMITS.part': { code: 'part-big', make: () => declare(book(LI), 'EPUB/package.opf', LIMITS.part + 1), says: refused },
+    // the cover picture declares one byte more than the list shows: not shown there, said in its line
+    'LIMITS.cover': { cut: true, make: () => declare(book(LI), 'EPUB/cover.png', LIMITS.cover + 1),
+      says: async (o) => (o.value && !o.value.error ? (await page()).bookLine(o.value, 0) : null) },
+    'LIMITS.toc': { cut: true, make: () => book(LI.repeat(LIMITS.toc + 1)), says: counts('meLeftCut', 'tocCut', { limit: LIMITS.toc }) },
+    'LIMITS.depth': { cut: true, make: () => { let s = LI; for (let i = 0; i <= LIMITS.depth; i++) s = `<li><a href="c1.xhtml">One</a><ol>${s}</ol></li>`; return book(s); }, says: counts('meLeftDeep', 'tocDeep', { depth: LIMITS.depth }) },
+  },
+};

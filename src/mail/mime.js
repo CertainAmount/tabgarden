@@ -100,7 +100,7 @@ function parseEntity(ctx, b, start, end, defaultType, depth, msgDepth, id) {
   const head = parseFields(b.subarray(start, headerEnd), ctx.limits);
   const h = new Headers(head.fields);
   if (head.guessed) ctx.notice({ code: 'header-charset-guessed', part: id, charset: head.charset });
-  if (head.truncated) ctx.notice({ code: 'headers-truncated', part: id });
+  if (head.truncated) ctx.notice({ code: 'headers-truncated', part: id, fields: ctx.limits.headerFields, line: ctx.limits.headerLine });
   const ctRaw = h.get('content-type');
   const ct = parseParams(ctRaw);
   let type = ct.value;

@@ -1,7 +1,7 @@
 // TIFF to PDF: the page (options, sentences, PNG and JPG drawing). Reading TIFF is src/tiff-read.js, the PDF is
 // written by src/tiff-pdf.js; neither needs a library (Deflate is the browser's own CompressionStream).
 import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, baseName, progress, setStatus, humanSize, makeCanvas, freeCanvas, canvasToBlob, CanvasLimitError, UserError, explain } from '../common.js';
-import { openTiff, classify, TiffError } from '../tiff-read.js';
+import { openTiff, classify, TiffError, LIMITS } from '../tiff-read.js';
 import { toPdf, pagePicture, pagePng, directJpeg } from '../tiff-pdf.js';
 
 preloadZip(); // the ZIP writer, fetched when idle after load and used only for several results
@@ -23,13 +23,15 @@ const pages = (list) => list.slice(0, 8).map((i) => num(i + 1)).join(', ') + (li
 function why(e) {
   const i = e.info || {};
   const k = 'ttWhy_' + e.code;
-  return T[k] ? fmt(T[k], { name: i.name || '', bits: i.bits, n: i.n, why: i.why || '', mb: i.bytes ? num(Math.ceil(i.bytes / 1048576)) : '' }) : fmt(T.ttWhy_damaged, { why: e.code });
+  return T[k] ? fmt(T[k], { name: i.name || '', bits: i.bits, n: i.n == null ? i.n : num(i.n), why: i.why || '', mb: i.bytes ? num(Math.ceil(i.bytes / 1048576)) : '', limit: i.limit ? num(i.limit / 1048576) : '' }) : fmt(T.ttWhy_damaged, { why: e.code });
 }
 function fileSentence(e, f) {
   if (e instanceof TiffError) {
     if (e.code === 'empty') return fmt(T.errEmpty, { file: f.name });
     if (e.code === 'notTiff') return fmt(T.ttNotTiff, { file: f.name });
     if (e.code === 'tooManyPages') return fmt(T.ttTooManyPages, { file: f.name, n: num(e.info.n) });
+    if (e.code === 'tooManyEntries') return fmt(T.ttTooManyEntries, { file: f.name, n: num(e.info.n) });
+    if (e.code === 'tooBig' && e.info.limit) return fmt(T.ttTooBigValues, { file: f.name, mib: num(e.info.limit / 1048576) });
     if (e.code === 'noPages') return fmt(T.ttNoPages, { file: f.name });
     return fmt(T.ttBroken, { file: f.name, why: e.info.why || e.code });
   }
@@ -42,7 +44,7 @@ function fileNotes(name, t) {
   const n = [];
   if (t.reduced) n.push(fmt(T.ttReduced, { file: name, n: num(t.reduced) }));
   if (t.masks) n.push(fmt(T.ttMasks, { file: name, n: num(t.masks) }));
-  if (t.broken) n.push(fmt(t.broken === 'cut' ? T.ttEndsEarly : T.ttChainBroken, { file: name }));
+  if (t.broken) n.push(fmt(t.broken === 'cut' ? T.ttEndsEarly : t.broken === 'tooManyEntries' ? T.ttEntriesLeft : T.ttChainBroken, { file: name, n: num(LIMITS.entries) }));
   return n;
 }
 const NOTE_KEYS = ['unpremultiplied', 'noResolution', 'relativeResolution', 'shrunk', 'orientation', 'extraDropped', 'alpha', 'bitOrder', 'icc'];

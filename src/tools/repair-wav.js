@@ -24,6 +24,7 @@ const PROBLEM = {
   frames: (x) => fmt(T.wavPFrames, { said: num(x.said), is: num(x.is) }),
   big: (x) => (x.to === 'split' ? fmt(T.wavPBigSplit, { n: x.parts }) : T.wavPBigRf64),
   padGuess: () => T.wavPPadGuess,
+  tailUnsearched: (x) => fmt(T.wavPTailUnsearched, { mib: num(x.searched / 1048576), is: num(x.is) }),
   layout: () => T.wavPLayout,
 };
 // "{file}: the data chunk says 0 bytes...; ... The copy: ..." — what is wrong, what changes, what the copy holds

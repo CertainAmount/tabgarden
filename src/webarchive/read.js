@@ -54,7 +54,7 @@ export function openArchive(bytes, limits = {}, onProgress = null) {
     return { error: { code: 'not-archive' } };
   } catch (e) {
     if (e instanceof ArchiveError) return { error: { code: e.code, ...e.detail } };
-    if (e instanceof PlistError) return { error: { code: e.code === 'limit' || e.code === 'loop' ? e.code : 'damaged', why: e.message } };
+    if (e instanceof PlistError) return { error: { code: e.code === 'limit' || e.code === 'loop' ? e.code : 'damaged', why: e.message, ...(e.code === 'limit' ? e.detail : {}) } };
     // the MIME reader's own limits (parts, nesting) are limits here too, with their values
     if (e instanceof MailError) return { error: e.code === 'limit' ? { code: 'limit', limit: e.detail.limit, max: e.detail.max } : { code: 'damaged', why: String(e.code) } };
     if (e instanceof RangeError) return { error: { code: 'memory', why: String(e.message).slice(0, 200) } };
@@ -113,7 +113,7 @@ function readWebarchive(bytes, L) {
     }
   };
   walk(top, -1, 0);
-  for (const [code, count] of notes) out.notices.push({ code, count });
+  for (const [code, count] of notes) out.notices.push({ code, count, ...(code === 'frames-too-deep' ? { max: L.frameDepth } : {}) }); // (a limit is said with its value)
   markSame(out);
   return out;
 }

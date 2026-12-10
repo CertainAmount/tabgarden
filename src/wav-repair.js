@@ -10,9 +10,9 @@ export class WavError extends Error {
 }
 
 const U32 = 0x100000000, MAX32 = 0xffffffff;
-const HEAD_MAX = 16 << 20; // chunks before the audio are read into memory; more than this is refused
-const CHUNKS_MAX = 10000;
-const TAIL_SEARCH = 1 << 20; // how far back from the end a chunk after the audio is looked for
+export const HEAD_MAX = 16 << 20; // chunks before the audio are read into memory; more than this is refused
+export const CHUNKS_MAX = 10000;
+export const TAIL_SEARCH = 1 << 20; // how far back from the end a chunk after the audio is looked for
 // chunk ids seen in WAV files (RIFF INFO/adtl, Broadcast Wave, iXML, ID3, cue/smpl/inst, padding); used to tell a
 // real chunk header from audio bytes when a length is wrong
 const KNOWN = new Set(['fmt ', 'data', 'fact', 'LIST', 'bext', 'JUNK', 'junk', 'PAD ', 'FLLR', 'iXML', 'axml', 'id3 ', 'ID3 ', 'cue ', 'smpl', 'inst', 'plst', 'acid', 'cart', 'umid', 'levl', 'PEAK', 'chna', 'ds64', 'regn', 'minf', 'elm1', 'DISP', 'afsp', 'SyLp', '_PMX', 'olym', 'strc', 'labl', 'note', 'ltxt', 'mext', 'qlty', 'link', 'resu', 'dbmd', 'ixml']);
@@ -149,6 +149,10 @@ export async function planRepair(blob, { big = 'rf64' } = {}) {
     problems.push({ code: declared === 0 ? 'data0' : said === MAX32 && !rf64In ? 'dataFF' : declared > avail ? 'dataPast' : 'dataShort', where: wide ? 'ds64' : 'data', said: declared, avail, is: len });
     if (extra) problems.push({ code: 'partial', bytes: extra });
     if (guessed) problems.push({ code: 'padGuess' });
+    // the audio runs further back than the bytes searched and no chunk was found in them: a chunk after the audio larger
+    // than that (its header before them) cannot be told from audio, so the length taken is said with how far was looked
+    // (2026-12-10 review: a LIST of 1.5 MiB after the audio was counted as audio without a word)
+    if (!tail && r.size - dataAt > TAIL_SEARCH) problems.push({ code: 'tailUnsearched', searched: TAIL_SEARCH, is: len });
   } else if (wrapped) problems.push({ code: 'dataWrap', said: declared, is: len, k: wrapped });
   if (!len) throw new WavError('noaudio');
   const frames = Math.floor(len / fmt.blockAlign);

@@ -187,6 +187,12 @@ const withSegs = (...segs) => Buffer.concat([jbase.subarray(0, 2), ...segs, jbas
     ok(err instanceof M.LocError && err.code === 'unsupported', `${name}: ${err && err.message}`); ok(Date.now() - t0 < 2000, `${name}: ${Date.now() - t0} ms`);
     caseRows.push(`${name} refused (${err.message}) in ${Date.now() - t0} ms`);
   }
+  // boxes inside one box (udta) one more than the limit of boxes: refused with that limit in its words, not read as a box that runs
+  // past its parent (2026-12-10 review: the limit case of the hostile harness counts boxes at the top of the file only)
+  const inner = Buffer.concat([box('ftyp', Buffer.from('isom\0\0\0\0isom')), box('moov', box('udta', Buffer.alloc(8 * (M.LIMITS.boxes + 1)).map((v, i) => [0, 0, 0, 8, 0x66, 0x72, 0x65, 0x65][i % 8])))]);
+  let err = null; try { await M.stripLocation(new Blob([inner]), 'inner-boxes.mp4'); } catch (e) { err = e; }
+  ok(err instanceof M.LocError && err.code === 'unsupported' && String(err.info && err.info.why).includes(`${M.LIMITS.boxes.toLocaleString('en')} boxes inside one box`), `inner-boxes.mp4: ${err && err.code} ${err && JSON.stringify(err.info)}`);
+  caseRows.push(`inner-boxes.mp4 refused (${err && err.message})`);
 }
 { // value search: a removed coordinate also in a JPG comment stops the copy; a removed place name only warns
   const j = fs.readFileSync(path.join(DEV, 'j05-xmp-only.jpg'));

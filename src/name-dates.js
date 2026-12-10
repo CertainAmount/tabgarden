@@ -89,7 +89,7 @@ export const FIRST_YEAR = 1990;
 const pad = (n, w = 2) => String(n).padStart(w, '0');
 // the local clock time of a Unix time in ms: the device's time zone by default (the worker runs in the page's)
 const LOCAL = (ms) => { const t = new Date(ms); return [t.getFullYear(), t.getMonth() + 1, t.getDate(), t.getHours(), t.getMinutes(), t.getSeconds()]; };
-const LIMIT_NAME = 1024; // characters of a name looked at (file systems allow 255 bytes)
+export const LIMIT_NAME = 1024; // characters of a name looked at (file systems allow 255 bytes)
 
 // a candidate's date as Exif text, or why it is not one
 function judge(c, { today, number, localOf }) {
@@ -160,7 +160,7 @@ function ifd(le, entries, next) {
   w.w32(next);
   return w.bytes;
 }
-const MAX_TIFF = 65533 - 6; // an APP1 segment holds 65,535 bytes with its length; "Exif\0\0" comes first
+export const MAX_TIFF = 65533 - 6; // an APP1 segment holds 65,535 bytes with its length; "Exif\0\0" comes first
 
 // The mandatory fields of an Exif IFD for a compressed picture other than the dates (CIPA DC-008-2016 table 18):
 // ExifVersion 0231, ComponentsConfiguration Y Cb Cr (the standard's value for anything but uncompressed RGB),
@@ -186,7 +186,7 @@ export function newExif({ date, w, h, xres = [72, 1], yres = [72, 1], unit = 2, 
 
 // The dates of an Exif block that has one, put in by adding a new IFD0 and Exif IFD after the old bytes (see the top)
 // tags: which of 0x0132, 0x9003, 0x9004 to write
-const MAX_ENTRIES = 4096;
+export const MAX_ENTRIES = 4096;
 function readEntries(t, off, le) {
   if (!off || off + 2 > t.length) return null;
   const n = u16(t, off, le);
@@ -241,14 +241,14 @@ export function addToExif(t, date, { overwrite = false, facts = { w: 0, h: 0, ic
 }
 
 // ---------- the file ----------
-const MAX_HEAD = 16 << 20; // the bytes before the picture data that are read (Exif, XMP, ICC … come there)
+export const MAX_HEAD = 16 << 20; // the bytes before the picture data that are read (Exif, XMP, ICC … come there)
 async function jpegHead(blob) {
   for (let n = 1 << 18; ; n *= 4) {
     const head = await read(blob, 0, Math.min(n, blob.size));
     const segs = jpegSegments(head);
     if (segs && segs.some((s) => s.m === 0xda)) return { head, segs };
     if (head.length >= blob.size) throw damaged('no picture data was found');
-    if (n >= MAX_HEAD) throw damaged('more than 16 MB of data before the picture');
+    if (n >= MAX_HEAD) throw damaged(`more than ${MAX_HEAD / 1048576} MB of data before the picture`);
   }
 }
 // the picture's size from its frame header (SOF0 to SOF15 but DHT, JPG and DAC). Not crop-engine.js jpegFacts: that

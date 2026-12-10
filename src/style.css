@@ -177,6 +177,8 @@ summary { padding-block: 12px; cursor: pointer; }
 .sp-box.none::before { border-style: solid; background: repeating-linear-gradient(45deg, transparent 0 6px, var(--line) 6px 7px); }
 .sp-box canvas { display: block; max-width: 88px; max-height: 88px; box-shadow: 0 0 0 1px var(--line); }
 .sp-num { font-weight: 600; } .sp-file { min-height: 1.6em; color: var(--muted); } .sp-page.out .sp-box { opacity: .35; } .sp-page.out .sp-file { color: var(--err); }
+/* Split PDF by size: the common limits beside the field, the pages hidden while a size is typed, each file's line under its link */
+.sz-presets { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; } .sz-off { display: none; } .sz-line { margin: 8px 0; } .output .sz-info { display: block; margin-top: 2px; overflow-wrap: anywhere; }
 .sp-cut { position: absolute; top: 24px; right: -26px; z-index: 1; width: 24px; height: 48px; padding: 0; border: 1px dashed var(--control); border-radius: var(--r-sm); background: var(--raised); color: var(--muted); font: inherit; font-size: 15px; cursor: pointer; }
 .sp-cut[aria-pressed=true] { border: 2px solid var(--accent); background: var(--accent); color: var(--on-accent); }
 @media (hover: hover) { .sp-cut:hover { border-color: var(--fg); color: var(--fg); } .sp-cut[aria-pressed=true]:hover { color: var(--on-accent); } }
@@ -269,13 +271,15 @@ main:focus { outline: none; }
 [data-tool=repair-wav] { --o: 48px; }
 [data-tool=xml-to-excel] { --o: 48px; } /* the closed paste box (a 48 px summary), drawn at load; measured 48 px at 360, 768, 1280 and 1920 px */
 @media (max-width: 394px) { [data-tool=repair-wav] { --o: 76.4px; } } /* measured again 2026-11-30: 76.39 px from 300 to 394 px */
-/* Split PDF with its One file per range button (2026-11-30): heights drawn in Chromium 128 at every width */
-@media (max-width: 767px) { [data-tool=split-pdf] { --o: 146px; } }
-@media (max-width: 669px) { [data-tool=split-pdf] { --o: 169px; } }
-@media (max-width: 471px) { [data-tool=split-pdf] { --o: 191px; } }
-@media (max-width: 460px) { [data-tool=split-pdf] { --o: 243px; } }
-@media (max-width: 377px) { [data-tool=split-pdf] { --o: 265px; } }
-@media (max-width: 316px) { [data-tool=split-pdf] { --o: 288px; } }
+/* Split PDF with its One file per range button and its split by size row (2026-12-10): heights drawn in Chromium at every width from 290 to 1920 px */
+@media (max-width: 681px) { [data-tool=split-pdf] { --o: 299px; } }
+@media (max-width: 484px) { [data-tool=split-pdf] { --o: 321px; } }
+@media (max-width: 471px) { [data-tool=split-pdf] { --o: 344px; } }
+@media (max-width: 460px) { [data-tool=split-pdf] { --o: 396px; } }
+@media (max-width: 377px) { [data-tool=split-pdf] { --o: 418px; } }
+@media (max-width: 319px) { [data-tool=split-pdf] { --o: 474px; } }
+@media (max-width: 318px) { [data-tool=split-pdf] { --o: 493px; } }
+@media (max-width: 316px) { [data-tool=split-pdf] { --o: 516px; } }
 /* Compress PDF with its size limit field and help (2026-11-30): heights drawn in Chromium 128 at every width */
 @media (max-width: 781px) { [data-tool=compress-pdf] { --o: 262px; } }
 @media (max-width: 647px) { [data-tool=compress-pdf] { --o: 285px; } }
@@ -512,9 +516,10 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 @media (min-width: 978px) { [data-tool=shift-photo-dates] { --o: 228px; } }
 @media (min-width: 501px) and (max-width: 670px) { [data-tool=split-long-pdf-page] { --o: 108px; } }
 @media (min-width: 671px) { [data-tool=split-long-pdf-page] { --o: 56px; } }
-@media (min-width: 501px) and (max-width: 681px) { [data-tool=split-pdf] { --o: 169px; } }
-@media (min-width: 682px) and (max-width: 785px) { [data-tool=split-pdf] { --o: 146px; } }
-@media (min-width: 786px) { [data-tool=split-pdf] { --o: 94px; } }
+@media (min-width: 501px) and (max-width: 681px) { [data-tool=split-pdf] { --o: 299px; } } /* with the split by size row (2026-12-10) */
+@media (min-width: 682px) and (max-width: 724px) { [data-tool=split-pdf] { --o: 277px; } }
+@media (min-width: 725px) and (max-width: 785px) { [data-tool=split-pdf] { --o: 225px; } }
+@media (min-width: 786px) { [data-tool=split-pdf] { --o: 173px; } }
 @media (min-width: 501px) and (max-width: 652px) { [data-tool=watermark-pdf] { --o: 299px; } }
 @media (min-width: 653px) and (max-width: 708px) { [data-tool=watermark-pdf] { --o: 277px; } }
 @media (min-width: 709px) and (max-width: 1185px) { [data-tool=watermark-pdf] { --o: 225px; } }

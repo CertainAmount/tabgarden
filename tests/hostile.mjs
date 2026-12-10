@@ -47,6 +47,21 @@
 // the limit's value as the page writes it (limitForms: 1,000,000, 64 MiB …), so another limit's sentence fails; a case
 // whose sentence does not hold the value declares shows: '<its own words>' and why. A refusal with an error code must
 // be the code the case declares (code: '<code>'): the page picks its sentence by the code.
+// More forms of a case (2026-12-10):
+//   make() may give a Blob-like stand-in of a file too large to make (bigFile of tests/hostile-seeds/limits.mjs: a
+//     size, its first and last bytes; a whole read of it throws), given to the reader as it is (through the declared
+//     source), for a size limit held before the file is read
+//   rest: [<the arguments after the file>] in place of the declaration's (an option the page gives, such as the ZIP reader)
+//   after: (value, input) => <outcome> puts the read value (and the input the reader was given) through the step that
+//     holds the limit (a conversion, a written file), timed with the read and refused in the same ways
+//   cut: true, a limit past which the page shows less and says so: the case must come back as a result (not refused),
+//     and the sentence is the one that says what was cut
+//   what: '<words>', the words that name what is over this limit, held by the sentence besides the value, where a
+//     sentence of several limits (or of another limit of the same value) holds the value too (2026-12-10 review: an
+//     archive's one sentence that lists every limit, and a table depth's sentence given for an XML depth, passed)
+// 알림·잘림 시험의 문장은 화면 길로 만든다 (2026-12-10 review: 12 changes of a page's sentence passed, since the seeds put
+//   the sentence together from the strings): says gives the sentence the page's own code makes (pageSays, or the page's
+//   functions run by pageCode of tests/hostile-seeds/limits.mjs), not one a seed writes from tools.mjs keys
 // A tool with a reader and no `over` is listed as "no limit inputs" with the count; that count may only go down
 // (OVER_NONE_MAX in tests/harness.test.mjs).
 //
@@ -119,8 +134,9 @@ export async function overOf(id, site = SITE) {
 export function limitForms(n) {
   if (typeof n !== 'number' || !Number.isFinite(n)) return [];
   const f = [n.toLocaleString('en-US'), String(n)];
-  if (n >= 1048576 && n % 1048576 === 0) f.push(`${n / 1048576} MiB`);
-  if (n >= 1024 && n % 1024 === 0) f.push(`${n / 1024} KiB`);
+  // (2026-12-10) also with thousands commas, as pages write their numbers (2,048 MiB)
+  if (n >= 1048576 && n % 1048576 === 0) f.push(`${n / 1048576} MiB`, `${(n / 1048576).toLocaleString('en-US')} MiB`);
+  if (n >= 1024 && n % 1024 === 0) f.push(`${n / 1024} KiB`, `${(n / 1024).toLocaleString('en-US')} KiB`);
   return [...new Set(f)];
 }
 // whether the sentence says the limit: one of its forms, not part of a longer number (2026-12-10 review: a sentence
@@ -161,9 +177,12 @@ export async function overProblems(id, over, site = SITE) {
   for (const [k, c] of Object.entries(over.cases)) {
     if (!keys.includes(k)) p.push(`${at}.cases.${k}: not a key of the limits it names`);
     else if (typeof c === 'string') { if (!/^skip: \S.{7,}$/.test(c)) p.push(`${at}.cases.${k}: 'skip: <why>' (a reason of a few words)`); }
-    else if (!c || typeof c.make !== 'function' || (c.says !== undefined && typeof c.says !== 'function')) p.push(`${at}.cases.${k}: { make: () => <bytes>, says: (outcome) => <the sentence> }`);
+    else if (!c || typeof c.make !== 'function' || (c.says !== undefined && typeof c.says !== 'function') || (c.after !== undefined && typeof c.after !== 'function')) p.push(`${at}.cases.${k}: { make: () => <bytes>, says: (outcome) => <the sentence>, after?: (value) => <outcome of the step that holds the limit> }`);
+    else if (c.rest !== undefined && !Array.isArray(c.rest)) p.push(`${at}.cases.${k}: rest: [<the arguments after the file>]`);
+    else if (c.cut !== undefined && (c.cut !== true || c.code !== undefined)) p.push(`${at}.cases.${k}: cut: true (a result that says what was cut), without a refusal code`);
     else if (c.code !== undefined && (typeof c.code !== 'string' || !c.code)) p.push(`${at}.cases.${k}: code: '<the refusal code of this limit>'`);
     else if (c.shows !== undefined && (typeof c.shows !== 'string' || c.shows.length < 8 || typeof c.why !== 'string' || !/\S.{7,}/.test(c.why))) p.push(`${at}.cases.${k}: shows: '<words of that sentence alone>' with why: '<why the limit's value is not in it>'`);
+    else if (c.what !== undefined && (typeof c.what !== 'string' || c.what.length < 8)) p.push(`${at}.cases.${k}: what: '<the words that name what is over this limit, in its sentence alone>'`);
   }
   return p;
 }
@@ -232,13 +251,20 @@ async function child(id, c) {
   if (c.startsWith('over:')) {
     const key = c.slice(5), oc = ((await overOf(id)) || { cases: {} }).cases[key];
     if (!oc || typeof oc !== 'object') { out.problems.push(`no over case ${key}`); return out; }
-    const u = await oc.make(), arg = wrap(u);
+    // bytes, or a stand-in of a file too large to make (given as it is)
+    const made = await oc.make(), u = made instanceof Uint8Array ? made : { length: made && made.size }, arg = made instanceof Uint8Array ? wrap(made) : through(made);
     const o = { refused: false, error: null, value: null };
+    const isRefusal = (v) => v && typeof v === 'object' && v.error;
     const t0 = process.cpuUsage();
-    try { o.value = await fn(arg, ...(h.rest || [])); if (o.value && typeof o.value === 'object' && o.value.error) { o.refused = true; o.error = o.value.error; } }
+    try {
+      o.value = await fn(arg, ...(oc.rest || h.rest || []));
+      if (oc.after && !isRefusal(o.value)) o.value = await oc.after(o.value, arg);
+      if (isRefusal(o.value)) { o.refused = true; o.error = o.value.error; }
+    }
     catch (e) { if (Err && e instanceof Err) { o.refused = true; o.error = e; } else out.problems.push(`threw ${e && e.name}: ${String(e && e.message).slice(0, 160)} (${u.length} bytes)`); }
     const t1 = process.cpuUsage(t0);
     out.cpuMs = +((t1.user + t1.system) / 1000).toFixed(1); out.bytes = u.length;
+    if (oc.cut && o.refused) out.problems.push(`over ${key}: refused, the case declares a cut (a result that says what was cut)`);
     out.outcomes.push(o.refused ? 'refused' : 'result');
     let said = null;
     try { said = oc.says ? await oc.says(o) : o.refused ? (typeof o.error === 'string' ? o.error : o.error && o.error.message) : null; } catch (e) { said = null; out.problems.push(`says threw: ${e.message}`); }
@@ -256,6 +282,7 @@ async function child(id, c) {
     if (!out.problems.length) {
       const n = await limitValue(await overOf(id), key);
       if (!saysLimit(said, n, oc.shows)) out.problems.push(`over ${key}: the sentence does not say this limit (${oc.shows !== undefined ? JSON.stringify(oc.shows) : limitForms(n).join(' or ')}): ${String(said).slice(0, 200)}`);
+      else if (oc.what !== undefined && !said.includes(oc.what)) out.problems.push(`over ${key}: the sentence does not name what is over this limit (${JSON.stringify(oc.what)}): ${String(said).slice(0, 200)}`);
     }
     if (out.cpuMs >= OVER_CPU_MS) out.problems.push(`over ${key}: ${out.cpuMs.toFixed(0)} ms of processor time to answer (${u.length.toLocaleString('en-US')} bytes; limit ${OVER_CPU_MS})`);
     return out;

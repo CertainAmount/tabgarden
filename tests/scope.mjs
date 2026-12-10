@@ -40,12 +40,26 @@
 //   lines inside one e2e section function (or its SECTIONS line) of tools/e2e.cjs naming only tools -> those tools
 //   a test helper or test data folder used only inside such sections                             -> those tools
 //   test data outside the build (improve/data/…, fixtures/…, a test folder): the sections that read it, found by its
-//     folder path in the tests (deepest folder first; a parent folder only where a test names that whole folder),
+//     folder path in the tests (deepest folder first; a parent folder only where a test names that whole folder; a
+//     folder name with a dot right after it is another name, improve/data/indexnow/ is not ./indexnow.json),
 //     through the test helpers that read it (a helper's own scope); read by no test -> nothing; read by e2e.cjs outside
-//     a section, by build.mjs or src/ -> full
+//     a section, by build.mjs or src/ -> full. A helper in tests/hostile-seeds/ is followed by who runs it, not by the
+//     folder's name (2026-12-10, seedReaders): tests/hostile.mjs runs every seed ('@pages': pages), plus the scope of
+//     each file outside the folder that names a seed reaching it; a TOOL_TESTS hostile declaration is not such a file
 //   other content/ and research/ -> pages; notes and records of bets/webtools/ (top-level .md, DEPLOY.txt, improve/ outside
 //   improve/data) and files outside bets/webtools/ -> nothing; engines/<name>/ -> the tools whose `uses` name src/<name>/
-//   (their copy tests), none -> full; any other path under bets/webtools/ -> full
+//   (their copy tests), none -> full
+//   the scripts at the top of bets/webtools/ (*.py, *.sh, *.mjs, *.cjs) and the record folders beside the site
+//   (discovery/, demand/, process/, research-growth/), 2026-12-10: by who reads them, found by name (outsideScope) — a
+//   deploy script (deploy.sh, publish-engine.sh, e2e-full.sh, after-deploy.sh) or a test file one of them runs, build.mjs or
+//   src/ -> full; e2e sections (directly or through their helpers) -> those sections; read by none -> nothing. A deploy
+//   script itself -> full. Also full when the site's scripts/, its top-level scripts, wrangler.jsonc or the scripts of
+//   package.json name it. Any other path under bets/webtools/ -> full
+//   A folder found by name (test data, these folders): its name right before a dot is another name (refScope folder:
+//   indexnow/ is not indexnow.json). A comment is a // or # line, or the lines of a /* … */ block; a line starting with
+//   * outside a block is code.
+//   Not found by a name search: a read that puts the name together (a glob, readdir, adding strings) or goes through
+//   two steps. Whoever adds such a read writes its path into these rules.
 //   bets/webtools/tool-meta.json (per-tool records, read as JSON values, not lines; 2026-12-03): the sections whose code
 //     names `tool-meta` (found like test data; outside a section, in build.mjs or src/ -> full) see every change; on top,
 //     each new key that is a tool id -> that tool. So: new entries only -> those tools; an old entry's value changed, an
@@ -103,6 +117,9 @@ export const COMING_SECTIONS = ['research-guides', 'cls', 'wide-layout', 'a11y',
 // core.quotepath=off: git otherwise prints non-ASCII paths quoted and escaped ("…\\355…"), and such a path would not
 // match any rule below and fall through as a file outside the site
 const git = (cwd, ...a) => execFileSync('git', ['-c', 'core.quotepath=off', ...a], { cwd, encoding: 'utf8', maxBuffer: 1 << 28 });
+// reading a file at a commit where it may not be (a file new since base, gone at head): the caller takes the failure as
+// null, so git's "fatal: path … exists on disk, but not in …" is not printed into the deploy log (2026-12-10)
+const gitQuiet = (cwd, ...a) => execFileSync('git', ['-c', 'core.quotepath=off', ...a], { cwd, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] });
 
 // ---------- reading e2e.cjs and tools.mjs ----------
 // SECTIONS entries: { name: '…', tools: [ … ], run: … }, one per line between the SECTIONS-BEGIN and -END markers
@@ -700,10 +717,11 @@ export function scopeOf(changes, ctx) {
     else if (r && typeof r === 'object') { r.tools.forEach((t) => tools.add(t)); r.sections.forEach((x) => sections.add(x)); }
   };
   // test data outside the build: its folder path from the deepest folder up (a parent only where a test names it whole)
+  // (a folder name right before a dot is another name: improve/data/indexnow/ is not build.mjs's ./indexnow.json, 2026-12-10)
   const dataScope = (rel) => {
     const parts = rel.split('/').slice(0, -1), rs = [];
     for (let k = parts.length; k >= 1; k--) {
-      const r = refOr(parts.slice(0, k).join('/'), NONE, false, { whole: k < parts.length, deep: NONE });
+      const r = refOr(parts.slice(0, k).join('/'), NONE, false, { whole: k < parts.length, deep: NONE, folder: true });
       if (r !== NONE) rs.push(r);
     }
     return rs.length ? merge(rs) : NONE;
@@ -727,11 +745,13 @@ export function scopeOf(changes, ctx) {
         add(p, m.r); if (m.r === FULL) why.push([p, 'tool-meta.json: ' + m.why]); continue;
       }
       // the rest of bets/webtools/: notes and records (top-level .md, DEPLOY.txt, improve/ notes) and the search-console
-      // scripts are not in the build and read by no test; anything else there is not known -> full (2026-12-02 review)
+      // scripts are not in the build and read by no test (2026-12-02 review); any other path there: by who reads it
+      // (outsideScope, 2026-12-10)
       if (p.startsWith(W)) {
         const r = p.slice(W.length);
         if (/^[^/]+\.md$/.test(r) || r === 'DEPLOY.txt' || /^improve\/[^/]+\.md$/.test(r) || /^improve\/(?!data\/)/.test(r) || ['gsc.py', 'gsc_submit.py', 'traffic.py'].includes(r)) { add(p, NONE); continue; }
-        add(p, FULL); continue;
+        const o = outsideScope(r, ctx, W, e2eHead);
+        add(p, o.r); if (o.r === FULL) why.push([p, 'outside the site: ' + o.why]); continue;
       }
       add(p, NONE); continue;                         // outside bets/webtools/ (notes, records, other work): not in the build
     }
@@ -769,8 +789,8 @@ export function scopeOf(changes, ctx) {
     // a tool's hostile seeds (2026-12-03): tests/hostile-seeds/<id>.mjs -> that tool (tests/hostile.mjs holds each tool's
     // TOOL_TESTS hostile.seed to its own file), and the tools whose seed files import it; a file there that no tool's
     // file imports and that is no tool's -> the rule below (full). Every scope runs tests/hostile.mjs itself (section
-    // tool-harness, '@pages').
-    if ((m = /^tests\/hostile-seeds\/([a-z0-9-]+)\.mjs$/.exec(f))) { add(p, seedScope(f, ctx)); continue; }
+    // tool-harness, '@pages'). Another test that names the file adds its own scope (seedScope, 2026-12-10).
+    if ((m = /^tests\/hostile-seeds\/([a-z0-9-]+)\.mjs$/.exec(f))) { add(p, seedScope(f, ctx, e2eHead)); continue; }
     if (f.startsWith('tests/') && f !== 'tests/serve.cjs' && f !== 'tests/paths.cjs' && f !== 'tests/scope.mjs') {
       const d = /^tests\/[^/]+/.exec(f)[0]; const r = refOr(d.slice('tests/'.length), FULL, true);
       // a test file the new tool brought (it did not exist before): it tests the new tool; where e2e.cjs reads it outside a
@@ -870,7 +890,17 @@ function sectionAt(info, line) {
 }
 // text without whole-line comments (// … , # …, * …): a name only mentioned in a comment is not a use
 const codeCache = new Map();
-const code = (t) => { let c = codeCache.get(t); if (c === undefined) { c = t.split('\n').filter((l) => !/^\s*(\/\/|#|\*|\/\*)/.test(l)).join('\n'); if (t.length > 200) codeCache.set(t, c); } return c; };
+// A line starting with * is a comment only inside a /* … */ block (followed from its start to its end): elsewhere it is
+// code going on from the line before (`2\n * (await import(…))`, 2026-12-10)
+const uncomment = (t) => {
+  let block = false;
+  return t.split('\n').filter((l) => {
+    if (block) { if (l.includes('*/')) block = false; return false; }
+    if (/^\s*\/\*/.test(l)) { if (!l.slice(l.indexOf('/*') + 2).includes('*/')) block = true; return false; }
+    return !/^\s*(\/\/|#)/.test(l);
+  }).join('\n');
+};
+const code = (t) => { let c = codeCache.get(t); if (c === undefined) { c = uncomment(t); if (t.length > 200) codeCache.set(t, c); } return c; };
 // results put together: full wins; else the tools and named sections of all; else pages when one is pages, else none
 function merge(rs) {
   if (rs.includes('full')) return 'full';
@@ -917,7 +947,9 @@ function e2eScope(ch, head, base, nw = { ids: [], files: [] }) {
 function refScope(needle, info, ctx, nowhere, helper = false, opts = {}) {
   const deep = opts.deep || 'full', seen = opts.seen || new Set([needle]);
   const esc = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = opts.whole ? new RegExp(`(^|[^A-Za-z0-9_.-])${esc}/?(?=$|[^A-Za-z0-9_./-])`) : new RegExp(`(^|[^A-Za-z0-9_.-])${esc}($|[^A-Za-z0-9_-])`);
+  // opts.folder: the needle is a folder, so a dot right after it makes another name (indexnow.json is not indexnow/);
+  // opts.re: the caller's own pattern for the needle (outsideScope: a folder as a path segment)
+  const re = opts.re || (opts.whole ? new RegExp(`(^|[^A-Za-z0-9_.-])${esc}/?(?=$|[^A-Za-z0-9_./-])`) : new RegExp(`(^|[^A-Za-z0-9_.-])${esc}($|[^A-Za-z0-9_${opts.folder ? '.' : ''}-])`));
   const rs = [];
   // a line outside the sections: full, but a whole TOOL_TESTS entry of a tool is that tool's (toolTestLinesOf)
   info.lines.forEach((l, i) => {
@@ -931,6 +963,16 @@ function refScope(needle, info, ctx, nowhere, helper = false, opts = {}) {
     if (!/\.(m?js|cjs|py|sh)$/.test(f) || !re.test(code(ctx.headText(f) || ''))) continue;
     if (f === 'build.mjs' || f.startsWith('src/')) { rs.push('full'); break; }
     { const m = /^research\/([a-z0-9-]+)\//.exec(f); if (m && ctx.ids.includes(m[1])) { rs.push([m[1]]); continue; } } // a tool's own research script: that tool
+    // a file of tests/hostile-seeds/ (a seed or a helper of seeds): by who runs it (seedReaders), not by the folder's name,
+    // which every tool's hostile declaration names (2026-12-10: a public sample reached tests/tool-tests.mjs, imported by
+    // tests/hostile-seeds/limits.mjs, and the folder name made every tool with a seed)
+    if (f.startsWith(SEED_DIR)) {
+      if (seen.has(f)) continue;
+      seen.add(f);
+      rs.push(seedReaders(f, info, ctx, deep, seen));
+      if (rs.at(-1) === 'full') break;
+      continue;
+    }
     const name = f.startsWith('tests/') ? f.split('/')[1] : f;   // a helper by its name under tests/, a research script by its path
     if (seen.has(name)) continue;
     seen.add(name);
@@ -940,16 +982,95 @@ function refScope(needle, info, ctx, nowhere, helper = false, opts = {}) {
   if (!rs.length) return nowhere;
   return merge(rs);
 }
+// ---------- bets/webtools/ outside the site: by who reads the path (2026-12-10) ----------
+// The deploy route: deploy.sh and publish-engine.sh build, test and publish; e2e-full.sh runs the same build and e2e apart
+// and records the full run the scope rules trust; after-deploy.sh runs after the live check. A change to one of them -> full.
+export const DEPLOY_SCRIPTS = ['deploy.sh', 'publish-engine.sh', 'e2e-full.sh', 'after-deploy.sh'];
+const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// how a reader names a path of bets/webtools/ by its first part: a file (a name with a dot: process.py, checks.sh) as a
+// word, as refScope reads test files; a folder (discovery, demand, process) only as a path segment: followed by a slash,
+// after a slash (and not going on as a longer name: process.py, indexnow.json), or a whole quoted string (a path.join
+// piece). A bare word is not a folder: `process.env`, `typeof process`, the word list `|discovery|` of the public copy check
+export function outsideRe(top) {
+  const e = escRe(top);
+  if (top.includes('.')) return new RegExp(`(^|[^A-Za-z0-9_.-])${e}($|[^A-Za-z0-9_-])`);
+  return new RegExp(`(^|[^A-Za-z0-9_.$-])${e}/|/${e}(?![A-Za-z0-9_.-])|(['"\`])${e}\\2`);
+}
+// A path of bets/webtools/ outside the site that no other rule names: { r, why }. Readers are looked for by name (the
+// first part of the path), as test data is (refScope): a deploy script that names it, or a test file such a script runs
+// (tests/live-same.mjs, …, followed through the test files that name each other) -> full; build.mjs or src/ -> full;
+// e2e.cjs outside a section -> full; inside sections, or through the helpers they run -> those sections; read by none -> none.
+// Unknown stays full: a context that cannot read deploy.sh / publish-engine.sh or e2e.cjs
+// Only kinds of path named here are read this way (unknown -> full stays): the scripts at the top of bets/webtools/
+// (*.py, *.sh, *.mjs, *.cjs) and the folders of records kept beside the site (OUTSIDE_FOLDERS)
+export const OUTSIDE_FOLDERS = ['discovery', 'demand', 'process', 'research-growth'];
+export function outsideScope(r, ctx, W, e2eHead) {
+  if (DEPLOY_SCRIPTS.includes(r)) return { r: 'full', why: `${r} is a deploy script` };
+  if (!/^[^/]+\.(py|sh|mjs|cjs)$/.test(r) && !OUTSIDE_FOLDERS.some((d) => r.startsWith(d + '/'))) return { r: 'full', why: `${r.split('/')[0]} is not a known kind of path` };
+  const top = r.split('/')[0], re = outsideRe(top);
+  if (!ctx.headRepoText) return { r: 'full', why: 'the deploy scripts cannot be read here' };
+  const scripts = [];
+  for (const s of DEPLOY_SCRIPTS) {
+    const t = ctx.headRepoText(W + s);
+    if (t == null) { if (s === 'deploy.sh' || s === 'publish-engine.sh') return { r: 'full', why: `${s} cannot be read` }; continue; }
+    if (re.test(code(t))) return { r: 'full', why: `${s} names ${top}` };
+    scripts.push([s, code(t)]);
+  }
+  // the site's own scripts at its top (tools.mjs, build.mjs, …: build.mjs imports tools.mjs; refScope below looks at
+  // build.mjs and src/ only)
+  const top0 = ctx.headFiles.find((f) => (/^[^/]+\.(m?js|cjs)$/.test(f) || /^scripts\/.*\.(m?js|cjs)$/.test(f) || f === 'wrangler.jsonc') && re.test(code(ctx.headText(f) || '')));
+  if (top0) return { r: 'full', why: `site ${top0} names ${top}` };
+  // package.json: the commands of its scripts (npm run …)
+  { const t = ctx.headText('package.json');
+    if (t != null) {
+      let cmds; try { cmds = Object.values(JSON.parse(t).scripts || {}).join('\n'); } catch { return { r: 'full', why: 'site package.json is not JSON' }; }
+      if (re.test(cmds)) return { r: 'full', why: `site package.json scripts name ${top}` };
+    } }
+  // site test files that reach the name (directly, or through another test file that does, by its file name). e2e.cjs is
+  // read by its sections below (deploy.sh runs it by the scope); other files naming it do not reach what its sections read
+  const tests = ctx.headFiles.filter((f) => /^tests\/.*\.(m?js|cjs|py|sh)$/.test(f) && !['tests/scope.mjs', 'tests/scope.test.mjs', 'tests/e2e.cjs'].includes(f));
+  const reach = new Set(tests.filter((f) => re.test(code(ctx.headText(f) || ''))));
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const f of tests) {
+      if (reach.has(f)) continue;
+      const t = code(ctx.headText(f) || '');
+      if ([...reach].some((g) => new RegExp(`(^|[^A-Za-z0-9_.-])${escRe(path.posix.basename(g))}($|[^A-Za-z0-9_-])`).test(t))) { reach.add(f); grew = true; }
+    }
+  }
+  for (const f of reach) {
+    const b = new RegExp(`(^|[^A-Za-z0-9_.-])${escRe(path.posix.basename(f))}($|[^A-Za-z0-9_-])`);
+    const s = scripts.find(([, t]) => b.test(t));
+    if (s) return { r: 'full', why: `${s[0]} runs ${f}, which reaches ${top}` };
+  }
+  const info = e2eHead();
+  if (!info) return { r: 'full', why: 'tests/e2e.cjs has no readable section table' };
+  const got = refScope(top, info, ctx, 'none', false, { re, deep: 'none' });
+  return { r: got, why: got === 'full' ? `${top} is read by build.mjs, src/ or e2e.cjs outside a section` : '' };
+}
 // a hostile seed file (tests/hostile-seeds/<name>.mjs): its own tool when <name> is one, plus the tools whose seed files
 // import it (followed through imports between seed files, at head and at base, so a file taken out still names its
-// importers); 'full' when that gives no tool, or when a file outside the folder names it (only tests/hostile.mjs reads
-// the folder, through the TOOL_TESTS declarations)
-export function seedScope(f, ctx) {
+// importers); 'full' when that gives no tool. tests/hostile.mjs loads every seed through the TOOL_TESTS declarations and
+// runs in every scope (section tool-harness, '@pages'). Another file that names it (in code, not in a comment) adds its
+// own scope (2026-12-10; before: full): a test file -> the sections that run it (refScope: tests/vcard.mjs -> the
+// section of vcf-to-excel), a TOOL_TESTS line -> that tool, an e2e section -> that section; build.mjs, src/, e2e.cjs
+// outside a section, a test file no test runs, any other file of the site, or no readable e2e.cjs -> full
+export function seedScope(f, ctx, e2eHead = () => null) {
   const dir = 'tests/hostile-seeds/', owners = new Set(), seen = new Set();
   const files = [...new Set([...ctx.headFiles, ...(ctx.baseFiles || [])])].filter((g) => g.startsWith(dir) && g.endsWith('.mjs'));
-  const outside = ctx.headFiles.filter((g) => /\.(m?js|cjs)$/.test(g) && !g.startsWith(dir) && !['tests/hostile.mjs', 'tests/e2e.cjs', 'tests/scope.mjs', 'tests/scope.test.mjs', 'tests/harness.test.mjs'].includes(g));
-  const base = path.posix.basename(f);
-  if (outside.some((g) => (ctx.headText(g) || '').includes('hostile-seeds/' + base))) return 'full';
+  const base = path.posix.basename(f), needle = 'hostile-seeds/' + base;
+  const re = new RegExp(`(^|[^A-Za-z0-9_.-])${needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Za-z0-9_-])`);
+  const outside = ctx.headFiles.filter((g) => /\.(m?js|cjs)$/.test(g) && !g.startsWith(dir) && !['tests/hostile.mjs', 'tests/scope.mjs', 'tests/scope.test.mjs'].includes(g)
+    && re.test(code(ctx.headText(g) || '')));
+  let readers = 'none';
+  if (outside.length) {
+    // the files refScope follows: tests/, build.mjs, src/, research scripts; anything else that names it -> full
+    if (outside.some((g) => !(g.startsWith('tests/') || g === 'build.mjs' || g.startsWith('src/') || /^research\/.*\.(m?js|cjs)$/.test(g)))) return 'full';
+    const info = e2eHead();
+    if (!info) return 'full';
+    readers = refScope(needle, info, ctx, 'none', false, { deep: 'full' });
+    if (readers === 'full') return 'full';
+  }
   const walk = (file) => {
     if (seen.has(file)) return; seen.add(file);
     const id = path.posix.basename(file, '.mjs');
@@ -958,7 +1079,50 @@ export function seedScope(f, ctx) {
     for (const g of files) if (g !== file && [ctx.headText(g), ctx.baseText ? ctx.baseText(g) : null].some((t) => t && re.test(t))) walk(g);
   };
   walk(f);
-  return owners.size ? ctx.ids.filter((id) => owners.has(id)) : 'full';
+  if (!owners.size) return 'full';
+  return merge([ctx.ids.filter((id) => owners.has(id)), readers]);
+}
+// Who runs a file of tests/hostile-seeds/ when it is reached as a helper (refScope: test data or a helper it names; not
+// a change to the file itself, which seedScope takes). The seed files that import it (followed through imports between
+// seed files) all run inside tests/hostile.mjs (section tool-harness, '@pages', every scope): that is 'pages'. On top,
+// a file outside the folder that names one of them (in code) adds its scope: a test file -> where that test runs
+// (refScope), build.mjs or src/ -> full, e2e.cjs inside a section -> that section, e2e.cjs outside the sections -> full,
+// except a whole TOOL_TESTS line: there it is a tool's hostile declaration, read by tests/hostile.mjs. The owners rule of
+// seedScope (a seed's tool) is for a change to the seed's own code; the tool's sections do not run the seed
+export const SEED_DIR = 'tests/hostile-seeds/';
+function seedReaders(f, info, ctx, deep, seen) {
+  const inDir = ctx.headFiles.filter((g) => g.startsWith(SEED_DIR) && g.endsWith('.mjs'));
+  const reach = new Set([f]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const g of inDir) {
+      if (reach.has(g)) continue;
+      const t = code(ctx.headText(g) || '');
+      if ([...reach].some((r) => new RegExp(`['"]\\./${escRe(path.posix.basename(r))}['"]`).test(t))) { reach.add(g); grew = true; }
+    }
+  }
+  const rs = ['pages'];
+  for (const g of reach) {
+    const needle = 'hostile-seeds/' + path.posix.basename(g);
+    const re = new RegExp(`(^|[^A-Za-z0-9_.-])${escRe(needle)}($|[^A-Za-z0-9_-])`);
+    info.lines.forEach((l, i) => {
+      if (!re.test(code(l))) return;
+      const s = sectionAt(info, i + 1);
+      if (s) rs.push(sectionResult(s));
+      else if (!(info.toolTests && info.toolTests.has(i + 1))) rs.push('full');
+    });
+    for (const h of ctx.headFiles) {
+      if (h.startsWith(SEED_DIR) || ['tests/e2e.cjs', 'tests/hostile.mjs', 'tests/scope.mjs', 'tests/scope.test.mjs'].includes(h)) continue;
+      if (!/\.(m?js|cjs)$/.test(h) || !re.test(code(ctx.headText(h) || ''))) continue;
+      if (!h.startsWith('tests/')) return 'full';      // build.mjs, src/, a research script or any other file of the site
+      const name = h.split('/')[1];
+      if (seen.has(name)) continue;
+      seen.add(name);
+      rs.push(refScope(name, info, ctx, deep, true, { deep, seen }));
+    }
+    if (rs.includes('full')) return 'full';
+  }
+  return merge(rs);
 }
 // a shared script: the tools whose `uses` name it, plus the tools whose scripts reach it through others by name
 function srcScope(f, ctx) {
@@ -1002,7 +1166,7 @@ export async function fromGit(base, head = null) {
   if (!head) names.push(...git(repo, 'ls-files', '--others', '--exclude-standard').split('\n').filter(Boolean));
   const lineFiles = [`${site}/tests/e2e.cjs`].filter((p) => names.includes(p));
   const hunks = lineFiles.length ? hunksOf(git(repo, 'diff', '--no-renames', '-U0', ...range, '--', ...lineFiles)) : {};
-  const show = (ref, p) => { try { return ref ? git(repo, 'show', `${ref}:${site}/${p}`) : fs.readFileSync(path.join(SITE, p), 'utf8'); } catch { return null; } };
+  const show = (ref, p) => { try { return ref ? gitQuiet(repo, 'show', `${ref}:${site}/${p}`) : fs.readFileSync(path.join(SITE, p), 'utf8'); } catch { return null; } };
   const headFiles = head ? git(repo, 'ls-tree', '-r', '--name-only', head, '--', site).split('\n').filter(Boolean).map((p) => p.slice(site.length + 1))
     : git(SITE, 'ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter(Boolean);
   const cache = {};
@@ -1021,11 +1185,11 @@ export async function fromGit(base, head = null) {
   const headText = (p) => (p in cache ? cache[p] : (cache[p] = show(head, p)));
   const toolsSrc = headText('tools.mjs');
   const { TOOLS } = await import(toolsModuleUrl(toolsSrc));
-  const headSize = (p) => { try { return head ? +git(repo, 'cat-file', '-s', `${head}:${site}/${p}`).trim() : fs.statSync(path.join(SITE, p)).size; } catch { return null; } };
+  const headSize = (p) => { try { return head ? +gitQuiet(repo, 'cat-file', '-s', `${head}:${site}/${p}`).trim() : fs.statSync(path.join(SITE, p)).size; } catch { return null; } };
   const added = git(repo, 'diff', '--no-renames', '--name-only', '--diff-filter=A', ...range).split('\n').filter((p) => p.startsWith(site + '/')).map((p) => p.slice(site.length + 1));
   if (!head) added.push(...git(repo, 'ls-files', '--others', '--exclude-standard', '--', site).split('\n').filter((p) => p.startsWith(site + '/')).map((p) => p.slice(site.length + 1)));
   // files outside the site by their path in the repository (bets/webtools/tool-meta.json)
-  const showRepo = (ref, p) => { try { return ref ? git(repo, 'show', `${ref}:${p}`) : fs.readFileSync(path.join(repo, p), 'utf8'); } catch { return null; } };
+  const showRepo = (ref, p) => { try { return ref ? gitQuiet(repo, 'show', `${ref}:${p}`) : fs.readFileSync(path.join(repo, p), 'utf8'); } catch { return null; } };
   const ctx = { site, ids: TOOLS.map((t) => t.id), uses: Object.fromEntries(TOOLS.map((t) => [t.id, t.uses || []])), headText, baseText: (p) => show(base, p), headFiles, headSize, added,
     baseRepoText: (p) => showRepo(base, p), headRepoText: (p) => showRepo(head, p) };
   return { changes: [...new Set(names)].map((p) => ({ path: p, hunks: hunks[p] })), ctx };

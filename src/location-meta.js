@@ -75,8 +75,25 @@ function crc32(parts) {
 }
 
 // ---------- limits (per file) ----------
-const MAX_BOXES = 200000, MAX_WALK = 2000000, MAX_CHUNKS = 200000, MAX_SEGMENTS = 10000, MAX_FILL = 4096, MAX_DEPTH = 12;
-const MAX_UNPACKED = 8 << 20, MAX_XMP = 8 << 20, MAX_IFDS = 256, MAX_ENTRIES = 100000, MAX_EXTENTS = 64, MAX_ITEM_BYTES = 16 << 20, MAX_APP_BYTES = 32 << 20;
+export const LIMITS = {
+  boxes: 200000, // boxes at one level (the top of a file, or inside a box read whole)
+  walk: 2000000, // boxes walked in a video
+  chunks: 200000, // PNG or WebP chunks
+  segments: 10000, // JPEG segments
+  fill: 4096, // fill bytes between two JPEG markers
+  depth: 12, // boxes nested in a video
+  unpacked: 8 << 20, // packed metadata unpacked in one file
+  xmp: 8 << 20, // XMP in one file
+  ifds: 256, // Exif directories
+  entries: 100000, // Exif entries, in all directories
+  extents: 64, // pieces of one HEIC metadata item
+  itemBytes: 16 << 20, // HEIC Exif and XMP items
+  appBytes: 32 << 20, // JPEG metadata segments
+  box: 64 << 20, // a box read whole: a HEIC meta box, a video's udta or meta box (a larger uuid box is not read)
+};
+const MAX_BOXES = LIMITS.boxes, MAX_WALK = LIMITS.walk, MAX_CHUNKS = LIMITS.chunks, MAX_SEGMENTS = LIMITS.segments, MAX_FILL = LIMITS.fill, MAX_DEPTH = LIMITS.depth;
+const MAX_UNPACKED = LIMITS.unpacked, MAX_XMP = LIMITS.xmp, MAX_IFDS = LIMITS.ifds, MAX_ENTRIES = LIMITS.entries, MAX_EXTENTS = LIMITS.extents, MAX_ITEM_BYTES = LIMITS.itemBytes, MAX_APP_BYTES = LIMITS.appBytes;
+const MB = (n) => `${n / 1048576} MB`; // (the page counts 1 MB as 1,048,576 bytes)
 const tooMany = (what) => new LocError('unsupported', { why: `more than ${what}` });
 const newCtx = () => ({ fields: [], warn: new Set(), placeFields: new Set(), handled: [], media: [], unpacked: 0, xmp: 0 });
 
@@ -317,7 +334,7 @@ const xmpLoc = (n) => isLocationName(n) || CELLISH.test(n);
 const textOf = (x) => x.replace(/<[^>]*>/g, '\n'); // text nodes stay apart (each is one value)
 function xmpProcess(b, ctx, edit, where = 'XMP') {
   ctx.xmp += b.length;
-  if (ctx.xmp > MAX_XMP) throw tooMany('8 MB of XMP in one file');
+  if (ctx.xmp > MAX_XMP) throw tooMany(`${MB(MAX_XMP)} of XMP in one file`);
   const v = xmpView(b), { out: toks, bad } = xmlTokens(v.s);
   if (bad) throw new LocError('unsupported', { why: 'an XMP block that is not well formed (it ends inside a tag, a comment or a similar part)' });
   const hits = [], stack = [];
@@ -417,7 +434,7 @@ async function jpegSegments(blob) {
     const len = u16(h, 2, false);
     if (len < 2 || i + 2 + len > blob.size) throw new LocError('cut');
     const meta = (m >= 0xe0 && m <= 0xef) || m === 0xfe;
-    if (meta && (appBytes += len) > MAX_APP_BYTES) throw tooMany('32 MB of JPEG metadata segments');
+    if (meta && (appBytes += len) > MAX_APP_BYTES) throw tooMany(`${MB(MAX_APP_BYTES)} of JPEG metadata segments`);
     segs.push({ m, off: i, len: len + 2, data: meta ? await rd(blob, i + 4, len - 2) : null });
     i += 2 + len;
     if (m === 0xda) return { segs, scan: i };
@@ -555,7 +572,7 @@ async function inflate(b, ctx) {
       const { done, value } = await r.read();
       if (done) break;
       ctx.unpacked += value.length;
-      if (ctx.unpacked > MAX_UNPACKED) { r.cancel().catch(() => {}); throw tooMany('8 MB of packed metadata in one file once unpacked'); }
+      if (ctx.unpacked > MAX_UNPACKED) { r.cancel().catch(() => {}); throw tooMany(`${MB(MAX_UNPACKED)} of packed metadata in one file once unpacked`); }
       parts.push(value);
     }
     return cat(...parts);
@@ -680,7 +697,7 @@ function childBoxes(b, from, to) { // boxes inside an in-memory buffer; null if 
   const out = [];
   for (let o = from; o < to;) {
     if (o + 8 > to) { if (b.subarray(o, to).every((x) => x === 0)) break; return null; } // QuickTime lists may end in a 32-bit zero
-    if (out.length >= MAX_BOXES) return null;
+    if (out.length >= MAX_BOXES) throw tooMany(`${MAX_BOXES.toLocaleString('en')} boxes inside one box`); // (said, not read as a box that runs past its parent)
     let size = u32(b, o, false), hl = 8; const type = str(b, o + 4, 4);
     if (size === 1) { if (o + 16 > to) return null; size = u32(b, o + 8, false) * 0x100000000 + u32(b, o + 12, false); hl = 16; } else if (size === 0) size = to - o;
     if (size < hl || o + size > to) return null;
@@ -730,7 +747,7 @@ function heifItems(meta, base, ctx) { // Exif and XMP items (any 'mime' item who
       if (it && n > MAX_EXTENTS) throw tooMany(`${MAX_EXTENTS} pieces in one metadata item`);
       const ex = [];
       for (let k = 0; k < n; k++) { rdN(is); const o = rdN(os), l = rdN(ls); if (it) { ex.push([bo + o, l]); total += l; } }
-      if (total > MAX_ITEM_BYTES) throw tooMany('16 MB of Exif and XMP items');
+      if (total > MAX_ITEM_BYTES) throw tooMany(`${MB(MAX_ITEM_BYTES)} of Exif and XMP items`);
       if (!it) continue;
       if (method === 1) { if (!idat) throw new LocError('unsupported', { why: 'an item in idat without idat' }); it.extents = ex.map(([o, l]) => [base + idat.off + idat.hl + o, l]); }
       else if (method === 0) it.extents = ex;
@@ -743,7 +760,7 @@ async function heic(blob, ctx, edit) {
   const top = await topBoxes(blob);
   const meta = top.find((b) => b.type === 'meta');
   if (!meta) throw new LocError('unsupported', { why: 'no meta box' });
-  if (meta.size > 64 << 20) throw new LocError('unsupported', { why: 'a meta box over 64 MB' });
+  if (meta.size > LIMITS.box) throw new LocError('unsupported', { why: `a meta box over ${MB(LIMITS.box)}` });
   const mb = await rd(blob, meta.off, meta.size);
   ctx.handled.push([meta.off, meta.end]);
   const { items, kids } = heifItems(mb, meta.off, ctx);
@@ -760,7 +777,7 @@ async function heic(blob, ctx, edit) {
   }
   // XMP in uuid boxes: at the top of the file and inside meta
   for (const x of kids) if (isXmpUuid(mb, x)) { const c = mb.slice(x.off, x.end); if (xmpProcess(c.subarray(x.hl + 16), ctx, edit) && edit) patches.push([meta.off + x.off, c]); }
-  for (const b of top) if (b.type === 'uuid' && b.size < 64 << 20) {
+  for (const b of top) if (b.type === 'uuid' && b.size < LIMITS.box) {
     const c = await rd(blob, b.off, b.size);
     if (!isXmpUuid(c, { ...b, off: 0 })) continue;
     ctx.handled.push([b.off, b.end]);
@@ -878,7 +895,7 @@ async function video(blob, ctx, edit) {
   }
   const patches = [];
   for (const bx of found) {
-    if (bx.size > 64 << 20) { if (bx.type === 'uuid') continue; throw new LocError('unsupported', { why: `a ${printable(bx.type)} box over 64 MB` }); }
+    if (bx.size > LIMITS.box) { if (bx.type === 'uuid') continue; throw new LocError('unsupported', { why: `a ${printable(bx.type)} box over ${MB(LIMITS.box)}` }); }
     const b = await rd(blob, bx.off, bx.size);
     let nb;
     if (bx.type === 'uuid') { if (!isXmpUuid(b, { ...bx, off: 0 })) continue; nb = b.slice(); xmpProcess(nb.subarray(bx.hl + 16), ctx, edit); }

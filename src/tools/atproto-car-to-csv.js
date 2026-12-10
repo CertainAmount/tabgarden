@@ -39,7 +39,7 @@ const warm = () => { if (!warmed) { warmed = true; getWorker(); } };
 if (!saveData) afterLoad(warm);
 
 function refusal(name, e) {
-  const k = { empty: 'acEmpty', 'too-large': 'acBig', 'not-car': 'acNotCar', 'car-v2': 'acCarV2', 'car-version': 'acCarVersion', json: 'acJson', zip: 'acZip', 'no-root': 'acNoRoot', 'no-commit': 'acNoCommit', 'commit-damaged': 'acCommitDamaged', 'commit-unreadable': 'acNotRepo', 'not-repo': 'acNotRepo', 'too-many-records': 'acTooMany', memory: 'acMemory', time: 'acTime', rows: 'acRows' }[e.code] || 'acInternal';
+  const k = { empty: 'acEmpty', 'too-large': 'acBig', 'header-large': 'acHeaderBig', 'not-car': 'acNotCar', 'car-v2': 'acCarV2', 'car-version': 'acCarVersion', json: 'acJson', zip: 'acZip', 'no-root': 'acNoRoot', 'no-commit': 'acNoCommit', 'commit-damaged': 'acCommitDamaged', 'commit-unreadable': 'acNotRepo', 'not-repo': 'acNotRepo', 'too-many-records': 'acTooMany', memory: 'acMemory', time: 'acTime', rows: 'acRows' }[e.code] || 'acInternal';
   return fmt(T[k], { file: name, mib: num(1024), version: e.version || '', sheet: e.sheet || '', rows: num(e.rows || 0), limit: num(1048576) });
 }
 const settings = () => ({
@@ -64,6 +64,7 @@ function sentences(s, zone) {
   if (nt.missingNodes) out.push(fmt(T.acMissingNodes, { n: num(nt.missingNodes) }));
   if (nt.damaged) out.push(fmt(T.acDamagedNodes, { n: num(nt.damaged) }));
   if (nt.badNodes) out.push(fmt(T.acBadNodes, { n: num(nt.badNodes) }));
+  if (nt.largeNodes) out.push(fmt(T.acLargeNodes, { n: num(nt.largeNodes) }));
   if (nt.badEntries) out.push(fmt(T.acBadEntries, { n: num(nt.badEntries) }));
   if (nt.badKeys) out.push(fmt(T.acBadKeys, { n: num(nt.badKeys) }));
   if (nt.cut) out.push(fmt(T.acCut, { n: num(nt.cut) }));
@@ -72,7 +73,9 @@ function sentences(s, zone) {
   if (nt.dupKeys) out.push(fmt(T.acDupKeys, { n: num(nt.dupKeys) }));
   if (c.missing) out.push(fmt(T.acMissing, { n: num(c.missing) }));
   if (c.damaged) out.push(fmt(T.acDamaged, { n: num(c.damaged) }));
-  if (c.unreadable) out.push(fmt(T.acUnreadable, { n: num(c.unreadable) }));
+  if (c.unreadable - c.large - c.deep) out.push(fmt(T.acUnreadable, { n: num(c.unreadable - c.large - c.deep) }));
+  if (c.large) out.push(fmt(T.acLarge, { n: num(c.large) }));
+  if (c.deep) out.push(fmt(T.acDeepRecords, { n: num(c.deep) }));
   if (c.typeDiffers) out.push(fmt(T.acTypeDiffers, { n: num(c.typeDiffers) }));
   if (s.left.blocks) out.push(fmt(T.acLeft, { n: num(s.left.blocks), r: num(s.left.recordLike) }));
   if (s.car.duplicates) out.push(fmt(T.acDuplicates, { n: num(s.car.duplicates) }));

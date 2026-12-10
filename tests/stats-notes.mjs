@@ -30,7 +30,7 @@ export const KNOWN = {
   'sign-pdf': { 'info.sigFlags': C, 'info.unsignedFields': C, 'info.lastSignatureCoversFile': C, 'info.incomplete': K },
   'fix-mp3-tag-encoding': { 'notes:unknown-id3v2-version': K, 'notes:bytes-before-first-frame': K, 'notes:v1-kept': K, 'notes:v1-field-has-v2-frame': K, 'notes:audio-section-includes-kept-bytes': K, 'notes:unknown-version': K, 'notes:footer-missing': C, 'notes:unknown-header-flags': K, 'notes:compressed-tag': K, 'notes:extended-header-odd-size': K, 'notes:extended-header-broken': K, 'notes:frame-sizes-not-synchsafe': K, 'notes:frame-sizes-synchsafe': K, 'notes:frame-overruns-tag': K, 'notes:junk-after-frames': K, 'notes:tag-size-covers-audio': K, 'notes:frame-size-fields-rewritten': K },
   'hwp-viewer': { 'newStats.dutmal': K, 'newStats.overlap': C, 'newStats.tracked': C, 'newStats.unknown': K },
-  'email-file-viewer': { 'notice:emlx': K, 'notice:limit': C },
+  'email-file-viewer': { 'notice:emlx': K },
   'word-comments-to-excel': { 'info.objects': K, 'info.symbols': K },
   'vcf-to-excel': { 'stats.endWithout': K, 'notes.binary': C, 'notes.noVersion': K, 'notes.empty': K, 'notes.emptyAt': K, 'notes.charsets': K },
   'ics-to-csv': { 'counts.version1': C, 'counts.outsideComponents': K },
@@ -38,7 +38,7 @@ export const KNOWN = {
   'excel-to-vcf': { 'stats.bdayNoYear': C },
   'fix-zip-file-names': { 'out.legacyFirst': K, 'out.changed': K },
 };
-const KNOWN_MAX = 42; // entries above (2026-12-02: 43 of the first survey less 3 found wrong, plus 2 from zip-names out); it may go down, never up
+const KNOWN_MAX = 41; // entries above (2026-12-02: 43 of the first survey less 3 found wrong, plus 2 from zip-names out; 2026-12-10: email notice:limit said now); it may go down, never up
 // confirmed by a judge but not of the kind this check can see (a count read, then left out on one path)
 export const CONFIRMED_ELSEWHERE = [
   "add-page-numbers: if (r.smaller) … else if (r.moved) (src/tools/add-page-numbers.js): a page both made smaller and moved is said only as smaller",

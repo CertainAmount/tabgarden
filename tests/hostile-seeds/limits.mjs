@@ -16,6 +16,25 @@ export async function pageSays(id, code, vars = {}) {
   if (!m) return null;
   return toolString(id, m[1] || m[2], vars);
 }
+// The page's own code (2026-12-10 review: a note or cut whose sentence a seed put together from the tool's strings
+// still passed with the page's line taken out, mapped to another sentence or written without its value): the named
+// functions and constants of src/tools/<id>.js, cut out of the file as they are written there (definitionOf) and run
+// with T (the tool's English strings over UI.en), fmt and humanSize of src/common.js and the page's own num, and with
+// scope: what the page imports that they use ({ LIMITS, HwpError … }); T and fmt are given back with them, for a
+// module the page hands its strings to (pageNotes(…, T, fmt)). A seed's says calls them with the reader's
+// outcome, so a sentence the page no longer makes, or makes without its value, fails the case.
+const COMMON = new URL('../../src/common.js', import.meta.url);
+export async function pageCode(id, names, scope = {}) {
+  const { definitionOf } = await import('../tool-tests.mjs');
+  const page = fs.readFileSync(PAGE(id), 'utf8'), common = fs.readFileSync(COMMON, 'utf8');
+  const { TOOLS, UI } = await import(TOOLS_MJS.href), entry = TOOLS.find((t) => t.id === id);
+  const T = { ...UI.en, ...((entry && entry.strings && entry.strings.en) || {}) };
+  const take = (text, name, where) => { const d = definitionOf(text, name); if (!d) throw new Error(`${where} has no function or constant ${name}`); return d.replace(/^export /, ''); };
+  const own = [...(!names.includes('num') && definitionOf(page, 'num') ? ['num'] : []), ...names];
+  const body = [take(common, 'fmt', 'src/common.js'), take(common, 'humanSize', 'src/common.js'), ...own.map((n) => take(page, n, `src/tools/${id}.js`))].join('\n');
+  const all = { T, ...scope };
+  return new Function(...Object.keys(all), `${body}\nreturn { T, fmt, ${own.join(', ')} };`)(...Object.values(all));
+}
 // a string of the tool by key, its {placeholders} filled from vars
 export async function toolString(id, key, vars = {}) {
   const { TOOLS, UI } = await import(TOOLS_MJS.href), entry = TOOLS.find((t) => t.id === id);
@@ -23,4 +42,37 @@ export async function toolString(id, key, vars = {}) {
   if (typeof s !== 'string') return null;
   const all = { file: 'a.file', ...vars };
   return s.replace(/\{([a-z]+)\}/gi, (x, k) => (k in all ? (typeof all[k] === 'number' ? all[k].toLocaleString('en-US') : String(all[k])) : x));
+}
+
+// A ZIP whose entry of that name declares another unpacked size, and deflate (a stored entry's two sizes must agree), in
+// its local and central headers (the bytes stay as they are): a limit on an entry's size is held from what it
+// declares, before anything is unpacked
+export function declare(z, name, usize) {
+  const n = new TextEncoder().encode(name), d = new DataView(z.buffer, z.byteOffset, z.length);
+  for (let i = 0; i + 46 <= z.length; i++) {
+    const sig = d.getUint32(i, true);
+    if (sig === 0x04034b50 && d.getUint16(i + 26, true) === n.length && z.subarray(i + 30, i + 30 + n.length).every((x, k) => x === n[k])) { d.setUint32(i + 22, usize, true); d.setUint16(i + 8, 8, true); }
+    if (sig === 0x02014b50 && d.getUint16(i + 28, true) === n.length && z.subarray(i + 46, i + 46 + n.length).every((x, k) => x === n[k])) { d.setUint32(i + 24, usize, true); d.setUint16(i + 10, 8, true); }
+  }
+  return z;
+}
+// A stand-in of a file too large to make (test inputs stay under 100 MB), for a size limit held before the file is read
+// (tests/hostile.mjs over: make() may give it in place of bytes). It has the size given and the name, and its first
+// bytes are head and its last bytes tail (zeros between); a slice reads them, and reading all of it (arrayBuffer, text,
+// stream, or a slice of more than 16 MiB) throws, so a reader that reads the file before it looks at the size fails.
+export class ReadPastLimit extends Error {}
+export function bigFile(size, head = new Uint8Array(0), name = 'a.file', tail = new Uint8Array(0)) {
+  const most = 16 << 20, whole = () => { throw new ReadPastLimit(`the whole ${size.toLocaleString('en-US')}-byte file was read before its size was looked at`); };
+  const put = (out, a, b, part, at) => { const from = Math.max(a, at), to = Math.min(b, at + part.length); if (from < to) out.set(part.subarray(from - at, to - at), from - a); };
+  return {
+    size, name, type: '', lastModified: 0,
+    slice(a = 0, b = size) {
+      a = a < 0 ? Math.max(0, size + a) : Math.min(a, size); b = b < 0 ? Math.max(0, size + b) : Math.min(b, size);
+      if (b - a > most) whole();
+      const out = new Uint8Array(Math.max(0, b - a));
+      put(out, a, b, head, 0); put(out, a, b, tail, size - tail.length);
+      return new Blob([out]);
+    },
+    arrayBuffer: whole, text: whole, stream: whole, bytes: whole,
+  };
 }

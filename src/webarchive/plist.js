@@ -21,7 +21,7 @@
 export const LIMITS = { objects: 4_000_000, depth: 64, xmlTokens: 4_000_000 };
 
 export class PlistError extends Error {
-  constructor(code, why) { super(why || code); this.code = code; }
+  constructor(code, why, detail = {}) { super(why || code); this.code = code; this.detail = detail; } // detail: { limit, max } of a limit
 }
 
 const MAGIC = [0x62, 0x70, 0x6c, 0x69, 0x73, 0x74, 0x30]; // "bplist0" (the last byte is the minor version, 0 here)
@@ -62,7 +62,7 @@ export function readBinary(b, limits = {}) {
   const count = uintBE(b, t + 8, 8), top = uintBE(b, t + 16, 8), tableAt = uintBE(b, t + 24, 8);
   if (![1, 2, 4, 8].includes(offSize) || ![1, 2, 4, 8].includes(refSize)) throw new PlistError('damaged', 'trailer sizes');
   if (typeof count !== 'number' || typeof top !== 'number' || typeof tableAt !== 'number') throw new PlistError('damaged', 'trailer numbers');
-  if (count < 1 || count > L.objects || top >= count) throw new PlistError(count > L.objects ? 'limit' : 'damaged', 'object count');
+  if (count < 1 || count > L.objects || top >= count) throw new PlistError(count > L.objects ? 'limit' : 'damaged', 'object count', count > L.objects ? { limit: 'objects', max: L.objects } : {});
   if (tableAt < 8 || tableAt + count * offSize > t) throw new PlistError('damaged', 'offset table outside the file');
   const offset = (i) => {
     const o = uintBE(b, tableAt + i * offSize, offSize);
@@ -92,7 +92,7 @@ export function readBinary(b, limits = {}) {
   const value = (i, depth) => {
     if (done.has(i)) return done.get(i);
     if (busy.has(i)) throw new PlistError('loop', 'an object contains itself');
-    if (depth > L.depth) throw new PlistError('limit', 'nested too deep');
+    if (depth > L.depth) throw new PlistError('limit', 'nested too deep', { limit: 'depth', max: L.depth });
     const o = offset(i);
     const m = b[o], hi = m >> 4, low = m & 15;
     let v;
@@ -229,7 +229,7 @@ export function readXml(b, limits = {}) {
   let i = 0, tokens = 0;
   const n = s.length;
   const next = () => { // { tag, close, empty } or { text }
-    if (++tokens > L.xmlTokens) throw new PlistError('limit', 'too many XML tokens');
+    if (++tokens > L.xmlTokens) throw new PlistError('limit', 'too many XML tokens', { limit: 'xmlTokens', max: L.xmlTokens });
     for (;;) {
       if (i >= n) return null;
       if (s[i] !== '<') { const e = s.indexOf('<', i); const t = s.slice(i, e === -1 ? n : e); i = e === -1 ? n : e; return { text: t }; }
@@ -257,7 +257,7 @@ export function readXml(b, limits = {}) {
     }
   };
   const value = (t, depth) => {
-    if (depth > L.depth) throw new PlistError('limit', 'nested too deep');
+    if (depth > L.depth) throw new PlistError('limit', 'nested too deep', { limit: 'depth', max: L.depth });
     const name = t.tag;
     if (t.empty) {
       if (name === 'true') return true; if (name === 'false') return false;

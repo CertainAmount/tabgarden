@@ -245,6 +245,14 @@
  ],
  "split-pdf": [
   {
+   "s": "The work runs in a background thread of this tab: a line counts the pages placed so far (such as File 3: 120 of 2,000 pages placed), and Stop ends it without saving anything.",
+   "basis": "tests/split-pdf-size-e2e.cjs nothing saved after Stop"
+  },
+  {
+   "s": "{file} is {bytes} bytes ({size}), already within {limit}: nothing to split, so no new file was made.",
+   "basis": "tests/split-pdf-size-e2e.cjs no file made"
+  },
+  {
    "s": "With the Pages field left empty, every page becomes its own PDF, and a ZIP holds them all.",
    "basis": "old sentence, basis not checked"
   },
@@ -2855,7 +2863,7 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "These are refused with a sentence: a ZIP split into several files (.z01, .z02…); entries with AES or other strong encryption; a ZIP with other data between its directory and its end record; a ZIP with more than 200,000 entries or a directory over 256 MB; a name or entry comment that would be longer than 65,535 bytes in UTF-8; a ZIP whose copy would need ZIP64 fields that the original does not have (when longer names push the copy past 4 GB or 65,535 entries); and a ZIP that holds only macOS extras while the box is ticked, since the copy would be empty.",
+   "s": "These are refused with a sentence: a ZIP split into several files (.z01, .z02…); entries with AES or other strong encryption; a ZIP with other data between its directory and its end record; a ZIP with more than 200,000 entries or a directory over 256 MiB; a name or entry comment that would be longer than 65,535 bytes in UTF-8; a ZIP whose copy would need ZIP64 fields that the original does not have (when longer names push the copy past 4 GB or 65,535 entries); and a ZIP that holds only macOS extras while the box is ticked, since the copy would be empty.",
    "basis": "old sentence, basis not checked"
   },
   {

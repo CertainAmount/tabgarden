@@ -143,6 +143,8 @@ const picker = filePicker({
 });
 
 // ---------- sentences ----------
+// what a limit counts (src/webarchive/read.js resources, src/webarchive/plist.js objects, depth, xmlTokens, src/mail/mime.js depth)
+const LIMIT_WHAT = { resources: 'waWhatFiles', objects: 'waWhatObjects', depth: 'waWhatDepth', xmlTokens: 'waWhatTokens', attachments: 'waWhatFiles' };
 function sentence(error, file) {
   const c = error.code;
   if (c === 'empty') return fmt(T.waEmpty, { file });
@@ -150,7 +152,7 @@ function sentence(error, file) {
   if (c === 'plist') return fmt(T.waPlist, { file });
   if (c === 'not-archive') return fmt(T.waNotArchive, { file });
   if (c === 'limit' && error.limit === 'parts') return fmt(T.waLimitParts, { file, max: num(error.max) });
-  if (c === 'limit') return fmt(T.waLimit, { file });
+  if (c === 'limit') return error.max ? fmt(T.waLimitOf, { file, what: T[LIMIT_WHAT[error.limit]] || T.waWhatData, max: num(error.max) }) : fmt(T.waLimit, { file });
   if (c === 'loop') return fmt(T.waDamaged, { file });
   if (c === 'time') return fmt(T.waTime, { file, s: num(QUIET / 1000) });
   if (c === 'stopped') return fmt(T.waStopped, { file });

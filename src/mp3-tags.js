@@ -7,10 +7,10 @@
 // person checks the table and Start writes only what is picked. A copy is given only when the engine's own check
 // says every byte outside the rewritten tags is the same as before (keptSame) and the fixed fields read back as
 // written.
-import { open, rewrite, guessAcross, FIX_ENCODINGS } from './id3/index.js';
+import { open, rewrite, guessAcross, FIX_ENCODINGS, LIMITS } from './id3/index.js';
 import { decode1252 } from './id3/guess.js';
 
-export { open, guessAcross, FIX_ENCODINGS };
+export { open, guessAcross, FIX_ENCODINGS, LIMITS };
 
 export const COLUMNS = 4; // encodings side by side for one file (plus the picked one when it is not among them)
 export const CELL = 200; // characters of a value shown in a cell (the whole value is written)

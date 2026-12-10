@@ -107,5 +107,22 @@ for (const f of ['j01-all3.jpg', 'j09-xmp.jpg', 'j11-thumbnail.jpg', 'p01-exif.p
     ok(Date.now() - t0 < 1000, `${f} mutant ${k} took ${Date.now() - t0} ms`); mutants++;
   }
 }
+// the limit of boxes inside one box (LIMITS.boxes) at its edge: a HEIC meta box holding LIMITS.boxes + 1 boxes is read
+// as before the limit was named (the check comes before a box is added, so one more than the number passes), one more
+// is refused with the limit in its words (2026-12-10 review: the edge had moved by one when the limit was named)
+{
+  const be32 = (v) => [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+  const cat = (...p) => Buffer.concat(p.map((x) => Buffer.from(typeof x === 'string' ? Buffer.from(x, 'latin1') : x)));
+  const box = (t, ...p) => { const b = cat(...p); return cat(be32(8 + b.length), t, b); };
+  const free = box('free');
+  const heic = (kids) => cat(box('ftyp', 'heic', be32(0), 'mif1heic'), box('meta', [0, 0, 0, 0], box('hdlr', [0, 0, 0, 0], be32(0), 'pict', Buffer.alloc(13)), Buffer.concat(Array(kids - 1).fill(free))));
+  const L = M.LIMITS.boxes;
+  let why = null;
+  try { await M.shiftDates(new Blob([heic(L + 1)]), 'a.heic', { seconds: H }); } catch (e) { if (!(e instanceof M.DateError)) throw e; why = (e.info && e.info.why) || e.code; }
+  ok(!/boxes in one box/.test(String(why)), `HEIC meta of ${L + 1} boxes: read, not refused for its boxes (${why})`);
+  why = null;
+  try { await M.shiftDates(new Blob([heic(L + 2)]), 'a.heic', { seconds: H }); } catch (e) { if (!(e instanceof M.DateError)) throw e; why = String((e.info && e.info.why) || e.code); }
+  ok(why && why.includes(`more than ${L.toLocaleString('en-US')} boxes in one box`), `HEIC meta of ${L + 2} boxes: refused for its boxes, with the limit (${why})`);
+}
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`photo-dates: ${n} assertions passed; ${runs.length} runs (${copies} copies judged by check.py), ${mutants} mutated files (${refused} refused in words, none crashed)`);

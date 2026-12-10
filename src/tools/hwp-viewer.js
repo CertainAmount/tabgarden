@@ -16,7 +16,7 @@ setInflater(() => (infl ||= importAgain('../../vendor/fflate.mjs', import.meta, 
 const opts = document.getElementById('options');
 const num = (n) => Number(n).toLocaleString('en-US');
 const ERR = { password: 'hvPassword', distribution: 'hvDistribution', drm: 'hvDrm', hwp3: 'hvHwp3', hwpml: 'hvHwpml', 'not-hwp': 'hvNotHwp', 'not-hwpx': 'hvZipNone', 'too-big': 'hvTooBig', cut: 'hvCut', damaged: 'hvDamaged', empty: 'errEmpty', 'too-many': 'hvTooMany', 'too-deep': 'hvTooDeep', 'cfb-other': 'hvCfbOther' };
-const sentence = (e, name) => (e instanceof HwpError ? fmt(T[ERR[e.code] || 'hvDamaged'], { file: name, why: e.info.why || e.code, what: T[{ records: 'hvWhatRecords', paragraphs: 'hvWhatParas', cells: 'hvWhatCells' }[e.info.what]] || '', limit: num(e.info.limit || 0) }) : null);
+const sentence = (e, name) => (e instanceof HwpError ? fmt(T[e.code === 'too-deep' && e.info.xml ? 'hvTooDeepXml' : ERR[e.code] || 'hvDamaged'], { file: name, why: e.info.why || e.code, what: T[{ records: 'hvWhatRecords', paragraphs: 'hvWhatParas', cells: 'hvWhatCells' }[e.info.what]] || '', limit: num(e.info.limit || 0) }) : null);
 const extOf = (name) => (/\.([a-z0-9]+)$/i.exec(name || '') || ['', ''])[1].toLowerCase();
 
 // ---------- after choosing: what the file is, before anything is opened ----------

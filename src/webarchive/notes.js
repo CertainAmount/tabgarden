@@ -31,9 +31,10 @@ export function pageNotes(page, archiveNotices, S, fmt) {
   if (b.positions) add(first, 'waNotePositions', { n: num(b.positions) });
   if (b.styleRules) add(first, 'waNoteStyleRules', { n: num(b.styleRules) });
   const of = (codes) => (archiveNotices || []).reduce((n, x) => n + (codes.includes(x.code) ? x.count : 0), 0);
-  const notRead = of(['resource-not-read', 'resource-without-data', 'frame-not-read', 'frames-too-deep']);
+  const notRead = of(['resource-not-read', 'resource-without-data', 'frame-not-read']), tooDeep = of(['frames-too-deep']);
   const repeated = of(['resource-repeated', 'frame-repeated']), same = of(['same-data']);
   if (notRead) add(first, 'waNoteNotRead', { n: num(notRead) });
+  if (tooDeep) add(first, 'waNoteFramesDeep', { n: num(tooDeep), max: num(archiveNotices.find((x) => x.code === 'frames-too-deep').max) });
   if ((archiveNotices || []).some((x) => x.code === 'mime-broken')) add(first, 'waNoteMime', {});
   if (repeated) add(after, 'waNoteRepeated', { n: num(repeated) });
   if (same) add(after, 'waNoteSameData', { n: num(same) });

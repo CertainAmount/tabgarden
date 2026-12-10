@@ -13,9 +13,10 @@
 //   entry.path                built when asked for (names joined with '/'); entry.parent, entry.depth
 //   cfb.version               3 (512-byte sectors) or 4 (4096-byte sectors)
 //   cfb.damage                problems worked around while reading (for example a looping directory tree)
+//   cfb.deep                  { n, max }: entries nested deeper than limits.depth storages, not read (or null)
 
 export class CfbError extends Error {
-  constructor(code, why) { super(why || code); this.code = code; this.why = why || code; }
+  constructor(code, why, detail = {}) { super(why || code); this.code = code; this.why = why || code; Object.assign(this, { detail }); }
 }
 
 export const CFB_LIMITS = {
@@ -44,7 +45,7 @@ export function openCfb(bytes, limits = {}) {
   try {
     return { cfb: readCfb(bytes, { ...CFB_LIMITS, ...limits }) };
   } catch (e) {
-    if (e instanceof CfbError) return { error: { code: e.code, why: e.why } };
+    if (e instanceof CfbError) return { error: { code: e.code, why: e.why, ...e.detail } };
     if (e instanceof RangeError) return { error: { code: 'limit', why: String(e.message).slice(0, 200) } };
     return { error: { code: 'damaged', why: String(e && e.message || e).slice(0, 200) } };
   }
@@ -134,11 +135,11 @@ function readCfb(b, limits) {
   const budget = limits.copyFactor * b.length + limits.copyExtra;
   const spend = (n, what) => {
     copied += n;
-    if (copied > budget) throw new CfbError('limit', `${what}: more than ${budget} bytes copied out of a ${b.length}-byte file`);
+    if (copied > budget) throw new CfbError('limit', `${what}: more than ${budget} bytes copied out of a ${b.length}-byte file`, { limit: 'copied', max: budget });
   };
   const consecutive = (ids) => { for (let k = 1; k < ids.length; k++) if (ids[k] !== ids[0] + k) return false; return true; };
   const readChain = (start, size, what, key) => {
-    if (size !== Infinity && size > limits.stream) throw new CfbError('limit', `${what}: stream of ${size} bytes is over the limit`);
+    if (size !== Infinity && size > limits.stream) throw new CfbError('limit', `${what}: stream of ${size} bytes is over the limit`, { limit: 'stream', max: limits.stream });
     const ids = chain(start, fat, what);
     const want = size === Infinity ? ids.length * ssz : size;
     if (ids.length * ssz < want) throw new CfbError('cut', `${what}: chain is shorter than the stream size`);
@@ -164,7 +165,7 @@ function readCfb(b, limits) {
   // directory
   const dirBytes = readChain(dir1, Infinity, 'directory', -2);
   const nent = Math.floor(dirBytes.length / 128);
-  if (nent > limits.entries) throw new CfbError('limit', `${nent} directory entries`);
+  if (nent > limits.entries) throw new CfbError('limit', `${nent} directory entries`, { limit: 'entries', max: limits.entries });
   const ents = new Array(nent);
   for (let k = 0; k < nent; k++) {
     const o = k * 128;
@@ -259,7 +260,8 @@ function readCfb(b, limits) {
       if (e.typeCode === 1) { entry.children = []; todo.push([entry, e.child]); }
     }
   }
-  if (tooDeep) damage.push(`entries nested deeper than ${limits.depth} storages were not read`);
+  // entries past the depth limit: counted apart from damage (a deep file is not a damaged one)
+  const deep = tooDeep ? { n: tooDeep, max: limits.depth } : null;
   for (const e of entries) if (e.children) e.children.sort((a, c) => (a.name < c.name ? -1 : a.name > c.name ? 1 : 0));
 
   const byName = new WeakMap();
@@ -287,6 +289,7 @@ function readCfb(b, limits) {
   return {
     version: major,
     damage, // problems that were worked around (the file was still read)
+    deep, // { n, max }: entries nested deeper than the limit, not read; or null
     root,
     entries,
     get,

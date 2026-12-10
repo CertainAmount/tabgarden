@@ -1,5 +1,5 @@
 import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, progress, UserError } from '../common.js';
-import { open, guessAcross, fileModel, firstPick, columnsFor, changesFor, firstTicked, writeOptions, fixFile, outNames, cut, ORDER } from '../mp3-tags.js';
+import { open, guessAcross, fileModel, firstPick, columnsFor, changesFor, firstTicked, writeOptions, fixFile, outNames, cut, ORDER, LIMITS } from '../mp3-tags.js';
 
 // One or more MP3 files. Choosing them reads only their tags (and the start and end of the audio), lays out for each
 // file what players show now beside what the same bytes read as in other encodings, with the likeliest one picked;
@@ -139,8 +139,8 @@ function openNotes(it) {
   const d = it.doc, out = [];
   const hidden = d.frames.filter((x) => !x.readable).length;
   if (hidden) out.push(fmt(T.mtHidden, { n: num(hidden) }));
-  if (d.notes.some((n) => n.code === 'diagnosis-budget') || it.m.rows.some((r) => r.notExamined)) out.push(T.mtBudget);
-  if (d.notes.some((n) => n.code === 'no-mpeg-frames' || n.code === 'no-audio')) out.push(T.mtNoAudio);
+  if (d.notes.some((n) => n.code === 'diagnosis-budget') || it.m.rows.some((r) => r.notExamined)) out.push(fmt(T.mtBudget, { items: num(LIMITS.diagnoseItems), kib: num(LIMITS.diagnoseBytes / 1024), s: num(LIMITS.diagnoseMs / 1000) }));
+  if (d.notes.some((n) => n.code === 'no-mpeg-frames' || n.code === 'no-audio')) out.push(fmt(T.mtNoAudio, { kib: num(LIMITS.scan / 1024) }));
   return out;
 }
 async function choose(files) {

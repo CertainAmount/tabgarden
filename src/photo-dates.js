@@ -111,11 +111,25 @@ const damaged = (why) => new DateError('damaged', { why });
 // ---------- Exif (a TIFF block) ----------
 const DATE_TAGS = { 0x0132: 'ModifyDate', 0x9003: 'DateTimeOriginal', 0x9004: 'CreateDate' };
 const ZONE_TAGS = { 0x9010: 'OffsetTime', 0x9011: 'OffsetTimeOriginal', 0x9012: 'OffsetTimeDigitized' };
-const MAX_ENTRIES = 4096; // per directory; real ones hold a few dozen
+// what one file's reading goes through at most (each far more than a real photo holds); past one, the file is refused
+// as damaged with the limit in its reason
+export const LIMITS = {
+  entries: 4096, // entries of one Exif directory; real ones hold a few dozen
+  segments: 10000, // JPEG segments
+  chunks: 200000, // PNG or WebP chunks
+  boxes: 100000, // boxes at one level of a HEIC file
+  meta: 64 << 20, // a HEIC meta box, read whole
+  item: 16 << 20, // a HEIC Exif or XMP item
+  pieces: 64, // pieces of one HEIC metadata item
+};
+const n0 = (n) => n.toLocaleString('en-US'), mib = (n) => `${n / 1048576} MiB`;
 function readIfd(t, off, le) {
   if (!off || off + 2 > t.length) return null;
   const n = u16(t, off, le);
-  if (n > MAX_ENTRIES || off + 2 + n * 12 + 4 > t.length) return null;
+  // (a directory that fits in its block but has more entries than the limit is refused; one that does not fit is a
+  // pointer into other data, left out as before)
+  if (n > LIMITS.entries && off + 2 + n * 12 + 4 <= t.length) throw damaged(`an Exif directory of ${n0(n)} entries, more than the ${n0(LIMITS.entries)} this tool reads`);
+  if (n > LIMITS.entries || off + 2 + n * 12 + 4 > t.length) return null;
   const entries = [];
   for (let i = 0; i < n; i++) {
     const e = off + 2 + i * 12, type = u16(t, e + 2, le), count = u32(t, e + 4, le);
@@ -243,7 +257,7 @@ async function jpegBlocks(blob, ctx) {
     if (h[0] !== 0xff) throw damaged('a JPEG marker was expected');
     const m = h[1];
     if (m === 0xff) { i++; continue; }
-    if (++segs > 10000) throw damaged('more than 10,000 JPEG segments');
+    if (++segs > LIMITS.segments) throw damaged(`more than ${n0(LIMITS.segments)} JPEG segments`);
     if (m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
     if (m === 0xd9) throw damaged('no picture in this JPEG');
     const len = u16(h, 2, false);
@@ -286,7 +300,7 @@ function hasIptcDate(d) {
 async function pngBlocks(blob, ctx) {
   const blocks = [];
   for (let i = 8, n = 0; ;) {
-    if (++n > 200000) throw damaged('more than 200,000 PNG chunks');
+    if (++n > LIMITS.chunks) throw damaged(`more than ${n0(LIMITS.chunks)} PNG chunks`);
     const h = await read(blob, i, 8);
     if (h.length < 8) throw new DateError('cut');
     const len = u32(h, 0, false), type = str(h, 4, 4);
@@ -311,7 +325,7 @@ async function webpBlocks(blob) {
   const h = await read(blob, 0, 12), end = 8 + u32(h, 4, true), blocks = [];
   if (end > blob.size) throw new DateError('cut');
   for (let i = 12, n = 0; i + 8 <= end;) {
-    if (++n > 200000) throw damaged('more than 200,000 WebP chunks');
+    if (++n > LIMITS.chunks) throw damaged(`more than ${n0(LIMITS.chunks)} WebP chunks`);
     const c = await read(blob, i, 8), len = u32(c, 4, true), type = str(c, 0, 4);
     if (i + 8 + len > end) throw new DateError('cut');
     if (type === 'EXIF' || type === 'XMP ') {
@@ -328,7 +342,8 @@ function boxes(b, from, to) {
   for (let o = from; o + 8 <= to;) {
     let size = u32(b, o, false), hl = 8;
     if (size === 1) { if (o + 16 > to) return null; size = u32(b, o + 8, false) * 2 ** 32 + u32(b, o + 12, false); hl = 16; } else if (size === 0) size = to - o;
-    if (size < hl || o + size > to || out.length > 100000) return null;
+    if (out.length > LIMITS.boxes) throw damaged(`more than ${n0(LIMITS.boxes)} boxes in one box`);
+    if (size < hl || o + size > to) return null;
     out.push({ type: str(b, o + 4, 4), off: o, hl, end: o + size }); o += size;
   }
   return out;
@@ -336,7 +351,7 @@ function boxes(b, from, to) {
 async function heicBlocks(blob) {
   let meta = null;
   for (let o = 0, n = 0; o < blob.size; n++) {
-    if (n > 100000) throw damaged('more than 100,000 boxes');
+    if (n > LIMITS.boxes) throw damaged(`more than ${n0(LIMITS.boxes)} boxes`);
     const h = await read(blob, o, 16);
     if (h.length < 8) throw new DateError('cut');
     let size = u32(h, 0, false); if (size === 1) size = u32(h, 8, false) * 2 ** 32 + u32(h, 12, false); else if (size === 0) size = blob.size - o;
@@ -345,7 +360,7 @@ async function heicBlocks(blob) {
     o += size;
   }
   if (!meta) throw damaged('no meta box');
-  if (meta.size > 64 << 20) throw damaged('a meta box over 64 MB');
+  if (meta.size > LIMITS.meta) throw damaged(`a meta box over ${mib(LIMITS.meta)}`);
   const mb = await read(blob, meta.off, meta.size), kids = boxes(mb, 12, mb.length);
   if (!kids) throw damaged('a box inside meta that runs past it');
   const items = new Map(), iinf = kids.find((k) => k.type === 'iinf'), iloc = kids.find((k) => k.type === 'iloc'), idat = kids.find((k) => k.type === 'idat');
@@ -366,7 +381,7 @@ async function heicBlocks(blob) {
     for (let i = 0; i < count; i++) {
       const id = v < 2 ? rn(2) : rn(4), method = v ? rn(2) & 15 : 0; rn(2);
       const base = rn(bs), n = rn(2), it = items.get(id), ex = [];
-      if (it && n > 64) throw damaged('more than 64 pieces in one metadata item');
+      if (it && n > LIMITS.pieces) throw damaged(`more than ${n0(LIMITS.pieces)} pieces in one metadata item`);
       for (let k = 0; k < n; k++) { rn(is); const o = rn(os), l = rn(ls); ex.push([base + o, l]); }
       if (!it) continue;
       if (method === 1) { if (!idat) throw damaged('an item in idat without idat'); it.ext = ex.map(([o, l]) => [meta.off + idat.off + idat.hl + o, l]); }
@@ -378,7 +393,7 @@ async function heicBlocks(blob) {
     if (!it.ext.length) continue;
     let total = 0;
     for (const [o, l] of it.ext) { if (!l) throw damaged('an item piece of length 0'); if (o + l > blob.size) throw new DateError('cut'); total += l; }
-    if (total > 16 << 20) throw damaged('a metadata item over 16 MB');
+    if (total > LIMITS.item) throw damaged(`a metadata item over ${mib(LIMITS.item)}`);
     const parts = await Promise.all(it.ext.map(([o, l]) => read(blob, o, l))), d = new Uint8Array(total);
     let q = 0; for (const x of parts) { d.set(x, q); q += x.length; }
     if (it.kind === 'exif') {

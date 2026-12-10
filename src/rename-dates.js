@@ -95,7 +95,7 @@ export const FIELD_NAMES = NAMES;
 async function readIfd(src, at, le) {
   if (!at || at + 2 > src.size) return null;
   const n = u16(await src.get(at, 2), 0, le);
-  if (n > READ_LIMITS.entries) throw damaged(`a directory of ${n} entries`);
+  if (n > READ_LIMITS.entries) throw damaged(`a directory of ${n.toLocaleString('en-US')} entries, more than the ${READ_LIMITS.entries.toLocaleString('en-US')} this page reads`);
   const b = await src.get(at + 2, n * 12);
   if (b.length < n * 12) return null;
   const list = [];

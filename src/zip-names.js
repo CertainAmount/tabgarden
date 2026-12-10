@@ -35,8 +35,8 @@ const put16 = (b, o, v) => { b[o] = v & 255; b[o + 1] = (v >>> 8) & 255; };
 const put32 = (b, o, v) => { b[o] = v & 255; b[o + 1] = (v >>> 8) & 255; b[o + 2] = (v >>> 16) & 255; b[o + 3] = (v >>> 24) & 255; };
 const put64 = (b, o, v) => { put32(b, o, v % 0x100000000); put32(b, o + 4, Math.floor(v / 0x100000000)); };
 const SIG_LOCAL = 0x04034b50, SIG_CENTRAL = 0x02014b50, SIG_END = 0x06054b50, SIG_END64 = 0x06064b50, SIG_LOC64 = 0x07064b50;
-const MAX_CD = 256 << 20; // the central directory is read in one piece; real archives with a million entries stay under this
-const MAX_ENTRIES = 200000; // review 2026-11-30: 300,000 entries took about 3.0 GB in Chromium; 70,001 took 895-995 MiB here
+export const MAX_CD = 256 << 20; // the central directory is read in one piece; real archives with a million entries stay under this
+export const MAX_ENTRIES = 200000; // review 2026-11-30: 300,000 entries took about 3.0 GB in Chromium; 70,001 took 895-995 MiB here
 
 let CRC_TABLE;
 export function crc32(b) {
@@ -95,7 +95,7 @@ export async function readZip(src) {
   }
   if (cdOff + cdSize > cdEndLimit) throw new ZipError('broken', { why: 'the central directory runs past the end record' });
   if (cdOff + cdSize !== cdEndLimit) throw new ZipError('unsupported', { why: 'data between the central directory and the end record, or a file with data put in front of the ZIP' });
-  if (cdSize > MAX_CD || n > MAX_ENTRIES) throw new ZipError('unsupported', { why: `more than ${MAX_ENTRIES.toLocaleString('en-US')} entries or a central directory over 256 MB` });
+  if (cdSize > MAX_CD || n > MAX_ENTRIES) throw new ZipError('unsupported', { why: `more than ${MAX_ENTRIES.toLocaleString('en-US')} entries or a central directory over ${MAX_CD / 1048576} MiB` });
   if (n * 46 > cdSize) throw new ZipError('broken', { why: 'more entries counted than the central directory holds' });
   const cd = await src.read(cdOff, cdSize);
   const entries = [];

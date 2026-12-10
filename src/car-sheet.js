@@ -5,7 +5,7 @@
 // reply, embed, langs, labels, tags, createdAt), richtext.facet (byte ranges of the UTF-8 text), embed.images, .video,
 // .external, .record, .recordWithMedia, feed.like and .repost (subject, via), graph.follow and .block (subject),
 // graph.list, .listitem, .listblock, .starterpack, feed.generator, actor.profile.
-import { parseTime, Link } from './car-read.js';
+import { parseTime, Link, LIMITS as CAR_LIMITS } from './car-read.js';
 import { formulaLike, LIMITS } from './csv-excel.js';
 
 const str = (v) => (typeof v === 'string' ? v : '');
@@ -134,13 +134,14 @@ export function toJson(v) {
 export function sortRecords(repo) {
   const groups = Object.fromEntries(KINDS.map((k) => [k.id, []]));
   const reasons = new Map(), lists = new Map();
-  const c = { replies: 0, quotes: 0, images: 0, videos: 0, blobs: 0, badTimes: 0, noTime: 0, missing: 0, damaged: 0, unreadable: 0, typeDiffers: 0, badFacets: 0 };
+  const c = { replies: 0, quotes: 0, images: 0, videos: 0, blobs: 0, badTimes: 0, noTime: 0, missing: 0, damaged: 0, unreadable: 0, large: 0, deep: 0, typeDiffers: 0, badFacets: 0 };
   const recs = repo.records;
   for (let i = 0; i < recs.length; i++) {
     const r = recs[i], got = repo.record(r);
     if (!got.value) {
-      const why = got.missing ? 'missing' : got.damaged ? 'damaged' : 'unreadable';
-      c[why]++; reasons.set(i, why); groups.other.push(i); continue;
+      const why = got.missing ? 'missing' : got.damaged ? 'damaged' : got.unreadable === 'large' ? 'large' : got.unreadable === 'deep' ? 'deep' : 'unreadable'; // (over a limit: said with it)
+      c[why === 'large' || why === 'deep' ? 'unreadable' : why]++; if (why === 'large' || why === 'deep') c[why]++; // (large and deep: of the unreadable ones, over a limit)
+      reasons.set(i, why); groups.other.push(i); continue;
     }
     const v = obj(got.value);
     let kind = BY_COLLECTION.get(r.collection) || 'other';
@@ -173,7 +174,7 @@ const timeOk = (s) => { const t = parseTime(s); return t !== null && t >= MIN_T 
 // Excel dates run from 1900 to 9999; times outside 1900-03-01 .. 9998-12-31 are left empty in the date column
 const MIN_T = Date.UTC(1900, 2, 1), MAX_T = Date.UTC(9999, 0, 1);
 
-const REASON = { missing: 'Not in the file: the tree lists this record, but its block is missing.', damaged: 'Damaged: the block’s bytes do not match its hash, so it was not read.', unreadable: 'Could not be read as a record.', 'not-object': 'Could not be read as a record.', type: 'Its $type differs from its collection.' };
+const REASON = { missing: 'Not in the file: the tree lists this record, but its block is missing.', damaged: 'Damaged: the block’s bytes do not match its hash, so it was not read.', unreadable: 'Could not be read as a record.', large: `Larger than the ${CAR_LIMITS.block / 1048576} MiB this page reads for one record.`, deep: `Nested more than ${CAR_LIMITS.cborDepth} levels deep, more than this page reads.`, 'not-object': 'Could not be read as a record.', type: 'Its $type differs from its collection.' };
 export const reasonText = (k) => REASON[k] || '';
 
 // The table of one kind: { header, length, at(i) -> cells, dateCol } where a cell is a string or { time: ms }.

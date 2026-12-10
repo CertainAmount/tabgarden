@@ -162,7 +162,7 @@ function readMessage(ctx, cfb, storage, depth, parentLabel) {
   const to = [], cc = [], bcc = [];
   for (const c of storage.children || []) {
     if (!/^__recip_version1\.0_#[0-9A-Fa-f]{8}$/.test(c.name) || c.type !== 'storage') continue;
-    if (to.length + cc.length + bcc.length >= ctx.limits.recipients) { notice({ code: 'limit', limit: 'recipients' }); break; }
+    if (to.length + cc.length + bcc.length >= ctx.limits.recipients) { notice({ code: 'limit', limit: 'recipients', max: ctx.limits.recipients }); break; }
     const rr = makeReader(cfb, propsOf(cfb, c, 8), label);
     const type = rr.i32(P.RECIPIENT_TYPE) ?? 1;
     const name = rr.str(P.DISPLAY_NAME) || '';
@@ -327,10 +327,11 @@ export function openMsg(input, options = {}) {
     const ctx = { limits };
     const m = readMessage(ctx, cfb, cfb.root, 0, null);
     for (const d of cfb.damage.slice(0, 20)) m.notices.push({ code: 'container-damaged', why: d });
+    if (cfb.deep) m.notices.push({ code: 'storages-too-deep', n: cfb.deep.n, max: cfb.deep.max });
     return { format: 'msg', ...m };
   } catch (e) {
     if (e instanceof MsgError) return { error: { code: e.code, ...e.detail } };
-    if (e && e.code && e.why) return { error: { code: e.code, why: e.why } }; // from the compound file reader
+    if (e && e.code && e.why) return { error: { code: e.code, why: e.why, ...e.detail } }; // from the compound file reader
     if (e instanceof RangeError) return { error: { code: 'limit', limit: 'memory-or-stack', why: String(e.message).slice(0, 200) } };
     return { error: { code: 'damaged', why: String(e && e.message || e).slice(0, 200) } };
   }

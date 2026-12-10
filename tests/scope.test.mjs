@@ -117,10 +117,11 @@ for (const [what, list, want] of cases) {
   // a seed file of one tool imported by another's: both
   const imp = { headText: (p) => (p === 'tests/hostile-seeds/sign-pdf.mjs' ? read(p) + "export { ics } from './merge-split-ics.mjs';\n" : read(p)) };
   assert.equal(sc([S('tests/hostile-seeds/merge-split-ics.mjs')], imp), T('merge-split-ics', 'sign-pdf'), 'imported by another seed file: that tool too'); n++;
-  // no tool's and imported by none, or named by a test outside the folder: full
+  // no tool's and imported by none: full
   const stray = 'tests/hostile-seeds/stray.mjs';
   assert.equal(sc([S(stray)], { headFiles: [...files, stray], headText: (p) => (p === stray ? 'export const a = 1;\n' : read(p)) }), 'full', 'a seed file of no tool, imported by none: full'); n++;
-  assert.equal(sc([S('tests/hostile-seeds/crop-image.mjs')], { headText: (p) => (p === 'tests/crop.mjs' ? read(p) + "\nimport './hostile-seeds/crop-image.mjs';\n" : read(p)) }), 'full', 'a seed file a test outside the folder imports: full'); n++;
+  // 2026-12-10: a test outside the folder that imports it adds its own scope (tests/crop.mjs runs in the crop section); was full
+  assert.equal(sc([S('tests/hostile-seeds/crop-image.mjs')], { headText: (p) => (p === 'tests/crop.mjs' ? read(p) + "\nimport './hostile-seeds/crop-image.mjs';\n" : read(p)) }), 'tools:crop-image', 'a seed file a test outside the folder imports: that test\'s scope'); n++;
 }
 // ---------- 2026-12-01: what the build leaves out, tools.mjs by parts, sections by name ----------
 { // research/<tool>/: what build.mjs publishes (RESEARCH_EXT, top level, RESEARCH_MAX) -> the tool; samples -> only by the tests
@@ -145,6 +146,22 @@ for (const [what, list, want] of cases) {
   assert.equal(sc('bets/webtools/fixtures/public-samples/nobody-reads-these/a.jpg'), 'pages', 'a public sample folder no test reads'); n++;
   // HEIC samples: the heic section, tests/rename-photos.mjs (rename-photos-node), and tests/heic-chrome.cjs, which no test runs (Google Chrome, by hand)
   assert.equal(sc('bets/webtools/fixtures/public-samples/heic/a.heic'), T(...sectionsOf(E2E).find((x) => x.name === 'heic').tools, 'rename-photos-by-date-taken'), 'HEIC public samples'); n++;
+  // 2026-12-10: tests/tool-tests.mjs names the whole public-samples folder (a declared set must be there) and
+  // tests/hostile-seeds/limits.mjs imports it; a file of that folder is run by the seeds inside tests/hostile.mjs (every
+  // scope), so it no longer stands for every tool whose hostile declaration names the folder
+  assert.equal(sc('bets/webtools/fixtures/public-samples/epub/a.epub'), T('merge-epub', 'edit-epub-metadata'), 'EPUB public samples: their tests only'); n++;
+  assert.equal(sc('bets/webtools/fixtures/public-samples/hwp/a.hwp'), T('hwp-viewer'), 'HWP public samples'); n++;
+  assert.equal(sc('bets/webtools/fixtures/public-samples/pdf-forms/a.pdf'), T('pdf-form-data-to-excel'), 'PDF form public samples'); n++;
+  assert.equal(sc('bets/webtools/fixtures/public-samples/xml/a.xml'), T('xml-to-excel'), 'XML public samples'); n++;
+  { // a data folder a helper of the seeds names: run inside tests/hostile.mjs -> pages; a test outside the folder that
+    // imports a seed reaching that helper adds that test's scope; the helper named by build.mjs -> full
+    const lim = 'tests/hostile-seeds/limits.mjs', withRead = (extra = {}) => ({ headText: (p) => (p === lim ? read(p) + "\nconst ZQ = '../../improve/data/zq-seed-data';\n" : extra[p] !== undefined ? extra[p] : read(p)) });
+    const scx = (over) => scopeOf([{ path: 'bets/webtools/improve/data/zq-seed-data/a.bin' }], ctx(over)).scope;
+    assert.equal(scx(withRead()), 'pages', 'a folder a seed helper reads: the seeds run in every scope'); n++;
+    assert.equal(scx(withRead({ 'tests/crop.mjs': read('tests/crop.mjs') + "\nimport './hostile-seeds/crop-image.mjs';\n" })), T('crop-image'), 'and a test outside the folder imports a seed that imports the helper: that test\'s scope'); n++;
+    assert.equal(scx(withRead({ 'build.mjs': read('build.mjs') + "\nimport './tests/hostile-seeds/crop-image.mjs';\n" })), 'full', 'a seed reaching the helper named by build.mjs: full'); n++;
+    assert.equal(scx({}), 'pages', 'the folder read by no test: nothing'); n++;
+  }
   assert.equal(sc('bets/webtools/improve/2026-12-01-anything.md'), 'pages', 'a note'); n++;
   assert.equal(sc('notes/log.md'), 'pages', 'outside bets/'); n++;
 }
@@ -529,27 +546,31 @@ for (const [what, list, want] of cases) {
   assert.equal(sc(['bets/webtools/improve/data/zq-top/a.bin'], e2eWith((l) => { l.splice(9, 0, "const ZQ = path.join(ROOT, '../improve/data/zq-top');"); return l; })), 'full', 'a data folder read at the top of e2e.cjs (not on a TOOL_TESTS line): full'); n++;
   assert.equal(sc(['bets/webtools/improve/data/2026-11-30-zip-names/dev/z01.zip'], e2eWith((l) => { l[zi] += " 'crop-image': { dev: 'x' },"; return l; })), 'full', 'a TOOL_TESTS line with a second entry: full'); n++;
   assert.equal(sc(['bets/webtools/improve/data/2026-11-30-zip-names/dev/z01.zip'], { ids: ids.filter((x) => x !== 'fix-zip-file-names') }), 'full', 'a TOOL_TESTS line of an id that is no tool: full'); n++;
-  // style.css: [data-tool=<id>] -> that tool, also for a changed rule
+  // style.css: [data-tool=<id>] -> that tool, also for a changed rule. The rules used are read from this style.css (two
+  // whole top-level [data-tool=<id>] lines of two tools, and the rule of .zv-view, a prefix only ZPL Viewer writes), not
+  // written here as its text: a branch that measures such a value again no longer breaks these cases (2026-12-10)
   const CSS = read('src/style.css'), cssCtx = (base, head, over = {}) => ({ baseText: (p) => (p === 'src/style.css' ? base : read(p)), headText: (p) => (p === 'src/style.css' ? head : over[p] !== undefined ? over[p] : read(p)) });
   const css = (head, base = CSS, over) => sc([S('src/style.css')], cssCtx(base, head, over));
-  assert.ok(CSS.includes('[data-tool=split-pdf] { --o: 94px; }') && CSS.includes('.zv-view { margin: 12px 0 0; min-width: 0; }'), 'the rules used below are in style.css'); n++;
+  const dtRules = CSS.split('\n').map((l) => /^\[data-tool=([a-z0-9-]+)\] \{ [^{}]* \}$/.exec(l)).filter((m) => m && ids.includes(m[1]));
+  const A = dtRules[0], B = dtRules.find((m) => A && m[1] !== A[1]), ZV = CSS.split('\n').find((l) => /^\.zv-view \{ [^{}]* \}$/.test(l));
+  assert.ok(A && B && ZV && [A[0], B[0], ZV].every((r) => CSS.split(r).length === 2), 'the rules used below are in style.css, each once'); n++;
+  const a = A[0], b = B[0], aId = A[1], bump = (r) => r.replace(/ \}$/, ' outline-offset: 1px; }');
   assert.equal(css(CSS + '\n[data-tool=zpl-viewer] .zq-a { margin: 0; }\n@media (max-width: 400px) { [data-tool="zpl-viewer"] { --o: 1px; } }\n'), T('zpl-viewer'), 'new [data-tool=…] rules'); n++;
-  assert.equal(css(CSS.replace('[data-tool=split-pdf] { --o: 94px; }', '[data-tool=split-pdf] { --o: 95px; }')), T('split-pdf'), 'a [data-tool=…] value changed'); n++;
-  assert.equal(css(CSS.replace('[data-tool=split-pdf] { --o: 94px; }\n', '')), T('split-pdf'), 'a [data-tool=…] rule taken out'); n++;
-  assert.equal(css(CSS.replace('.zv-view { margin: 12px 0 0; min-width: 0; }', '.zv-view { margin: 10px 0 0; min-width: 0; }')), T('zpl-viewer'), 'a rule of a prefix only one tool writes, changed'); n++;
-  assert.equal(css(CSS.replace('[data-tool=split-pdf] { --o: 94px; }', '[data-tool=split-pdf] { --o: 95px; }').replace(/(\.brand \{[^}]*)\}/, '$1 color: red; }')), 'full', 'a [data-tool=…] change and a shared rule changed: full'); n++;
-  assert.equal(css(CSS + '\n[data-tool=split-pdf], .options { margin: 0; }\n'), 'full', 'a shared selector in the same rule: full'); n++;
-  assert.equal(css(CSS + '\n:not([data-tool=split-pdf]) { margin: 0; }\n'), 'full', '[data-tool] inside :not(): full'); n++;
-  assert.equal(css(CSS + '\n[data-tool^=split] { margin: 0; }\n'), 'full', '[data-tool^=…] (not =): full'); n++;
-  assert.equal(css(CSS + '\n[data-tool=split-pdf] { margin: 0; }\n', CSS, { 'src/common.js': read('src/common.js') + "\nel.dataset.tool = 'split-pdf';\n" }), 'full', 'a script also writes data-tool: full'); n++;
+  assert.equal(css(CSS.replace(a, bump(a))), T(aId), 'a [data-tool=…] value changed'); n++;
+  assert.equal(css(CSS.replace(a + '\n', '')), T(aId), 'a [data-tool=…] rule taken out'); n++;
+  assert.equal(css(CSS.replace(ZV, bump(ZV))), T('zpl-viewer'), 'a rule of a prefix only one tool writes, changed'); n++;
+  assert.equal(css(CSS.replace(a, bump(a)).replace(/(\.brand \{[^}]*)\}/, '$1 color: red; }')), 'full', 'a [data-tool=…] change and a shared rule changed: full'); n++;
+  assert.equal(css(CSS + `\n[data-tool=${aId}], .options { margin: 0; }\n`), 'full', 'a shared selector in the same rule: full'); n++;
+  assert.equal(css(CSS + `\n:not([data-tool=${aId}]) { margin: 0; }\n`), 'full', '[data-tool] inside :not(): full'); n++;
+  assert.equal(css(CSS + `\n[data-tool^=${aId.split('-')[0]}] { margin: 0; }\n`), 'full', '[data-tool^=…] (not =): full'); n++;
+  assert.equal(css(CSS + `\n[data-tool=${aId}] { margin: 0; }\n`, CSS, { 'src/common.js': read('src/common.js') + `\nel.dataset.tool = '${aId}';\n` }), 'full', 'a script also writes data-tool: full'); n++;
   assert.equal(css(CSS + '\n.zq-lib { margin: 2px; }\n', CSS + '\n.zq-lib { margin: 1px; }\n'), 'full', 'a changed rule whose name no file of the site writes (a library may): full'); n++;
   assert.equal(css(CSS + '\n.zq-lib { margin: 2px; }\n'), 'pages', 'a new rule whose name nothing writes: as before (no page carries it)'); n++;
   assert.equal(css(CSS + '\n@keyframes zq { from { opacity: 0; } }\n', CSS + '\n@keyframes zq { from { opacity: 1; } }\n'), 'full', 'a changed @keyframes: full'); n++;
-  { const a = '[data-tool=split-pdf] { --o: 94px; }', b = '[data-tool=compress-pdf] { --o: 240px; }';
-    // the rule that moved changes its order against every rule it passed: only on the elements it matches
+  { // the rule that moved changes its order against every rule it passed: only on the elements it matches
     const got = parseScope(css(CSS.replace(a, '\u0000').replace(b, a).replace('\u0000', b)));
-    assert.ok(got && !got.full && got.tools.length === 1 && ['split-pdf', 'compress-pdf'].includes(got.tools[0]), 'two [data-tool=…] rules swapped: the one that moved'); n++;
-    assert.equal(css(CSS.replace(a, '\u0000').replace(/(\.brand \{[^}]*\})/, a + '\n$1').replace('\u0000', '')), T('split-pdf'), 'a [data-tool=…] rule moved before a shared rule'); n++; }
+    assert.ok(got && !got.full && got.tools.length === 1 && [aId, B[1]].includes(got.tools[0]), 'two [data-tool=…] rules swapped: the one that moved'); n++;
+    assert.equal(css(CSS.replace(a, '\u0000').replace(/(\.brand \{[^}]*\})/, a + '\n$1').replace('\u0000', '')), T(aId), 'a [data-tool=…] rule moved before a shared rule'); n++; }
   assert.deepEqual(cssChangedRules('.a{x:1}\n.b{y:1}\n.c{z:1}', '.a{x:1}\n.b{y:2}\n.c{z:1}\n.d{w:1}'), { gone: [{ chain: [], prelude: '.b', body: 'y:1', at: false }], fresh: [{ chain: [], prelude: '.b', body: 'y:2', at: false }, { chain: [], prelude: '.d', body: 'w:1', at: false }] }); n++;
   assert.deepEqual(selectorDataTools('[data-tool=a] .x, [data-tool="b"]'), ['a', 'b']); n++;
   assert.deepEqual(selectorDataTools(':is([data-tool=a]) [data-tool~=b]'), [], ':is() and ~= do not count'); n++;
@@ -561,5 +582,121 @@ for (const [what, list, want] of cases) {
     assert.ok(got !== 'full' && parseScope(got).tools.includes(id), `merge ${c}: ${got}`); n++;
   }
   if (has('d6648d05')) { const r = await fromGit('d6648d05^', 'd6648d05'); assert.equal(scopeOf(r.changes, r.ctx).scope, 'full', 'merge d6648d05 (build.mjs and scripts of IndexNow): still full'); n++; }
+}
+// ---------- 2026-12-10: bets/webtools/ outside the site, by who reads it (deploys 80-86 all ran full on records) ----------
+{ const REPO = path.join(SITE, '..', '..', '..'), W = 'bets/webtools/';
+  const repoRead = (p) => { try { return fs.readFileSync(path.join(REPO, p), 'utf8'); } catch { return null; } };
+  // over.repo: { 'deploy.sh': text } replaces a deploy script; over.site: { 'build.mjs': text } replaces a site file
+  const oc = (over = {}) => ctx({ headRepoText: (p) => (over.repo && p.startsWith(W) && p.slice(W.length) in over.repo ? over.repo[p.slice(W.length)] : repoRead(p)),
+    headText: (p) => (over.site && p in over.site ? over.site[p] : read(p)), headFiles: [...files, ...Object.keys(over.site || {}).filter((f) => !files.includes(f))] });
+  const sc = (list, over) => scopeOf(list.map((p) => ({ path: p })), oc(over)).scope;
+  // the kinds of path that made deploy 86 full (its own file names are read from git below): read by none of the build,
+  // src/, the e2e or the deploy scripts
+  const deploy86 = ['checks.sh', 'demand/batches-2026-12-10-r15.tsv', 'demand/batches-2026-12-11-r16.tsv', 'discovery/2026-12-10-round15.md', 'discovery/2026-12-10-round16.md',
+    'discovery/record.json', 'improve/data/indexnow/2026-12-09T08-57-09-319Z.json', 'improve/data/indexnow/state.json', 'improvements.py', 'process.py', 'process/record.json'];
+  for (const r of deploy86) { assert.equal(sc([W + r]), 'pages', `deploy 86 path ${r}: read by nothing that is built, tested or deployed`); n++; }
+  assert.equal(sc(deploy86.map((r) => W + r)), 'pages', 'the eleven together'); n++;
+  for (const r of ['discovery.py', 'scorecard.py', 'gsc.py', 'traffic.py', 'research-growth/2026-12-08-reading-and-demand.md', 'demand/cache/0536d06b416c6bb9.json', 'scorecard.test.py', 'discovery.test.py']) { assert.equal(sc([W + r]), 'pages', `${r}: nothing`); n++; }
+  // the deploy route itself
+  for (const r of ['deploy.sh', 'publish-engine.sh', 'e2e-full.sh', 'after-deploy.sh']) { assert.equal(sc([W + r]), 'full', `${r}: a deploy script, full`); n++; }
+  assert.equal(sc([W + 'indexnow.mjs']), 'full', 'indexnow.mjs: after-deploy.sh runs it'); n++;
+  // unknown stays full
+  assert.equal(sc([W + 'zq-new-folder/a.json']), 'full', 'a new folder nobody named: full'); n++;
+  assert.equal(sc([W + 'zq-notes.txt']), 'full', 'a top-level file of another kind: full'); n++;
+  assert.equal(sc([W + 'internal-words.txt']), 'full', 'internal-words.txt (build.mjs, deploy.sh): full'); n++;
+  assert.equal(scopeOf([{ path: W + 'discovery/record.json' }], ctx()).scope, 'full', 'a context that cannot read the deploy scripts: full'); n++;
+  assert.equal(sc([W + 'discovery/record.json'], { repo: { 'deploy.sh': null } }), 'full', 'deploy.sh not readable: full'); n++;
+  assert.equal(sc([W + 'discovery/record.json'], { repo: { 'after-deploy.sh': null } }), 'pages', 'after-deploy.sh not in this commit (older deploys): it reads nothing'); n++;
+  // fooling it: the same names read by an e2e section, a helper, the build, src/, a deploy script, a test the deploy runs
+  const el = E2E.split('\n'), zip = functionsOf(E2E).find((f) => f.name === 'zipNameChecks');
+  const e2eAt = (line, text) => { const l = [...el]; l.splice(line, 0, text); return { site: { 'tests/e2e.cjs': l.join('\n') } }; };
+  assert.equal(sc([W + 'discovery/record.json'], e2eAt(zip.start + 1, "    const zqRec = '../discovery/record.json';")), 'tools:fix-zip-file-names', 'read inside a tool section: that section'); n++;
+  assert.equal(sc([W + 'discovery/record.json'], e2eAt(zip.start + 1, "    const zqRec = path.join(ROOT, '..', 'discovery', 'record.json');")), 'tools:fix-zip-file-names', 'path.join pieces inside a tool section: that section'); n++;
+  assert.equal(sc([W + 'demand/history.tsv'], e2eAt(9, "const ZQ_DEMAND = path.join(ROOT, '../demand/history.tsv');")), 'full', 'read at the top of e2e.cjs: full'); n++;
+  assert.equal(sc([W + 'checks.sh'], e2eAt(zip.start + 1, "    execFileSync('sh', ['../checks.sh']);")), 'tools:fix-zip-file-names', 'a top-level script run by a tool section: that section'); n++;
+  assert.equal(sc([W + 'process/record.json'], { site: { 'build.mjs': read('build.mjs') + "\nconst zqProc = path.join(ROOT, '..', 'process', 'record.json');\n" } }), 'full', 'read by build.mjs: full'); n++;
+  assert.equal(sc([W + 'improvements.py'], { site: { 'src/zq-new.js': "export const zq = '../../improvements.py';\n" } }), 'full', 'named by a script of src/: full'); n++;
+  assert.equal(sc([W + 'discovery/record.json'], { site: { 'tools.mjs': TM + "\nexport const ZQ = '../discovery/record.json';\n" } }), 'full', 'named by tools.mjs (the build imports it): full'); n++;
+  assert.equal(sc([W + 'demand/a.tsv'], { site: { 'scripts/zq.mjs': "const zq = new URL('../../demand/a.tsv', import.meta.url);\n" } }), 'full', 'read by a script of site/scripts/: full'); n++;
+  { const pk = JSON.parse(read('package.json')); pk.scripts = { ...pk.scripts, zq: 'python3 ../process.py check' };
+    assert.equal(sc([W + 'process.py'], { site: { 'package.json': JSON.stringify(pk, null, 2) } }), 'full', 'run by a package.json script: full'); n++; }
+  assert.equal(sc([W + 'process.py']), 'pages', 'package.json as it is: process.py named by none of its scripts'); n++;
+  assert.equal(sc([W + 'demand/a.tsv'], { site: { 'wrangler.jsonc': (read('wrangler.jsonc') || '{}') + "\n// x\n{ \"zq\": \"../demand/a.tsv\" }\n" } }), 'full', 'named by wrangler.jsonc: full'); n++;
+  assert.equal(sc([W + 'discovery/record.json'], { repo: { 'deploy.sh': repoRead(W + 'deploy.sh') + '\ncat "$HERE/discovery/record.json"\n' } }), 'full', 'named by deploy.sh: full'); n++;
+  assert.equal(sc([W + 'process.py'], { repo: { 'after-deploy.sh': repoRead(W + 'after-deploy.sh') + '\npython3 bets/webtools/process.py check\n' } }), 'full', 'run by after-deploy.sh: full'); n++;
+  assert.equal(sc([W + 'demand/a.tsv'], { repo: { 'e2e-full.sh': repoRead(W + 'e2e-full.sh') + '\ncd "$HERE" && wc -l demand/a.tsv\n' } }), 'full', 'named by e2e-full.sh after a cd: full'); n++;
+  assert.equal(sc([W + 'demand/a.tsv'], { site: { 'tests/live-same.mjs': read('tests/live-same.mjs') + "\nconst zq = '../demand/a.tsv';\n" } }), 'full', 'read by a test deploy.sh runs (live-same.mjs): full'); n++;
+  assert.equal(sc([W + 'demand/a.tsv'], { site: { 'tests/zq-helper.mjs': "export const zq = '../demand/a.tsv';\n", 'tests/live-same.mjs': read('tests/live-same.mjs') + "\nimport './zq-helper.mjs';\n" } }), 'full', 'through a helper that a test of deploy.sh imports: full'); n++;
+  assert.equal(sc([W + 'discovery/x.md'], { site: { 'tests/zip-names.mjs': read('tests/zip-names.mjs') + "\nconst zq = path.join(HERE, '..', '..', 'discovery');\n" } }), 'tools:fix-zip-file-names', 'read by a helper only a tool section runs: that section'); n++;
+  // words are not paths: the process object, a word list, "on demand" in a sentence
+  assert.equal(sc([W + 'discovery/record.json'], { repo: { 'deploy.sh': repoRead(W + 'deploy.sh') + "\nWORDS='(fix|discovery|review)'\n" } }), 'pages', 'a word list in a deploy script is not a path'); n++;
+  assert.equal(sc([W + 'process/record.json'], e2eAt(9, 'if (typeof process !== "undefined" && process.env.ZQ) console.log(process.argv);')), 'pages', 'the process object is not the process/ folder'); n++;
+  assert.equal(sc([W + 'process.py'], e2eAt(9, "const ZQ_P = path.join(ROOT, '../process.py');")), 'full', 'a top-level file named by its whole name at the top of e2e.cjs: full'); n++;
+  assert.equal(sc([W + 'process/record.json'], e2eAt(9, "const ZQ_P = path.join(ROOT, '../process.py');")), 'pages', 'process.py is not the process/ folder'); n++;
+  // improve/data/indexnow/: build.mjs's ./indexnow.json is another name; the folder itself still counts
+  assert.equal(sc([W + 'improve/data/indexnow/state.json'], { site: { 'build.mjs': read('build.mjs') + "\nconst zqIn = path.join(ROOT, '..', 'improve', 'data', 'indexnow');\n" } }), 'full', 'improve/data/indexnow read by build.mjs: full'); n++;
+  assert.equal(sc([W + 'improve/data/indexnow/state.json'], e2eAt(zip.start + 1, "    const zqIn = '../improve/data/indexnow/state.json';")), 'tools:fix-zip-file-names', 'improve/data/indexnow read in a tool section: that section'); n++;
+  // the deploy-86 pair from git (when this clone has it): none of those paths is a reason any more, and reading files
+  // new at head prints no "fatal:" (a child process, its stderr kept)
+  const has = (x) => { try { execFileSync('git', ['cat-file', '-e', x + '^{commit}'], { cwd: SITE }); return true; } catch { return false; } };
+  if (has('6d37645') && has('57d64dae')) {
+    const r = await fromGit('6d37645', '57d64dae'), got = scopeOf(r.changes, r.ctx);
+    // the files of bets/webtools/ outside the site that the rule of 2026-12-02 sent to full: eleven, each now nothing
+    const old = r.changes.map((c) => c.path).filter((p) => p.startsWith(W) && !p.startsWith(W + 'site/')).map((p) => p.slice(W.length))
+      .filter((x) => !(/^[^/]+\.md$/.test(x) || x === 'DEPLOY.txt' || /^improve\/(?!data\/)/.test(x) || ['gsc.py', 'gsc_submit.py', 'traffic.py', 'tool-meta.json', 'deploy.sh', 'publish-engine.sh'].includes(x) || /^(engines|engine-public|fixtures)\//.test(x))
+        && !(/^improve\/data\/(.+)$/.test(x) && !/^improve\/data\/indexnow\//.test(x)));
+    assert.equal(old.length, 11, `deploy 86 pair: the eleven paths (${old.join(' ')})`); n++;
+    for (const p of old) { const w = got.why.find(([x]) => x === W + p); assert.ok(w && w[1] === 'none', `deploy 86 pair: ${p} -> ${w && w[1]}`); n++; }
+    // tests/hostile-seeds/limits.mjs is new at 57d64dae: its base text is read and is null
+    const { spawnSync } = await import('node:child_process');
+    const c = spawnSync(process.execPath, ['--input-type=module', '-e', `import { fromGit, scopeOf } from ${JSON.stringify(path.join(SITE, 'tests', 'scope.mjs'))}; const r = await fromGit('6d37645', '57d64dae'); scopeOf(r.changes, r.ctx);`], { cwd: SITE, encoding: 'utf8' });
+    assert.ok(c.status === 0 && !/fatal:/.test(c.stderr), `no "fatal:" from files new at head: ${c.stderr.slice(0, 300)}`); n++;
+  }
+}
+// ---------- 2026-12-10: a seed file named by another test -> its tool + that test's scope (deploys 85-86: full) ----------
+{ const sc = (list, over) => scopeOf(list.map((p) => ({ path: p })), ctx(over)).scope;
+  const withText = (more) => ({ headText: (p) => (p in more ? more[p] : read(p)), headFiles: [...files, ...Object.keys(more).filter((f) => !files.includes(f))] });
+  const VCF = S('tests/hostile-seeds/vcf-to-excel.mjs'), XLS = S('tests/hostile-seeds/xls-to-xlsx.mjs');
+  assert.ok(/hostile-seeds\/vcf-to-excel\.mjs/.test(read('tests/vcard.mjs')), 'tests/vcard.mjs names the seed (in a comment)'); n++;
+  assert.equal(sc([VCF]), T('vcf-to-excel'), 'named only in a comment of tests/vcard.mjs: its tool'); n++;
+  assert.equal(sc([VCF], withText({ 'tests/crop.mjs': read('tests/crop.mjs') + "\nconst zq = await import('./hostile-seeds/vcf-to-excel.mjs');\n" })), T('vcf-to-excel', 'crop-image'), "imported by another tool's test: both"); n++;
+  assert.equal(sc([XLS], withText({ 'tests/crop.mjs': read('tests/crop.mjs') + "\nimport './hostile-seeds/xls-to-xlsx.mjs';\n", 'tests/zip-names.mjs': read('tests/zip-names.mjs') + "\nimport './hostile-seeds/xls-to-xlsx.mjs';\n" })), T('xls-to-xlsx', 'crop-image', 'fix-zip-file-names'), 'two tools\' tests read one seed: both tools and its own'); n++;
+  const el = E2E.split('\n'), zip = functionsOf(E2E).find((f) => f.name === 'zipNameChecks');
+  const e2eAt = (line, text) => { const l = [...el]; l.splice(line, 0, text); return withText({ 'tests/e2e.cjs': l.join('\n') }); };
+  assert.equal(sc([VCF], e2eAt(zip.start + 1, "    const zqSeed = await import('./hostile-seeds/vcf-to-excel.mjs');")), T('vcf-to-excel', 'fix-zip-file-names'), 'read by one e2e section: that section'); n++;
+  assert.equal(sc([VCF], e2eAt(9, "const ZQ_SEED = require('./hostile-seeds/vcf-to-excel.mjs');")), 'full', 'read at the top of e2e.cjs: full'); n++;
+  assert.equal(sc([VCF], withText({ 'src/zq-seed.js': "export * from '../tests/hostile-seeds/vcf-to-excel.mjs';\n" })), 'full', 'imported by src/: full'); n++;
+  assert.equal(sc([VCF], withText({ 'build.mjs': read('build.mjs') + "\nawait import('./tests/hostile-seeds/vcf-to-excel.mjs');\n" })), 'full', 'imported by build.mjs: full'); n++;
+  assert.equal(sc([VCF], withText({ 'tools.mjs': TM + "\n// x\nexport const ZQ = 'tests/hostile-seeds/vcf-to-excel.mjs';\n" })), 'full', 'named by another site file (tools.mjs): full'); n++;
+  assert.equal(sc([VCF], withText({ 'tests/zq-orphan.mjs': "import './hostile-seeds/vcf-to-excel.mjs';\n" })), 'full', 'imported by a test file no test runs: full'); n++;
+  assert.equal(sc([VCF], { headText: (p) => (p === 'tests/e2e.cjs' ? 'no section table' : p === 'tests/crop.mjs' ? read(p) + "\nimport './hostile-seeds/vcf-to-excel.mjs';\n" : read(p)) }), 'full', 'named by a test, e2e.cjs not readable: full'); n++;
+  // harness.test.mjs imports Fix MP3 Tag Encoding's seed; it runs in section tool-harness ('@pages', every scope)
+  assert.ok(/hostile-seeds\/fix-mp3-tag-encoding\.mjs/.test(read('tests/harness.test.mjs')), 'tests/harness.test.mjs imports a seed'); n++;
+  assert.equal(sc([S('tests/hostile-seeds/fix-mp3-tag-encoding.mjs')]), T('fix-mp3-tag-encoding'), 'a seed harness.test.mjs imports: its tool (the harness runs in every scope)'); n++;
+  // the bundle being made: many seeds + limits.mjs + harness.test.mjs + hostile.mjs. Proof: section tool-harness ('@pages')
+  // runs tests/hostile.mjs (every tool's seeds, no --only) and tests/harness.test.mjs in every scope, so those two add
+  // nothing beyond pages; each seed -> its tool; limits.mjs -> the tools whose seeds import it. Not full while the seeds'
+  // tools are not every tool
+  const th = sectionsOf(E2E).find((s) => s.name === 'tool-harness'), thFn = functionsOf(E2E).find((f) => f.name === th.fn);
+  const thBody = el.slice(thFn.start - 1, thFn.end).join('\n');
+  assert.ok(th.tools.includes('@pages') && /'harness\.test\.mjs', 'hostile\.mjs'/.test(thBody) && !/--only/.test(thBody), 'tool-harness: @pages, runs hostile.mjs over every tool and harness.test.mjs'); n++;
+  assert.equal(sc([S('tests/hostile.mjs')]), 'pages', 'tests/hostile.mjs alone: pages'); n++;
+  assert.equal(sc([S('tests/harness.test.mjs')]), 'pages', 'tests/harness.test.mjs alone: pages'); n++;
+  const seedFiles = files.filter((g) => /^tests\/hostile-seeds\/[a-z0-9-]+\.mjs$/.test(g)), ids = TOOLS.map((t) => t.id);
+  const seedTools = seedFiles.map((g) => path.basename(g, '.mjs')).filter((id) => ids.includes(id));
+  const limitUsers = seedFiles.filter((g) => /from '\.\/limits\.mjs'/.test(read(g) || '')).map((g) => path.basename(g, '.mjs'));
+  assert.ok(limitUsers.length >= 2 && limitUsers.every((id) => ids.includes(id)), 'limits.mjs: imported by tool seed files'); n++;
+  assert.equal(sc([S('tests/hostile-seeds/limits.mjs')]), T(...limitUsers), 'limits.mjs alone: the tools whose seeds import it'); n++;
+  const shared = [S('tests/hostile-seeds/limits.mjs'), S('tests/harness.test.mjs'), S('tests/hostile.mjs')];
+  assert.equal(sc([VCF, S('tests/hostile-seeds/xml-to-excel.mjs'), S('tests/hostile-seeds/zpl-viewer.mjs'), ...shared]), T('vcf-to-excel', 'xml-to-excel', 'zpl-viewer', ...limitUsers), 'three seeds + limits.mjs + harness.test.mjs + hostile.mjs'); n++;
+  assert.ok(seedTools.length < ids.length, 'the seeds cover fewer tools than all'); n++;
+  assert.equal(sc([...seedFiles.map(S), ...shared]), T(...seedTools), 'every seed file + limits.mjs + harness.test.mjs + hostile.mjs: the tools with seeds, not full'); n++;
+  // a line starting with * that is not in a /* */ block is code (a product split over two lines)
+  assert.equal(sc([VCF], withText({ 'tests/crop.mjs': read('tests/crop.mjs') + "\nconst zq = 2\n * (await import('./hostile-seeds/vcf-to-excel.mjs')).x;\n" })), T('vcf-to-excel', 'crop-image'), 'an import on a line starting with *, outside a block comment: counted'); n++;
+  assert.equal(sc([VCF], withText({ 'tests/crop.mjs': read('tests/crop.mjs') + "\n/*\n * import('./hostile-seeds/vcf-to-excel.mjs')\n */\n" })), T('vcf-to-excel'), 'the same inside a /* */ block: a comment'); n++;
+  assert.equal(sc([VCF], withText({ 'tests/crop.mjs': read('tests/crop.mjs') + "\n/* one line */\n * (await import('./hostile-seeds/vcf-to-excel.mjs')).x;\n" })), T('vcf-to-excel', 'crop-image'), 'after a one-line /* */: code again'); n++;
+  // deploy 86's pair (when this clone has it): vcf-to-excel.mjs no longer full
+  const has = (x) => { try { execFileSync('git', ['cat-file', '-e', x + '^{commit}'], { cwd: SITE }); return true; } catch { return false; } };
+  if (has('6d37645') && has('57d64dae')) { const r = await fromGit('6d37645', '57d64dae'), got = scopeOf(r.changes, r.ctx); assert.notEqual(got.scope, 'full', `deploy 86 pair: ${got.scope} ${JSON.stringify(got.why.filter(([, x]) => x === 'full'))}`); n++; }
 }
 console.log(`scope rules: ${n} cases ok`);

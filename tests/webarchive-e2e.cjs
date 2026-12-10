@@ -206,7 +206,7 @@ async function webarchiveChecks({ browser, base, results, external, errors, axeJ
     await pg.evaluate(() => { window.__ticks = 0; window.__tick = setInterval(() => { window.__ticks++; }, 50); });
     const [c8, s8] = await openFile(pg, f('h08-too-many.webarchive'));
     const gaps = await pg.evaluate(() => { clearInterval(window.__tick); return { n: window.__ticks }; });
-    assert.ok(/\berr\b/.test(c8) && s8.includes('20,000 files'), 'h08: the limit with its value: ' + s8);
+    assert.ok(/\berr\b/.test(c8) && s8.includes('more files than') && s8.includes('(20,000)'), 'h08: the limit with what is over it and its value: ' + s8);
     const seen = await pg.evaluate(() => window.__st);
     assert.ok(seen.some((x) => /Reading h08-too-many\.webarchive: [\d.,]+ (B|KB|MB) of [\d.,]+ (B|KB|MB)/.test(x)), 'progress in bytes: ' + seen.slice(0, 5).join(' | '));
     assert.ok(gaps.n > 0, `the page's timer ran while reading (${gaps.n} ticks)`);

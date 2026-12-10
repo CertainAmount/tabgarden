@@ -120,7 +120,11 @@ function sentence(error, file) {
   if (c === 'not-msg') return fmt(T.evNotMsg, { file });
   if (c === 'encrypted') return fmt(T.evEncryptedAll, { file });
   if (c === 'limit' && error.limit === 'messageSize') return fmt(T.evOneTooBig, { file, size: humanSize(error.size || 0), max: humanSize(error.max || SIZE.message) });
-  if (c === 'limit') return fmt(T.evLimit, { file, what: error.limit === 'depth' || error.limit === 'messageDepth' ? T.evWhatDepth : error.limit === 'parts' ? T.evWhatParts : error.limit === 'messages' ? T.evWhatMessages : error.limit === 'attachments' ? T.evWhatAttachments : T.evWhatSize });
+  if (c === 'limit') { // the limit's value in the sentence: a count, or a size where the limit is of bytes
+    const what = error.limit === 'depth' || error.limit === 'messageDepth' ? T.evWhatDepth : error.limit === 'parts' ? T.evWhatParts : error.limit === 'messages' ? T.evWhatMessages : error.limit === 'attachments' ? T.evWhatAttachments : error.limit === 'entries' ? T.evWhatEntries : T.evWhatSize;
+    const bytes = !['depth', 'messageDepth', 'parts', 'messages', 'attachments', 'entries'].includes(error.limit);
+    return error.max ? fmt(T.evLimit, { file, what, max: bytes ? humanSize(error.max) : num(error.max) }) : fmt(T.evLimitNoMax, { file, what });
+  }
   if (c === 'time') return fmt(T.evTime, { file, s: num(QUIET / 1000) });
   if (c === 'memory') return fmt(T.evMemory, { file });
   if (c === 'engine') return T.evEngine;
@@ -130,12 +134,12 @@ function sentence(error, file) {
 const NOTICE = { // engine notice codes -> sentence keys (several codes share one sentence)
   'charset-guessed': 'evNoteGuessed', 'header-charset-guessed': 'evNoteGuessed', 'signature-not-verified': 'evNoteSigned', encrypted: 'evNoteEncrypted', 'encrypted-part': 'evNoteEncrypted', 'smime-part': 'evNoteSmime',
   'tnef-not-opened': 'evNoteTnef', calendar: 'evNoteCalendar', 'boundary-not-found': 'evNoteBroken', 'multipart-without-boundary': 'evNoteBroken', 'missing-close-boundary': 'evNoteBroken', 'bad-content-type': 'evNoteBroken',
-  'unknown-transfer-encoding': 'evNoteBroken', 'headers-truncated': 'evNoteBroken', 'nested-too-deep': 'evNoteDeep', 'exchange-address': 'evNoteExchange', 'rtf-as-text': 'evNoteRtf', 'rtf-damaged': 'evNoteRtfDamaged', 'rtf-crc-mismatch': 'evNoteRtfDamaged',
+  'unknown-transfer-encoding': 'evNoteBroken', 'headers-truncated': 'evNoteHeadersCut', limit: 'evNoteRecipients', 'storages-too-deep': 'evNoteStoragesDeep', 'nested-too-deep': 'evNoteDeep', 'exchange-address': 'evNoteExchange', 'rtf-as-text': 'evNoteRtf', 'rtf-damaged': 'evNoteRtfDamaged', 'rtf-crc-mismatch': 'evNoteRtfDamaged',
   'ole-attachment': 'evNoteOle', 'attachment-damaged': 'evNoteDamaged', 'container-damaged': 'evNoteDamaged', 'html-not-shown': 'evNoteHtmlNot', 'nesting-flattened': 'evNoteFlattened',
 };
 function notes(m) {
   const out = [], seen = new Set();
-  for (const { code } of m.notices) { const k = NOTICE[code]; if (k && !seen.has(k) && T[k]) { seen.add(k); out.push(fmt(T[k], { charset: m.guessed || '?', kind: m.encrypted === 'pgp' ? 'PGP' : 'S/MIME' })); } }
+  for (const n of m.notices) { const k = NOTICE[n.code]; if (k && !seen.has(k) && T[k]) { seen.add(k); out.push(fmt(T[k], { ...Object.fromEntries(Object.entries(n).filter(([, v]) => typeof v === 'number').map(([a, v]) => [a, num(v)])), charset: m.guessed || '?', kind: m.encrypted === 'pgp' ? 'PGP' : 'S/MIME' })); } }
   const b = m.html && m.html.blocked;
   if (b) {
     const outside = b.external + b.cssImports + b.base;

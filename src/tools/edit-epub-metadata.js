@@ -87,7 +87,7 @@ function makeForm(r) {
     F.url = URL.createObjectURL(new Blob([r.picture.bytes], { type: r.picture.type }));
     const info = r.picture.info;
     F.coverNow.append(el('img', { class: 'em-cover-img', id: 'em-cover-img', src: F.url, alt: T.emCoverAlt }), el('p', { class: 'hint' }, fmt(T.emCoverWas, { type: typeName(r.picture.type), w: info ? num(info.width) : '?', h: info ? num(info.height) : '?', size: size(r.picture.bytes.length) })));
-  } else if (r.cover) F.coverNow.append(el('p', { class: 'hint' }, fmt(T.emCoverBig, { type: typeName(r.cover.type), size: size(r.cover.size || 0) })));
+  } else if (r.cover) F.coverNow.append(el('p', { class: 'hint' }, coverBigLine(r.cover)));
   else F.coverNow.append(el('p', { class: 'hint', id: 'em-cover-none' }, T.emCoverNone));
   let turn = 0;
   const setPicture = (file) => (F.pending = choosePicture(file, ++turn));
@@ -142,6 +142,8 @@ function makeForm(r) {
 }
 // the IDPF method's key is made from the identifier (EPUB 3.3, 4.4.3); Adobe's method is not in that section
 const lockText = (method) => (method === 'idpf' ? T.emIdentifierLocked : T.emIdentifierLockedAdobe);
+// the cover line of a cover larger than is shown (its type, its size and the limit)
+const coverBigLine = (cover) => fmt(T.emCoverBig, { type: typeName(cover.type), size: size(cover.size || 0), mib: num(LIMITS.picture / MiB) });
 const typeName = (t) => ({ 'image/jpeg': 'JPEG', 'image/png': 'PNG', 'image/gif': 'GIF', 'image/webp': 'WebP', 'image/svg+xml': 'SVG' }[t] || t);
 
 // what the form holds now, as editBook takes it

@@ -1,11 +1,14 @@
 // Hostile seed of find-external-links-in-excel (tests/hostile.mjs, TOOL_TESTS hostile.seed): a valid small workbook with
 // one linked workbook, and the hostile body as the text of a cell formula, which src/xlsx-links.js findLinks reads in
 // pieces and goes through for references ([n], quoted sheets, brackets) like every formula.
-import { zip, cat, utf8Of } from './common.mjs';
+import { zip, cat, utf8Of, le16 } from './common.mjs';
+import { toolString, declare } from './limits.mjs';
+import { LIMITS } from '../../src/xlsx-links.js';
+import { NOTES } from '../../src/xlsx-links-sheet.js';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PR = 'http://schemas.openxmlformats.org/package/2006/relationships';
-export function xlsxLinks(body) {
+export function xlsxLinks(body, more = '') {
   return zip([
     { name: '[Content_Types].xml', data: '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>' },
     { name: '_rels/.rels', data: `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="${PR}"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
@@ -13,6 +16,31 @@ export function xlsxLinks(body) {
     { name: 'xl/_rels/workbook.xml.rels', data: `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="${PR}"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/externalLink" Target="externalLinks/externalLink1.xml"/></Relationships>` },
     { name: 'xl/externalLinks/externalLink1.xml', data: `<?xml version="1.0" encoding="UTF-8"?><externalLink xmlns="${NS}" xmlns:r="${R}"><externalBook r:id="rId1"/></externalLink>` },
     { name: 'xl/externalLinks/_rels/externalLink1.xml.rels', data: `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="${PR}"><Relationship Id="rId1" Type="${R}/externalLinkPath" Target="Source.xlsx" TargetMode="External"/></Relationships>` },
-    { name: 'xl/worksheets/sheet1.xml', data: cat(`<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="${NS}"><sheetData><row r="1"><c r="A1"><f>[1]Data!A1</f><v>1</v></c><c r="B1"><f>`, utf8Of(body), '</f><v>0</v></c></row></sheetData></worksheet>') },
+    { name: 'xl/worksheets/sheet1.xml', data: cat(`<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="${NS}"><sheetData><row r="1"><c r="A1"><f>[1]Data!A1</f><v>1</v></c><c r="B1"><f>`, utf8Of(body), '</f><v>0</v></c>', more, '</row></sheetData></worksheet>') },
   ]);
 }
+
+// ---------- over the limits of src/xlsx-links.js (tests/hostile.mjs over) ----------
+const MB = 1000000, MiB = 1048576, b = (s) => new TextEncoder().encode(s); // (a body is bytes)
+// a ZIP whose end record counts the entries given
+const counted = (z, n) => { z.set(le16(n), z.length - 22 + 8); z.set(le16(n), z.length - 22 + 10); return z; };
+// the page's sentence for a refusal (src/tools/find-external-links-in-excel.js why()), and its notes (the Notes sheet)
+const KEY = { entries: 'fxEntries', 'part-big': 'fxPartBig', 'sheet-big': 'fxSheetBig' };
+const refused = (o) => { const e = o.value && o.value.error; return e && KEY[e.code] ? toolString('find-external-links-in-excel', KEY[e.code], { file: 'a.xlsx', mb: e.limit / MB, mib: e.limit / MiB, limit: e.limit }) : null; };
+const note = (key) => (o) => { const r = o.value; const x = r && !r.error && NOTES.find((n) => n[0] === key); const n = x && x[1](r); return n ? x[2].replace('{n}', n.toLocaleString('en-US')) : null; };
+const ref = '<c><f>[1]Data!A1</f><v>1</v></c>';
+export const over = {
+  limits: ['src/xlsx-links.js#LIMITS'],
+  cases: {
+    'LIMITS.bytes': 'skip: more than 100 MB of input would be needed (2,000,000,000 bytes); the page refuses a file over it from its size before reading it',
+    'LIMITS.unpacked': 'skip: more than 100 MB of input would be needed (the bytes unpacked are counted as they come, to 2 GiB)',
+    'LIMITS.entries': { code: 'entries', make: () => counted(xlsxLinks(b('[1]Data!B2')), LIMITS.entries + 1), says: refused },
+    'LIMITS.part': { code: 'part-big', make: () => declare(xlsxLinks(b('[1]Data!B2')), 'xl/workbook.xml', LIMITS.part + 1), says: refused },
+    'LIMITS.sheet': { code: 'sheet-big', make: () => declare(xlsxLinks(b('[1]Data!B2')), 'xl/worksheets/sheet1.xml', LIMITS.sheet + 1), says: refused },
+    // places past those kept (two are in the sheet already, so two more): counted, and said with the limit
+    'LIMITS.rows': { cut: true, make: () => xlsxLinks(b('[1]Data!B2'), ref.repeat(LIMITS.rows)),
+      says: (o) => (o.value && o.value.counts && o.value.counts.over ? toolString('find-external-links-in-excel', 'fxOver', { n: o.value.counts.over, limit: LIMITS.rows }) : null) },
+    'LIMITS.text': { cut: true, make: () => xlsxLinks(b('[1]Data!A1+' + '1'.repeat(LIMITS.text))), says: note('cut') },
+    'LIMITS.formula': { cut: true, make: () => xlsxLinks(b('[1]Data!A1+' + '1'.repeat(LIMITS.formula))), says: note('longFormulas') },
+  },
+};

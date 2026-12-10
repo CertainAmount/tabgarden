@@ -231,7 +231,8 @@ export function indexCar(b) {
   const other = sniff(b);
   if (other) throw new CarError(other);
   const h = varint(b, 0, b.length);
-  if (!h || h[0] === 0 || h[0] > LIMITS.header || h[0] > b.length - h[1]) throw new CarError('not-car');
+  if (!h || h[0] === 0 || h[0] > b.length - h[1]) throw new CarError('not-car');
+  if (h[0] > LIMITS.header) throw new CarError('header-large', { limit: LIMITS.header }); // (a header that fits in the file: said as a limit, not as no CAR file)
   let header;
   try { header = decode(b, h[1], h[1] + h[0]); } catch { throw new CarError('not-car'); }
   if (!header || typeof header !== 'object' || Array.isArray(header) || header instanceof Uint8Array || !('version' in header)) throw new CarError('not-car');
@@ -266,7 +267,7 @@ const KEY_TEXT = new TextDecoder('utf-8');
 export function openRepo(bytes) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const car = indexCar(b);
-  const notes = { damaged: [], missingNodes: 0, badNodes: 0, badEntries: 0, cut: 0, deep: 0, order: 0, dupKeys: 0, badKeys: 0, checked: 0, unchecked: 0 };
+  const notes = { damaged: [], missingNodes: 0, badNodes: 0, largeNodes: 0, badEntries: 0, cut: 0, deep: 0, order: 0, dupKeys: 0, badKeys: 0, checked: 0, unchecked: 0 };
   const used = new Uint8Array(car.start.length); // 1 used, 2 damaged
   // a block's bytes after its hash check: null when missing, 'damaged' when the hash does not match
   const block = (k) => {
@@ -314,7 +315,7 @@ export function openRepo(bytes) {
     const r = block(k);
     if (r === null) { notes.missingNodes++; return; }
     if (r === 'damaged') { notes.damaged.push({ what: 'node', cid: cidText(k) }); return; }
-    if (r[1] - r[0] > LIMITS.block) { notes.badNodes++; return; }
+    if (r[1] - r[0] > LIMITS.block) { notes.largeNodes++; return; } // (counted apart from nodes that could not be read)
     let node;
     try { node = value(r); } catch { notes.badNodes++; return; }
     if (!node || typeof node !== 'object' || !Array.isArray(node.e) || (node.l != null && !(node.l instanceof Link))) { notes.badNodes++; return; }

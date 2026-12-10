@@ -584,14 +584,14 @@ async function xmlWalk(s, on, pace) {
     // the end of the tag, skipping > inside quoted attribute values
     let e = lt + 1, q = null;
     for (; e < n; e++) { const ch = s[e]; if (q) { if (ch === q) q = null; } else if (ch === '"' || ch === "'") q = ch; else if (ch === '>') break; }
-    if (e - lt > LIMITS.tag) throw new HwpError('damaged', { why: 'an XML tag over 1 MB' });
+    if (e - lt > LIMITS.tag) throw new HwpError('damaged', { why: `an XML tag over ${LIMITS.tag / 1048576} MiB` });
     const body = s.slice(lt + 1, e);
     i = e + 1;
     if (body[0] === '/') { depth = Math.max(0, depth - 1); on('end', local(body.slice(1).trim())); continue; }
     const self = body.endsWith('/');
     const m = /^[^\s/>]+/.exec(body); if (!m) continue;
     const name = local(m[0]);
-    if (!self && ++depth > LIMITS.xmlDepth) throw new HwpError('too-deep', { limit: LIMITS.depth });
+    if (!self && ++depth > LIMITS.xmlDepth) throw new HwpError('too-deep', { limit: LIMITS.xmlDepth, xml: true }); // (said with its own limit, not that of tables in tables)
     on('start', name, attrsOf(body, m[0].length));
     if (self) on('end', name);
   }

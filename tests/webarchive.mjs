@@ -229,6 +229,20 @@ try {
     for (const v of [n(READ_LIMITS.resources), n(READ_LIMITS.frameDepth), n(PLIST_LIMITS.objects), n(PLIST_LIMITS.depth)]) assert.ok(S0.waLimit.includes(v), `waLimit names ${v}`);
     const h9 = open('h09-mht-parts.mht');
     assert.equal(h9.error.code, 'limit'); assert.equal(h9.error.limit, 'parts'); assert.ok(h9.error.max >= 20000, 'h09: the MIME part limit with its value');
+    // the nesting limit on the binary path (the limit case of the hostile harness is an XML property list): arrays of
+    // one element inside each other, one deeper than the limit and at it; 1-byte references and offsets
+    const nested = (levels) => {
+      const objs = Array.from({ length: levels }, (_, i) => [0xa1, i + 1]).concat([[0x09]]);
+      const offs = []; let at = 8; for (const o of objs) { offs.push(at); at += o.length; }
+      const trailer = new Uint8Array(32); trailer[6] = 2; trailer[7] = 1;
+      const dv = new DataView(trailer.buffer); dv.setBigUint64(8, BigInt(objs.length)); dv.setBigUint64(16, 0n); dv.setBigUint64(24, BigInt(at));
+      return Uint8Array.from([...new TextEncoder().encode('bplist00'), ...objs.flat(), ...offs.flatMap((o) => [o >> 8, o & 255]), ...trailer]);
+    };
+    let deep = null; try { readPlist(nested(PLIST_LIMITS.depth + 2)); } catch (e) { deep = e; }
+    assert.ok(deep && deep.code === 'limit' && deep.detail.limit === 'depth' && deep.detail.max === PLIST_LIMITS.depth, `binary property list nested past the limit: refused as the depth limit with its value (${deep && JSON.stringify({ code: deep.code, ...deep.detail, m: deep.message })})`);
+    let v = readPlist(nested(PLIST_LIMITS.depth - 2)); for (let i = 0; i < PLIST_LIMITS.depth - 2; i++) v = v[0];
+    assert.equal(v, true, 'binary property list nested under the limit: read to its last value');
+    out.push(`plist depth: a binary list ${PLIST_LIMITS.depth + 2} deep refused as the depth limit, ${PLIST_LIMITS.depth - 2} deep read`);
   }
   { // the frame script of this tool and of XML + XSLT Viewer / Email File Viewer: the link rules are the same text
     const cut = (f) => { const t = fs.readFileSync(path.join(HERE, '..', 'src', f), 'utf8'); const a = t.indexOf('  const follow = (e) => {'), b = t.indexOf("document.addEventListener('auxclick', follow, true);"); assert.ok(a > 0 && b > a, f); return t.slice(a, b); };

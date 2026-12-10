@@ -373,6 +373,8 @@ class Reader {
         else if (r.type === 'ctrlProp') add(r.path, 'control', { sheet: sh, rid: r.id });
       }
     }
+    // a sheet over the limit of one sheet is said as that before the total (the same 2 GiB: the total would say it first)
+    for (const p of more) if (p.what === 'sheet' && p.size > this.L.sheet) throw new ReadError('too-big', 'sheet');
     for (const p of more) this.totals.add('unpacked', p.size, { part: p.path });
     this.total += more.reduce((a, p) => a + p.size, 0);
     this.parts = 1 + more.length;

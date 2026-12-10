@@ -1,6 +1,10 @@
 // Hostile seed of webarchive-viewer (tests/hostile.mjs, TOOL_TESTS hostile.seed): a valid small file of its format with the
 // hostile body put where its reader has to go through it.
 import { te, cat, be32 } from './common.mjs';
+import { pageCode } from './limits.mjs';
+import { pageNotes } from '../../src/webarchive/notes.js';
+import { READ_LIMITS as R } from '../../src/webarchive/read.js';
+import { LIMITS as P } from '../../src/webarchive/plist.js';
 // Webarchive (Safari): a binary property list (bplist00) whose page (WebMainResource's WebResourceData) is the body,
 // with one picture beside it; objects in order, 2-byte references, 4-byte offsets
 export function webarchive(body) {
@@ -25,3 +29,32 @@ export function mht(body) {
   return cat('MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary="b"; type="text/html"\r\n\r\n--b\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\nContent-Location: https://example.test/p.html\r\n\r\n',
     body, '\r\n--b\r\nContent-Type: image/png\r\nContent-Location: https://example.test/a.png\r\n\r\n\x89PNG\r\n--b--\r\n');
 }
+
+// ---------- over the limits of src/webarchive (tests/hostile.mjs over) ----------
+// an XML property list: a web archive whose page dictionary has the keys given after its page
+const xml = (inner) => te.encode(`<?xml version="1.0" encoding="UTF-8"?><plist version="1.0">${inner}</plist>`);
+const res = (url) => `<dict><key>WebResourceURL</key><string>${url}</string><key>WebResourceMIMEType</key><string>text/html</string><key>WebResourceData</key><data>PHA+YTwvcD4=</data></dict>`;
+const archive = (more = '') => `<dict><key>WebMainResource</key>${res('https://a.test/')}${more}</dict>`;
+// frames inside frames, n deep
+const frames = (n) => { let s = archive(); for (let i = 0; i < n; i++) s = archive(`<key>WebSubframeArchives</key><array>${s}</array>`); return s; };
+// the page's sentence for a refusal (src/tools/webarchive-viewer.js sentence(), run as the page has it) and its note of
+// an archive's notice alone (src/webarchive/notes.js pageNotes, as the page calls it, on a page that counted nothing)
+const page = () => pageCode('webarchive-viewer', ['QUIET', 'LIMIT_WHAT', 'sentence']);
+const refused = async (o) => { const e = o.value && o.value.error; return e ? (await page()).sentence(e, 'a.webarchive') : null; };
+const nothing = new Proxy({}, { get: (_, k) => (k === 'picturesNotShownKinds' ? [] : 0) });
+const noted = (code) => async (o) => { const n = o.value && !o.value.error && (o.value.notices || []).find((x) => x.code === code); if (!n) return null; const P = await page(); return pageNotes({ counts: nothing, blocked: nothing }, [n], P.T, P.fmt).map((x) => x.text).join(' ') || null; };
+const limit = { code: 'limit' };
+export const over = {
+  limits: ['src/webarchive/read.js#READ_LIMITS', 'src/webarchive/plist.js#LIMITS'],
+  cases: {
+    'READ_LIMITS.size': 'skip: more than 100 MB of input would be needed (1 GiB); the page refuses a file over it from its size before reading it',
+    'READ_LIMITS.resources': { ...limit, what: 'more files than', make: () => xml(archive(`<key>WebSubresources</key><array>${Array.from({ length: R.resources }, (_, i) => res('https://a.test/' + i)).join('')}</array>`)), says: refused },
+    // the page's note (src/webarchive/notes.js), from the archive's notice
+    'READ_LIMITS.frameDepth': { cut: true, make: () => xml(frames(R.frameDepth + 1)),
+      says: noted('frames-too-deep') },
+    // a binary property list whose trailer counts one object more than are read
+    'LIMITS.objects': { ...limit, what: 'more entries in its property list than', make: () => { const t = new Uint8Array(32); t[6] = 1; t[7] = 1; t.set(be32(P.objects + 1), 12); t[31] = 8; return cat('bplist00', [0x08], t); }, says: refused },
+    'LIMITS.depth': { ...limit, what: 'more levels of nesting than', make: () => xml('<array>'.repeat(P.depth + 2) + '</array>'.repeat(P.depth + 2)), says: refused },
+    'LIMITS.xmlTokens': { ...limit, what: 'more XML tokens in its property list than', make: () => xml('<array>' + '<true/>'.repeat(P.xmlTokens) + '</array>'), says: refused },
+  },
+};

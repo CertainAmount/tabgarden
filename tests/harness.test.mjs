@@ -261,6 +261,8 @@ const indep = [];
   ok((await H.overProblems('t', { limits: [L], cases: { ...all, [keys[0]]: 'skip: x' } })).some((p) => /reason of a few words/.test(p)), 'over: a skip without a reason fails');
   ok((await H.overProblems('t', { limits: [L], cases: Object.fromEntries(keys.map((k) => [k, 'skip: not run for a reason'])) })).some((p) => /runs nothing/.test(p)), 'over: a declaration of skips only fails');
   eq(await H.overProblems('t', { limits: ['src/vcs-read.js#MAX_ITEMS'], cases: { MAX_ITEMS: { make: () => 0 } } }), [], 'over: one exported number, by its own name');
+  eq([(await H.overProblems('t', { limits: ['src/vcs-read.js#MAX_ITEMS'], cases: { MAX_ITEMS: { make: () => 0, what: 'XML elements nested' } } })).length,
+    (await H.overProblems('t', { limits: ['src/vcs-read.js#MAX_ITEMS'], cases: { MAX_ITEMS: { make: () => 0, what: 'XML' } } })).some((p) => /what: '<the words/.test(p))], [0, true], 'over: what names the limit in words of a few letters, or fails');
   // the sentence: words, a number, no placeholder left
   eq([H.sentenceProblem('a.file has more than 20,000 fields.'), !!H.sentenceProblem('a.file is damaged, sorry.'), !!H.sentenceProblem('{file} has more than 5 fields.'), !!H.sentenceProblem(null), !!H.sentenceProblem('20000')], [null, true, true, true, true], 'over: what counts as a sentence that gives the limit');
   // the sentence holds this limit's value as the page writes it, not another limit's (2026-12-10 review: cards over their
@@ -269,10 +271,12 @@ const indep = [];
     H.saysLimit('nested more than 1,000 deep.', 1000), H.saysLimit('more than 11,000 deep.', 1000), H.saysLimit('more than 1,000.5 deep.', 1000), H.saysLimit('a tag longer than 16 MiB.', 1000),
     H.saysLimit('values cut at 32,767 characters of an Excel cell.', 327680, '32,767 characters of an Excel cell'), H.saysLimit('more than 8 MiB.', 327680, '32,767 characters of an Excel cell')],
   [true, false, true, true, false, false, false, true, false], 'over: the sentence says the value of its own limit');
+  // (2026-12-10) a size in MiB with a thousands comma, as pages write it; another size is still not this one
+  eq([H.saysLimit('a sheet over 2,048 MiB.', 2 ** 31), H.saysLimit('a sheet over 2,049 MiB.', 2 ** 31), H.saysLimit('over 1,024 KiB.', 1 << 20)], [true, false, true], 'over: a size in MiB or KiB with a thousands comma');
   ok((await H.overProblems('t', { limits: [L], cases: { ...all, [keys[0]]: { make: () => 0, shows: 'some words of it' } } })).some((p) => /why/.test(p)), 'over: shows without why fails');
   ok((await H.overProblems('t', { limits: [L], cases: { ...all, [keys[0]]: { make: () => 0, code: 5 } } })).some((p) => /refusal code/.test(p)), 'over: a code that is no text fails');
   // the readers without a declaration: listed, and their number may only go down (it was 38 of 38 before 2026-12-09)
-  const OVER_NONE_MAX = 29;
+  const OVER_NONE_MAX = 7;
   const none = await H.overUndeclared(toolTests());
   ok(none.length <= OVER_NONE_MAX, `tests/hostile.mjs over: ${none.length} readers without inputs over their limits, more than ${OVER_NONE_MAX}: declare over in the new reader's seed file (tests/hostile-seeds/<id>.mjs)`);
   console.log(`over the limits: ${none.length} readers without a declaration (at most ${OVER_NONE_MAX}): ${none.join(', ')}`);

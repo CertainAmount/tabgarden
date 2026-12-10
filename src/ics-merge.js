@@ -28,7 +28,6 @@ export class MergeError extends Error {
 export const MAX_BYTES = 256 << 20; // one file: a larger one is refused before it is read
 export const MAX_TOTAL = 512 << 20; // all chosen files together
 export const MAX_PARTS = 5000; // parts of one split, at most
-export const MIN_PART_BYTES = 10000; // the smallest size a part may be asked to stay under
 export const PRODID = '-//TabGarden//Merge and Split ICS//EN';
 // components that stand directly in the calendar (a BEGIN of one of these inside another item means that item had no END)
 const TOP = new Set(['VEVENT', 'VTODO', 'VJOURNAL', 'VFREEBUSY', 'VTIMEZONE', 'VAVAILABILITY']);

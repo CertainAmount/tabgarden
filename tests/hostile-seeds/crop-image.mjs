@@ -1,6 +1,8 @@
 // Hostile seed of crop-image (tests/hostile.mjs, TOOL_TESTS hostile.seed): a valid small file of its format with the
 // hostile body put where its reader has to go through it.
 import { cat, le16, le32, jpeg } from './common.mjs';
+import { toolString } from './limits.mjs';
+import { JPEG_MAX_PIXELS } from '../../src/crop-engine.js';
 // the plain JPEG (its XMP and comment segments hold the body), and one whose EXIF orientation tag is broken
 export { jpeg } from './common.mjs';
 // JPEG as above with an EXIF block first whose Orientation (0x0112) says 3 SHORTs at an offset outside the block (Crop
@@ -11,3 +13,17 @@ export function jpegBadOrientation(body) {
   const rest = jpeg(body);
   return cat([0xff, 0xd8, 0xff, 0xe1, (exif.length + 2) >> 8, (exif.length + 2) & 255], exif, rest.subarray(2));
 }
+
+// ---------- over the limit of src/crop-engine.js (tests/hostile.mjs over) ----------
+// a JPEG whose frame header says it is one pixel wider and higher than the square of the limit's pixels: the page
+// refuses it from the facts read here, before anything is decoded (src/tools/crop-image.js)
+const side = Math.floor(Math.sqrt(JPEG_MAX_PIXELS)) + 1;
+const seg = (m, payload) => cat([0xff, m], [(payload.length + 2) >> 8, (payload.length + 2) & 255], payload);
+export const over = {
+  limits: ['src/crop-engine.js#JPEG_MAX_PIXELS'],
+  cases: {
+    JPEG_MAX_PIXELS: { make: () => cat([0xff, 0xd8], seg(0xc0, [8, side >> 8, side & 255, side >> 8, side & 255, 1, 1, 0x11, 0]), seg(0xda, [1, 1, 0, 0, 0x3f, 0]), [0, 0, 0xff, 0xd9]),
+      says: (o) => (o.value && o.value.w * o.value.h > JPEG_MAX_PIXELS ? toolString('crop-image', 'errCropBigJpeg', { file: 'a.jpg', w: o.value.w, h: o.value.h }) : null),
+      shows: `more than the ${JPEG_MAX_PIXELS / 1e6} million this tool handles`, why: 'the page writes the number of pixels in millions' },
+  },
+};

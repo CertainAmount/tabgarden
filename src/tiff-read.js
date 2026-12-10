@@ -103,7 +103,8 @@ export async function openTiff(src) {
     if (off + countSize > size) { broken = 'cut'; break; }
     const cb = await readAt(src, off, countSize), cr = reader(cb, le);
     const n = big ? cr.u64(0) : cr.u16(0);
-    if (n === 0 || n > LIMITS.entries) { broken = 'entries'; break; }
+    if (n === 0) { broken = 'entries'; break; }
+    if (n > LIMITS.entries) { broken = 'tooManyEntries'; break; } // said with the limit (the page's note, or the refusal below)
     if (off + countSize + n * entrySize + offSize > size) { broken = 'cut'; break; }
     const eb = await readAt(src, off + countSize, n * entrySize + offSize), er = reader(eb, le);
     const t = {};
@@ -118,7 +119,7 @@ export async function openTiff(src) {
         const vo = big ? er.u64(e + 12) : er.u32(e + 8);
         if (vo + bytes > size) { t[TAGS[tag]] = { bad: true }; continue; }
         valueBytes += bytes;
-        if (valueBytes > LIMITS.valueBytes) throw new TiffError('tooBig', { why: 'directory values' });
+        if (valueBytes > LIMITS.valueBytes) throw new TiffError('tooBig', { why: 'directory values', limit: LIMITS.valueBytes });
         vb = await readAt(src, vo, bytes);
       }
       t[TAGS[tag]] = RAW_TAGS.has(tag) ? { raw: vb.slice() } : { v: decodeValues(type, count, vb, le), type };
@@ -130,6 +131,7 @@ export async function openTiff(src) {
     else pages.push(makePage(t, pages.length, size));
     off = nextOff;
   }
+  if (!pages.length && broken === 'tooManyEntries') throw new TiffError('tooManyEntries', { n: LIMITS.entries });
   if (!pages.length) throw new TiffError(broken ? 'damaged' : 'noPages', { why: broken || '' });
   return { le, big, pages, skippedReduced, skippedMask, broken, size };
 }
@@ -162,7 +164,8 @@ function makePage(t, index, fileSize) {
   p.segs = [];
   const tiled = !!(t.tileOffsets || t.tileWidth);
   p.tiled = tiled;
-  if (!(p.W > 0 && p.H > 0) || p.W > LIMITS.side || p.H > LIMITS.side) { p.problems.push('size'); return p; }
+  if (!(p.W > 0 && p.H > 0)) { p.problems.push('size'); return p; }
+  if (p.W > LIMITS.side || p.H > LIMITS.side) { p.problems.push('tooLarge'); return p; }
   const planes = p.planar === 2 ? p.spp : 1;
   const offs = tiled ? t.tileOffsets : t.stripOffsets, counts = tiled ? t.tileCounts : t.stripCounts;
   if (!offs || !offs.v || offs.bad || !counts || !counts.v || counts.bad) { p.problems.push('noData'); return p; }
@@ -198,7 +201,9 @@ function makePage(t, index, fileSize) {
 // sample or -1), premult, dropped (extra samples left out) } or throws a TiffError naming the reason.
 export function classify(p) {
   if (p.problems.includes('size')) throw new TiffError('badSize');
-  if (p.problems.includes('noData') || p.problems.includes('segments')) throw new TiffError('noData');
+  if (p.problems.includes('tooLarge')) throw new TiffError('tooLarge', { n: LIMITS.side });
+  if (p.problems.includes('segments')) throw new TiffError('tooManySegments', { n: LIMITS.segments });
+  if (p.problems.includes('noData')) throw new TiffError('noData');
   if (p.problems.includes('cut')) throw new TiffError('cut');
   if (p.bpsList.some((b) => b !== p.bps)) throw new TiffError('mixedBits');
   if (p.sampleFormat === 3) throw new TiffError('float');
@@ -377,7 +382,7 @@ export async function readPixels(src, p, le, onSegment) {
   const spp = p.spp, planes = p.planar === 2 && spp > 1;
   const rowBytes = Math.ceil((p.W * spp * p.bps) / 8);
   const total = rowBytes * p.H;
-  if (total > LIMITS.pageBytes) throw new TiffError('pageTooBig', { bytes: total });
+  if (total > LIMITS.pageBytes) throw new TiffError('pageTooBig', { bytes: total, limit: LIMITS.pageBytes });
   const page = new Uint8Array(total);
   const B = p.bps / 8; // bytes per sample when 8 or 16 bits
   for (let k = 0; k < p.segs.length; k++) {

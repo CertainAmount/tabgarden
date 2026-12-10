@@ -70,23 +70,25 @@ function plan() {
   return rows;
 }
 
-// the line under each book's name in the list
+// the line under each book's name in the list: a book that was read (same: the place of the same book above it)
+function bookLine(r, same) {
+  const bits = [r.title ? clip(r.title, 80).text : T.meNoTitle];
+  if (r.authors.length) bits.push(fmt(T.meBy, { authors: clip(r.authors.join(', '), 60).text }));
+  bits.push(fmt(r.chapters === 1 ? T.meChapter1 : T.meChapters, { n: num(r.chapters) }));
+  if (r.epub2) bits.push(T.meEpub2);
+  if (r.fixed) bits.push(T.meFixedShort);
+  if (r.pictureOver) bits.push(fmt(T.meCoverBig, { mib: num(BOOK.cover / 1048576) })); // (its cover is not shown in the list; it is still merged)
+  if (r.counts.obfuscated) bits.push(r.counts.obfuscated === 1 ? T.meObfShort1 : fmt(T.meObfShort, { n: num(r.counts.obfuscated) }));
+  if (same) bits.push(fmt(T.meSame, { n: num(same) }));
+  return bits.join(' · ');
+}
 function describe(rows) {
   for (const row of rows) {
     const { e } = row, r = e.read;
     let text, warn = false;
     if (row.code) { text = why(row.code, row.limit); warn = true; }
     else if (!r) text = T.meWaiting;
-    else {
-      const bits = [r.title ? clip(r.title, 80).text : T.meNoTitle];
-      if (r.authors.length) bits.push(fmt(T.meBy, { authors: clip(r.authors.join(', '), 60).text }));
-      bits.push(fmt(r.chapters === 1 ? T.meChapter1 : T.meChapters, { n: num(r.chapters) }));
-      if (r.epub2) bits.push(T.meEpub2);
-      if (r.fixed) bits.push(T.meFixedShort);
-      if (r.counts.obfuscated) bits.push(r.counts.obfuscated === 1 ? T.meObfShort1 : fmt(T.meObfShort, { n: num(r.counts.obfuscated) }));
-      if (row.same) bits.push(fmt(T.meSame, { n: num(row.same) }));
-      text = bits.join(' · ');
-    }
+    else text = bookLine(r, row.same);
     e.meta.textContent = text;
     e.meta.title = text;
     e.meta.classList.toggle('warn', warn);

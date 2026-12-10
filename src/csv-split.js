@@ -11,7 +11,7 @@ import { CsvParser, CsvError, LIMITS, convert } from './csv-excel.js';
 
 export const CHUNK = 4 << 20; // bytes read at a time
 const PIECE = 32 << 20; // output bytes kept as arrays before they are put into one Blob piece
-const HEAD_CAP = 4 << 20; // UTF-16 code units of the header row kept to repeat in every part
+export const HEAD_CAP = 4 << 20; // UTF-16 code units of the header row kept to repeat in every part
 export const MAX_PARTS = 1000; // parts in one run (a ZIP without ZIP64 holds 65,535 entries; a list of 1,000 is already long)
 // data rows in one part: with a header row, one row of the sheet is taken by it
 export const maxPart = (header) => (header ? LIMITS.rows - 1 : LIMITS.rows);

@@ -105,6 +105,8 @@ function problems(dir, ex) {
   assert.deepEqual(here, [], 'browser tests and tests/wait-exemptions.json:\n' + here.join('\n'));
   const s = scan(DIR), sum = (k) => Object.values(s).reduce((a, r) => a + (Array.isArray(r[k]) ? r[k].length : r[k]), 0);
   done.push(`static: ${Object.keys(s).length} browser test files; listed and left: ${sum('helpers')} poll helpers, ${sum('polls')} poll loops, ${sum('fixedAssert')} fixed waits before an assert, ${sum('stops')} Stop/Cancel presses by selector; no poll-then-act, no size right after a resize; 5 of 5 made-up wrong files found`);
+  // --static: the check of the files alone, without the browser part below (bets/webtools/checks.sh, before the e2e)
+  if (process.argv.includes('--static')) { fs.rmSync(box, { recursive: true, force: true }); console.log(done.join('\n')); console.log(`wait: ${done.length} checks passed (static only)`); return; }
 
   // (1)-(3) on a local page with a CSP like the site's
   const PAGE = `<!doctype html><meta charset=utf-8><title>t</title><p id=status></p><div id=box style="width:200px"><select id=sel style="width:100%"><option>a</option></select></div>
