@@ -12,10 +12,10 @@ export const over = {
   limits: ['src/csv-split.js#MAX_PARTS', 'src/csv-split.js#HEAD_CAP', 'src/csv-excel.js#LIMITS'],
   cases: {
     // parts of one row each (the rows in a part are the person's choice): one row more than the parts allowed
-    MAX_PARTS: { code: 'parts', make: () => te.encode('h\n' + 'a\n'.repeat(MAX_PARTS + 1)), after: (v, blob) => split(blob, { ...opts, perPart: 1 }), says: refused },
-    HEAD_CAP: { code: 'head', make: () => te.encode('h'.repeat(HEAD_CAP + 1) + '\na\n'), says: refused },
+    MAX_PARTS: { what: 'parts, and this tool makes', code: 'parts', make: () => te.encode('h\n' + 'a\n'.repeat(MAX_PARTS + 1)), after: (v, blob) => split(blob, { ...opts, perPart: 1 }), says: refused },
+    HEAD_CAP: { what: 'The first row of', code: 'head', make: () => te.encode('h'.repeat(HEAD_CAP + 1) + '\na\n'), says: refused },
     'LIMITS.rows': 'skip: a file with more rows than a sheet holds is what the tool splits; a part never holds more',
-    'LIMITS.cols': { code: 'cols', make: () => te.encode('a' + ','.repeat(LIMITS.cols) + '\n'), after: toXlsx, says: refused },
-    'LIMITS.cell': { code: 'cell', make: () => te.encode('h\na,' + 'c'.repeat(LIMITS.cell + 1) + '\n'), after: toXlsx, says: refused },
+    'LIMITS.cols': { what: 'columns, more than the', code: 'cols', make: () => te.encode('a' + ','.repeat(LIMITS.cols) + '\n'), after: toXlsx, says: refused },
+    'LIMITS.cell': { what: 'an Excel cell can hold', code: 'cell', make: () => te.encode('h\na,' + 'c'.repeat(LIMITS.cell + 1) + '\n'), after: toXlsx, says: refused },
   },
 };

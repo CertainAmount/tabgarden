@@ -72,28 +72,30 @@ export const over = {
   limits: ['src/pdf-forms-read.js#LIMITS'],
   cases: {
     'LIMITS.bytes': `skip: over ${L.bytes / MiB} MiB, and test inputs stay under 100 MB`,
-    'LIMITS.fields': { code: 'too-many-fields', make: () => formOf(Array.from({ length: L.fields + 1 }, (_, i) => tx('f' + i))), says: refusal },
-    'LIMITS.text': { code: 'text-too-long', make: () => formOf([`<< /FT /Tx /T (t) /V 5 0 R >>`], [['<< >>', new Uint8Array(L.text + 1).fill(97)]]), says: refusal },
+    'LIMITS.fields': { what: 'form fields or boxes', code: 'too-many-fields', make: () => formOf(Array.from({ length: L.fields + 1 }, (_, i) => tx('f' + i))), says: refusal },
+    'LIMITS.text': { what: 'more field text than', code: 'text-too-long', make: () => formOf([`<< /FT /Tx /T (t) /V 5 0 R >>`], [['<< >>', new Uint8Array(L.text + 1).fill(97)]]), says: refusal },
     'LIMITS.object': { code: 'text-too-long', make: () => formOf([cat('<< /FT /Tx /T (t) /V (', new Uint8Array(L.object + 1).fill(97), ') >>')]), says: refusal,
       shows: 'more field text than this page reads', why: 'object is the field text limit in bytes of the file (text written in hexadecimal takes twice as many), refused as text-too-long with the field text sentence' },
-    'LIMITS.unpacked': { code: 'unpacked-too-large', make: () => formOf([`<< /FT /Tx /T (t) /V 5 0 R >>`], [['<< /Filter /FlateDecode >>', deflateSync(new Uint8Array(L.unpacked + 1).fill(97))]]), says: refusal },
-    'LIMITS.pages': { code: 'too-many-pages', make: () => pdfOf(['<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [] >> >>', `<< /Type /Pages /Kids [${Array.from({ length: L.pages + 1 }, (_, i) => `${i + 3} 0 R`).join(' ')}] /Count ${L.pages + 1} >>`, ...Array.from({ length: L.pages + 1 }, () => '<< /Type /Page /Parent 2 0 R >>')]), says: refusal },
-    'LIMITS.widgets': { code: 'too-many-fields', make: () => pdfOf(['<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [] >> >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', `<< /Type /Page /Parent 2 0 R /Annots [${Array.from({ length: L.widgets + 1 }, (_, i) => `${i + 4} 0 R`).join(' ')}] >>`, ...Array.from({ length: L.widgets + 1 }, () => '<< /Subtype /Widget >>')]), says: refusal },
+    'LIMITS.unpacked': { what: 'compressed parts that unpack', code: 'unpacked-too-large', make: () => formOf([`<< /FT /Tx /T (t) /V 5 0 R >>`], [['<< /Filter /FlateDecode >>', deflateSync(new Uint8Array(L.unpacked + 1).fill(97))]]), says: refusal },
+    'LIMITS.pages': { what: 'pages, more than this page', code: 'too-many-pages', make: () => pdfOf(['<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [] >> >>', `<< /Type /Pages /Kids [${Array.from({ length: L.pages + 1 }, (_, i) => `${i + 3} 0 R`).join(' ')}] /Count ${L.pages + 1} >>`, ...Array.from({ length: L.pages + 1 }, () => '<< /Type /Page /Parent 2 0 R >>')]), says: refusal },
+    'LIMITS.widgets': { what: 'form fields or boxes', code: 'too-many-fields', make: () => pdfOf(['<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [] >> >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', `<< /Type /Page /Parent 2 0 R /Annots [${Array.from({ length: L.widgets + 1 }, (_, i) => `${i + 4} 0 R`).join(' ')}] >>`, ...Array.from({ length: L.widgets + 1 }, () => '<< /Subtype /Widget >>')]), says: refusal },
     // fields nested one deeper than the limit, a value at the bottom
-    'LIMITS.depth': { code: 'too-deep', make: () => formOf([...Array.from({ length: L.depth + 2 }, (_, i) => `<< /T (d${i}) /Kids [${i + 5} 0 R] >>`), tx('bottom')]), says: refusal },
-    'LIMITS.parts': { code: 'too-many-parts', make: () => formOf([`<< /FT /Tx /T (t) /V (x) /Extra [${'0 '.repeat(L.parts + 1)}] >>`]), says: refusal },
-    'LIMITS.objects': { code: 'too-many-parts', make: () => formOf([tx('t')], Array.from({ length: L.objects + 1 }, () => '0')), says: refusal },
+    'LIMITS.depth': { what: 'fields or pages nested', code: 'too-deep', make: () => formOf([...Array.from({ length: L.depth + 2 }, (_, i) => `<< /T (d${i}) /Kids [${i + 5} 0 R] >>`), tx('bottom')]), says: refusal },
+    'LIMITS.parts': { what: 'parts (objects, references and values)', code: 'too-many-parts', make: () => formOf([`<< /FT /Tx /T (t) /V (x) /Extra [${'0 '.repeat(L.parts + 1)}] >>`]), says: refusal },
+    'LIMITS.objects': { what: 'parts (objects, references and values)', code: 'too-many-parts', make: () => formOf([tx('t')], Array.from({ length: L.objects + 1 }, () => '0')), says: refusal },
     // one list of options shared by many fields (each field counts its options): over the choices before the parts
-    'LIMITS.choices': { code: 'too-many-choices', make: () => { const k = 2000, per = Math.ceil(L.choices / k) + 1; return formOf(Array.from({ length: k }, (_, i) => `<< /FT /Ch /T (c${i}) /V (a) /Opt ${k + 4} 0 R >>`), [`[${'(a) '.repeat(per)}]`]); }, says: refusal },
-    'LIMITS.partName': { code: 'name-too-long', make: () => formOf([tx('p'.repeat(L.partName + 1))]), says: refusal },
+    'LIMITS.choices': { what: 'options and chosen values', code: 'too-many-choices', make: () => { const k = 2000, per = Math.ceil(L.choices / k) + 1; return formOf(Array.from({ length: k }, (_, i) => `<< /FT /Ch /T (c${i}) /V (a) /Opt ${k + 4} 0 R >>`), [`[${'(a) '.repeat(per)}]`]); }, says: refusal },
+    'LIMITS.partName': { what: 'a field name longer than', code: 'name-too-long', make: () => formOf([tx('p'.repeat(L.partName + 1))]), says: refusal },
     // XFA values whose names (the elements around them) are far over the limit, 5,000 of them (x13's shape: before the
     // review of 2026-12-09 a fix counted such names in a map first, and the file took over 100 s; an AcroForm name over
     // it is refused in tests/pdf-forms.mjs)
-    'LIMITS.fullName': { make: () => { const deep = Array.from({ length: Math.ceil(L.fullName * 50 / (L.partName - 100)) }, (_, i) => ('n' + i).padEnd(L.partName - 100, 'z')); return xfaOf(te.encode(deep.map((n) => `<${n}>`).join('') + '<l>1</l>'.repeat(5000) + deep.map((n) => `</${n}>`).reverse().join(''))); }, says: xfaLeftOut },
-    // full names that add up to over the limit, each under the full-name limit and fewer than the fields limit
-    'LIMITS.names': { code: 'names-too-long', make: () => { const each = L.partName, k = Math.min(L.fields, Math.ceil((L.names + 1) / each) + 1); return formOf(Array.from({ length: k }, (_, i) => tx(String(i).padEnd(each, 'n')))); }, says: refusal },
-    'LIMITS.xfaDepth': { make: () => xfaOf(cat('<a>'.repeat(L.xfaDepth + 2), '1', '</a>'.repeat(L.xfaDepth + 2))), says: xfaLeftOut },
-    'LIMITS.xfaChars': { make: () => xfaOf(cat('<a>', new Uint8Array(L.xfaChars + 1).fill(98), '</a>')), says: xfaLeftOut },
-    'LIMITS.xfaNodes': { make: () => xfaOf(te.encode('<r>' + '<a>1</a>'.repeat(L.xfaNodes + 1) + '</r>')), says: xfaLeftOut },
+    'LIMITS.fullName': { cut: true, what: 'with the groups above it', under: () => xfaOf(te.encode(DEEP.slice(0, 3).map((n) => `<${n}>`).join('') + '<l>1</l>'.repeat(10) + DEEP.slice(0, 3).map((n) => `</${n}>`).reverse().join(''))), make: () => { const deep = Array.from({ length: Math.ceil(L.fullName * 50 / (L.partName - 100)) }, (_, i) => ('n' + i).padEnd(L.partName - 100, 'z')); return xfaOf(te.encode(deep.map((n) => `<${n}>`).join('') + '<l>1</l>'.repeat(5000) + deep.map((n) => `</${n}>`).reverse().join(''))); }, says: xfaLeftOut },
+    // (the XFA cases' under: as many as the limit, less the packet's own elements around the data: xdp, datasets, data and
+// the r around the values; the characters in a comment and the elements four deep around each value, so the values stay under their own limits)
+// full names that add up to over the limit, each under the full-name limit and fewer than the fields limit
+    'LIMITS.names': { what: 'field names add up to', code: 'names-too-long', make: () => { const each = L.partName, k = Math.min(L.fields, Math.ceil((L.names + 1) / each) + 1); return formOf(Array.from({ length: k }, (_, i) => tx(String(i).padEnd(each, 'n')))); }, says: refusal },
+    'LIMITS.xfaDepth': { cut: true, what: 'elements nested more than', under: () => xfaOf(cat('<a>'.repeat(L.xfaDepth - 3), '1', '</a>'.repeat(L.xfaDepth - 3))), make: () => xfaOf(cat('<a>'.repeat(L.xfaDepth + 2), '1', '</a>'.repeat(L.xfaDepth + 2))), says: xfaLeftOut },
+    'LIMITS.xfaChars': { cut: true, what: `${L.xfaChars / MiB} MiB of text`, under: () => xfaOf(cat('<a>1<!--', new Uint8Array(L.xfaChars - 256).fill(98), '--></a>')), make: () => xfaOf(cat('<a>', new Uint8Array(L.xfaChars + 1).fill(98), '</a>')), says: xfaLeftOut },
+    'LIMITS.xfaNodes': { cut: true, what: `${L.xfaNodes.toLocaleString('en-US')} elements`, under: () => xfaOf(te.encode('<r>' + '<a><b><c><d>1</d></c></b></a>'.repeat(Math.floor((L.xfaNodes - 4) / 4)) + '</r>')), make: () => xfaOf(te.encode('<r>' + '<a>1</a>'.repeat(L.xfaNodes + 1) + '</r>')), says: xfaLeftOut },
   },
 };

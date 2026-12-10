@@ -1,7 +1,7 @@
 // Hostile seed of email-file-viewer (tests/hostile.mjs, TOOL_TESTS hostile.seed): a valid small file of its format with the
 // hostile body put where its reader has to go through it.
 import { cat, te } from './common.mjs';
-import { pageCode } from './limits.mjs';
+import { pageCode, workerJob } from './limits.mjs';
 import { SIZE } from '../../src/mail-view.js';
 import { cfb } from './cfb.mjs';
 import { EML_LIMITS, MSG_LIMITS, CFB_LIMITS } from '../../src/mail/index.js';
@@ -27,7 +27,7 @@ const storages = (prefix, n) => Array.from({ length: n }, (_, i) => ({ name: pre
 const nestedMsg = (n) => { let kids = []; for (let i = 0; i < n; i++) kids = [{ name: '__attach_version1.0_#00000000', kids: [{ name: '__substg1.0_3701000D', kids: [{ name: '__properties_version1.0', data: new Uint8Array(24) }, SUBJECT, ...kids] }] }]; return kids; };
 // the page's sentence for a refusal and its notes on what was not read: src/tools/email-file-viewer.js sentence() and
 // notes() (with its NOTICE table), run as the page has them
-const page = () => pageCode('email-file-viewer', ['QUIET', 'sentence', 'NOTICE', 'notes'], { SIZE });
+const page = () => pageCode('email-file-viewer', ['QUIET', 'limitSize', 'sentence', 'NOTICE', 'notes'], { SIZE });
 const sizeOf = (n) => `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
 const refused = async (o) => { const e = o.value && o.value.error; return e ? (await page()).sentence(e, 'a.eml') : null; };
 // (an attached message's notes are shown when it is opened: they are looked for in it as well); the note of that
@@ -35,26 +35,33 @@ const refused = async (o) => { const e = o.value && o.value.error; return e ? (a
 const find = (m, code) => (m && !m.error && ((m.notices || []).find((x) => x.code === code) || (m.attachments || []).map((a) => find(a.message, code)).find(Boolean))) || null;
 const noted = (code) => async (o) => { const n = find(o.value, code); return n ? (await page()).notes({ notices: [n] })[0] ?? null : null; };
 const notRefused = { code: 'limit' };
+// storages inside storages, n levels (the old case: n = C.depth + 1)
+const deepStorages = (n, name) => { let k = []; for (let i = 0; i < n; i++) k = [{ name, kids: k }]; return k; };
 export const over = {
   limits: ['src/mail/mime.js#EML_LIMITS', 'src/mail/msg.js#MSG_LIMITS', 'src/mail/cfb.js#CFB_LIMITS'],
+  // the worker's check of an email's size before it reads it (src/mail-worker.js open), said by the page (sentence)
+  sizeFirst: { 'EML_LIMITS.size': { what: 'this tool reads for one email', name: 'a.eml', head: te.encode('From: a@b.example\r\nSubject: a\r\n\r\n'), check: async (file) => { const r = await workerJob('src/mail-worker.js', { type: 'open', file, labels: {} }); return r.error ? (await page()).sentence(r.error, 'a.eml') : null; } } },
   cases: {
     'EML_LIMITS.size': 'skip: more than 100 MB of input would be needed (512 MiB); the page refuses a file over its size before reading it',
-    'EML_LIMITS.parts': { ...notRefused, make: () => te.encode(HEAD + multi(Array.from({ length: E.parts }, () => '\r\nx'))), says: refused },
-    'EML_LIMITS.depth': { ...notRefused, make: () => te.encode(HEAD + nestParts(E.depth + 1)), says: refused },
-    'EML_LIMITS.messageDepth': { cut: true, make: () => te.encode(HEAD + nestMessages(E.messageDepth + 1)), says: noted('nested-too-deep') },
-    'EML_LIMITS.attachments': { ...notRefused, make: () => te.encode(HEAD + multi(Array.from({ length: E.attachments + 1 }, (_, i) => `Content-Disposition: attachment; filename=f${i}.bin\r\n\r\nx`))), says: refused },
-    'EML_LIMITS.headerFields': { cut: true, make: () => te.encode(HEAD + 'X-A: 1\r\n'.repeat(E.headerFields) + '\r\nx'), says: noted('headers-truncated') },
-    'EML_LIMITS.headerLine': { cut: true, make: () => te.encode(HEAD + 'X-A: ' + 'a'.repeat(E.headerLine + 1) + '\r\n\r\nx'), says: noted('headers-truncated') },
+    'EML_LIMITS.parts': { ...notRefused, what: 'more parts than', make: () => te.encode(HEAD + multi(Array.from({ length: E.parts }, () => '\r\nx'))), says: refused },
+    'EML_LIMITS.depth': { ...notRefused, what: 'levels of parts inside parts', make: () => te.encode(HEAD + nestParts(E.depth + 1)), says: refused },
+    // (under: as deep as the limit, each cut case below likewise)
+    'EML_LIMITS.messageDepth': { cut: true, what: 'attached inside attached emails', make: () => te.encode(HEAD + nestMessages(E.messageDepth + 1)), under: () => te.encode(HEAD + nestMessages(E.messageDepth)), says: noted('nested-too-deep') },
+    'EML_LIMITS.attachments': { ...notRefused, what: 'more attachments than', make: () => te.encode(HEAD + multi(Array.from({ length: E.attachments + 1 }, (_, i) => `Content-Disposition: attachment; filename=f${i}.bin\r\n\r\nx`))), says: refused },
+    // (one sentence of both header limits: each names its part of it; HEAD holds 3 fields)
+    'EML_LIMITS.headerFields': { cut: true, what: 'those past the first', make: () => te.encode(HEAD + 'X-A: 1\r\n'.repeat(E.headerFields) + '\r\nx'), under: () => te.encode(HEAD + 'X-A: 1\r\n'.repeat(E.headerFields - 3) + '\r\nx'), says: noted('headers-truncated') },
+    'EML_LIMITS.headerLine': { cut: true, what: 'the part of one field', make: () => te.encode(HEAD + 'X-A: ' + 'a'.repeat(E.headerLine + 1) + '\r\n\r\nx'), under: () => te.encode(HEAD + 'X-A: ' + 'a'.repeat(E.headerLine - 5) + '\r\n\r\nx'), says: noted('headers-truncated') },
     'MSG_LIMITS.size': 'skip: more than 100 MB of input would be needed (1 GiB)',
-    'MSG_LIMITS.attachments': { ...notRefused, make: () => msg(storages('__attach_version1.0_#', M.attachments + 1)), says: refused },
-    'MSG_LIMITS.recipients': { cut: true, make: () => msg(storages('__recip_version1.0_#', M.recipients + 1)), says: noted('limit') },
-    'MSG_LIMITS.messageDepth': { cut: true, make: () => msg(nestedMsg(M.messageDepth + 1)), says: noted('nested-too-deep') },
-    'CFB_LIMITS.entries': { ...notRefused, make: () => msg(storages('x', C.entries)), says: refused },
+    'MSG_LIMITS.attachments': { ...notRefused, what: 'more attachments than', make: () => msg(storages('__attach_version1.0_#', M.attachments + 1)), says: refused },
+    'MSG_LIMITS.recipients': { cut: true, what: 'Recipients past the first', make: () => msg(storages('__recip_version1.0_#', M.recipients + 1)), under: () => msg(storages('__recip_version1.0_#', M.recipients)), says: noted('limit') },
+    'MSG_LIMITS.messageDepth': { cut: true, what: 'attached inside attached emails', make: () => msg(nestedMsg(M.messageDepth + 1)), under: () => msg(nestedMsg(M.messageDepth)), says: noted('nested-too-deep') },
+    'CFB_LIMITS.entries': { ...notRefused, what: 'entries in its file structure', make: () => msg(storages('x', C.entries)), says: refused },
     // the property stream says it is one byte longer than a stream may be (its sectors hold 4,096 bytes)
     'CFB_LIMITS.stream': { ...notRefused, make: () => msg([], { name: '__properties_version1.0', data: new Uint8Array(4096), size: C.stream + 1 }), says: refused,
       shows: `(${sizeOf(C.stream)})`, why: 'the page writes a size in GB of 1,073,741,824 bytes with two decimals' },
     // storages inside storages, one level more than are read
-    'CFB_LIMITS.depth': { cut: true, make: () => { let k = []; for (let i = 0; i <= C.depth; i++) k = [{ name: 'd', kids: k }]; return msg(k); }, says: noted('storages-too-deep') },
+    // (two such chains, counted; under: one as deep as the limit)
+    'CFB_LIMITS.depth': { cut: true, what: 'levels deep inside the file', count: 2, make: () => msg([...deepStorages(C.depth + 1, 'd'), ...deepStorages(C.depth + 1, 'e')]), under: () => msg(deepStorages(C.depth, 'd')), says: noted('storages-too-deep') },
     'CFB_LIMITS.copyFactor': 'skip: the bytes copied out of a file, over all its reads, are held to 4 times the file plus 64 MiB; each stream is copied once per read and sectors are not shared, so a file reaches it only by being read many times over, not by its size',
     'CFB_LIMITS.copyExtra': 'skip: the same budget as copyFactor (its fixed part)',
   },

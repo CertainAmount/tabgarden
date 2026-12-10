@@ -30,9 +30,9 @@ export const over = {
   limits: ['src/word-changes-read.js#LIMITS'],
   cases: {
     'LIMITS.file': `skip: over ${LIMITS.file / 1048576} MiB, and test inputs stay under 100 MB`,
-    'LIMITS.marks': { code: 'too-many', make: () => word('<w:p>' + '<w:ins w:id="1" w:author="a"><w:r><w:t>x</w:t></w:r></w:ins>'.repeat(LIMITS.marks + 1) + '</w:p>'), says: refused },
+    'LIMITS.marks': { what: 'tracked changes', code: 'too-many', make: () => word('<w:p>' + '<w:ins w:id="1" w:author="a"><w:r><w:t>x</w:t></w:r></w:ins>'.repeat(LIMITS.marks + 1) + '</w:p>'), says: refused },
     // half the characters in the body and half in the footnotes: one part alone may not unpack to more than 64 MiB
-    'LIMITS.chars': { code: 'too-many', make: () => { const half = '<w:p><w:ins w:id="1" w:author="a"><w:r><w:t>' + 'x'.repeat(LIMITS.chars / 2 + 1) + '</w:t></w:r></w:ins></w:p>';
+    'LIMITS.chars': { what: 'characters of changed text', code: 'too-many', make: () => { const half = '<w:p><w:ins w:id="1" w:author="a"><w:r><w:t>' + 'x'.repeat(LIMITS.chars / 2 + 1) + '</w:t></w:r></w:ins></w:p>';
       return word(half, `<w:footnote w:id="1">${half}</w:footnote>`); },
     says: (o) => (o.refused && o.error && o.error.code === 'too-many' && o.error.limit === LIMITS.chars ? refused(o) : null) },
     'LIMITS.context': `skip: ${shown}`,

@@ -1,7 +1,7 @@
 // Hostile seed of webarchive-viewer (tests/hostile.mjs, TOOL_TESTS hostile.seed): a valid small file of its format with the
 // hostile body put where its reader has to go through it.
 import { te, cat, be32 } from './common.mjs';
-import { pageCode } from './limits.mjs';
+import { pageCode, workerJob } from './limits.mjs';
 import { pageNotes } from '../../src/webarchive/notes.js';
 import { READ_LIMITS as R } from '../../src/webarchive/read.js';
 import { LIMITS as P } from '../../src/webarchive/plist.js';
@@ -39,18 +39,21 @@ const archive = (more = '') => `<dict><key>WebMainResource</key>${res('https://a
 const frames = (n) => { let s = archive(); for (let i = 0; i < n; i++) s = archive(`<key>WebSubframeArchives</key><array>${s}</array>`); return s; };
 // the page's sentence for a refusal (src/tools/webarchive-viewer.js sentence(), run as the page has it) and its note of
 // an archive's notice alone (src/webarchive/notes.js pageNotes, as the page calls it, on a page that counted nothing)
-const page = () => pageCode('webarchive-viewer', ['QUIET', 'LIMIT_WHAT', 'sentence']);
+const page = () => pageCode('webarchive-viewer', ['QUIET', 'LIMIT_WHAT', 'limitSize', 'sentence']);
 const refused = async (o) => { const e = o.value && o.value.error; return e ? (await page()).sentence(e, 'a.webarchive') : null; };
 const nothing = new Proxy({}, { get: (_, k) => (k === 'picturesNotShownKinds' ? [] : 0) });
 const noted = (code) => async (o) => { const n = o.value && !o.value.error && (o.value.notices || []).find((x) => x.code === code); if (!n) return null; const P = await page(); return pageNotes({ counts: nothing, blocked: nothing }, [n], P.T, P.fmt).map((x) => x.text).join(' ') || null; };
 const limit = { code: 'limit' };
 export const over = {
   limits: ['src/webarchive/read.js#READ_LIMITS', 'src/webarchive/plist.js#LIMITS'],
+  // the worker's check of the file's size before it reads it (src/webarchive-worker.js open), said by the page (sentence)
+  sizeFirst: { 'READ_LIMITS.size': { what: 'this tool reads in a browser tab', name: 'a.webarchive', check: async (file) => { const r = await workerJob('src/webarchive-worker.js', { type: 'open', file, labels: {} }); return r.error ? (await page()).sentence(r.error, 'a.webarchive') : null; } } },
   cases: {
     'READ_LIMITS.size': 'skip: more than 100 MB of input would be needed (1 GiB); the page refuses a file over it from its size before reading it',
     'READ_LIMITS.resources': { ...limit, what: 'more files than', make: () => xml(archive(`<key>WebSubresources</key><array>${Array.from({ length: R.resources }, (_, i) => res('https://a.test/' + i)).join('')}</array>`)), says: refused },
     // the page's note (src/webarchive/notes.js), from the archive's notice
-    'READ_LIMITS.frameDepth': { cut: true, make: () => xml(frames(R.frameDepth + 1)),
+    // (two chains of frames one level too deep, counted; under: one chain as deep as the limit)
+    'READ_LIMITS.frameDepth': { cut: true, what: 'Frames inside frames', count: 2, make: () => xml(archive(`<key>WebSubframeArchives</key><array>${frames(R.frameDepth)}${frames(R.frameDepth)}</array>`)), under: () => xml(frames(R.frameDepth)),
       says: noted('frames-too-deep') },
     // a binary property list whose trailer counts one object more than are read
     'LIMITS.objects': { ...limit, what: 'more entries in its property list than', make: () => { const t = new Uint8Array(32); t[6] = 1; t[7] = 1; t.set(be32(P.objects + 1), 12); t[31] = 8; return cat('bplist00', [0x08], t); }, says: refused },

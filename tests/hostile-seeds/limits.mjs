@@ -76,3 +76,31 @@ export function bigFile(size, head = new Uint8Array(0), name = 'a.file', tail = 
     arrayBuffer: whole, text: whole, stream: whole, bytes: whole,
   };
 }
+
+// A job given to a worker script of the site (src/<name>-worker.js) in this process, as the page gives it
+// (postMessage({ id, job })): its answer, the first message that is not progress (an error of the worker's own
+// handler is its answer too). The worker module runs as it is, with this process as its self (loaded once each, its
+// onmessage kept); no answer in 10 s fails.
+// (a worker imports ../vendor/fflate.mjs, the copy the build puts there: here the same package from node_modules)
+const workers = new Map();
+let vendorMapped = false;
+export async function workerJob(src, job) {
+  if (!globalThis.self) globalThis.self = globalThis;
+  if (!vendorMapped) {
+    const { register } = await import('node:module'), to = new URL('../../node_modules/fflate/esm/index.mjs', import.meta.url).href;
+    register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s, c, next) { return /(^|\\/)vendor\\/fflate\\.mjs$/.test(s) ? next(${JSON.stringify(to)}, c) : next(s, c); }`));
+    vendorMapped = true;
+  }
+  if (!workers.has(src)) {
+    const before = globalThis.onmessage;
+    await import(new URL(`../../${src}`, import.meta.url).href);
+    workers.set(src, globalThis.onmessage);
+    globalThis.onmessage = before;
+  }
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`${src}: no answer to ${job.type} in 10 s`)), 10000);
+    const done = (f) => (x) => { clearTimeout(t); delete globalThis.postMessage; f(x); };
+    globalThis.postMessage = (m) => { if (m && m.progress === undefined) done(resolve)(m); };
+    Promise.resolve(workers.get(src)({ data: { id: 1, job } })).catch(done(reject));
+  });
+}

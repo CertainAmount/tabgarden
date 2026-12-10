@@ -2,7 +2,7 @@
 // the hostile body put where its reader has to go through it.
 import { te, cat } from './common.mjs';
 import { bigFile, pageCode } from './limits.mjs';
-import { pdfOf, pagesPdf } from './pdf-to-text.mjs';
+import { pdfOf, pagesPdf, textPages } from './pdf-to-text.mjs';
 import { LIMITS as READ } from '../../src/pdf-search-read.js';
 // PDF of one page whose content shows the body as one text string of Helvetica, so the body reaches PDF.js's text reader
 // and then the search (Search Text in Multiple PDFs); the page is wide enough for the string (PDF.js leaves out of the
@@ -38,9 +38,10 @@ export const over = {
     'LIMITS.bytes': { code: 'too-big', make: () => bigFile(READ.bytes + 1, te.encode('%PDF-1.7\n'), 'a.pdf'), says: refused, shows: `larger than ${READ.bytes / 1e6} MB`, why: inMB },
     'LIMITS.pages': { code: 'too-many-pages', what: 'pages, more than', make: () => pagesPdf(READ.pages + 1), says: refused },
     // one page whose text is over the letters a page is searched in: counted from the file, the page not read, said
-    'LIMITS.pageChars': { cut: true, make: () => pdfText(new Uint8Array(READ.pageChars + 1).fill(97)), says: searchedLine },
+    // (two such pages, counted; under: one of as many letters as a page is searched in)
+    'LIMITS.pageChars': { cut: true, what: 'letters of text, not searched', count: 2, make: () => textPages(new Uint8Array(READ.pageChars + 1).fill(97), 2), under: () => textPages(new Uint8Array(READ.pageChars).fill(97), 1), says: searchedLine },
     // a file this site's reader cannot count the text of (no cross-reference at all), over the size such a file is read to
-    'LIMITS.uncheckedBytes': { code: 'unchecked', make: () => cat('%PDF-1.7\n', new Uint8Array(READ.uncheckedBytes).fill(97)), says: refused },
+    'LIMITS.uncheckedBytes': { what: 'its text could not be counted', code: 'unchecked', make: () => cat('%PDF-1.7\n', new Uint8Array(READ.uncheckedBytes).fill(97)), says: refused },
     // an encrypted file (the trailer names its encryption) over the size decrypted in memory to count its text
     'LIMITS.encryptedBytes': { code: 'encrypted-big', make: () => pdfOf(['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>', '<< /Filter /Standard /V 1 /R 2 /O <00> /U <00> /P -4 >>', ['<< >>', new Uint8Array(READ.encryptedBytes)]], '/Encrypt 4 0 R '),
       says: refused, shows: `up to ${READ.encryptedBytes / 1e6} MB`, why: inMB },

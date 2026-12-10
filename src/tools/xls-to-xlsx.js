@@ -84,7 +84,9 @@ async function refusal(f, r) {
     return fmt(T.xxNotBook, { file: f.name });
   }
   if (r.error === 'no-worksheets') return fmt(T.xxNoSheets, { file: f.name });
-  if (r.error === 'too-big') { const m = /^limit:(\w+):(\d+)$/.exec(r.detail || ''); return fmt(m && T['xxLimit_' + m[1]] ? T['xxLimit_' + m[1]] : T.xxTooBig, { file: f.name, n: m ? num(+m[2]) : '' }); }
+  // (a limit of the reader names itself and its value in the detail, limit:<name>:<value>; the compound file's
+  // directory says its words; anything else, no number, since none is known here)
+  if (r.error === 'too-big') { const m = /^limit:(\w+):(\d+)$/.exec(r.detail || ''); return fmt(m && T['xxLimit_' + m[1]] ? T['xxLimit_' + m[1]] : /directory entries/.test(r.detail || '') ? T.xxTooBigDirectory : T.xxTooBig, { file: f.name, n: m ? num(+m[2]) : '' }); }
   if (r.error === 'memory') return fmt(T.xxMemory, { file: f.name });
   if (r.error === 'damaged') return fmt(T.xxDamaged, { file: f.name });
   return fmt(T.errUnknownFile, { file: f.name });

@@ -742,11 +742,12 @@ export function boxFonts() {
 }
 
 // The shared hostile-input test's reader (tests/hostile.mjs): parse, then draw every label at most 100 x 100 dots with
-// the box font; returns the notes' codes counted
+// the box font; returns the notes' codes counted (and, with deps.keep: [codes], the notes of those codes, as the page
+// says them)
 export function readZpl(text, deps = {}) {
   const parsed = parseZpl(text);
   const s = session(parsed, deps);
-  const codes = {};
-  for (let i = 0; i < s.count; i++) for (const nt of s.render(i, { small: true }).notes) codes[nt.code] = (codes[nt.code] || 0) + 1;
-  return { labels: s.count, codes };
+  const codes = {}, notes = [];
+  for (let i = 0; i < s.count; i++) for (const nt of s.render(i, { small: true }).notes) { codes[nt.code] = (codes[nt.code] || 0) + 1; if (deps.keep && deps.keep.includes(nt.code)) notes.push(nt); }
+  return { labels: s.count, codes, ...(deps.keep ? { notes } : {}) };
 }

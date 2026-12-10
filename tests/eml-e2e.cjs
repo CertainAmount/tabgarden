@@ -266,8 +266,8 @@ async function emlChecks({ browser, base, results, external, errors, axeJs }) {
       [{ name: 'notes.eml', mimeType: 'message/rfc822', buffer: te('just some words\nno header lines') }, /notes\.eml does not look like an email/],
       [{ name: 'nob.eml', mimeType: 'message/rfc822', buffer: te('From: a@example.org\r\nSubject: s\r\nContent-Type: multipart/mixed\r\n\r\nbody\r\n') }, /^Done/],
       [line, /^Done/],
-      [sparse('huge.mbox', 9 * 1024 ** 3), /huge\.mbox is larger than the 8\.00 GB this tool reads for a mailbox/],
-      [sparse('two-gb.mbox', 2 * 1024 ** 3 + 5), /two-gb\.mbox: an email in it is 2\.00 GB, larger than the 512\.00 MB this tool reads for one email/],
+      [sparse('huge.mbox', 9 * 1024 ** 3), /huge\.mbox is larger than the 8,192 MiB this tool reads for a mailbox/],
+      [sparse('two-gb.mbox', 2 * 1024 ** 3 + 5), /two-gb\.mbox: an email in it is 2\.00 GB, larger than the 512 MiB this tool reads for one email/],
     ];
     const said = [];
     for (const [f, re] of bad) {

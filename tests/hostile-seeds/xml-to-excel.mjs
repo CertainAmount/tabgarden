@@ -24,13 +24,13 @@ export const over = {
   limits: ['src/xml-table-read.js#LIMITS'],
   cases: {
     'LIMITS.bytes': `skip: over ${LIMITS.bytes / MiB} MiB, and test inputs stay under 100 MB`,
-    'LIMITS.depth': { code: 'deep', make: () => doc('<a>'.repeat(LIMITS.depth + 1) + '</a>'.repeat(LIMITS.depth + 1)), says: refused },
-    'LIMITS.paths': { code: 'paths', make: () => doc('<r>' + Array.from({ length: LIMITS.paths + 1 }, (_, i) => `<p${i}/>`).join('') + '</r>'), says: refused },
-    'LIMITS.tag': { code: 'tag', make: () => doc(`<r a="${'v'.repeat(LIMITS.tag + 1)}"><row>1</row><row>2</row></r>`), says: refused },
-    'LIMITS.attrs': { code: 'attrs', make: () => doc(`<r${Array.from({ length: LIMITS.attrs + 1 }, (_, i) => ` a${i}="1"`).join('')}><row>1</row><row>2</row></r>`), says: refused },
-    'LIMITS.value': { code: 'value', make: () => doc(`<r><row>${'v'.repeat(LIMITS.value + 1)}</row><row>2</row></r>`), says: refused },
-    'LIMITS.entityChars': { code: 'entities', make: entities, says: refused },
-    'LIMITS.columns': { code: 'columns', make: () => doc('<r><row>' + Array.from({ length: LIMITS.columns + 1 }, (_, i) => `<c${i}>1</c${i}>`).join('') + '</row><row><c0>2</c0></row></r>'), says: refused },
+    'LIMITS.depth': { what: 'elements nested more than', code: 'deep', make: () => doc('<a>'.repeat(LIMITS.depth + 1) + '</a>'.repeat(LIMITS.depth + 1)), says: refused },
+    'LIMITS.paths': { what: 'different element paths', code: 'paths', make: () => doc('<r>' + Array.from({ length: LIMITS.paths + 1 }, (_, i) => `<p${i}/>`).join('') + '</r>'), says: refused },
+    'LIMITS.tag': { what: 'a tag, comment or DOCTYPE', code: 'tag', make: () => doc(`<r a="${'v'.repeat(LIMITS.tag + 1)}"><row>1</row><row>2</row></r>`), says: refused },
+    'LIMITS.attrs': { what: 'an element with more than', code: 'attrs', make: () => doc(`<r${Array.from({ length: LIMITS.attrs + 1 }, (_, i) => ` a${i}="1"`).join('')}><row>1</row><row>2</row></r>`), says: refused },
+    'LIMITS.value': { what: 'a value longer than', code: 'value', make: () => doc(`<r><row>${'v'.repeat(LIMITS.value + 1)}</row><row>2</row></r>`), says: refused },
+    'LIMITS.entityChars': { what: 'its entities expand', code: 'entities', make: entities, says: refused },
+    'LIMITS.columns': { what: 'This table would have', code: 'columns', make: () => doc('<r><row>' + Array.from({ length: LIMITS.columns + 1 }, (_, i) => `<c${i}>1</c${i}>`).join('') + '</row><row><c0>2</c0></row></r>'), says: refused },
     'LIMITS.chars': `skip: over ${LIMITS.chars / MiB} MiB of cell text needs a file over 100 MB, and entity references stop at ${LIMITS.entityChars / MiB} MiB`,
     // (2026-12-10) tried as an after case (scanXml, planTable, xlsxProblem on the same file): 8,000,001 cells need
     // 8,000,001 values with different element names (repeated names are joined into one cell), about 80 MB, and the

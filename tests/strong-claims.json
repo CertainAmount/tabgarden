@@ -949,6 +949,10 @@
    "basis": "old sentence, basis not checked"
   },
   {
+   "s": "{file} holds a packed part that unpacks to more than {limit}, more than this tool reads in one go, so nothing was saved.",
+   "basis": "tests/sign-e2e.cjs packed-big.pdf: a page's resources over the most a stream unpacks to, met when saving, refused with this sentence and no file"
+  },
+  {
    "s": "Saving {file} took too long and was stopped; nothing was saved.",
    "basis": "old sentence, basis not checked"
   },

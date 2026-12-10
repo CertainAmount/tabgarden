@@ -1,6 +1,7 @@
 import { T, el, fmt, filePicker, run, addDownload, baseName, preloadZip, importAgain, afterLoad, UserError, zipBlob } from '../common.js';
 import { openTable, headerRow, guess, build, width, cellText, SheetError, FIELDS, MAX_BYTES, MAX_ROWS, MAX_COLS } from '../contacts-sheet.js';
 import { card, vcfBlob, fileNames, displayName } from '../vcard-write.js';
+import { sheetLimit, overLimit } from '../sheet-limits.js';
 
 // One contact table (.xlsx, .xls, .csv). Choosing it reads the sheet, guesses which column holds what, and shows the
 // guess as a list of columns with a choice each, then the first contacts as cards. The cards are read back from the
@@ -13,6 +14,9 @@ preloadZip(); // fflate, for the ZIP of one file per contact: fetched when idle 
 // (each path written out, so tests/e2e.cjs can check tools.mjs uses against what this script imports)
 const once = (load) => { let p = null, tries = 0; return () => (p ||= load(tries++).catch((e) => { p = null; throw e; })); };
 const loadSheetRead = once((n) => importAgain('../sheet-read/index.js', import.meta, n));
+// the reader's limits, fetched with it (its own modules), for the sentences of a limit it reached
+const loadLimits = once((n) => Promise.all([importAgain('../sheet-read/xlsx.js', import.meta, n), importAgain('../sheet-read/zip.js', import.meta, n), importAgain('../sheet-read/xml.js', import.meta, n)]).then(([x, z, m]) => ({ sheet: x.LIMITS, zip: z.ZIP_LIMITS, xml: m.XML_LIMITS })));
+let LIM = {}; // (set when a workbook is chosen)
 const loadPreview = once((n) => importAgain('../result-preview.js', import.meta, n));
 const loadReader = once((n) => importAgain('../vcard.js', import.meta, n));
 // the reader's .xls part, which it fetches itself when an .xls file is opened, is fetched with the rest
@@ -28,8 +32,11 @@ const cut = (s, n = 60) => (s.length > n ? s.slice(0, n) + '…' : s);
 const rowList = (list) => { const a = [...new Set(list)]; return a.slice(0, 5).map(num).join(', ') + (a.length > 5 ? fmt(T.evAndMore, { n: num(a.length - 5) }) : ''); };
 let current = null; // { file, reading, error, table: openTable() result, sheet: index, data: load() result, head, map, engine }
 
+// the shared reader's reason for a limit (src/sheet-limits.js sheetLimit), in the page's words with the limit's number
+const limitWords = (detail) => { const r = sheetLimit(detail, LIM); return fmt(T['evSheetLimit' + r.key], { limit: r.unit === 'mib' ? `${num(r.limit / 1048576)} MiB` : num(r.limit ?? 0), minutes: num(r.minutes ?? 0) }); };
 function refusal(e, f) {
   if (e instanceof SheetError) {
+    if (e.code === 'book' && overLimit(e.info.error, e.info.detail)) return fmt(T.evTooBig, { file: f.name, why: limitWords(e.info.detail) });
     if (e.code === 'book') {
       const k = { empty: 'errEmpty', encrypted: 'evEncrypted', 'not-a-spreadsheet': 'evNotTable', damaged: 'evDamaged', 'too-big': 'evTooBig' }[e.info.error];
       if (e.info.error === 'unsupported') return fmt(T.evUnsupported, { file: f.name, kind: T['evKind_' + e.info.detail] || e.info.detail });
@@ -90,8 +97,11 @@ function drawMap() {
     el('caption', { id: 'ev-map-cap' }, fmt(n === 1 ? T.evMapCapOne : T.evMapCap, { n: num(n) })),
     el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, T.evColHead), el('th', { scope: 'col' }, T.evExample), el('th', { scope: 'col' }, T.evGoes))),
     el('tbody', {}, ...trs))));
-  if (width(rows) >= MAX_COLS && rows.some((r) => r.cells.length > MAX_COLS)) box.append(el('p', { class: 'hint' }, fmt(T.evManyCols, { n: num(MAX_COLS) })));
+  const many = colsNote(rows);
+  if (many) box.append(el('p', { class: 'hint' }, many));
 }
+// a table wider than the columns offered for matching: said under the table (null when it is not)
+const colsNote = (rows) => (width(rows) >= MAX_COLS && rows.some((r) => r.cells.length > MAX_COLS) ? fmt(T.evManyCols, { n: num(MAX_COLS) }) : null);
 
 // The choices that only some tables need (a 0 lost from phone numbers, numbers in the 1.01E+10 form, dates written
 // 5/1/1990, rows repeated, merged cells), drawn when the set of them changes, so the one just changed keeps focus.
@@ -113,6 +123,23 @@ function drawFix(b) {
   box.replaceChildren(...kids);
 }
 
+// what reading the file and the sheet left out or stopped at (c.table, c.data): the cells cut, counted; a sheet read
+// only in part, with the limit it reached in the page's words and its value
+function readNotes(c) {
+  const left = [], info = [];
+  let textCut = 0;
+  for (const x of [...(c.data.notes || []), ...(c.table.notes || [])]) {
+    if (x.code === 'text-cut') textCut += Number(x.detail) || 1;
+    if (x.code === 'cells-outside' && LIM.sheet) left.push(fmt(Number(x.detail) === 1 ? T.evOutsideOne : T.evOutside, { n: num(Number(x.detail) || 0), rows: num(LIM.sheet.rows), cols: num(LIM.sheet.cols) }));
+    if (x.code === 'csv-cut') left.push(fmt(T.evCsvCut, { row: num(x.row) }));
+    if (x.code === 'csv-quote') left.push(fmt(T.evCsvQuote, { row: num(x.row) }));
+    if (x.code === 'macros') info.push(T.evMacros);
+  }
+  if (textCut) left.unshift(fmt(textCut === 1 ? T.evTextCutOne : T.evTextCut, { n: num(textCut) }));
+  const e = c.data.error;
+  if (e) left.push(fmt(T.evStopped, { why: overLimit(e.error, e.detail) ? limitWords(e.detail).replace(/\.$/, '') : e.detail || e.error }));
+  return { left, info };
+}
 // The sentences about the table and the contacts (the same ones after Start)
 // The sentences about the table and the contacts (the same ones after Start), in two groups: what the copy leaves out
 // or holds differently from the cell (first), and what is only worth knowing.
@@ -134,13 +161,8 @@ function notesFor(c, b, s) {
   if (nb.numbers.length) left.push(fmt(T.evNumbers, { n: num(nb.numbers.length), rows: rowList(nb.numbers) }));
   if (nb.kr.length) (s.fixKr ? left : info).push(fmt(s.fixKr ? T.evKrDone : T.evKrSaid, { n: num(nb.kr.length), rows: rowList(nb.kr) }));
   if (nb.mergedRows && !s.fillMerged) left.push(fmt(T.evMergedSaid, { n: num(nb.mergedRows) }));
-  for (const x of [...(c.data.notes || []), ...(c.table.notes || [])]) {
-    if (x.code === 'text-cut') left.push(T.evTextCut);
-    if (x.code === 'csv-cut') left.push(fmt(T.evCsvCut, { row: num(x.row) }));
-    if (x.code === 'csv-quote') left.push(fmt(T.evCsvQuote, { row: num(x.row) }));
-    if (x.code === 'macros') info.push(T.evMacros);
-  }
-  if (c.data.error) left.push(fmt(T.evStopped, { why: c.data.error.detail || c.data.error.error }));
+  const r = readNotes(c);
+  left.push(...r.left); info.push(...r.info);
   if (nb.above) info.push(fmt(nb.above === 1 ? T.evAboveOne : T.evAbove, { n: num(nb.above) }));
   const second = c.map.map((m, i) => (m.second && m.field === 'ignore' ? i : -1)).filter((i) => i >= 0);
   const names = c.head >= 0 ? c.data.rows[c.head].cells : [];
@@ -226,7 +248,7 @@ async function choose(files) {
       // a workbook needs the reader of src/sheet-read/; a CSV is read by csv-excel.js, already here
       const head = new Uint8Array(await f.slice(0, 4).arrayBuffer());
       const book = (head[0] === 0x50 && head[1] === 0x4b) || (head[0] === 0xd0 && head[1] === 0xcf);
-      if (book) { try { c.engine = await loadSheetRead(); } catch (e) { throw new SheetError('engine'); } }
+      if (book) { try { [c.engine, LIM] = await Promise.all([loadSheetRead(), loadLimits()]); } catch (e) { throw new SheetError('engine'); } }
       c.table = await openTable(f, { sheetRead: c.engine, name: f.name });
       const first = c.table.sheets.findIndex((s) => s.state === 'visible');
       c.reading = false;

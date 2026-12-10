@@ -34,15 +34,15 @@ const many = (n, x) => new Array(n).fill(x).join(',');
 export const over = {
   limits: ['src/bookmarks/index.js#LIMITS', 'src/bookmarks-firefox.js#FX_LIMITS'],
   cases: {
-    'LIMITS.bytes': { code: 'too-large', make: () => { const b = new Uint8Array(LIMITS.bytes + 1).fill(32); b.set(page('<DT><A HREF="https://example.com/">a</A>\n')); return b; }, says: refused },
-    'LIMITS.depth': { code: 'too-deep', make: () => page('<DT><H3>f</H3>\n<DL><p>\n'.repeat(LIMITS.depth + 1) + '<DT><A HREF="a">a</A>\n'), says: refused },
-    'LIMITS.bookmarks': { code: 'too-many-bookmarks', make: () => page('<DT><A HREF="a">a</A>\n'.repeat(LIMITS.bookmarks + 1)), says: refused },
-    'LIMITS.folders': { code: 'too-many-folders', make: () => page('<DT><H3>f</H3>\n<DL><p>\n</DL><p>\n'.repeat(LIMITS.folders + 1)), says: refused },
+    'LIMITS.bytes': { what: 'is larger than the', code: 'too-large', make: () => { const b = new Uint8Array(LIMITS.bytes + 1).fill(32); b.set(page('<DT><A HREF="https://example.com/">a</A>\n')); return b; }, says: refused },
+    'LIMITS.depth': { what: 'folders nested more than', code: 'too-deep', make: () => page('<DT><H3>f</H3>\n<DL><p>\n'.repeat(LIMITS.depth + 1) + '<DT><A HREF="a">a</A>\n'), says: refused },
+    'LIMITS.bookmarks': { what: 'bookmarks or', code: 'too-many-bookmarks', make: () => page('<DT><A HREF="a">a</A>\n'.repeat(LIMITS.bookmarks + 1)), says: refused },
+    'LIMITS.folders': { what: `or ${LIMITS.folders.toLocaleString('en-US')} folders`, code: 'too-many-folders', make: () => page('<DT><H3>f</H3>\n<DL><p>\n</DL><p>\n'.repeat(LIMITS.folders + 1)), says: refused },
     // a .jsonlz4 whose header says it unpacks to more than the limit: refused before anything is unpacked
-    'FX_LIMITS.unpacked': { code: 'jsonlz4-too-large', make: () => cat('mozLz40\0', le32(FX_LIMITS.unpacked + 1), [0x10, 0x7b]), says: refused },
-    'FX_LIMITS.depth': { code: 'too-deep', make: () => backup('{"typeCode":2,"children":['.repeat(FX_LIMITS.depth + 1) + ']}'.repeat(FX_LIMITS.depth + 1)), says: refused },
-    'FX_LIMITS.bookmarks': { code: 'too-many-bookmarks', make: () => backup(many(FX_LIMITS.bookmarks + 1, '{"typeCode":1}')), says: refused },
-    'FX_LIMITS.folders': { code: 'too-many-folders', make: () => backup(many(FX_LIMITS.folders + 1, '{"typeCode":2}')), says: refused },
-    'FX_LIMITS.tabs': { code: 'too-many-tabs', make: () => te.encode(`{"windows":[{"tabs":[${many(FX_LIMITS.tabs + 1, '{}')}]}]}`), says: refused },
+    'FX_LIMITS.unpacked': { what: 'Firefox backup or session data', code: 'jsonlz4-too-large', make: () => cat('mozLz40\0', le32(FX_LIMITS.unpacked + 1), [0x10, 0x7b]), says: refused },
+    'FX_LIMITS.depth': { what: 'folders nested more than', code: 'too-deep', make: () => backup('{"typeCode":2,"children":['.repeat(FX_LIMITS.depth + 1) + ']}'.repeat(FX_LIMITS.depth + 1)), says: refused },
+    'FX_LIMITS.bookmarks': { what: 'bookmarks or', code: 'too-many-bookmarks', make: () => backup(many(FX_LIMITS.bookmarks + 1, '{"typeCode":1}')), says: refused },
+    'FX_LIMITS.folders': { what: `or ${FX_LIMITS.folders.toLocaleString('en-US')} folders`, code: 'too-many-folders', make: () => backup(many(FX_LIMITS.folders + 1, '{"typeCode":2}')), says: refused },
+    'FX_LIMITS.tabs': { what: `${FX_LIMITS.tabs.toLocaleString('en-US')} tabs`, code: 'too-many-tabs', make: () => te.encode(`{"windows":[{"tabs":[${many(FX_LIMITS.tabs + 1, '{}')}]}]}`), says: refused },
   },
 };

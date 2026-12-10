@@ -1,7 +1,7 @@
 // Hostile seed of atproto-car-to-csv (tests/hostile.mjs): inputs over the limits of its reader, src/car-read.js.
 import { createHash } from 'node:crypto';
 import { cat, te } from './common.mjs';
-import { pageCode } from './limits.mjs';
+import { pageCode, workerJob } from './limits.mjs';
 import { LIMITS } from '../../src/car-read.js';
 import { sortRecords } from '../../src/car-sheet.js';
 
@@ -41,8 +41,24 @@ const added = async (part) => { const P = await page(), before = new Set(P.sente
 const tree = (field) => (o) => (o.value && o.value.notes && o.value.notes[field] ? added({ notes: { [field]: o.value.notes[field] } }) : null);
 const recs = (field) => (o) => { const c = o.value && o.value.counts; return c && c[field] ? added({ counts: { unreadable: c.unreadable, large: c.large || 0, deep: c.deep || 0 } }) : null; };
 const sorted = (repo) => sortRecords(repo);
+// records of the data given, one entry each (keys in order); a record of arrays inside arrays, n levels
+const records = (datas) => { const cs = datas.map(cidOf); return car({ e: cs.map((c, i) => ({ p: 0, k: te.encode(KEY + i), v: c, t: null })), l: null }, datas.map((d, i) => [cs[i], d])); };
+const deepRec = (n) => cat(new Uint8Array(n).fill(0x81), [0]);
+// k tree nodes and k records of a block each, pad bytes in each: a node by the left link, one by the first entry's subtree
+const blocks = (pad, k) => {
+  const nodes = Array.from({ length: k }, (_, i) => cbor({ e: [], l: null, pad: new Uint8Array(pad + i) })), nc = nodes.map(cidOf);
+  const recsOf = Array.from({ length: k }, (_, i) => cbor({ $type: 'app.bsky.feed.post', pad: new Uint8Array(pad + i) })), rc = recsOf.map(cidOf);
+  return car({ e: rc.map((c, i) => ({ p: 0, k: te.encode(KEY + i), v: c, t: i === 0 && k > 1 ? nc[1] : null })), l: nc[0] }, [...nodes.map((d, i) => [nc[i], d]), ...recsOf.map((d, i) => [rc[i], d])]);
+};
+// nodes whose left link is the next node, n + 2 of them, the one returned the first ([its cid, the blocks]); the bottom
+// one marked by x, so two chains are not one (a node seen twice is cut, not walked)
+const chain = (n, x = 0) => { let top = { e: [], l: null, x }; const bl = []; for (let i = 0; i <= n; i++) { const d = cbor(top), c = cidOf(d); bl.push([c, d]); top = { e: [], l: c }; } const d = cbor(top), c = cidOf(d); bl.push([c, d]); return [c, bl]; };
+// a tree whose left link is chain a and whose one entry (a record) has chain b as its subtree
+const twoTrees = (a, b) => { const rec = cbor({ $type: 'app.bsky.feed.post', text: 'a' }), rc = cidOf(rec); return car({ e: [{ p: 0, k: te.encode(KEY), v: rc, t: b ? b[0] : null }], l: a[0] }, [...a[1], ...(b ? b[1] : []), [rc, rec]]); };
 export const over = {
   limits: ['src/car-read.js#LIMITS'],
+  // the worker's check of the file's size before it reads it (src/car-worker.js open), said by the page (refusal)
+  sizeFirst: { 'LIMITS.bytes': { what: 'this page reads.', name: 'a.car', check: async (file) => { const r = await workerJob('src/car-worker.js', { type: 'open', file }); return r.error ? (await page()).refusal('a.car', r.error) : null; } } },
   cases: {
     'LIMITS.bytes': 'skip: more than 100 MB of input would be needed (1 GiB); the page refuses a file over it from its size before reading it',
     'LIMITS.records': 'skip: more than 100 MB of input would be needed (3,000,001 tree entries of at least 50 bytes each)',
@@ -52,18 +68,16 @@ export const over = {
       shows: 'larger than the 1 MiB this page reads', why: 'the page writes the header limit in MiB' },
     // a tree node and a record, each one byte over the limit of a block: both left out, each counted and said (the
     // sentence of each, so a page that drops either one fails)
-    'LIMITS.block': { cut: true,
-      make: () => {
-        const node = cbor({ e: [], l: null, pad: new Uint8Array(LIMITS.block) }), nodeCid = cidOf(node);
-        const rec = cbor({ $type: 'app.bsky.feed.post', pad: new Uint8Array(LIMITS.block) }), recCid = cidOf(rec);
-        return car({ e: [{ p: 0, k: te.encode(KEY), v: recCid, t: null }], l: nodeCid }, [[nodeCid, node], [recCid, rec]]);
-      },
+    // (two of each, counted: the left link and an entry's subtree; under: one of each at the limit)
+    'LIMITS.block': { cut: true, count: 2, what: ['Parts of the record tree larger than', 'Records larger than'],
+      make: () => blocks(LIMITS.block, 2), under: () => blocks(LIMITS.block - 64, 1),
       after: (repo) => ({ notes: repo.notes, counts: sortRecords(repo).counts }),
-      says: async (o) => { const a = await tree('largeNodes')(o), b = await recs('large')(o); return a && b ? `${a} ${b}` : null; },
+      says: async (o) => [await tree('largeNodes')(o), await recs('large')(o)].filter(Boolean).join(' ') || null,
       shows: 'larger than the 8 MiB this page reads', why: 'the page writes the block limit in MiB' },
-    // nodes whose left link is the next node, one more deep than are walked
-    'LIMITS.treeDepth': { cut: true, make: () => { let n = { e: [], l: null }; const blocks = []; for (let i = 0; i <= LIMITS.treeDepth; i++) { const d = cbor(n), c = cidOf(d); blocks.push([c, d]); n = { e: [], l: c }; } return car(n, blocks); }, says: tree('deep') },
-    // a record of arrays inside arrays, one level more than are decoded
-    'LIMITS.cborDepth': { cut: true, make: () => oneRecord(cat(new Uint8Array(LIMITS.cborDepth + 2).fill(0x81), [0])), after: sorted, says: recs('deep') },
+    // nodes whose left link is the next node, one more deep than are walked: two such chains (the left link and an
+    // entry's subtree); under: one as deep as are walked
+    'LIMITS.treeDepth': { cut: true, what: 'record tree nested more than', count: 2, make: () => twoTrees(chain(LIMITS.treeDepth), chain(LIMITS.treeDepth, 1)), under: () => twoTrees(chain(LIMITS.treeDepth - 2), null), says: tree('deep') },
+    // records of arrays inside arrays, one level more than are decoded: two of them (under: one as deep as decoded)
+    'LIMITS.cborDepth': { cut: true, what: 'Records nested more than', count: 2, make: () => records([deepRec(LIMITS.cborDepth + 2), deepRec(LIMITS.cborDepth + 2)]), under: () => records([deepRec(LIMITS.cborDepth - 2)]), after: sorted, says: recs('deep') },
   },
 };

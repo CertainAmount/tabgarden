@@ -19,10 +19,12 @@ const across = 'skip: a limit of all the files chosen together or of the new fil
 export const over = {
   limits: ['src/vcs-read.js#MAX_BYTES', 'src/vcs-read.js#MAX_TOTAL', 'src/vcs-read.js#MAX_ITEMS', 'src/vcs-read.js#MAX_LINE', 'src/vcs-read.js#MAX_ATTACH', 'src/vcs-read.js#MAX_OUT', 'src/vcs-read.js#MAX_LINES'],
   cases: {
-    MAX_BYTES: { code: 'big', make: () => { const b = new Uint8Array(MAX_BYTES + 1).fill(32); b.set(cal('')); return b; }, says: refused },
+    MAX_BYTES: { what: 'is larger than the', code: 'big', make: () => { const b = new Uint8Array(MAX_BYTES + 1).fill(32); b.set(cal('')); return b; }, says: refused },
     MAX_TOTAL: across,
-    MAX_ITEMS: { code: 'items', make: () => cal('BEGIN:VEVENT\r\nDTSTART:20240101T000000\r\nEND:VEVENT\r\n'.repeat(MAX_ITEMS + 1)), says: refused },
-    MAX_LINE: { make: () => cal('BEGIN:VEVENT\r\nDTSTART:20240101T000000\r\nDESCRIPTION:' + 'd'.repeat(MAX_LINE + 1) + '\r\nEND:VEVENT\r\n'), says: lineLeftOut },
+    MAX_ITEMS: { what: 'events and to-dos', code: 'items', make: () => cal('BEGIN:VEVENT\r\nDTSTART:20240101T000000\r\nEND:VEVENT\r\n'.repeat(MAX_ITEMS + 1)), says: refused },
+    // two fields over it, counted (under: one of the limit's length, its name and colon in it)
+    MAX_LINE: { cut: true, what: 'fields longer than', count: 2, make: () => cal(('BEGIN:VEVENT\r\nDTSTART:20240101T000000\r\nDESCRIPTION:' + 'd'.repeat(MAX_LINE + 1) + '\r\nEND:VEVENT\r\n').repeat(2)),
+      under: () => cal('BEGIN:VEVENT\r\nDTSTART:20240101T000000\r\nDESCRIPTION:' + 'd'.repeat(MAX_LINE - 12) + '\r\nEND:VEVENT\r\n'), says: lineLeftOut },
     MAX_ATTACH: 'skip: an attachment over it is left out when the file is converted (convertFile), not when it is read',
     MAX_OUT: across,
     MAX_LINES: across,

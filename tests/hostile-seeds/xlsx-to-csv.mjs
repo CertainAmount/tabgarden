@@ -6,6 +6,7 @@ import { declare, pageCode } from './limits.mjs';
 import { LIMITS as SHEET_LIMITS } from '../../src/sheet-read/xlsx.js';
 import { ZIP_LIMITS } from '../../src/sheet-read/zip.js';
 import { XML_LIMITS } from '../../src/sheet-read/xml.js';
+import { sheetLimit, overLimit } from '../../src/sheet-limits.js';
 import { cellName, GATHER_CELLS, GATHER_CHARS } from '../../src/xlsx-csv.js';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 export function xlsx(body) {
@@ -34,7 +35,7 @@ export function zipDeflated(entries) {
 const repeat = (s, n) => { const u = te.encode(s), o = new Uint8Array(u.length * n); for (let i = 0; i < n; i++) o.set(u, i * u.length); return o; };
 const XML = '<?xml version="1.0" encoding="UTF-8"?>';
 // a workbook: the workbook part's sheets, one sheet's data (and what follows sheetData), shared strings when given
-function book({ sheets = '<sheet name="Data" sheetId="1" r:id="rId1"/>', workbook = null, data = '<row r="1"><c r="A1"><v>1</v></c></row>', after = '', sst = null } = {}) {
+export function book({ sheets = '<sheet name="Data" sheetId="1" r:id="rId1"/>', workbook = null, data = '<row r="1"><c r="A1"><v>1</v></c></row>', after = '', sst = null } = {}) {
   return zipDeflated([
     { name: '[Content_Types].xml', data: `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>${sst ? '<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>' : ''}</Types>` },
     { name: '_rels/.rels', data: `${XML}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
@@ -48,8 +49,8 @@ function book({ sheets = '<sheet name="Data" sheetId="1" r:id="rId1"/>', workboo
 const wb = (inner) => book({ workbook: cat(`${XML}<workbook xmlns="${NS}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">`, inner, '<sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>') });
 const counted = (z, n) => { z.set(le16(n), z.length - 22 + 8); z.set(le16(n), z.length - 22 + 10); return z; };
 // the page's own sentences (src/tools/xlsx-to-csv.js): a file refused, or the notes about its sheets (each sheet chosen)
-const page = () => pageCode('xlsx-to-csv', ['QUIET', 'MAX_FILES', 'KIND', 'WHY', 'overLimit', 'mib', 'limitWords', 'refusal', 'count', 'several', 'where', 'endOf', 'gatherOver', 'gatherSaid', 'notesFor'],
-  { SHEET_LIMITS, ZIP_LIMITS, XML_LIMITS, cellName, GATHER_CELLS, GATHER_CHARS });
+const page = () => pageCode('xlsx-to-csv', ['QUIET', 'MAX_FILES', 'KIND', 'WHY', 'mib', 'limitWords', 'refusal', 'count', 'several', 'where', 'endOf', 'gatherOver', 'gatherSaid', 'notesFor'],
+  { SHEET_LIMITS, ZIP_LIMITS, XML_LIMITS, sheetLimit, overLimit, cellName, GATHER_CELLS, GATHER_CHARS });
 const said = async (o) => {
   const P = await page();
   if (o.refused) return P.refusal({ name: 'a.xlsx', size: 1, slice: () => new Blob([]) }, o.value.error, o.value.detail);
@@ -58,32 +59,39 @@ const said = async (o) => {
   return n.first.join(' ');
 };
 const L = SHEET_LIMITS;
+const textCell = (c, n) => `<c r="${c}1" t="inlineStr"><is><t>${'a'.repeat(n)}</t></is></c>`;
+const col = (n) => cellName(1, n).replace(/\d+$/, '');
+const merged = (n) => book({ after: cat('<mergeCells>', repeat('<mergeCell ref="A1:B1"/>', n), '</mergeCells>') });
 export const over = {
   limits: ['src/sheet-read/xlsx.js#LIMITS', 'src/sheet-read/zip.js#ZIP_LIMITS', 'src/sheet-read/xml.js#XML_LIMITS'],
   cases: {
     // a part read whole, and the sheet, declaring one byte more unpacked than the limit (held before unpacking)
-    'LIMITS.part': { make: () => declare(book(), 'xl/workbook.xml', L.part + 1), says: said },
-    'LIMITS.sheet': { make: () => declare(book(), 'xl/worksheets/sheet1.xml', L.sheet + 1), says: said },
+    'LIMITS.part': { what: 'a part of it unpacks', make: () => declare(book(), 'xl/workbook.xml', L.part + 1), says: said },
+    'LIMITS.sheet': { what: 'a part of it unpacks', make: () => declare(book(), 'xl/worksheets/sheet1.xml', L.sheet + 1), says: said },
     // shared strings of the most characters a string keeps, together one string over the limit
-    'LIMITS.stringChars': { make: () => book({ sst: repeat(`<si><t>${'a'.repeat(L.text)}</t></si>`, Math.ceil(L.stringChars / L.text) + 1) }), says: said },
-    'LIMITS.strings': { make: () => book({ sst: repeat('<si><t>a</t></si>', L.strings + 1) }), says: said },
+    'LIMITS.stringChars': { what: 'its shared texts hold', make: () => book({ sst: repeat(`<si><t>${'a'.repeat(L.text)}</t></si>`, Math.ceil(L.stringChars / L.text) + 1) }), says: said },
+    'LIMITS.strings': { what: 'more shared texts than', make: () => book({ sst: repeat('<si><t>a</t></si>', L.strings + 1) }), says: said },
     'LIMITS.cells': 'skip: reaching it means reading 8,000,001 cells of one sheet, past the 5,000 ms of processor time a case may take (src/xlsx-csv.js: such a sheet takes minutes)',
     'LIMITS.ms': 'skip: a time limit (and this page reads a sheet for up to 30 minutes, src/xlsx-csv.js READ_LIMITS), reached by taking that long',
     // a text cell of the sheet one character over: cut there, said
-    'LIMITS.text': { cut: true, make: () => book({ data: `<row r="1"><c r="A1" t="inlineStr"><is><t>${'a'.repeat(L.text + 1)}</t></is></c></row>` }), says: said },
-    // a cell one row past the last row, and one column past the last column: left out, said
-    'LIMITS.rows': { cut: true, what: 'past row', make: () => book({ data: `<row r="1"><c r="A1"><v>1</v></c></row><row r="${L.rows + 1}"><c r="A${L.rows + 1}"><v>1</v></c></row>` }), says: said },
-    'LIMITS.cols': { cut: true, what: 'or column', make: () => book({ data: `<row r="1"><c r="A1"><v>1</v></c><c r="${cellName(1, L.cols + 1).replace(/\d+$/, '')}1"><v>1</v></c></row>` }), says: said },
-    'LIMITS.merges': { make: () => book({ after: cat('<mergeCells>', repeat('<mergeCell ref="A1:B1"/>', L.merges + 1), '</mergeCells>') }), says: said },
-    'LIMITS.sheets': { make: () => book({ sheets: Array.from({ length: L.sheets + 1 }, (_, i) => `<sheet name="S${i}" sheetId="${i + 1}" r:id="rId1"/>`).join('') }), says: said },
-    'ZIP_LIMITS.entries': { make: () => counted(book(), ZIP_LIMITS.entries + 1), says: said },
+    // (each cut: two past the limit, counted; under: one at the limit)
+    'LIMITS.text': { cut: true, what: 'text longer than', count: 2, make: () => book({ data: `<row r="1">${textCell('A', L.text + 1)}${textCell('B', L.text + 1)}</row>` }), under: () => book({ data: `<row r="1">${textCell('A', L.text)}</row>` }), says: said },
+    // cells one row past the last row, and one column past the last column: left out, said
+    'LIMITS.rows': { cut: true, what: 'past row', count: 2, make: () => book({ data: `<row r="1"><c r="A1"><v>1</v></c></row><row r="${L.rows + 1}"><c r="A${L.rows + 1}"><v>1</v></c></row><row r="${L.rows + 2}"><c r="A${L.rows + 2}"><v>1</v></c></row>` }),
+      under: () => book({ data: `<row r="1"><c r="A1"><v>1</v></c></row><row r="${L.rows}"><c r="A${L.rows}"><v>1</v></c></row>` }), says: said },
+    'LIMITS.cols': { cut: true, what: 'or column', count: 2, make: () => book({ data: `<row r="1"><c r="A1"><v>1</v></c><c r="${col(L.cols + 1)}1"><v>1</v></c></row><row r="2"><c r="${col(L.cols + 1)}2"><v>1</v></c></row>` }),
+      under: () => book({ data: `<row r="1"><c r="A1"><v>1</v></c><c r="${col(L.cols)}1"><v>1</v></c></row>` }), says: said },
+    // a sheet of more merged ranges than are read: that sheet not read, said (under: as many as are read)
+    'LIMITS.merges': { cut: true, what: 'more merged ranges', make: () => merged(L.merges + 1), under: () => merged(L.merges), says: said },
+    'LIMITS.sheets': { what: 'more sheets than', make: () => book({ sheets: Array.from({ length: L.sheets + 1 }, (_, i) => `<sheet name="S${i}" sheetId="${i + 1}" r:id="rId1"/>`).join('') }), says: said },
+    'ZIP_LIMITS.entries': { what: 'ZIP package holds', make: () => counted(book(), ZIP_LIMITS.entries + 1), says: said },
     // the sheet claiming to unpack to more than the ratio times its packed size (and over the size the ratio is held from)
-    'ZIP_LIMITS.ratio': { make: () => declare(book(), 'xl/worksheets/sheet1.xml', ZIP_LIMITS.ratioFloor + 1), says: said },
+    'ZIP_LIMITS.ratio': { what: 'times its packed size', make: () => declare(book(), 'xl/worksheets/sheet1.xml', ZIP_LIMITS.ratioFloor + 1), says: said },
     'ZIP_LIMITS.ratioFloor': 'skip: not a limit of an input but the unpacked size from which the ratio is held; the ratio case is over both',
-    'XML_LIMITS.depth': { make: () => wb(cat(repeat('<x>', XML_LIMITS.depth + 1), repeat('</x>', XML_LIMITS.depth + 1))), says: said },
-    'XML_LIMITS.tag': { make: () => wb(`<x a="${'a'.repeat(XML_LIMITS.tag + 1)}"/>`), says: said },
-    'XML_LIMITS.attrs': { make: () => wb(`<x ${Array.from({ length: XML_LIMITS.attrs + 1 }, (_, i) => `a${i}="1"`).join(' ')}/>`), says: said },
+    'XML_LIMITS.depth': { what: 'its XML is nested', make: () => wb(cat(repeat('<x>', XML_LIMITS.depth + 1), repeat('</x>', XML_LIMITS.depth + 1))), says: said },
+    'XML_LIMITS.tag': { what: 'tag in it is longer', make: () => wb(`<x a="${'a'.repeat(XML_LIMITS.tag + 1)}"/>`), says: said },
+    'XML_LIMITS.attrs': { what: 'attributes, more than', make: () => wb(`<x ${Array.from({ length: XML_LIMITS.attrs + 1 }, (_, i) => `a${i}="1"`).join(' ')}/>`), says: said },
     // (the text is read in pieces of 4 MiB; a run without a tag is held to the limit when the next piece comes)
-    'XML_LIMITS.text': { make: () => wb(cat('<x>', new Uint8Array(XML_LIMITS.text + (1 << 22) + 1).fill(97), '</x>')), says: said },
+    'XML_LIMITS.text': { what: 'a run of XML text', make: () => wb(cat('<x>', new Uint8Array(XML_LIMITS.text + (1 << 22) + 1).fill(97), '</x>')), says: said },
   },
 };

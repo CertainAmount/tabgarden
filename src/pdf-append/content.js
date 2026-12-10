@@ -405,8 +405,9 @@ export async function contentState(d, page) {
         }
         if (info.incomplete) throw new Unknown(`content stream ${r.n} is damaged`);
         parts.push(data);
-        total += data.length + 1;
-        if (total > L.maxContentBytes) throw new Unknown('content too large');
+        total += data.length + 1; // with the line end that joins it to the next stream
+        // (the line end after the last stream is not the page's: one stream of exactly the limit is read)
+        if (total - 1 > L.maxContentBytes) throw new Unknown('content too large');
       }
       const all = new Uint8Array(total);
       const seps = [];

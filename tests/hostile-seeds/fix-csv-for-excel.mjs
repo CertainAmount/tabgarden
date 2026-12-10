@@ -12,8 +12,8 @@ export const over = {
   limits: ['src/csv-excel.js#LIMITS'],
   cases: {
     // empty lines: the cheapest rows
-    'LIMITS.rows': { code: 'rows', make: () => te.encode('a\n' + '\n'.repeat(LIMITS.rows)), after: toXlsx, says: refused },
-    'LIMITS.cols': { code: 'cols', make: () => te.encode('a' + ','.repeat(LIMITS.cols) + '\n'), after: toXlsx, says: refused },
-    'LIMITS.cell': { code: 'cell', make: () => te.encode('a,' + 'c'.repeat(LIMITS.cell + 1) + '\n'), after: toXlsx, says: refused },
+    'LIMITS.rows': { what: 'rows a sheet in Excel', code: 'rows', make: () => te.encode('a\n' + '\n'.repeat(LIMITS.rows)), after: toXlsx, says: refused },
+    'LIMITS.cols': { what: 'columns, more than the', code: 'cols', make: () => te.encode('a' + ','.repeat(LIMITS.cols) + '\n'), after: toXlsx, says: refused },
+    'LIMITS.cell': { what: 'an Excel cell can hold', code: 'cell', make: () => te.encode('a,' + 'c'.repeat(LIMITS.cell + 1) + '\n'), after: toXlsx, says: refused },
   },
 };

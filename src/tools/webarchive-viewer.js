@@ -145,10 +145,12 @@ const picker = filePicker({
 // ---------- sentences ----------
 // what a limit counts (src/webarchive/read.js resources, src/webarchive/plist.js objects, depth, xmlTokens, src/mail/mime.js depth)
 const LIMIT_WHAT = { resources: 'waWhatFiles', objects: 'waWhatObjects', depth: 'waWhatDepth', xmlTokens: 'waWhatTokens', attachments: 'waWhatFiles' };
+// a size limit as the limit sentences write it: whole MiB (1,024 MiB), else as a file size is written
+const limitSize = (n) => (n >= 1048576 && n % 1048576 === 0 ? num(n / 1048576) + ' MiB' : humanSize(n));
 function sentence(error, file) {
   const c = error.code;
   if (c === 'empty') return fmt(T.waEmpty, { file });
-  if (c === 'big') return fmt(T.waBig, { file, max: humanSize(error.max) });
+  if (c === 'big') return fmt(T.waBig, { file, max: limitSize(error.max) });
   if (c === 'plist') return fmt(T.waPlist, { file });
   if (c === 'not-archive') return fmt(T.waNotArchive, { file });
   if (c === 'limit' && error.limit === 'parts') return fmt(T.waLimitParts, { file, max: num(error.max) });

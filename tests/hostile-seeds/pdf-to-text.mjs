@@ -35,6 +35,10 @@ export function pdfOf(objs, trailer = '') {
   for (const p of parts) { out.set(p, k); k += p.length; }
   return out;
 }
+// k pages (wide, as pdfText's) that show the same text, the body given
+export const textPages = (body, k) => pdfOf(['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${Array.from({ length: k }, (_, i) => `${i + 3} 0 R`).join(' ')}] /Count ${k} >>`,
+  ...Array.from({ length: k }, () => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100000000 200] /Resources << /Font << /F1 ${k + 4} 0 R >> >> /Contents ${k + 3} 0 R >>`),
+  ['<< >>', cat('BT /F1 10 Tf 10 100 Td (', body, ') Tj ET')], '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>']);
 // n empty pages
 export const pagesPdf = (n) => pdfOf(['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${Array.from({ length: n }, (_, i) => `${i + 3} 0 R`).join(' ')}] /Count ${n} >>`, ...Array.from({ length: n }, () => '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>')]);
 const READ = LIMITS;
@@ -56,9 +60,10 @@ export const over = {
     'LIMITS.bytes': { code: 'too-big', make: () => bigFile(READ.bytes + 1, te.encode('%PDF-1.7\n'), 'a.pdf'), says: refused, shows: `larger than ${READ.bytes / 1e6} MB`, why: inMB },
     'LIMITS.pages': { code: 'too-many-pages', what: 'pages, more than', make: () => pagesPdf(READ.pages + 1), says: refused },
     // one page whose text is over the letters a page is read with: counted from the file, the page not read, said
-    'LIMITS.pageChars': { cut: true, make: () => pdfText(new Uint8Array(READ.pageChars + 1).fill(97)), says: readLine },
+    // (two such pages, listed by number; under: one of as many letters as a page is read with)
+    'LIMITS.pageChars': { cut: true, what: 'letters of text, not read', make: () => textPages(new Uint8Array(READ.pageChars + 1).fill(97), 2), under: () => textPages(new Uint8Array(READ.pageChars).fill(97), 1), says: readLine },
     // a file this site's reader cannot count the text of (no cross-reference at all), over the size such a file is read to
-    'LIMITS.uncheckedBytes': { code: 'unchecked', make: () => cat('%PDF-1.7\n', new Uint8Array(READ.uncheckedBytes).fill(97)), says: refused },
+    'LIMITS.uncheckedBytes': { what: 'its text could not be counted', code: 'unchecked', make: () => cat('%PDF-1.7\n', new Uint8Array(READ.uncheckedBytes).fill(97)), says: refused },
     // an encrypted file (the trailer names its encryption) over the size decrypted in memory to count its text
     'LIMITS.encryptedBytes': { code: 'encrypted-big', make: () => pdfOf(['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>', '<< /Filter /Standard /V 1 /R 2 /O <00> /U <00> /P -4 >>', ['<< >>', new Uint8Array(READ.encryptedBytes)]], '/Encrypt 4 0 R '),
       says: refused, shows: `up to ${READ.encryptedBytes / 1e6} MB`, why: inMB },

@@ -30,6 +30,6 @@ export const over = {
   limits: ['src/vcard.js#MAX_BYTES', 'src/vcard.js#MAX_FIELDS'],
   cases: {
     MAX_BYTES: `skip: over ${MAX_BYTES / 1048576} MiB, and test inputs stay under 100 MB`,
-    MAX_FIELDS: { code: 'many', make: () => te.encode('BEGIN:VCARD\r\nVERSION:3.0\r\n' + 'N:a\r\n'.repeat(MAX_FIELDS + 1) + 'END:VCARD\r\n'), says: refused },
+    MAX_FIELDS: { what: 'fields (lines such as', code: 'many', make: () => te.encode('BEGIN:VCARD\r\nVERSION:3.0\r\n' + 'N:a\r\n'.repeat(MAX_FIELDS + 1) + 'END:VCARD\r\n'), says: refused },
   },
 };

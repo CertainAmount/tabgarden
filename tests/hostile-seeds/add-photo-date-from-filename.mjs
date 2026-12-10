@@ -25,7 +25,7 @@ export const over = {
     MAX_TIFF: { code: 'exifFull', make: () => jpegOf(exif(1, MAX_TIFF - 40)), says: refused,
       shows: 'an Exif block holds at most 64 KB', why: 'the limit is what one APP1 segment holds (65,535 bytes with its length) less the Exif mark, said as 64 KB' },
     // a first directory of one entry more than the limit (refused while the dates now there are read: src/photo-dates.js)
-    MAX_ENTRIES: { code: 'damaged', make: () => jpegOf(exif(MAX_ENTRIES + 1, 0)), says: refused },
+    MAX_ENTRIES: { what: 'an Exif directory of', code: 'damaged', make: () => jpegOf(exif(MAX_ENTRIES + 1, 0)), says: refused },
     LIMIT_NAME: 'skip: the characters of a file name looked at for a date, not a limit of reading the file; a longer name is looked at in its first part',
     'OUT_LIMITS.bytes': 'skip: a limit of all the copies of one run together (one ZIP), held by the page before any copy is handed over',
     'OUT_LIMITS.items': 'skip: a limit of all the copies of one run together (one ZIP), held by the page before any copy is handed over',

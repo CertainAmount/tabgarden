@@ -19,12 +19,15 @@ const riff = (...chunks) => { const body = cat(...chunks); return cat('RIFF', le
 export const over = {
   limits: ['src/wav-repair.js#HEAD_MAX', 'src/wav-repair.js#CHUNKS_MAX', 'src/wav-repair.js#TAIL_SEARCH'],
   cases: {
-    HEAD_MAX: { code: 'structure', make: () => riff(fmtChunk, cat('LIST', le32(HEAD_MAX + 2), new Uint8Array(HEAD_MAX + 2)), audio), says: refused },
-    CHUNKS_MAX: { code: 'structure', make: () => riff(fmtChunk, ...Array.from({ length: CHUNKS_MAX + 1 }, () => cat('JUNK', le32(0))), audio), says: refused },
+    // (one sentence of both limits: each names its part of it)
+    HEAD_MAX: { what: 'before the audio', code: 'structure', make: () => riff(fmtChunk, cat('LIST', le32(HEAD_MAX + 2), new Uint8Array(HEAD_MAX + 2)), audio), says: refused },
+    CHUNKS_MAX: { what: 'chunks before the audio', code: 'structure', make: () => riff(fmtChunk, ...Array.from({ length: CHUNKS_MAX + 1 }, () => cat('JUNK', le32(0))), audio), says: refused },
     // a data chunk that says 0 bytes, its audio, then a LIST one byte larger than the bytes searched back from the end:
     // its header is before them, so it is taken as audio, and the page's line says how far was looked (src/tools/
     // repair-wav.js PROBLEM, run as the page has it)
-    TAIL_SEARCH: { cut: true, make: () => riff(fmtChunk, cat('data', le32(0), new Uint8Array(400)), cat('LIST', le32(TAIL_SEARCH + 2), new Uint8Array(TAIL_SEARCH + 2))),
+    // (under: the audio and the LIST together within the bytes searched)
+    TAIL_SEARCH: { cut: true, what: 'no chunk was found after the audio', make: () => riff(fmtChunk, cat('data', le32(0), new Uint8Array(400)), cat('LIST', le32(TAIL_SEARCH + 2), new Uint8Array(TAIL_SEARCH + 2))),
+      under: () => riff(fmtChunk, cat('data', le32(0), new Uint8Array(400)), cat('LIST', le32(TAIL_SEARCH - 1000), new Uint8Array(TAIL_SEARCH - 1000))),
       says: async (o) => { const x = o.value && (o.value.problems || []).find((p) => p.code === 'tailUnsearched'); return x ? (await pageCode('repair-wav', ['PROBLEM'])).PROBLEM[x.code](x) : null; } },
   },
 };

@@ -3,7 +3,7 @@
 // readForEdit parses with the offsets of its elements) and inside the cover page it reads to find the cover picture.
 import { zip, cat, utf8Of, le16 } from './common.mjs';
 import { pageCode, declare } from './limits.mjs';
-import { LIMITS } from '../../src/epub-edit.js';
+import { LIMITS, readForEdit } from '../../src/epub-edit.js';
 const OPF = 'http://www.idpf.org/2007/opf', DC = 'http://purl.org/dc/elements/1.1/', XH = 'http://www.w3.org/1999/xhtml', OPS = 'http://www.idpf.org/2007/ops';
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0, 0x90, 0x77, 0x53, 0xde]);
 export function epub(body, cover = PNG) {
@@ -29,13 +29,15 @@ const refused = async (o) => { const e = o.value && o.value.error; return e ? (a
 const EXPORT = 'skip: a limit of the copy being written (counted when Save makes it), not of reading the book';
 export const over = {
   limits: ['src/epub-edit.js#LIMITS'],
+  // the reader's check of the book's size before it reads it (src/epub-edit.js readForEdit), said by the page (why)
+  sizeFirst: { 'LIMITS.bytes': { what: 'Not opened: larger than', shows: '1,000 MB', why: 'the page writes this limit in MB (1,000,000 bytes)', name: 'a.epub', check: async (file) => { const r = await readForEdit(file); return r.error ? (await page()).why(r.error.code, r.error.limit) : null; } } },
   cases: {
     'LIMITS.bytes': 'skip: more than 100 MB of input would be needed (1,000,000,000 bytes); the page refuses a book over it from its size before reading it',
-    'LIMITS.entries': { code: 'entries', make: () => counted(epub('a'), LIMITS.entries + 1), says: refused },
-    'LIMITS.part': { code: 'part-big', make: () => declare(epub('a'), 'EPUB/package.opf', LIMITS.part + 1), says: refused },
+    'LIMITS.entries': { what: 'files, more than this page', code: 'entries', make: () => counted(epub('a'), LIMITS.entries + 1), says: refused },
+    'LIMITS.part': { what: 'its package document', code: 'part-big', make: () => declare(epub('a'), 'EPUB/package.opf', LIMITS.part + 1), says: refused },
     // a cover picture one byte larger than is shown (its bytes are there: every file is read once): the cover line says
-    // its size and the limit
-    'LIMITS.picture': { cut: true, make: () => { const c = new Uint8Array(LIMITS.picture + 1); c.set(PNG); return epub('a', c); },
+    // its size and the limit (under: one of the limit's size)
+    'LIMITS.picture': { cut: true, what: 'this page shows', make: () => { const c = new Uint8Array(LIMITS.picture + 1); c.set(PNG); return epub('a', c); }, under: () => { const c = new Uint8Array(LIMITS.picture); c.set(PNG); return epub('a', c); },
       says: async (o) => (o.value && o.value.cover && !o.value.picture ? (await page()).coverBigLine(o.value.cover) : null) },
     'LIMITS.unpacked': 'skip: more than 100 MB of input would be needed (the bytes unpacked are counted as they come, to 4 GiB)',
     // a chapter that declares one byte more unpacked than one file may take

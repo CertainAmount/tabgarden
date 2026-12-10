@@ -24,8 +24,9 @@ const refused = (o) => (o.refused && o.error ? pageSays('fix-zip-file-names', o.
 export const over = {
   limits: ['src/zip-names.js#MAX_CD', 'src/zip-names.js#MAX_ENTRIES'],
   cases: {
-    MAX_CD: { code: 'unsupported', make: () => { const t = endOf(MAX_CD + 1); return bigFile(MAX_CD + 1 + t.length, new Uint8Array(0), 'a.zip', t); }, says: refused },
+    // (one sentence of both limits: each names its part of it)
+    MAX_CD: { what: 'a central directory over', code: 'unsupported', make: () => { const t = endOf(MAX_CD + 1); return bigFile(MAX_CD + 1 + t.length, new Uint8Array(0), 'a.zip', t); }, says: refused },
     // as many entries as 46 bytes each allow, one more than the limit: a ZIP64 count (the end record holds 65,535 at most)
-    MAX_ENTRIES: { code: 'unsupported', make: () => { const n = MAX_ENTRIES + 1, t = endOf(n * 46, n); return bigFile(n * 46 + t.length, new Uint8Array(0), 'a.zip', t); }, says: refused },
+    MAX_ENTRIES: { what: 'entries or a central', code: 'unsupported', make: () => { const n = MAX_ENTRIES + 1, t = endOf(n * 46, n); return bigFile(n * 46 + t.length, new Uint8Array(0), 'a.zip', t); }, says: refused },
   },
 };

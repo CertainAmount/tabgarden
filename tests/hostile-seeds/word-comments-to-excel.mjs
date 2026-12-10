@@ -24,13 +24,14 @@ function word(paragraphs, comments) {
 // ---------- over each limit of src/word-comments-read.js (tests/hostile.mjs over), sizes from LIMITS ----------
 const refused = (o) => (o.refused && o.error ? pageSays('word-comments-to-excel', o.error.code, { limit: o.error.limit || 0, mib: (o.error.limit || 0) / 1048576 }) : null);
 const mark = (text) => `<w:p><w:commentRangeStart w:id="0"/><w:r><w:t>${text}</w:t></w:r><w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r></w:p>`;
+const commented = (n) => word(mark('p'.repeat(n)), '<w:comment w:id="0" w:author="a"><w:p><w:r><w:t>c</w:t></w:r></w:p></w:comment>');
 export const over = {
   limits: ['src/word-comments-read.js#LIMITS'],
   cases: {
     'LIMITS.file': `skip: over ${LIMITS.file / 1048576} MiB, and test inputs stay under 100 MB`,
-    'LIMITS.comments': { code: 'too-many', make: () => word(mark('a'), '<w:comment w:id="0" w:author="a"/>'.repeat(LIMITS.comments + 1)), says: refused },
-    // a commented passage longer than a cell: kept up to the limit, and the comment's Notes say so
-    'LIMITS.anchor': { make: () => word(mark('p'.repeat(LIMITS.anchor + 1)), '<w:comment w:id="0" w:author="a"><w:p><w:r><w:t>c</w:t></w:r></w:p></w:comment>'),
+    'LIMITS.comments': { what: 'comments or', code: 'too-many', make: () => word(mark('a'), '<w:comment w:id="0" w:author="a"/>'.repeat(LIMITS.comments + 1)), says: refused },
+    // a commented passage longer than a cell: kept up to the limit, and the comment's Notes say so (under: as long as a cell)
+    'LIMITS.anchor': { cut: true, what: 'Passage cut at', make: () => commented(LIMITS.anchor + 1), under: () => commented(LIMITS.anchor),
       says: (o) => (!o.refused && o.value && o.value.comments.some((c) => c.flags.includes('anchor-cut')) ? FLAG_TEXT['anchor-cut'] : null) },
     'LIMITS.heading': `skip: a heading longer than ${LIMITS.heading} characters is shown cut there, ending in an ellipsis, in the Heading path cell; nothing is left out of a comment`,
   },

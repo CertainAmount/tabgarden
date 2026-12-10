@@ -33,15 +33,15 @@ export const over = {
   limits: ['src/tiff-read.js#LIMITS'],
   cases: {
     // directories of one field each, chained
-    'LIMITS.pages': { code: 'tooManyPages', make: () => { const k = L.pages + 1, dirs = []; for (let i = 0; i < k; i++) dirs.push(cat(le16(1), entry(256, 4, 1, 1), le32(i + 1 < k ? 8 + (i + 1) * 18 : 0))); return cat('II', le16(42), le32(8), ...dirs); }, says: fileRefused('ttTooManyPages') },
-    'LIMITS.entries': { code: 'tooManyEntries', make: () => oneDir(Array.from({ length: L.entries + 1 }, () => entry(0, 4, 1, 0))), says: fileRefused('ttTooManyEntries') },
+    'LIMITS.pages': { what: `more than ${L.pages.toLocaleString('en-US')} pages`, code: 'tooManyPages', make: () => { const k = L.pages + 1, dirs = []; for (let i = 0; i < k; i++) dirs.push(cat(le16(1), entry(256, 4, 1, 1), le32(i + 1 < k ? 8 + (i + 1) * 18 : 0))); return cat('II', le16(42), le32(8), ...dirs); }, says: fileRefused('ttTooManyPages') },
+    'LIMITS.entries': { what: 'fields for its first page', code: 'tooManyEntries', make: () => oneDir(Array.from({ length: L.entries + 1 }, () => entry(0, 4, 1, 0))), says: fileRefused('ttTooManyEntries') },
     // colour-profile fields of 1 MiB each, all pointing at the same 1 MiB of the file: their values add up past the limit
-    'LIMITS.valueBytes': { code: 'tooBig', make: () => { const n = L.valueBytes / MiB + 1, at = 8 + 2 + n * 12 + 4; return oneDir(Array.from({ length: n }, () => entry(34675, 7, MiB, at)), new Uint8Array(MiB)); }, says: fileRefused('ttTooBigValues') },
-    'LIMITS.side': { make: () => page(L.side + 1, 1), says: pageLeft },
-    // a page of the most pixels a side, in tiles of 16: far more tiles than the limit
-    'LIMITS.segments': { make: () => page(L.side, L.side, 16), says: pageLeft },
+    'LIMITS.valueBytes': { what: 'of field values', code: 'tooBig', make: () => { const n = L.valueBytes / MiB + 1, at = 8 + 2 + n * 12 + 4; return oneDir(Array.from({ length: n }, () => entry(34675, 7, MiB, at)), new Uint8Array(MiB)); }, says: fileRefused('ttTooBigValues') },
+    'LIMITS.side': { cut: true, what: 'pixels wide or high', make: () => page(L.side + 1, 1), under: () => page(L.side, 1), says: pageLeft },
+    // a page of the most pixels a side, in tiles of 16: far more tiles than the limit (under: as many tiles as the limit)
+    'LIMITS.segments': { cut: true, what: 'strips or tiles', make: () => page(L.side, L.side, 16), under: () => page(16 * 1024, 16 * Math.floor(L.segments / 1024), 16), says: pageLeft },
     // a page whose rows unpack to more than the limit, unpacked as for the PDF (readPixels)
-    'LIMITS.pageBytes': { make: () => page(65536, Math.floor(L.pageBytes / 65536) + 1), after: async (v, src) => { try { await readPixels(src, v.pages[0], v.le); } catch (e) { return { ...v, pageError: e }; } return v; }, says: pageLeft },
+    'LIMITS.pageBytes': { cut: true, what: 'this tool unpacks for one page', make: () => page(65536, Math.floor(L.pageBytes / 65536) + 1), after: async (v, src) => { try { await readPixels(src, v.pages[0], v.le); } catch (e) { return { ...v, pageError: e }; } return v; }, says: pageLeft },
     'LIMITS.page': 'skip: a larger page is scaled down to it when the PDF is written (toPdf), and a note says so; nothing is left out',
   },
 };

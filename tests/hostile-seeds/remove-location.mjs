@@ -32,24 +32,24 @@ const as = (name) => [name];
 export const over = {
   limits: ['src/location-meta.js#LIMITS'],
   cases: {
-    'LIMITS.segments': { code: 'unsupported', make: () => jpegOf(times(seg(0xfe, new Uint8Array(0)), L.segments + 1)), says: refused },
-    'LIMITS.fill': { code: 'unsupported', make: () => jpegOf(new Uint8Array(L.fill + 2).fill(0xff).subarray(0, L.fill + 1), [0xff], seg(0xfe, new Uint8Array(0)).subarray(1)), says: refused },
+    'LIMITS.segments': { what: 'JPEG segments', code: 'unsupported', make: () => jpegOf(times(seg(0xfe, new Uint8Array(0)), L.segments + 1)), says: refused },
+    'LIMITS.fill': { what: 'fill bytes between', code: 'unsupported', make: () => jpegOf(new Uint8Array(L.fill + 2).fill(0xff).subarray(0, L.fill + 1), [0xff], seg(0xfe, new Uint8Array(0)).subarray(1)), says: refused },
     // comment blocks of 65,533 bytes, more of them than the metadata bytes read
     'LIMITS.appBytes': { code: 'unsupported', make: () => jpegOf(times(seg(0xfe, new Uint8Array(65533)), Math.ceil(L.appBytes / 65535) + 1)), says: refused, ...inMB(L.appBytes, 'JPEG metadata') },
     'LIMITS.xmp': { code: 'unsupported', rest: as('a.png'), make: () => pngOf(chunk('iTXt', cat('XML:com.adobe.xmp\0', [0, 0, 0, 0], new Uint8Array(L.xmp + 1).fill(32)))), says: refused, ...inMB(L.xmp, 'XMP') },
     // a packed comment that unpacks to one byte more than the limit
     'LIMITS.unpacked': { code: 'unsupported', rest: as('a.png'), make: () => pngOf(chunk('zTXt', cat('Comment\0', [0], deflateSync(new Uint8Array(L.unpacked + 1).fill(32))))), says: refused, ...inMB(L.unpacked, 'packed metadata') },
     // Exif directories of one entry each, chained by their next links
-    'LIMITS.ifds': { code: 'unsupported', rest: as('a.png'), make: () => { const k = L.ifds + 1, dirs = Array.from({ length: k }, (_, i) => [8 + i * 18, 1, i + 1 < k ? 8 + (i + 1) * 18 : 0]); return pngOf(chunk('eXIf', tiffOf(8 + k * 18, dirs))); }, says: refused },
+    'LIMITS.ifds': { what: 'Exif directories', code: 'unsupported', rest: as('a.png'), make: () => { const k = L.ifds + 1, dirs = Array.from({ length: k }, (_, i) => [8 + i * 18, 1, i + 1 < k ? 8 + (i + 1) * 18 : 0]); return pngOf(chunk('eXIf', tiffOf(8 + k * 18, dirs))); }, says: refused },
     // two directories whose entries add up to one more than the limit
-    'LIMITS.entries': { code: 'unsupported', rest: as('a.png'), make: () => { const a = Math.ceil((L.entries + 1) / 2), at2 = 8 + 2 + a * 12 + 4; return pngOf(chunk('eXIf', tiffOf(at2 + 2 + a * 12 + 4, [[8, a, at2], [at2, a, 0]]))); }, says: refused },
-    'LIMITS.extents': { code: 'unsupported', rest: as('a.heic'), make: () => heicOf(Array.from({ length: L.extents + 1 }, () => [0, 1])), says: refused },
+    'LIMITS.entries': { what: 'Exif entries', code: 'unsupported', rest: as('a.png'), make: () => { const a = Math.ceil((L.entries + 1) / 2), at2 = 8 + 2 + a * 12 + 4; return pngOf(chunk('eXIf', tiffOf(at2 + 2 + a * 12 + 4, [[8, a, at2], [at2, a, 0]]))); }, says: refused },
+    'LIMITS.extents': { what: 'pieces in one metadata item', code: 'unsupported', rest: as('a.heic'), make: () => heicOf(Array.from({ length: L.extents + 1 }, () => [0, 1])), says: refused },
     'LIMITS.itemBytes': { code: 'unsupported', rest: as('a.heic'), make: () => heicOf([[0, L.itemBytes + 1]]), says: refused, ...inMB(L.itemBytes, 'Exif and XMP items') },
-    'LIMITS.boxes': { code: 'unsupported', rest: as('a.mp4'), make: () => cat(MP4, times(box('free'), L.boxes + 1)), says: refused },
+    'LIMITS.boxes': { what: 'boxes at the top of the file', code: 'unsupported', rest: as('a.mp4'), make: () => cat(MP4, times(box('free'), L.boxes + 1)), says: refused },
     // boxes inside the movie box, one more than are walked
-    'LIMITS.walk': { code: 'unsupported', rest: as('a.mp4'), make: () => { const inner = times(box('free'), L.walk + 1); return cat(MP4, be32(8 + inner.length), 'moov', inner); }, says: refused },
-    'LIMITS.depth': { code: 'unsupported', rest: as('a.mp4'), make: () => { let b = box('free'); for (let i = 0; i <= L.depth; i++) b = box('trak', b); return cat(MP4, box('moov', b)); }, says: refused },
-    'LIMITS.chunks': { code: 'unsupported', rest: as('a.png'), make: () => pngOf(times(chunk('abCd', new Uint8Array(0)), L.chunks + 1)), says: refused },
+    'LIMITS.walk': { what: `${L.walk.toLocaleString('en-US')} boxes)`, code: 'unsupported', rest: as('a.mp4'), make: () => { const inner = times(box('free'), L.walk + 1); return cat(MP4, be32(8 + inner.length), 'moov', inner); }, says: refused },
+    'LIMITS.depth': { what: 'boxes nested', code: 'unsupported', rest: as('a.mp4'), make: () => { let b = box('free'); for (let i = 0; i <= L.depth; i++) b = box('trak', b); return cat(MP4, box('moov', b)); }, says: refused },
+    'LIMITS.chunks': { what: 'PNG chunks', code: 'unsupported', rest: as('a.png'), make: () => pngOf(times(chunk('abCd', new Uint8Array(0)), L.chunks + 1)), says: refused },
     // a movie's user data box one byte over the limit, in a stand-in of a file that long
     'LIMITS.box': { code: 'unsupported', rest: as('a.mp4'), make: () => { const n = L.box + 1; return bigFile(MP4.length + 8 + n, cat(MP4, be32(8 + n), 'moov', be32(n), 'udta'), 'a.mp4'); }, says: refused,
       shows: `over ${L.box / MiB} MB`, why: 'the reader writes sizes in MB of 1,048,576 bytes, as the page does' },

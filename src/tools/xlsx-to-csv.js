@@ -5,6 +5,7 @@ import { fieldOf, sizeOf, cellName, csvNames, BOOK_EXT, DELIMS, PREVIEW_ROWS, PR
 import { LIMITS as SHEET_LIMITS } from '../sheet-read/xlsx.js';
 import { ZIP_LIMITS } from '../sheet-read/zip.js';
 import { XML_LIMITS } from '../sheet-read/xml.js';
+import { sheetLimit, overLimit } from '../sheet-limits.js';
 
 // XLSX to CSV. The person picks workbooks (.xlsx, .xlsm, .xls); a worker (src/xlsx-csv-worker.js with src/xlsx-csv.js
 // and the sheet-read engine) reads every worksheet once and sends back counts and the first rows. The page lists the
@@ -45,29 +46,11 @@ async function refusal(f, code, detail) {
   }
   return fmt(T[WHY[code] || 'xcNotBook'], { file: f.name, minutes: num(QUIET / 60000), limit: num(MAX_FILES) });
 }
-// a refusal for a limit: the engine's too-big, and a tag over the XML reader's limit (the engine calls that damaged)
-const overLimit = (code, detail) => code === 'too-big' || (code === 'damaged' && /^XML: tag too long/.test(String(detail || '')));
 const mib = (n) => `${num(n / 1048576)} MiB`;
-// the engine's reason for a limit, in the page's words with the limit's number (src/sheet-read: its words, and the
-// limits of xlsx.js, zip.js and xml.js)
+// the engine's reason for a limit (src/sheet-limits.js sheetLimit), in the page's words with the limit's number
 function limitWords(detail) {
-  const d = String(detail || '');
-  let m;
-  if ((m = /more than (\d+) cells/.exec(d))) return fmt(T.xcLimitCells, { limit: num(+m[1]) });
-  if ((m = /took more than (\d+) ms/.exec(d))) return fmt(T.xcLimitTime, { minutes: num(+m[1] / 60000) });
-  if ((m = /more than (\d+) characters/.exec(d))) return fmt(T.xcLimitChars, { limit: num(+m[1]) });
-  if ((m = /expands to \d+ bytes \(limit (\d+)\)/.exec(d))) return fmt(T.xcLimitPart, { limit: mib(+m[1]) });
-  if ((m = /more than (\d+) entries in the ZIP/.exec(d))) return fmt(T.xcLimitEntries, { limit: num(+m[1]) });
-  if (/claims a compression ratio/.test(d)) return fmt(T.xcLimitRatio, { limit: num(ZIP_LIMITS.ratio) });
-  if (/too many merged/.test(d)) return fmt(T.xcLimitMerges, { limit: num(SHEET_LIMITS.merges) });
-  if (/too many sheets/.test(d)) return fmt(T.xcLimitSheets, { limit: num(SHEET_LIMITS.sheets) });
-  if (/too many shared strings/.test(d)) return fmt(T.xcLimitStrings, { limit: num(SHEET_LIMITS.strings) });
-  if (/(a shared string|a cell value) is too long/.test(d)) return fmt(T.xcLimitText, { limit: num(SHEET_LIMITS.text * 4) });
-  if (/^XML: too many attributes/.test(d)) return fmt(T.xcLimitAttrs, { limit: num(XML_LIMITS.attrs) });
-  if (/^XML: (text|comment|CDATA) too long/.test(d)) return fmt(T.xcLimitXmlText, { limit: num(XML_LIMITS.text) });
-  if (/^XML: nested too deep/.test(d)) return fmt(T.xcLimitDepth, { limit: num(XML_LIMITS.depth) });
-  if (/^XML: tag too long/.test(d)) return fmt(T.xcLimitTag, { limit: num(XML_LIMITS.tag) });
-  return T.xcLimitOther;
+  const r = sheetLimit(detail, { sheet: SHEET_LIMITS, zip: ZIP_LIMITS, xml: XML_LIMITS });
+  return fmt(T['xcLimit' + r.key], { limit: r.unit === 'mib' ? mib(r.limit) : num(r.limit ?? 0), minutes: num(r.minutes ?? 0) });
 }
 
 function said(p) {

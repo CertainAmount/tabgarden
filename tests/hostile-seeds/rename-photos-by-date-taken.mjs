@@ -48,17 +48,17 @@ export const over = {
   limits: ['src/rename-dates.js#READ_LIMITS'],
   cases: {
     // comment blocks of 65,533 bytes before the picture, more of them than the limit
-    'READ_LIMITS.head': { code: 'limit', make: () => cat(SOI, ...Array.from({ length: Math.ceil(L.head / 65535) + 1 }, () => seg(0xfe, new Uint8Array(65533))), [0xff, 0xd9]), says: refused, ...inMB(L.head) },
-    'READ_LIMITS.segments': { code: 'limit', make: () => cat(SOI, times(seg(0xfe, new Uint8Array(0)), L.segments + 1), [0xff, 0xd9]), says: refused },
-    'READ_LIMITS.chunks': { code: 'limit', make: () => cat(PNG, times(pngChunk('tEXt', new Uint8Array(0)), L.chunks + 1)), says: refused },
-    'READ_LIMITS.boxes': { code: 'limit', make: () => cat(ftyp('isom'), times(box('free'), L.boxes + 1)), says: refused },
+    'READ_LIMITS.head': { what: 'the data before its picture', code: 'limit', make: () => cat(SOI, ...Array.from({ length: Math.ceil(L.head / 65535) + 1 }, () => seg(0xfe, new Uint8Array(65533))), [0xff, 0xd9]), says: refused, ...inMB(L.head) },
+    'READ_LIMITS.segments': { what: 'its JPEG blocks', code: 'limit', make: () => cat(SOI, times(seg(0xfe, new Uint8Array(0)), L.segments + 1), [0xff, 0xd9]), says: refused },
+    'READ_LIMITS.chunks': { what: 'number of its chunks', code: 'limit', make: () => cat(PNG, times(pngChunk('tEXt', new Uint8Array(0)), L.chunks + 1)), says: refused },
+    'READ_LIMITS.boxes': { what: 'number of its boxes', code: 'limit', make: () => cat(ftyp('isom'), times(box('free'), L.boxes + 1)), says: refused },
     // a whole TIFF file whose first directory says it has one entry more than the limit
-    'READ_LIMITS.entries': { code: 'damaged', make: () => cat([0x49, 0x49, 42, 0], le32(8), le16(L.entries + 1), new Uint8Array((L.entries + 1) * 12 + 4)), says: refused },
+    'READ_LIMITS.entries': { what: 'a directory of', code: 'damaged', make: () => cat([0x49, 0x49, 42, 0], le32(8), le16(L.entries + 1), new Uint8Array((L.entries + 1) * 12 + 4)), says: refused },
     // a PNG's Exif chunk one byte over the limit, in a stand-in of a file that long
-    'READ_LIMITS.item': { code: 'limit', make: () => bigFile(8 + 12 + L.item + 1 + 12, cat(PNG, be32(L.item + 1), 'eXIf'), 'a.png'), says: refused, ...inMB(L.item) },
+    'READ_LIMITS.item': { what: 'its Exif data passes', code: 'limit', make: () => bigFile(8 + 12 + L.item + 1 + 12, cat(PNG, be32(L.item + 1), 'eXIf'), 'a.png'), says: refused, ...inMB(L.item) },
     // a HEIC whose meta box is one byte over the limit, in a stand-in of a file that long
-    'READ_LIMITS.meta': { code: 'limit', make: () => { const f = ftyp('heic'); return bigFile(f.length + L.meta + 1, cat(f, be32(L.meta + 1), 'meta'), 'a.heic'); }, says: refused, ...inMB(L.meta) },
+    'READ_LIMITS.meta': { what: 'its metadata box', code: 'limit', make: () => { const f = ftyp('heic'); return bigFile(f.length + L.meta + 1, cat(f, be32(L.meta + 1), 'meta'), 'a.heic'); }, says: refused, ...inMB(L.meta) },
     // a video whose metadata says it has one key more than the limit
-    'READ_LIMITS.keys': { code: 'limit', make: () => cat(ftyp('isom'), box('moov', box('meta', box('hdlr', [0, 0, 0, 0], be32(0), 'mdta', new Uint8Array(13)), box('keys', [0, 0, 0, 0], be32(L.keys + 1)), box('ilst')))), says: refused },
+    'READ_LIMITS.keys': { what: 'its metadata keys', code: 'limit', make: () => cat(ftyp('isom'), box('moov', box('meta', box('hdlr', [0, 0, 0, 0], be32(0), 'mdta', new Uint8Array(13)), box('keys', [0, 0, 0, 0], be32(L.keys + 1)), box('ilst')))), says: refused },
   },
 };

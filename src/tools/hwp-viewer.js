@@ -582,6 +582,8 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   if (s.objects) note(fmt(T.hvNoteObj, { n: s.objects }));
   if (s.headersFooters) note(fmt(T.hvNoteHf, { n: s.headersFooters }));
   if (s.hidden) note(fmt(T.hvNoteHidden, { n: s.hidden }));
-  if (s.picturesOver) note(fmt(T.hvNotePicsBig, { n: s.picturesOver }));
-  if (s.overlaps || s.reduced) note(fmt(T.hvNoteGrid, { n: s.overlaps, k: s.reduced }));
+  for (const n of overNotes(s)) note(n);
 }, { autoSave: false }));
+// the notes of what went past a limit of the reader (its stats): pictures past the memory pictures may take, tables laid
+// out without their merged cells
+const overNotes = (s) => [s.picturesOver ? fmt(T.hvNotePicsBig, { n: s.picturesOver }) : null, s.overlaps || s.reduced ? fmt(T.hvNoteGrid, { n: s.overlaps, k: s.reduced }) : null].filter(Boolean);

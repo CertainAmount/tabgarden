@@ -63,6 +63,7 @@ async function samples(dir) {
     const e = await C.PDFDocument.load(fs.readFileSync(path.join(dir, 'plain.pdf'))); e.encrypt({ userPassword: '', ownerPassword: 'owner-pw', permissions: { modifying: false } });
     fs.writeFileSync(path.join(dir, 'locked.pdf'), Buffer.from(await e.save()));
   }
+  fs.writeFileSync(path.join(dir, 'packed-big.pdf'), packedBig());
   // signed test files: a throwaway self-signed key made by openssl in a temporary folder and deleted (engine's own script)
   const r = spawnSync(process.execPath, [path.join(ENGINE, 'tests/make-signed.mjs'), dir], { encoding: 'utf8' });
   assert.equal(r.status, 0, 'make-signed.mjs: ' + r.stderr);
@@ -72,6 +73,22 @@ async function samples(dir) {
 }
 
 // ---------- helpers ----------
+// one page whose resources (its XObject dictionary) sit in an object stream that unpacks to one byte past the engine's
+// most for a stream (128 MiB): opening does not need them, saving items on the page does (about 130 KB packed)
+function packedBig() {
+  const most = 128 * 1048576, parts = [Buffer.from('%PDF-1.7\n')], offs = {}; let at = parts[0].length;
+  const push = (n, b) => { offs[n] = at; parts.push(b); at += b.length; };
+  push(1, Buffer.from('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n'));
+  push(2, Buffer.from('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n'));
+  push(3, Buffer.from('3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /XObject 6 0 R >> /Contents 4 0 R >>\nendobj\n'));
+  push(4, Buffer.from('4 0 obj\n<< /Length 6 >>\nstream\n0 0 m\n\nendstream\nendobj\n'));
+  const head = '6 0 ', packed = zlib.deflateSync(Buffer.concat([Buffer.from(head + '<< >>'), Buffer.alloc(most + 1, 32)]), { level: 9 });
+  push(5, Buffer.concat([Buffer.from(`5 0 obj\n<< /Type /ObjStm /N 1 /First ${head.length} /Filter /FlateDecode /Length ${packed.length} >>\nstream\n`), packed, Buffer.from('\nendstream\nendobj\n')]));
+  const row = (t, a, b) => { const r = Buffer.alloc(7); r[0] = t; r.writeUInt32BE(a, 1); r.writeUInt16BE(b, 5); return r; };
+  const xrefAt = at, rows = Buffer.concat([row(0, 0, 65535), ...[1, 2, 3, 4, 5].map((n) => row(1, offs[n], 0)), row(2, 5, 0), row(1, xrefAt, 0)]);
+  push(7, Buffer.concat([Buffer.from(`7 0 obj\n<< /Type /XRef /Size 8 /W [1 4 2] /Root 1 0 R /Length ${rows.length} >>\nstream\n`), rows, Buffer.from(`\nendstream\nendobj\nstartxref\n${xrefAt}\n%%EOF\n`)]));
+  return Buffer.concat(parts);
+}
 const pdfsigValid = (file) => { const r = spawnSync('pdfsig', [file], { encoding: 'utf8' }); return { valid: (r.stdout.match(/Signature Validation: Signature is Valid\./g) || []).length, sigs: (r.stdout.match(/^Signature #\d+:/gm) || []).length, out: r.stdout }; };
 // gray rendering of every page as displayed (crop box, rotation), 72 dpi: 1 pixel per point
 function render(pdf, tmp, tag) {
@@ -347,7 +364,16 @@ async function signChecks({ browser, base, results, external, errors, axeJs }) {
       const [ctx, pg] = await open(); await choose(pg, 'plain.pdf');
       const r = await save(pg); assert.ok(!r.ok && r.st.includes('Nothing is on the pages yet.'), r.st); await ctx.close();
     }
-    out.push('refused with their sentences: certified P 1, password-protected (with the Unlock PDF link), nothing placed; the next file in the same tab opens');
+    { // a limit met only when saving (the page's resources unpack past the engine's most): said as not saved, with the
+      // limit, never as not opened (it once gave the opening sentence, "...so it was not opened", to an opened file)
+      const [ctx, pg] = await open(); await choose(pg, 'packed-big.pdf');
+      assert.ok(/^packed-big\.pdf: 1 page\./.test(await info(pg)), 'packed-big.pdf opens: ' + await info(pg));
+      await pg.click('#sg-add-check');
+      const r = await save(pg);
+      assert.ok(!r.ok && !r.pdf && r.st.includes('packed-big.pdf holds a packed part that unpacks to more than 128 MiB, more than this tool reads in one go, so nothing was saved.') && !r.st.includes('not opened'), 'packed-big.pdf: ' + r.st);
+      await ctx.close();
+    }
+    out.push('refused with their sentences: certified P 1, password-protected (with the Unlock PDF link), nothing placed, a part over the most read met when saving (not saved, 128 MiB); the next file in the same tab opens');
   }
 
   { // 360 px phone: no sideways scroll with the maker open and items placed, axe, touch drawing; offline after choosing the file

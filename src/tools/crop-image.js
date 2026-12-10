@@ -51,6 +51,8 @@ let choosing = Promise.resolve();
 const picker = filePicker({ accept: 'image/jpeg,image/png,image/webp', multiple: false, reorder: false, onChange: (files) => { choosing = choose(files[0]).catch((e) => { console.warn(e); S = null; wrap.hidden = true; refused = fmt(T.errCropChoose, { file: files[0] ? files[0].name : '' }); setStatus(refused, 'err'); }); } });
 // the worker and the WebAssembly module are fetched once the page has loaded, so the tool also works offline afterwards
 afterLoad(() => startWorker().catch(() => {}));
+// the sentence of a JPEG refused from its header's size (over JPEG_MAX_PIXELS), before anything is decoded; null when not
+const tooBigJpeg = (name, facts) => (facts.w * facts.h > JPEG_MAX_PIXELS ? fmt(T.errCropBigJpeg, { file: name, w: facts.w, h: facts.h }) : null);
 async function choose(f) {
   if (f && S && S.file === f) return; // the same file again: keep the turns and the selection
   refused = '';
@@ -68,7 +70,8 @@ async function choose(f) {
     }
     if (!facts) { refused = fmt(T.errCropJpeg, { file: f.name }); setStatus(refused, 'err'); return; }
     // refused from the header alone, before the browser decodes anything: a header can declare a huge size
-    if (facts.w * facts.h > JPEG_MAX_PIXELS) { refused = fmt(T.errCropBigJpeg, { file: f.name, w: facts.w, h: facts.h }); setStatus(refused, 'err'); return; }
+    const big = tooBigJpeg(f.name, facts);
+    if (big) { refused = big; setStatus(refused, 'err'); return; }
     if (facts.precision !== 8 || facts.arith || facts.lossless) { refused = fmt(T.errCropJpeg, { file: f.name }); setStatus(refused, 'err'); return; }
   }
   startWorker().catch(() => {}); // fetched now so the run does not wait for it

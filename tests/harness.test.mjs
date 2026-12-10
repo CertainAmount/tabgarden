@@ -253,15 +253,38 @@ const indep = [];
   const H = await import('./hostile.mjs');
   // declarations: every key of the limits named has a case or a reason; nothing else; at least one case runs
   const L = 'src/sms-read.js#LIMITS', keys = Object.keys((await import('../src/sms-read.js')).LIMITS).map((k) => 'LIMITS.' + k);
-  const all = Object.fromEntries(keys.map((k) => [k, { make: () => new Uint8Array(1) }]));
+  const all = Object.fromEntries(keys.map((k) => [k, { make: () => new Uint8Array(1), what: 'words of ' + k }]));
   eq(await H.overProblems('t', { limits: [L], cases: all }), [], 'over: a case for every key of the limits named');
   ok((await H.overProblems('t', { limits: [L], cases: { ...all, [keys[0]]: undefined } })).some((p) => /make/.test(p)), 'over: a case that is neither a skip nor { make } fails');
   { const c = { ...all }; delete c[keys[1]]; ok((await H.overProblems('t', { limits: [L], cases: c })).some((p) => p.includes(`no case for ${keys[1]}`)), 'over: a key of the limits without a case fails'); }
   ok((await H.overProblems('t', { limits: [L], cases: { ...all, 'LIMITS.other': { make: () => 0 } } })).some((p) => /not a key/.test(p)), 'over: a case for no key of the limits fails');
   ok((await H.overProblems('t', { limits: [L], cases: { ...all, [keys[0]]: 'skip: x' } })).some((p) => /reason of a few words/.test(p)), 'over: a skip without a reason fails');
   ok((await H.overProblems('t', { limits: [L], cases: Object.fromEntries(keys.map((k) => [k, 'skip: not run for a reason'])) })).some((p) => /runs nothing/.test(p)), 'over: a declaration of skips only fails');
-  eq(await H.overProblems('t', { limits: ['src/vcs-read.js#MAX_ITEMS'], cases: { MAX_ITEMS: { make: () => 0 } } }), [], 'over: one exported number, by its own name');
-  eq([(await H.overProblems('t', { limits: ['src/vcs-read.js#MAX_ITEMS'], cases: { MAX_ITEMS: { make: () => 0, what: 'XML elements nested' } } })).length,
+  eq(await H.overProblems('t', { limits: ['src/vcs-read.js#MAX_ITEMS'], cases: { MAX_ITEMS: { make: () => 0, what: 'events and to-dos' } } }), [], 'over: one exported number, by its own name');
+  // (2026-12-10 review: 9 of 24 changes passed: a limit given another limit's sentence with this one's value, a count
+  // doubled, a note given on every file) what on every case, unless an entry of OVER_EXCEPT gives the reason; a cut
+  // declares count (2 or more) and under
+  {
+    const one = (c, ex = {}) => H.overProblems('t', { limits: ['src/vcs-read.js#MAX_ITEMS'], cases: { MAX_ITEMS: c } }, undefined, ex);
+    const has = async (c, re, ex) => (await one(c, ex)).some((p) => re.test(p));
+    const mk = () => 0, ok1 = { make: mk, what: 'events and to-dos' }, cut = { ...ok1, cut: true, count: 2, under: mk };
+    eq([await has({ make: mk }, /what: .* is required/), (await one({ make: mk }, { 't MAX_ITEMS what': 'a reason of some words' })).length,
+      await has(ok1, /keeps that rule now/, { 't MAX_ITEMS what': 'a reason of some words' }), await has(ok1, /not a rule/, { 't MAX_ITEMS size': 'a reason of some words' }),
+      await has({ make: mk, what: 'events and to-dos' }, /give the reason/, { 't MAX_ITEMS what': 'x' }), (await one({ make: mk, shows: 'events and to-dos', why: 'a reason of some words' })).length,
+      (await one({ make: mk, what: ['events and to-dos', 'the most this page'] })).length, await has({ make: mk, what: ['events and to-dos', 'x'] }, /what: '<the words/)],
+    [true, 0, true, true, true, 0, 0, true], 'over: what is required (shows stands in), an exception needs its reason and goes when the rule is kept; what may be a list');
+    eq([(await one(cut)).length, await has({ ...cut, count: undefined }, /count: <n> \(2 or more\) is required/), await has({ ...cut, under: undefined }, /under: \(\) => <bytes> is required/),
+      await has({ ...cut, count: 1 }, /2 or more/), await has({ ...ok1, count: 2 }, /of a cut case/), await has({ ...cut, under: 5 }, /under: \(\) =>/),
+      (await one({ ...cut, count: undefined }, { 't MAX_ITEMS count': 'a reason of some words' })).length, await has(ok1, /count and under are rules of a cut/, { 't MAX_ITEMS under': 'a reason of some words' })],
+    [0, true, true, true, true, true, 0, true], 'over: a cut declares count (2 or more) and under, or an exception for either');
+    // told apart: a case's what in another case's sentence fails, unless the two are one template (numbers, and the word
+    // after a number, aside)
+    const o = { cases: { a: { what: 'pages, more than' }, b: { what: 'numbered objects' }, c: { what: ['cells or rows', 'past row'] } } };
+    eq([H.whatOverlaps(o, { a: 'more pages, more than 5.', b: 'more numbered objects (pages, more than) 9.' }), H.whatOverlaps(o, { a: 'has 5 pages, more than 4.', b: 'has 9 pages, more than 8.' }),
+      H.whatOverlaps(o, { c: '1 cell or rows past row 9.', a: '2 cells or rows past row 9, pages, more than.' }), H.templateOf('1 cell, 2,048 MiB'), H.templateOf('3 cells, 64 MiB')],
+    [[['a', 'b']], [], [['c', 'a']], '# cell, # MiB', '# cell, # MiB'], 'over: a what found in the sentence of another template fails; one template of several limits does not');
+  }
+  eq([(await H.overProblems('t', { limits: ['src/vcs-read.js#MAX_ITEMS'], cases: { MAX_ITEMS: { make: () => 0, what: 'events and to-dos' } } })).length,
     (await H.overProblems('t', { limits: ['src/vcs-read.js#MAX_ITEMS'], cases: { MAX_ITEMS: { make: () => 0, what: 'XML' } } })).some((p) => /what: '<the words/.test(p))], [0, true], 'over: what names the limit in words of a few letters, or fails');
   // the sentence: words, a number, no placeholder left
   eq([H.sentenceProblem('a.file has more than 20,000 fields.'), !!H.sentenceProblem('a.file is damaged, sorry.'), !!H.sentenceProblem('{file} has more than 5 fields.'), !!H.sentenceProblem(null), !!H.sentenceProblem('20000')], [null, true, true, true, true], 'over: what counts as a sentence that gives the limit');
@@ -276,7 +299,7 @@ const indep = [];
   ok((await H.overProblems('t', { limits: [L], cases: { ...all, [keys[0]]: { make: () => 0, shows: 'some words of it' } } })).some((p) => /why/.test(p)), 'over: shows without why fails');
   ok((await H.overProblems('t', { limits: [L], cases: { ...all, [keys[0]]: { make: () => 0, code: 5 } } })).some((p) => /refusal code/.test(p)), 'over: a code that is no text fails');
   // the readers without a declaration: listed, and their number may only go down (it was 38 of 38 before 2026-12-09)
-  const OVER_NONE_MAX = 2;
+  const OVER_NONE_MAX = 0; // (2026-12-10: Excel to VCF and XLS to XLSX declared, the last two)
   const none = await H.overUndeclared(toolTests());
   ok(none.length <= OVER_NONE_MAX, `tests/hostile.mjs over: ${none.length} readers without inputs over their limits, more than ${OVER_NONE_MAX}: declare over in the new reader's seed file (tests/hostile-seeds/<id>.mjs)`);
   console.log(`over the limits: ${none.length} readers without a declaration (at most ${OVER_NONE_MAX}): ${none.join(', ')}`);
@@ -291,6 +314,35 @@ const indep = [];
       fs.writeFileSync(f, s.replace(line, ''));
       const r = run(tmp, ['--only', 'sms-backup-xml-to-excel', '--case', 'over:LIMITS.depth'], 30);
       ok(r.status === 1 && /FAIL sms-backup-xml-to-excel over:LIMITS.depth: .*no sentence/.test(r.stdout), 'a reader without its depth check fails over LIMITS.depth: ' + r.stdout.split('\n').filter((l) => l.startsWith('FAIL')).join(' | '));
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  }
+  // a size limit held before the file is read (2026-12-10 review: Sign PDF's 512 MiB refusal had no test): a skip that
+  // says so needs sizeFirst; the check fails when it reads the file, or says the limit at the limit itself
+  {
+    const o = (c, sf) => ({ limits: ['src/vcs-read.js#MAX_ITEMS'], cases: { MAX_ITEMS: c }, ...(sf ? { sizeFirst: sf } : {}) });
+    const skip = 'skip: too large to make; the page refuses a file over it from its size before reading it';
+    const sf = (check) => ({ MAX_ITEMS: { what: 'more events than', check } });
+    eq([(await H.overProblems('t', o(skip))).some((p) => /sizeFirst\['MAX_ITEMS'\] runs that check/.test(p)), (await H.overProblems('t', o(skip, sf(async () => null)))).filter((p) => /sizeFirst/.test(p)).length,
+      (await H.overProblems('t', o({ make: () => 0, what: 'events and to-dos' }, sf(async () => null)))).some((p) => /for a limit whose case is a skip/.test(p))],
+    [true, 0, true], 'over: a skip held before reading needs sizeFirst, and sizeFirst is for a skip');
+    const said = (f, n) => (f.size > n ? `a.file has more events than ${n.toLocaleString('en-US')}.` : null);
+    const run = (check) => H.sizeFirstProblems('t', 'MAX_ITEMS', { what: 'more events than', check }, 1000).then((r) => r.problems.map((p) => p.replace(/:.*/s, '')).length ? r.problems.join(' | ') : 'ok');
+    eq([await run(async (f) => said(f, 1000)), /read before its size/.test(await run(async (f) => { await f.arrayBuffer(); return said(f, 1000); })),
+      /refused as over it/.test(await run(async (f) => said(f, 999))), /does not hold the limit/.test(await run(async (f) => said(f, 1000).replace('1,000', '2,000'))),
+      /does not hold what/.test(await run(async (f) => (f.size > 1000 ? 'a.file has more pages than 1,000.' : null))), /was read/.test(await run(async (f) => { try { await f.text(); } catch { /* a reader that drops the error */ } return said(f, 1000); }))],
+    ['ok', true, true, true, true, true], 'sizeFirst: a check that reads the file, refuses at the limit, or says another value or thing fails');
+  }
+  // a reader whose cut comes one level early (> made >=): its note is given at the limit itself, which under sees
+  // (2026-12-10 review: a note given on every file passed, with no input under the limit)
+  {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-over-under-'));
+    try {
+      fs.cpSync(path.join(site, 'src'), path.join(tmp, 'src'), { recursive: true });
+      const f = path.join(tmp, 'src/car-read.js'), s = fs.readFileSync(f, 'utf8'), line = 'if (depth > LIMITS.treeDepth) { notes.deep++; return; }';
+      ok(s.includes(line), 'src/car-read.js: its tree depth check as written');
+      fs.writeFileSync(f, s.replace(line, line.replace('>', '>=')));
+      const r = run(tmp, ['--only', 'atproto-car-to-csv', '--case', 'over:LIMITS.treeDepth'], 30);
+      ok(r.status === 1 && /FAIL atproto-car-to-csv over:LIMITS\.treeDepth: .*under the limit, the page still says/.test(r.stdout), 'a reader that cuts at its limit, not past it, fails under: ' + r.stdout.split('\n').filter((l) => l.startsWith('FAIL')).join(' | '));
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   }
   // the XFA reader of 16eb274f^ (its name limits checked after the names were keys of a map): cut off by the parent for its

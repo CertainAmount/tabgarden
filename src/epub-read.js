@@ -94,7 +94,9 @@ function cleanToc(list, copied, counts, L) {
       let path = e.path;
       if (path !== null && !copied.has(path)) { path = null; counts.tocDropped++; }
       if (path === null && !kidsOut.length) { if (e.path === null) counts.tocDropped++; continue; }
-      if (depth >= L.depth) { counts.tocDeep += kidsOut.length; out.push({ label: e.label, path, frag: path ? e.frag : '', kids: [] }, ...kidsOut.map((k) => ({ ...k }))); continue; }
+      // (counted once, by the entry at the last level kept: the entries below it come up as its kidsOut, already flat;
+      // counting at each deeper level too counted an entry once for each level above it, 2026-12-10)
+      if (depth >= L.depth) { if (depth === L.depth) counts.tocDeep += kidsOut.length; out.push({ label: e.label, path, frag: path ? e.frag : '', kids: [] }, ...kidsOut.map((k) => ({ ...k }))); continue; }
       out.push({ label: e.label, path, frag: path ? e.frag : '', kids: kidsOut });
     }
     return out;

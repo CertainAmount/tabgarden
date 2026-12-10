@@ -27,14 +27,14 @@ export const over = {
   limits: ['src/photo-dates.js#LIMITS'],
   cases: {
     // an Exif block whose first directory has one entry more than the limit (and fits in the block)
-    'LIMITS.entries': { code: 'damaged', make: () => cat([0xff, 0xd8], seg(0xe1, cat('Exif\0\0', 'II', [42, 0], le32(8), le16(L.entries + 1), new Uint8Array((L.entries + 1) * 12 + 4))), scan), says: refused },
-    'LIMITS.segments': { code: 'damaged', make: () => cat([0xff, 0xd8], times(seg(0xfe, new Uint8Array(0)), L.segments + 1), scan), says: refused },
-    'LIMITS.chunks': { code: 'damaged', rest: shift('a.png'), make: () => cat([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], times(cat(be32(0), 'tEXt', be32(0)), L.chunks + 1)), says: refused },
-    'LIMITS.boxes': { code: 'damaged', rest: shift('a.heic'), make: () => cat(FTYP, times(box('free'), L.boxes + 1)), says: refused },
+    'LIMITS.entries': { what: 'Exif directory of', code: 'damaged', make: () => cat([0xff, 0xd8], seg(0xe1, cat('Exif\0\0', 'II', [42, 0], le32(8), le16(L.entries + 1), new Uint8Array((L.entries + 1) * 12 + 4))), scan), says: refused },
+    'LIMITS.segments': { what: 'JPEG segments', code: 'damaged', make: () => cat([0xff, 0xd8], times(seg(0xfe, new Uint8Array(0)), L.segments + 1), scan), says: refused },
+    'LIMITS.chunks': { what: 'PNG chunks', code: 'damaged', rest: shift('a.png'), make: () => cat([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], times(cat(be32(0), 'tEXt', be32(0)), L.chunks + 1)), says: refused },
+    'LIMITS.boxes': { what: `${L.boxes.toLocaleString('en-US')} boxes`, code: 'damaged', rest: shift('a.heic'), make: () => cat(FTYP, times(box('free'), L.boxes + 1)), says: refused },
     // a meta box one byte over the limit, in a stand-in of a file that long
-    'LIMITS.meta': { code: 'damaged', rest: shift('a.heic'), make: () => bigFile(FTYP.length + L.meta + 1, cat(FTYP, be32(L.meta + 1), 'meta'), 'a.heic'), says: refused },
+    'LIMITS.meta': { what: 'a meta box over', code: 'damaged', rest: shift('a.heic'), make: () => bigFile(FTYP.length + L.meta + 1, cat(FTYP, be32(L.meta + 1), 'meta'), 'a.heic'), says: refused },
     // an Exif item one byte over the limit, in a stand-in of a file that long
-    'LIMITS.item': { code: 'damaged', rest: shift('a.heic'), make: () => { const head = cat(FTYP, heicMeta([[0, 0]])), m = cat(FTYP, heicMeta([[head.length, L.item + 1]])); return bigFile(m.length + L.item + 1, m, 'a.heic'); }, says: refused },
-    'LIMITS.pieces': { code: 'damaged', rest: shift('a.heic'), make: () => cat(FTYP, heicMeta(Array.from({ length: L.pieces + 1 }, () => [0, 1]))), says: refused },
+    'LIMITS.item': { what: 'a metadata item over', code: 'damaged', rest: shift('a.heic'), make: () => { const head = cat(FTYP, heicMeta([[0, 0]])), m = cat(FTYP, heicMeta([[head.length, L.item + 1]])); return bigFile(m.length + L.item + 1, m, 'a.heic'); }, says: refused },
+    'LIMITS.pieces': { what: 'pieces in one metadata item', code: 'damaged', rest: shift('a.heic'), make: () => cat(FTYP, heicMeta(Array.from({ length: L.pieces + 1 }, () => [0, 1]))), says: refused },
   },
 };

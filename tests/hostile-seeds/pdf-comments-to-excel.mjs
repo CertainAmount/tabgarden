@@ -26,6 +26,9 @@ const marked = (content, annots) => pdfOf([
   '<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
   `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} 200] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R /Annots [${annots.map((_, i) => `${i + 6} 0 R`).join(' ')}] >>`,
   '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>', ['<< >>', content], ...annots]);
+const g = READ.glyphsPerPage.toLocaleString('en-US');
+// a highlight of one small area at the start of the line (a second mark on a page, cheaper to look under than a whole one)
+const small = '<< /Type /Annot /Subtype /Highlight /Rect [0 95 20 115] /QuadPoints [0 115 20 115 0 95 20 95] /Contents (b) >>';
 const line = (n) => cat('BT /F1 10 Tf 0 100 Td (', new Uint8Array(n).fill(97), ') Tj ET');
 // a highlight whose areas (k of them) each cover the whole page
 const highlight = (k) => `<< /Type /Annot /Subtype /Highlight /Rect [0 0 ${W} 200] /QuadPoints [${` 0 200 ${W} 200 0 0 ${W} 0`.repeat(k)} ] /Contents (a) >>`;
@@ -40,16 +43,20 @@ const notes = async (o) => {
 export const over = {
   limits: ['src/pdf-comments-read.js#LIMITS'],
   cases: {
-    'LIMITS.comments': { code: 'too-many', make: () => marked(line(1), Array.from({ length: READ.comments + 1 }, () => '<< /Type /Annot /Subtype /Text /Rect [0 0 1 1] >>')), says: refused },
+    'LIMITS.comments': { what: 'comments, more than this page', code: 'too-many', make: () => marked(line(1), Array.from({ length: READ.comments + 1 }, () => '<< /Type /Annot /Subtype /Text /Rect [0 0 1 1] >>')), says: refused },
     // (text and unsafeBytes are both 8 MiB: each sentence named by its own words)
     'LIMITS.text': { code: 'text-too-long', what: 'more comment text than this page reads', make: () => marked(line(1), [cat('<< /Type /Annot /Subtype /Text /Rect [0 0 1 1] /Contents (', new Uint8Array(READ.text + 1).fill(97), ') >>')]), says: refused },
     // a file whose cross-reference cannot be read (none at all), over the size such a file is read to
     'LIMITS.unsafeBytes': { code: 'damaged-large', what: 'such files are read only up to', make: () => cat('%PDF-1.7\n', new Uint8Array(READ.unsafeBytes).fill(97)), says: refused },
     'LIMITS.letters': 'skip: over 50 pages of 2,000,000 letters each, every one laid out by PDF.js: minutes of processor time and gigabytes, past what a test may take on this machine (tests/pdf-comments.mjs refuses a file over a lowered limit)',
     // one page of more letters than are placed, a highlight over it: the page cut there, said
-    'LIMITS.glyphsPerPage': { cut: true, make: () => marked(line(READ.glyphsPerPage + 1), [highlight(1)]), says: notes },
+    // (two highlights on it, counted; both sentences of the limit, each with its value: 2026-12-10 review, the marks'
+    // sentence with a wrong value passed beside the pages' one; under: a page of as many letters as are placed)
+    'LIMITS.glyphsPerPage': { cut: true, what: [`Marks on pages of more than ${g} letters`, `only the first ${g} were searched`, `Pages with more than ${g} letters`], count: 2,
+      make: () => marked(line(READ.glyphsPerPage + 1), [highlight(1), small]), under: () => marked(line(READ.glyphsPerPage), [highlight(1), small]), says: notes },
     // a highlight of many areas over a page of 20,000 letters: the letters looked at for its text pass the limit, its
-    // text not read, said
-    'LIMITS.checks': { cut: true, make: () => marked(line(20000), [highlight(Math.ceil(READ.checks / 20000) + 1)]), says: notes },
+    // text not read, said (two such highlights; under: one of as many areas as the limit takes)
+    'LIMITS.checks': { cut: true, what: 'letter-to-mark comparisons', count: 2, make: () => marked(line(20000), [highlight(Math.ceil(READ.checks / 20000) + 1), highlight(Math.ceil(READ.checks / 20000) + 1)]),
+      under: () => marked(line(20000), [highlight(Math.floor(READ.checks / 20000) - 1)]), says: notes },
   },
 };

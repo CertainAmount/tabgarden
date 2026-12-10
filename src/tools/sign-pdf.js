@@ -306,6 +306,15 @@ const openLimit = (file, e, L) => {
   const m = L && OPEN_LIMITS.find(([code, words]) => e.code === code && (!words || words.test(e.message || '')));
   return m ? fmt(T[m[2]], { file: file.name, limit: m[3](L) }) : null;
 };
+// the limits met again when items are saved (the engine reads then the parts open did not need, such as a page's
+// resources packed in an object stream): said as not saved, never as not opened
+const SAVE_LIMITS = [
+  ['stream-too-large', null, 'spSaveStream', (L) => mib(L.maxDecodedStream)],
+];
+const saveLimit = (file, e, L) => {
+  const m = L && SAVE_LIMITS.find(([code, words]) => e.code === code && (!words || words.test(e.message || '')));
+  return m ? fmt(T[m[2]], { file: file.name, limit: m[3](L) }) : null;
+};
 // why items cannot be put on a page whose drawing instructions were not followed: over a limit of the engine (its
 // words, src/pdf-append/content.js, and the limit's value), else the general sentence
 const CONTENT_LIMITS = {
@@ -317,10 +326,16 @@ const CONTENT_LIMITS = {
   'took too long': ['spWhatTime', (L) => num(L.maxContentMs)],
 };
 const contentWhy = (reason, L) => { const k = L && CONTENT_LIMITS[reason]; return k ? fmt(T.spBlockLimit, { what: T[k[0]], limit: k[1](L) }) : T.spBlockContent; };
-// L: the engine's limits (E.DEFAULT_LIMITS)
-const engineError = (file, e, L) => {
+// the line under an opened file: its pages, and how many of them take no items (pages: the engine's, as open blocks
+// them: a page with a problem, or whose drawing instructions were not followed)
+const readyLine = (name, pages) => {
+  const n = pages.length, blocked = pages.filter((pg) => pg.problem || pg.contentState === 'unknown').length;
+  return fmt(n === 1 ? T.spReadyOne : T.spReady, { file: name, n }) + (blocked ? ' ' + fmt(blocked === 1 ? T.spBlockedOne : T.spBlocked, { n: blocked }) : '');
+};
+// L: the engine's limits (E.DEFAULT_LIMITS); step: 'open' or 'save' (a limit met while saving is not said as not opened)
+const engineError = (file, e, L, step = 'open') => {
   const c = e.code, v = { file: file.name };
-  const over = openLimit(file, e, L);
+  const over = step === 'save' ? saveLimit(file, e, L) : openLimit(file, e, L);
   if (over) return new UserError(over, `${c}: ${e.message}`);
   if (c === 'encrypted') return new UserError(fmt(T.spErrEncrypted, v), c, unlockLink());
   if (c === 'certified-no-changes') return new UserError(fmt(T.spErrCertified, v), c);
@@ -330,6 +345,8 @@ const engineError = (file, e, L) => {
   if (c === 'no-pages') return new UserError(fmt(T.spErrNoPages, v), c);
   return new UserError(fmt(T.errBadPdf, v), `${c}: ${e.message}`);
 };
+// a file over the engine's size limit, from its size alone (nothing of it read): the error said, else null
+const tooLarge = (file, L) => (file.size > L.maxFileBytes ? engineError(file, { code: 'too-large', message: `file is larger than ${L.maxFileBytes} bytes` }, L) : null);
 async function open(file) {
   // the last file's download link and result picture go at once: several documents are often signed one after another
   clearDoc(); build(); clearOutput();
@@ -340,7 +357,8 @@ async function open(file) {
     if (my !== token) return;
     if (!file.size) throw new UserError(fmt(T.errEmpty, { file: file.name }));
     // over the engine's size limit: said from the file's size, before the whole file is read into memory
-    if (file.size > E.DEFAULT_LIMITS.maxFileBytes) throw engineError(file, { code: 'too-large', message: `file is larger than ${E.DEFAULT_LIMITS.maxFileBytes} bytes` }, E.DEFAULT_LIMITS);
+    const big = tooLarge(file, E.DEFAULT_LIMITS);
+    if (big) throw big;
     const bytes = new Uint8Array(await file.arrayBuffer());
     const doc = await E.open(bytes);
     if (my !== token) return;
@@ -372,8 +390,7 @@ async function open(file) {
     S.pages.append(frag);
     S.box.hidden = false;
     for (const p of st.pages) lazy.observe(p.fig, p);
-    const blocked = st.pages.filter((p) => p.blocked).length;
-    S.info.textContent = fmt(doc.pages.length === 1 ? T.spReadyOne : T.spReady, { file: file.name, n: doc.pages.length }) + (blocked ? ' ' + fmt(blocked === 1 ? T.spBlockedOne : T.spBlocked, { n: blocked }) : '');
+    S.info.textContent = readyLine(file.name, doc.pages);
   } catch (e) {
     if (my !== token) return;
     const u = explain(e, file, 'pdf');
@@ -601,7 +618,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
     .map((it) => (it.kind === 'check' ? { page: it.page, kind: 'check', x: it.x, y: it.y, width: it.w, height: it.h } : { page: it.page, kind: 'image', data: it.made.bytes, x: it.x, y: it.y, width: it.w, height: it.h }));
   if (!list.length) throw new UserError(T.spErrNothing);
   const out = await st.E.append(st.doc, list);
-  if (out.error) throw engineError(file, out.error, st.E.DEFAULT_LIMITS);
+  if (out.error) throw engineError(file, out.error, st.E.DEFAULT_LIMITS, 'save');
   // the promise of this tool, checked on the result before it is offered: the original bytes come first, unchanged
   const src = st.bytes;
   let same = out.length > src.length;

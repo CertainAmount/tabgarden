@@ -35,22 +35,29 @@ const refused = async (o) => (o.refused && o.error ? (await page()).refusal({ na
 const noted = (code) => async (o) => (!o.refused && o.value && o.value.notes && o.value.notes.some((n) => n.code === code)
   ? (await page()).openNotes({ doc: { frames: [], notes: o.value.notes.filter((n) => n.code === code) }, m: { rows: [] } }).join(' ') || null : null);
 const budget = noted('diagnosis-budget');
+const items = (n) => cat(tag(...Array.from({ length: n }, () => tit2(korean(4)))), AUDIO);
+const fields4k = (n) => cat(tag(...Array.from({ length: n }, () => tit2(korean(2 * KiB)))), AUDIO);
+const three = () => cat(tag(tit2(korean(4)), tit2(korean(4)), tit2(korean(4))), AUDIO);
+const clock = Date.now;
 export const over = {
   limits: ['src/id3/index.js#LIMITS'],
   cases: {
-    'LIMITS.tags': { code: 'too-many-tags', make: () => cat(...Array.from({ length: LIMITS.tags + 1 }, () => tag(tit2(cat('a')))), AUDIO), says: refused },
+    'LIMITS.tags': { what: 'ID3v2 tags in a row', code: 'too-many-tags', make: () => cat(...Array.from({ length: LIMITS.tags + 1 }, () => tag(tit2(cat('a')))), AUDIO), says: refused },
     // a tag header that says it is one byte over the limit, in a stand-in of a file that long
-    'LIMITS.tagBytes': { code: 'tag-too-large', make: () => bigFile(10 + LIMITS.tagBytes + 1 + AUDIO.length, cat('ID3', [3, 0, 0], syncsafe(LIMITS.tagBytes + 1)), 'a.mp3'), says: refused },
-    'LIMITS.frames': { code: 'too-many-frames', make: () => cat(tag(...Array.from({ length: LIMITS.frames + 1 }, () => tit2(cat('a')))), AUDIO), says: refused },
+    'LIMITS.tagBytes': { what: 'an ID3 tag larger than', code: 'tag-too-large', make: () => bigFile(10 + LIMITS.tagBytes + 1 + AUDIO.length, cat('ID3', [3, 0, 0], syncsafe(LIMITS.tagBytes + 1)), 'a.mp3'), says: refused },
+    'LIMITS.frames': { what: 'a tag with more than', code: 'too-many-frames', make: () => cat(tag(...Array.from({ length: LIMITS.frames + 1 }, () => tit2(cat('a')))), AUDIO), says: refused },
     // audio frames only after more junk than is searched: the note says where it looked
-    'LIMITS.scan': { cut: true, make: () => cat(tag(tit2(korean(4))), new Uint8Array(LIMITS.scan + 1).fill(0x41), AUDIO), says: noted('no-mpeg-frames') },
-    // more Korean fields than are compared in one file
-    'LIMITS.diagnoseItems': { cut: true, make: () => cat(tag(...Array.from({ length: LIMITS.diagnoseItems + 1 }, () => tit2(korean(4)))), AUDIO), says: budget },
+    // (under: junk and the audio frames within the bytes searched)
+    'LIMITS.scan': { cut: true, what: 'No MPEG audio frames', make: () => cat(tag(tit2(korean(4))), new Uint8Array(LIMITS.scan + 1).fill(0x41), AUDIO),
+      under: () => cat(tag(tit2(korean(4))), new Uint8Array(LIMITS.scan - AUDIO.length).fill(0x41), AUDIO), says: noted('no-mpeg-frames') },
+    // more Korean fields than are compared in one file (one sentence of the three budgets: each names its part of it)
+    'LIMITS.diagnoseItems': { cut: true, what: 'past the first', make: () => items(LIMITS.diagnoseItems + 1), under: () => items(LIMITS.diagnoseItems - 1), says: budget },
     // fields of 4 KiB each (a field's first 4 KiB are compared), more of them than the bytes compared in one file
-    'LIMITS.diagnoseBytes': { cut: true, make: () => cat(tag(...Array.from({ length: LIMITS.diagnoseBytes / (4 * KiB) + 1 }, () => tit2(korean(2 * KiB)))), AUDIO), says: budget },
+    'LIMITS.diagnoseBytes': { cut: true, what: 'of comparing in one file', make: () => fields4k(LIMITS.diagnoseBytes / (4 * KiB) + 1), under: () => fields4k(LIMITS.diagnoseBytes / (4 * KiB) - 1), says: budget },
     // a time by the clock (Date.now): the case's own process gets a clock that moves one step past the limit each time it
-    // is read, so the second field compared is already past it; few fields, far under the other two budgets
-    'LIMITS.diagnoseMs': { cut: true, make: () => { let t = 0; Date.now = () => (t += LIMITS.diagnoseMs + 1); return cat(tag(tit2(korean(4)), tit2(korean(4)), tit2(korean(4))), AUDIO); },
+    // is read, so the second field compared is already past it; few fields, far under the other two budgets (under: the
+    // clock as it is)
+    'LIMITS.diagnoseMs': { cut: true, make: () => { let t = 0; Date.now = () => (t += LIMITS.diagnoseMs + 1); return three(); }, under: () => { Date.now = clock; return three(); },
       says: budget, shows: '2 seconds', why: 'the page writes this limit in seconds' },
   },
 };

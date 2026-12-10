@@ -2,8 +2,8 @@
 // one linked workbook, and the hostile body as the text of a cell formula, which src/xlsx-links.js findLinks reads in
 // pieces and goes through for references ([n], quoted sheets, brackets) like every formula.
 import { zip, cat, utf8Of, le16 } from './common.mjs';
-import { toolString, declare } from './limits.mjs';
-import { LIMITS } from '../../src/xlsx-links.js';
+import { toolString, declare, pageCode } from './limits.mjs';
+import { LIMITS, findLinks } from '../../src/xlsx-links.js';
 import { NOTES } from '../../src/xlsx-links-sheet.js';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -29,18 +29,25 @@ const KEY = { entries: 'fxEntries', 'part-big': 'fxPartBig', 'sheet-big': 'fxShe
 const refused = (o) => { const e = o.value && o.value.error; return e && KEY[e.code] ? toolString('find-external-links-in-excel', KEY[e.code], { file: 'a.xlsx', mb: e.limit / MB, mib: e.limit / MiB, limit: e.limit }) : null; };
 const note = (key) => (o) => { const r = o.value; const x = r && !r.error && NOTES.find((n) => n[0] === key); const n = x && x[1](r); return n ? x[2].replace('{n}', n.toLocaleString('en-US')) : null; };
 const ref = '<c><f>[1]Data!A1</f><v>1</v></c>';
+// a formula of n characters with a link in it; a cell of the formula given
+const longRef = (n) => '[1]Data!A1+' + '1'.repeat(n - 11);
+const cellOf = (f) => `<c><f>${f}</f><v>1</v></c>`;
 export const over = {
   limits: ['src/xlsx-links.js#LIMITS'],
+  // the reader's check of the file's size before it reads it (src/xlsx-links.js findLinks), said by the page (why)
+  sizeFirst: { 'LIMITS.bytes': { what: 'the most this page reads in one file', shows: '2,000 MB', why: 'the page writes this limit in MB (1,000,000 bytes)', name: 'a.xlsx', check: async (file) => { const r = await findLinks(file); return r.error ? (await pageCode('find-external-links-in-excel', ['MB', 'SHOW', 'WHY', 'why'])).why('a.xlsx', r.error) : null; } } },
   cases: {
     'LIMITS.bytes': 'skip: more than 100 MB of input would be needed (2,000,000,000 bytes); the page refuses a file over it from its size before reading it',
     'LIMITS.unpacked': 'skip: more than 100 MB of input would be needed (the bytes unpacked are counted as they come, to 2 GiB)',
-    'LIMITS.entries': { code: 'entries', make: () => counted(xlsxLinks(b('[1]Data!B2')), LIMITS.entries + 1), says: refused },
-    'LIMITS.part': { code: 'part-big', make: () => declare(xlsxLinks(b('[1]Data!B2')), 'xl/workbook.xml', LIMITS.part + 1), says: refused },
-    'LIMITS.sheet': { code: 'sheet-big', make: () => declare(xlsxLinks(b('[1]Data!B2')), 'xl/worksheets/sheet1.xml', LIMITS.sheet + 1), says: refused },
-    // places past those kept (two are in the sheet already, so two more): counted, and said with the limit
-    'LIMITS.rows': { cut: true, make: () => xlsxLinks(b('[1]Data!B2'), ref.repeat(LIMITS.rows)),
+    'LIMITS.entries': { what: 'parts, more than this page', code: 'entries', make: () => counted(xlsxLinks(b('[1]Data!B2')), LIMITS.entries + 1), says: refused },
+    'LIMITS.part': { what: 'a part (not a sheet)', code: 'part-big', make: () => declare(xlsxLinks(b('[1]Data!B2')), 'xl/workbook.xml', LIMITS.part + 1), says: refused },
+    'LIMITS.sheet': { what: 'a sheet that unpacks', code: 'sheet-big', make: () => declare(xlsxLinks(b('[1]Data!B2')), 'xl/worksheets/sheet1.xml', LIMITS.sheet + 1), says: refused },
+    // places past those kept (two are in the sheet already, so two more): counted, and said with the limit (under: as
+    // many as are kept)
+    'LIMITS.rows': { cut: true, what: 'counted but not kept', count: 2, make: () => xlsxLinks(b('[1]Data!B2'), ref.repeat(LIMITS.rows)), under: () => xlsxLinks(b('[1]Data!B2'), ref.repeat(LIMITS.rows - 2)),
       says: (o) => (o.value && o.value.counts && o.value.counts.over ? toolString('find-external-links-in-excel', 'fxOver', { n: o.value.counts.over, limit: LIMITS.rows }) : null) },
-    'LIMITS.text': { cut: true, make: () => xlsxLinks(b('[1]Data!A1+' + '1'.repeat(LIMITS.text))), says: note('cut') },
-    'LIMITS.formula': { cut: true, make: () => xlsxLinks(b('[1]Data!A1+' + '1'.repeat(LIMITS.formula))), says: note('longFormulas') },
+    // two formulas one character over, counted (under: one of the limit's length)
+    'LIMITS.text': { cut: true, what: 'Formulas in this list longer than', count: 2, make: () => xlsxLinks(b(longRef(LIMITS.text + 1)), cellOf(longRef(LIMITS.text + 1))), under: () => xlsxLinks(b(longRef(LIMITS.text))), says: note('cut') },
+    'LIMITS.formula': { cut: true, what: 'Only their first', count: 2, make: () => xlsxLinks(b(longRef(LIMITS.formula + 1)), cellOf(longRef(LIMITS.formula + 1))), under: () => xlsxLinks(b(longRef(LIMITS.formula))), says: note('longFormulas') },
   },
 };

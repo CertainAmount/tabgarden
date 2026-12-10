@@ -56,9 +56,22 @@
 //     holds the limit (a conversion, a written file), timed with the read and refused in the same ways
 //   cut: true, a limit past which the page shows less and says so: the case must come back as a result (not refused),
 //     and the sentence is the one that says what was cut
-//   what: '<words>', the words that name what is over this limit, held by the sentence besides the value, where a
-//     sentence of several limits (or of another limit of the same value) holds the value too (2026-12-10 review: an
-//     archive's one sentence that lists every limit, and a table depth's sentence given for an XML depth, passed)
+//   what: '<words>', the words that name what is over this limit, held by the sentence besides the value (2026-12-10
+//     review: an archive's one sentence that lists every limit, and a table depth's sentence given for an XML depth,
+//     passed); a list of words when the case's sentence is several sentences of the limit, each holding its own (and,
+//     to see each sentence's value, its value among them). Required of every case (shows stands in for it), since a value alone passed another limit's sentence
+//     filled with this limit's value (2026-12-10 review: 5 of 24 changes, such as pages refused with the objects'
+//     sentence). And told apart: when every case of a tool has run, a case whose what is in the sentence of another of
+//     its cases (one written from another template: sentences that differ only in their numbers are one template)
+//     fails, since a page that gave this limit that sentence would pass too
+//   cut cases (2026-12-10 review: a count doubled, and a note given on every file, passed) also declare
+//     count: <n>, n >= 2, the number of things the input puts past the limit, which the sentence must hold (a count
+//       of 1 is not told apart from a note that always says 1)
+//     under: () => <bytes>, an input just under the limit: it must come back as a result whose sentence does not hold
+//       the case's what (the note is not given where nothing was cut)
+//   and a case that comes back as a result (not refused) must be a cut case
+//   A rule a case cannot keep is an entry of OVER_EXCEPT with its reason ('<tool id> <case key> <what|count|under>');
+//   the entries may only go down (OVER_EXCEPT_MAX), and an entry whose rule the case now keeps fails
 // 알림·잘림 시험의 문장은 화면 길로 만든다 (2026-12-10 review: 12 changes of a page's sentence passed, since the seeds put
 //   the sentence together from the strings): says gives the sentence the page's own code makes (pageSays, or the page's
 //   functions run by pageCode of tests/hostile-seeds/limits.mjs), not one a seed writes from tools.mjs keys
@@ -160,7 +173,7 @@ export async function limitValue(over, key, site = SITE) {
 // a sentence: words, a space, a number (the limit), no {placeholder} left
 export const sentenceProblem = (s) => typeof s !== 'string' ? 'no sentence' : s.length < 20 || !/[A-Za-z]{2,}\s+\S/.test(s) ? `not a sentence: ${JSON.stringify(s).slice(0, 120)}` : /\{[a-z]+\}/i.test(s) ? `a placeholder left in: ${s.slice(0, 120)}` : !/\d/.test(s) ? `no number (the limit) in: ${s.slice(0, 160)}` : null;
 // what is wrong with a tool's over declaration ([] when nothing); limits: the objects it names, by reference
-export async function overProblems(id, over, site = SITE) {
+export async function overProblems(id, over, site = SITE, except = OVER_EXCEPT) {
   const p = [], at = `${seedFile(id)} over`;
   if (!over || typeof over !== 'object' || !Array.isArray(over.limits) || !over.limits.length || !over.cases || typeof over.cases !== 'object') return [`${at}: { limits: ['src/<file>.js#<LIMITS>'], cases: { '<LIMITS>.<key>': { make, says } | 'skip: <why>' } }`];
   const keys = [];
@@ -182,11 +195,121 @@ export async function overProblems(id, over, site = SITE) {
     else if (c.cut !== undefined && (c.cut !== true || c.code !== undefined)) p.push(`${at}.cases.${k}: cut: true (a result that says what was cut), without a refusal code`);
     else if (c.code !== undefined && (typeof c.code !== 'string' || !c.code)) p.push(`${at}.cases.${k}: code: '<the refusal code of this limit>'`);
     else if (c.shows !== undefined && (typeof c.shows !== 'string' || c.shows.length < 8 || typeof c.why !== 'string' || !/\S.{7,}/.test(c.why))) p.push(`${at}.cases.${k}: shows: '<words of that sentence alone>' with why: '<why the limit's value is not in it>'`);
-    else if (c.what !== undefined && (typeof c.what !== 'string' || c.what.length < 8)) p.push(`${at}.cases.${k}: what: '<the words that name what is over this limit, in its sentence alone>'`);
+    else if (c.what !== undefined && ![].concat(c.what).every((x) => typeof x === 'string' && x.length >= 8)) p.push(`${at}.cases.${k}: what: '<the words that name what is over this limit, in its sentence alone>'`);
+    else if (c.under !== undefined && typeof c.under !== 'function') p.push(`${at}.cases.${k}: under: () => <bytes of an input just under the limit>`);
+    else if (c.count !== undefined && (!c.cut || !Number.isInteger(c.count) || c.count < 2)) p.push(`${at}.cases.${k}: count: <the number of things cut, 2 or more>, of a cut case`);
+    else {
+      const ex = (rule) => except[`${id} ${k} ${rule}`] !== undefined;
+      if (c.what === undefined && c.shows === undefined && !ex('what')) p.push(`${at}.cases.${k}: what: '<the words that name what is over this limit, in its sentence alone>' is required: another limit's sentence filled with this one's value holds the value too`);
+      if (c.cut && c.count === undefined && !ex('count')) p.push(`${at}.cases.${k}: count: <n> (2 or more) is required of a cut: the number of things the input puts past the limit, held by the sentence`);
+      if (c.cut && c.under === undefined && !ex('under')) p.push(`${at}.cases.${k}: under: () => <bytes> is required of a cut: an input just under the limit, whose sentence must not hold what`);
+      for (const rule of OVER_RULES) if (ex(rule) && (rule === 'what' ? c.what !== undefined || c.shows !== undefined : c[rule] !== undefined)) p.push(`tests/hostile.mjs OVER_EXCEPT '${id} ${k} ${rule}': the case keeps that rule now: take it out`);
+    }
+  }
+  // a limit too large to make, said to be held from the file's size before it is read: its check of that, run on a
+  // stand-in of the file (sizeFirst, below)
+  const sf = over.sizeFirst || {};
+  if (typeof sf !== 'object') p.push(`${at}.sizeFirst: { '<limit key>': { what, check: async (file) => <the sentence the page shows, or null> } }`);
+  for (const [k, c] of Object.entries(over.cases)) if (typeof c === 'string' && SIZE_FIRST_SAID.test(c) && !sf[k]) p.push(`${at}.cases.${k}: the reason says the page refuses from the file's size before reading it: sizeFirst['${k}'] runs that check on a stand-in of the file one byte over (and one at the limit)`);
+  for (const [k, c] of Object.entries(sf)) {
+    if (typeof over.cases[k] !== 'string') p.push(`${at}.sizeFirst.${k}: for a limit whose case is a skip (a file too large to make)`);
+    if (c && c.shows !== undefined && (typeof c.shows !== 'string' || c.shows.length < 4 || !/\S.{7,}/.test(c.why || ''))) p.push(`${at}.sizeFirst.${k}: shows: '<the limit as the sentence writes it>' with why: '<why not in one of the forms of limitForms>'`);
+    if (!c || typeof c.check !== 'function' || ![].concat(c.what ?? []).length || ![].concat(c.what).every((x) => typeof x === 'string' && x.length >= 8)) p.push(`${at}.sizeFirst.${k}: { what: '<the words that name what is over it, in its sentence>', check: async (file) => <the sentence the page shows, or null> }`);
+  }
+  for (const e of Object.keys(except)) {
+    const [eid, ek, rule] = e.split(' '), c = over.cases[ek];
+    if (eid !== id) continue;
+    if (!OVER_RULES.includes(rule) || !c || typeof c !== 'object' || (rule !== 'what' && !c.cut)) p.push(`tests/hostile.mjs OVER_EXCEPT '${e}': not a rule (${OVER_RULES.join(', ')}) of a case that runs (count and under are rules of a cut)`);
+    if (!/\S.{11,}/.test(except[e] || '')) p.push(`tests/hostile.mjs OVER_EXCEPT '${e}': give the reason`);
   }
   return p;
 }
+// a skip's reason that says the limit is held from the file's size before it is read
+export const SIZE_FIRST_SAID = /before (reading it|it is read)/;
+// a size limit held before the file is read (2026-12-10 review: Sign PDF's refusal of a file over 512 MiB before
+// reading it had no test): check(file) runs the tool's own code on a stand-in of the file (bigFile of
+// tests/hostile-seeds/limits.mjs) and gives the sentence the page shows. One byte over: the sentence holds the limit and
+// what, and the file was not read (arrayBuffer, text, stream, bytes, or a slice of more than 16 MiB: none called). At
+// the limit itself: not refused with that sentence (the check goes on to read the file, which the stand-in refuses, or
+// says something else)
+export async function sizeFirstProblems(id, key, sf, value) {
+  const { bigFile, ReadPastLimit } = await import(pathToFileURL(path.join(SITE, 'tests/hostile-seeds/limits.mjs')).href);
+  const p = [], at = `${id} size:${key}`, words = [].concat(sf.what);
+  const stand = (size) => {
+    const f = bigFile(size, sf.head || new Uint8Array(0), sf.name || 'a.file'), reads = { n: 0 };
+    for (const m of ['arrayBuffer', 'text', 'stream', 'bytes']) { const w = f[m]; f[m] = (...a) => { reads.n++; return w(...a); }; }
+    return [f, reads];
+  };
+  if (typeof value !== 'number') return { problems: [`${at}: the limit has no number value`] };
+  const [f, reads] = stand(value + 1);
+  let said = null;
+  try { said = await sf.check(f); } catch (e) { p.push(e instanceof ReadPastLimit ? `${at}: the file was read before its size was looked at (${e.message})` : `${at}: threw ${(e && e.stack) || e}`); }
+  if (reads.n) p.push(`${at}: the file one byte over the limit was read (${reads.n} whole reads) before it was refused`);
+  if (!p.length) {
+    if (!saysLimit(said, value, sf.shows)) p.push(`${at}: the sentence does not hold the limit (${limitForms(value).join(' or ')}): ${JSON.stringify(said)}`);
+    for (const w of words) if (typeof said !== 'string' || !said.includes(w)) p.push(`${at}: the sentence does not hold what is over it (${JSON.stringify(w)}): ${JSON.stringify(said)}`);
+  }
+  const [g] = stand(value);
+  let under = null;
+  try { under = await sf.check(g); } catch (e) { if (!(e instanceof ReadPastLimit)) under = String((e && e.message) || e); }
+  if (typeof under === 'string' && words.some((w) => under.includes(w))) p.push(`${at}: a file of the limit itself is refused as over it: ${JSON.stringify(under)}`);
+  return { problems: p, said, under };
+}
 export const overCases = (over) => (over && over.cases ? Object.entries(over.cases).filter(([, c]) => typeof c === 'object').map(([k]) => 'over:' + k) : []);
+// the rules of over a case may not keep, each with the reason (see above); the number may only go down
+export const OVER_EXCEPT = {
+  'sign-pdf DEFAULT_LIMITS.maxFields count': 'the engine stops at the limit (fieldsCut), so the sentence says the limit, not how many fields are past it',
+  // a page left out is said on its own line, by its number (Page 1 of a.tif was left out: …): no count to hold
+  'tiff-to-pdf LIMITS.side count': 'one sentence for each page left out, naming the page, not a count',
+  'tiff-to-pdf LIMITS.segments count': 'one sentence for each page left out, naming the page, not a count',
+  'tiff-to-pdf LIMITS.pageBytes count': 'one sentence for each page left out, naming the page, not a count',
+  'tiff-to-pdf LIMITS.pageBytes under': 'a page just under the limit is 512 MiB of pixels unpacked, more memory than a test takes',
+  'crop-image JPEG_MAX_PIXELS count': 'one picture is chosen at a time, and refused whole: nothing to count',
+  'repair-wav TAIL_SEARCH count': 'one file, one place searched: the note says how far, not a count',
+  'fix-mp3-tag-encoding LIMITS.scan count': 'one file, one place searched: the note says how far, not a count',
+  // the reader stops comparing at the first budget passed (one note, diagnosis-budget), so what was past it is not counted
+  'fix-mp3-tag-encoding LIMITS.diagnoseItems count': 'comparing stops at the budget, and the fields after it are not counted',
+  'fix-mp3-tag-encoding LIMITS.diagnoseBytes count': 'comparing stops at the budget, and the fields after it are not counted',
+  'fix-mp3-tag-encoding LIMITS.diagnoseMs count': 'comparing stops at the budget, and the fields after it are not counted',
+  // the mail reader's notices are flags (one notice each, no number): the page says that something past the limit was
+  // left as it is
+  'email-file-viewer EML_LIMITS.messageDepth count': 'a flag of the message (nested-too-deep), not a count',
+  'email-file-viewer MSG_LIMITS.messageDepth count': 'a flag of the message (nested-too-deep), not a count',
+  'email-file-viewer EML_LIMITS.headerFields count': 'a flag of the message (headers-truncated), not a count',
+  'email-file-viewer EML_LIMITS.headerLine count': 'a flag of the message (headers-truncated), not a count',
+  'email-file-viewer MSG_LIMITS.recipients count': 'the reader stops at the limit and does not count the recipients past it',
+  'word-comments-to-excel LIMITS.anchor count': 'said in the Notes cell of the comment whose passage was cut, one cell each, not a count',
+  // a file's XFA data is read whole or not at all (xfaData 'too-large'): one note of the file, nothing to count
+  'pdf-form-data-to-excel LIMITS.fullName count': 'the XFA data is left out whole (one note of the file), nothing to count',
+  'pdf-form-data-to-excel LIMITS.xfaDepth count': 'the XFA data is left out whole (one note of the file), nothing to count',
+  'pdf-form-data-to-excel LIMITS.xfaChars count': 'the XFA data is left out whole (one note of the file), nothing to count',
+  'pdf-form-data-to-excel LIMITS.xfaNodes count': 'the XFA data is left out whole (one note of the file), nothing to count',
+  'pdf-to-text LIMITS.pageChars count': 'the line lists the pages left out by number (1-2), not how many',
+  // a book has one cover: its line says it is not shown, nothing to count
+  'merge-epub LIMITS.cover count': 'a book has one cover, said in its line, nothing to count',
+  'edit-epub-metadata LIMITS.picture count': 'a book has one cover, said in its line, nothing to count',
+  'xlsx-to-csv LIMITS.merges count': 'the sheet is left out whole, said by its name: nothing in it is counted',
+  'excel-to-vcf LIMITS.merges count': 'reading the sheet stops at the limit and the rows before are used: nothing past it is counted',
+  'excel-to-vcf MAX_COLS count': 'the note names the columns offered for matching; the columns past them are not counted',
+};
+export const OVER_EXCEPT_MAX = 27; // (2026-12-10, when the rules came in: 27, none of them what)
+export const OVER_RULES = ['what', 'count', 'under'];
+// a sentence's template: its numbers taken out (two limits written with one template differ in their numbers only),
+// and the word after a number in one form (1 cell, 2 cells)
+export const templateOf = (s) => String(s).replace(/[0-9][0-9.,]*/g, '#').replace(/#(\s+[A-Za-z]+?)s\b/g, '#$1');
+// the cases of a tool whose what is in the sentence of another of its cases ([[a, b], …]); said: { key: sentence }
+export function whatOverlaps(over, said) {
+  const out = [];
+  for (const [a, sa] of Object.entries(said)) {
+    const c = over.cases[a], w = wordsOf(c);
+    if (!w.length || typeof sa !== 'string') continue;
+    for (const [b, sb] of Object.entries(said)) if (b !== a && typeof sb === 'string' && templateOf(sb) !== templateOf(sa) && w.every((x) => sb.includes(x))) out.push([a, b]);
+  }
+  return out;
+}
+// the words of a case that name its limit: what (one text, or a list when the case's sentence is several, each to hold
+// its words), else shows
+export const wordsOf = (c) => (c && typeof c === 'object' ? [].concat(c.what ?? c.shows ?? []).filter((x) => typeof x === 'string') : []);
 // the tools with a reader that declare no over (the number tests/harness.test.mjs keeps from growing)
 export async function overUndeclared(tests, site = SITE) {
   const out = [];
@@ -269,7 +392,9 @@ async function child(id, c) {
     let said = null;
     try { said = oc.says ? await oc.says(o) : o.refused ? (typeof o.error === 'string' ? o.error : o.error && o.error.message) : null; } catch (e) { said = null; out.problems.push(`says threw: ${e.message}`); }
     out.said = typeof said === 'string' ? said.slice(0, 200) : said;
+    out.sentence = said;
     if (!out.problems.length) { const sp = sentenceProblem(said); if (sp) out.problems.push(`over ${key} (${u.length.toLocaleString('en-US')} bytes, ${out.outcomes[0]}): ${sp}`); }
+    if (!oc.cut && !o.refused && !out.problems.some((p) => p.startsWith('threw'))) out.problems.push(`over ${key}: came back as a result, not refused: a result that says what was left out declares cut: true (with count and under)`);
     // the refusal of this limit: a reader that refuses with an error code must give the code the case declares, since a
     // page's sentence is chosen by the code and filled with the error's own limit, so a sentence of another limit can
     // still hold this limit's value (2026-12-10 review: cards over their limit refused as too-many-items, said as
@@ -282,7 +407,23 @@ async function child(id, c) {
     if (!out.problems.length) {
       const n = await limitValue(await overOf(id), key);
       if (!saysLimit(said, n, oc.shows)) out.problems.push(`over ${key}: the sentence does not say this limit (${oc.shows !== undefined ? JSON.stringify(oc.shows) : limitForms(n).join(' or ')}): ${String(said).slice(0, 200)}`);
-      else if (oc.what !== undefined && !said.includes(oc.what)) out.problems.push(`over ${key}: the sentence does not name what is over this limit (${JSON.stringify(oc.what)}): ${String(said).slice(0, 200)}`);
+      else if (oc.what !== undefined && ![].concat(oc.what).every((w) => said.includes(w))) out.problems.push(`over ${key}: the sentence does not name what is over this limit (${JSON.stringify(oc.what)}): ${String(said).slice(0, 200)}`);
+      // the number of things cut, as the input puts them past the limit (a count changed, or always 1, fails)
+      else if (oc.count !== undefined && !saysLimit(said, oc.count)) out.problems.push(`over ${key}: the sentence does not hold the number of things cut (${oc.count.toLocaleString('en-US')}): ${String(said).slice(0, 200)}`);
+    }
+    // just under the limit: a result, and no sentence of this limit (a note given on every file fails)
+    if (oc.under) {
+      const w = wordsOf(oc), um = await oc.under(), uarg = um instanceof Uint8Array ? wrap(um) : through(um), uo = { refused: false, error: null, value: null };
+      try {
+        uo.value = await fn(uarg, ...(oc.rest || h.rest || []));
+        if (oc.after && !isRefusal(uo.value)) uo.value = await oc.after(uo.value, uarg);
+        if (isRefusal(uo.value)) { uo.refused = true; uo.error = uo.value.error; }
+      } catch (e) { if (Err && e instanceof Err) { uo.refused = true; uo.error = e; } else out.problems.push(`over ${key} under: threw ${e && e.name}: ${String(e && e.message).slice(0, 160)}`); }
+      let us = null;
+      if (!uo.refused) try { us = oc.says ? await oc.says(uo) : null; } catch (e) { out.problems.push(`over ${key} under: says threw: ${e.message}`); }
+      out.underSaid = typeof us === 'string' ? us.slice(0, 200) : us;
+      if (uo.refused) out.problems.push(`over ${key}: the input under the limit was refused (${String(uo.error && (uo.error.code || uo.error.message || uo.error)).slice(0, 120)})`);
+      else if (typeof us === 'string' && w.some((x) => us.includes(x))) out.problems.push(`over ${key}: under the limit, the page still says what is over it (${JSON.stringify(w)}): ${us.slice(0, 200)}`);
     }
     if (out.cpuMs >= OVER_CPU_MS) out.problems.push(`over ${key}: ${out.cpuMs.toFixed(0)} ms of processor time to answer (${u.length.toLocaleString('en-US')} bytes; limit ${OVER_CPU_MS})`);
     return out;
@@ -364,6 +505,29 @@ export async function main(argv) {
   const queue = declared.flatMap((id) => caseList[id].map((c) => [id, c])), results = [];
   await Promise.all(Array.from({ length: Math.max(1, jobs) }, async () => { for (let j; (j = queue.shift());) results.push(await runChild(...j)); }));
   results.sort((a, b) => declared.indexOf(a.id) - declared.indexOf(b.id) || caseList[a.id].indexOf(a.case) - caseList[a.id].indexOf(b.case));
+  // what told apart: once every case over the limits of a tool has run, no case's what is in another case's sentence
+  for (const id of declared) {
+    const o = overs[id];
+    if (!o || !overCases(o).length || overCases(o).some((c) => !results.some((r) => r.id === id && r.case === c))) continue;
+    const said = Object.fromEntries(results.filter((r) => r.id === id && r.case.startsWith('over:')).map((r) => [r.case.slice(5), r.sentence]));
+    for (const [a, b] of whatOverlaps(o, said)) problems.push(`${id} over:${a}: its what ${JSON.stringify(wordsOf(o.cases[a]))} is in the sentence of over:${b} too (${String(said[b]).slice(0, 160)}), so a page that gave this limit that sentence would pass: name what is over it in words its sentence alone holds`);
+  }
+  // size limits held before the file is read: run here (a stand-in of the file, nothing large is made)
+  const sizeLines = [];
+  for (const id of declared) {
+    const o = overs[id];
+    if (!o || !o.sizeFirst || typeof o.sizeFirst !== 'object' || (cases && !cases.includes('over') && !Object.keys(o.sizeFirst).some((k) => cases.includes('size:' + k)))) continue;
+    for (const [k, sf] of Object.entries(o.sizeFirst)) {
+      if (!sf || typeof sf.check !== 'function') continue;
+      const r = await sizeFirstProblems(id, k, sf, await limitValue(o, k));
+      problems.push(...r.problems);
+      sizeLines.push(`${id} size:${k}: ${r.problems.length ? 'FAIL' : 'ok'} ${JSON.stringify(r.said)} (at the limit: ${JSON.stringify(r.under)})`);
+    }
+  }
+  if (argv.includes('--table')) for (const l of sizeLines) console.log(l);
+  const exN = Object.keys(OVER_EXCEPT).length;
+  if (exN > OVER_EXCEPT_MAX) problems.push(`tests/hostile.mjs OVER_EXCEPT: ${exN} entries, more than ${OVER_EXCEPT_MAX}: the list may only shrink`);
+  for (const e of Object.keys(OVER_EXCEPT)) if (!overs[e.split(' ')[0]]) problems.push(`tests/hostile.mjs OVER_EXCEPT '${e}': no tool with an over declaration`);
   const failed = [], knownSeen = [];
   for (const r of results) {
     if (!r.problems.length) continue;
@@ -383,7 +547,7 @@ export async function main(argv) {
   }
   const total = Object.values(KNOWN).reduce((a, l) => a + l.length, 0);
   if (total > KNOWN_MAX) problems.push(`tests/hostile.mjs KNOWN: ${total} entries, more than ${KNOWN_MAX}: the list may only shrink`);
-  if (argv.includes('--table')) for (const r of results) console.log(`${r.id}\t${r.case}\t${r.skipped ? 'not declared' : r.outcomes.join('/')}\t${r.ms ? r.ms.map((x) => x.toFixed(1)).join('/') + ' ms' : r.cpuMs != null ? `${r.cpuMs.toFixed(1)} ms CPU, ${r.bytes.toLocaleString('en-US')} bytes` : ''}\t${r.grewMiB ?? ''}${r.said !== undefined ? JSON.stringify(r.said) : ' MiB'}\t${r.problems.join('; ')}`);
+  if (argv.includes('--table')) for (const r of results) console.log(`${r.id}\t${r.case}\t${r.skipped ? 'not declared' : r.outcomes.join('/')}\t${r.ms ? r.ms.map((x) => x.toFixed(1)).join('/') + ' ms' : r.cpuMs != null ? `${r.cpuMs.toFixed(1)} ms CPU, ${r.bytes.toLocaleString('en-US')} bytes` : ''}\t${r.grewMiB ?? ''}${r.said !== undefined ? JSON.stringify(r.said) : ' MiB'}${r.underSaid !== undefined ? ` (under: ${JSON.stringify(r.underSaid)})` : ''}\t${r.problems.join('; ')}`);
   for (const l of knownSeen) console.log('known: ' + l);
   for (const l of [...problems, ...failed]) console.log('FAIL ' + l);
   const ran = results.filter((r) => !r.skipped).length;
@@ -391,7 +555,7 @@ export async function main(argv) {
   console.log(`reached the inside (sized inputs that came back as a result): ${declared.map((id) => `${id} ${reached[id]}`).join(', ')}`);
   const overRun = results.filter((r) => r.case.startsWith('over:')), slowest = overRun.filter((r) => r.cpuMs != null).sort((a, b) => b.cpuMs - a.cpuMs)[0];
   const skips = Object.entries(overs).filter(([id]) => declared.includes(id)).reduce((a, [, o]) => a + Object.values(o.cases || {}).filter((c) => typeof c === 'string').length, 0);
-  console.log(`over the limits: ${Object.keys(overs).length} readers declare inputs over their limits (${overRun.length} run here, the most processor time ${slowest ? `${slowest.id} ${slowest.case.slice(5)} ${slowest.cpuMs.toFixed(0)} ms` : '-'}, limit ${OVER_CPU_MS} ms; ${skips} limits not run, each with a reason); ${overNone.length} readers with no limit inputs: ${overNone.join(', ')}`);
+  console.log(`over the limits: ${Object.keys(overs).length} readers declare inputs over their limits (${overRun.length} run here, the most processor time ${slowest ? `${slowest.id} ${slowest.case.slice(5)} ${slowest.cpuMs.toFixed(0)} ms` : '-'}, limit ${OVER_CPU_MS} ms; ${skips} limits not run, each with a reason; ${exN} rules not kept, in OVER_EXCEPT; ${sizeLines.length} size limits held before reading, run on a stand-in of the file); ${overNone.length} readers with no limit inputs: ${overNone.join(', ')}`);
   console.log(`hostile: ${declared.length} readers, ${ran} inputs run (${results.length - ran} without a mark or seed), ${Object.values(reached).reduce((a, b) => a + b, 0)} reached the inside on ${Object.values(reached).filter(Boolean).length} readers, ${compared} with the smaller size over 20 ms (ratio compared); ${none.length} tools with none; most memory at 3,000,000 bytes ${mem ? `${mem.id} ${mem.case} ${mem.grewMiB} MiB` : '-'}; ${knownSeen.length} known failures, ${failed.length + problems.length} problems`);
   return failed.length + problems.length ? 1 : 0;
 }

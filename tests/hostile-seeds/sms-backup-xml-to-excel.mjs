@@ -17,18 +17,23 @@ export function backup(body) {
 // ---------- over each limit of src/sms-read.js (tests/hostile.mjs over), sizes from LIMITS ----------
 const head = "<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<smses count=\"1\">\n";
 const sms = (body, more = '') => `<sms address="+15550000001" date="1764547200000" type="1" body="${body}"${more} />\n`;
+// a backup of the record given, k times; an MMS of n text parts
+const smses = (rec, k) => te.encode(head + rec.repeat(k) + '</smses>\n');
+const mmsOf = (n) => te.encode(head + `<mms date="1764547200000" msg_box="1" address="+1555"><parts>${'<part seq="0" ct="text/plain" text="a" />'.repeat(n)}</parts></mms>\n</smses>\n`);
 const refused = (o) => (o.refused && o.error ? pageSays('sms-backup-xml-to-excel', o.error.code, { limit: o.error.limit || 0 }) : null);
 // the file's note that holds the words given (a count over a limit: cut or left out, and said)
 const noted = (words) => (o) => (!o.refused && o.value ? (fileNotes(o.value.counts).find((n) => n.text.includes(words)) || {}).text || null : null);
 export const over = {
   limits: ['src/sms-read.js#LIMITS'],
   cases: {
-    'LIMITS.records': { code: 'too-many-records', make: () => te.encode(head + '<sms/>'.repeat(LIMITS.records + 1) + '</smses>\n'), says: refused },
-    'LIMITS.keepBytes': { make: () => te.encode(head + sms('&#55357;'.repeat(LIMITS.keepBytes / 8 + 1)) + '</smses>\n'), says: noted('Excel cell'),
+    'LIMITS.records': { what: 'records, more than', code: 'too-many-records', make: () => te.encode(head + '<sms/>'.repeat(LIMITS.records + 1) + '</smses>\n'), says: refused },
+    // (each cut case: two of them, counted; under: one at the limit; for keepBytes, a cell's characters of references,
+    // the most the bytes kept are for)
+    'LIMITS.keepBytes': { cut: true, count: 2, make: () => smses(sms('&#55357;'.repeat(LIMITS.keepBytes / 8 + 1)), 2), under: () => smses(sms('&#55357;'.repeat(LIMITS.cell)), 1), says: noted('Excel cell'),
       shows: '32,767 characters of an Excel cell', why: 'keepBytes is the bytes kept so that a cell of 32,767 characters can be filled (8 bytes for each &#55357; reference); past it the value is cut, said with the cell note' },
-    'LIMITS.cell': { make: () => te.encode(head + sms('a'.repeat(LIMITS.cell + 1)) + '</smses>\n'), says: noted('Excel cell') },
-    'LIMITS.name': { make: () => te.encode(head + sms('a', ` ${'n'.repeat(LIMITS.name + 1)}="1"`) + '</smses>\n'), says: noted('attribute names') },
-    'LIMITS.depth': { code: 'too-deep', make: () => te.encode(head + '<x>'.repeat(LIMITS.depth + 1) + '</x>'.repeat(LIMITS.depth + 1) + '</smses>\n'), says: refused },
-    'LIMITS.parts': { make: () => te.encode(head + `<mms date="1764547200000" msg_box="1" address="+1555"><parts>${'<part seq="0" ct="text/plain" text="a" />'.repeat(LIMITS.parts + 1)}</parts></mms>\n</smses>\n`), says: noted('in one MMS') },
+    'LIMITS.cell': { cut: true, what: 'characters of an Excel cell', count: 2, make: () => smses(sms('a'.repeat(LIMITS.cell + 1)), 2), under: () => smses(sms('a'.repeat(LIMITS.cell)), 1), says: noted('Excel cell') },
+    'LIMITS.name': { cut: true, what: 'attribute names longer than', count: 2, make: () => smses(sms('a', ` ${'n'.repeat(LIMITS.name + 1)}="1"`), 2), under: () => smses(sms('a', ` ${'n'.repeat(LIMITS.name)}="1"`), 1), says: noted('attribute names') },
+    'LIMITS.depth': { what: 'elements deep', code: 'too-deep', make: () => te.encode(head + '<x>'.repeat(LIMITS.depth + 1) + '</x>'.repeat(LIMITS.depth + 1) + '</smses>\n'), says: refused },
+    'LIMITS.parts': { cut: true, what: 'in one MMS', count: 2, make: () => mmsOf(LIMITS.parts + 2), under: () => mmsOf(LIMITS.parts), says: noted('in one MMS') },
   },
 };

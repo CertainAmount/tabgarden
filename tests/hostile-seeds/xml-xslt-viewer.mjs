@@ -7,7 +7,7 @@ const refused = (o) => (o.refused && o.error ? pageSays('xml-xslt-viewer', o.err
 export const over = {
   limits: ['src/xslt-read.js#MAX_BYTES', 'src/xslt-read.js#MAX_TOTAL', 'src/xslt-read.js#MAX_FILES', 'src/xslt-read.js#TIME_LIMIT'],
   cases: {
-    MAX_BYTES: { code: 'big', make: () => { const b = new Uint8Array(MAX_BYTES + 1).fill(32); b.set(new TextEncoder().encode('<a/>')); return b; }, says: refused },
+    MAX_BYTES: { what: 'is larger than the', code: 'big', make: () => { const b = new Uint8Array(MAX_BYTES + 1).fill(32); b.set(new TextEncoder().encode('<a/>')); return b; }, says: refused },
     MAX_TOTAL: across,
     MAX_FILES: across,
     TIME_LIMIT: 'skip: a limit by the clock with no way to put in another clock: the page stops the worker after it (src/tools/xml-xslt-viewer.js work()) and says so; the read function neither holds nor reads it',

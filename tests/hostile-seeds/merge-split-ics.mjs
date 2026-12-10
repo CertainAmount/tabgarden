@@ -37,6 +37,6 @@ export const over = {
     // calendar files of a ZIP each under the one-file limit, together over all the files read at once
     MAX_TOTAL: { code: 'zipTotal', make: () => { const n = Math.floor(MAX_BYTES / 2); return zipSaying(Array.from({ length: Math.ceil(MAX_TOTAL / n) + 1 }, () => n)); }, rest: ['a.zip', { fflate }], says: refused, ...inMB(MAX_TOTAL) },
     // events in parts of one each
-    MAX_PARTS: { code: 'tooManyParts', make: () => cal(Array.from({ length: MAX_PARTS + 1 }, (_, i) => `BEGIN:VEVENT\r\nUID:e${i}\r\nDTSTART:20240101T000000Z\r\nEND:VEVENT\r\n`).join('')), after: (v) => plan([v], { stem: 'a', split: { by: 'count', count: 1 } }), says: refused },
+    MAX_PARTS: { what: 'parts, and this tool makes', code: 'tooManyParts', make: () => cal(Array.from({ length: MAX_PARTS + 1 }, (_, i) => `BEGIN:VEVENT\r\nUID:e${i}\r\nDTSTART:20240101T000000Z\r\nEND:VEVENT\r\n`).join('')), after: (v) => plan([v], { stem: 'a', split: { by: 'count', count: 1 } }), says: refused },
   },
 };

@@ -11,11 +11,13 @@ const refused = (o) => (o.refused && o.error ? pageSays('ics-to-csv', o.error.co
 export const over = {
   limits: ['src/icalendar-read.js#MAX_BYTES', 'src/icalendar-read.js#PER_EVENT', 'src/icalendar-read.js#CSV_ROWS'],
   cases: {
-    MAX_BYTES: { code: 'big', make: () => bigFile(MAX_BYTES + 1, cal(''), 'a.ics'), says: refused },
-    // one event every day for 200 years: the period lists the first PER_EVENT of them, and the page says so
-    PER_EVENT: { cut: true, make: () => daily(1), after: (v) => plan([v], PERIOD),
+    MAX_BYTES: { what: 'is larger than the', code: 'big', make: () => bigFile(MAX_BYTES + 1, cal(''), 'a.ics'), says: refused },
+    // two events every day for 200 years: the period lists the first PER_EVENT of each, and the page says so (under: one
+    // event of as many occurrences as the limit)
+    PER_EVENT: { cut: true, what: 'occurrences in the period', count: 2, make: () => daily(2), after: (v) => plan([v], PERIOD),
+      under: () => cal(`BEGIN:VEVENT\r\nUID:e\r\nDTSTART:19000101T000000Z\r\nRRULE:FREQ=DAILY;COUNT=${PER_EVENT}\r\nSUMMARY:e\r\nEND:VEVENT\r\n`),
       says: (o) => (!o.refused && o.value && o.value.notes && o.value.notes.capped ? toolString('ics-to-csv', 'icCapped', { n: o.value.notes.capped, max: PER_EVENT }) : null) },
     // enough such events that their rows add up past the limit of one CSV
-    CSV_ROWS: { code: 'csvRows', make: () => daily(Math.ceil(CSV_ROWS / PER_EVENT) + 1), after: (v) => csvBlob(table(plan([v], PERIOD))), says: refused },
+    CSV_ROWS: { what: 'this page writes to one CSV', code: 'csvRows', make: () => daily(Math.ceil(CSV_ROWS / PER_EVENT) + 1), after: (v) => csvBlob(table(plan([v], PERIOD))), says: refused },
   },
 };

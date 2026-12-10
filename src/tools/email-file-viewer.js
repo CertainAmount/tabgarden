@@ -111,15 +111,17 @@ const picker = filePicker({
 });
 
 // ---------- sentences ----------
+// a size limit as the limit sentences write it: whole MiB (512 MiB, 8,192 MiB), else as a file size is written
+const limitSize = (n) => (n >= 1048576 && n % 1048576 === 0 ? num(n / 1048576) + ' MiB' : humanSize(n));
 function sentence(error, file) {
   const c = error.code;
   if (c === 'empty') return fmt(T.evEmpty, { file });
-  if (c === 'big') return fmt(error.mbox ? T.evBigMbox : T.evBig, { file, max: humanSize(error.max) });
+  if (c === 'big') return fmt(error.mbox ? T.evBigMbox : T.evBig, { file, max: limitSize(error.max) });
   if (c === 'not-read') return fmt(error.format === 'pst' ? T.evPst : error.format === 'zip' ? T.evZip : T.evNotMail, { file });
   if (c === 'not-email' || c === 'not-mbox') return fmt(T.evNotMail, { file });
   if (c === 'not-msg') return fmt(T.evNotMsg, { file });
   if (c === 'encrypted') return fmt(T.evEncryptedAll, { file });
-  if (c === 'limit' && error.limit === 'messageSize') return fmt(T.evOneTooBig, { file, size: humanSize(error.size || 0), max: humanSize(error.max || SIZE.message) });
+  if (c === 'limit' && error.limit === 'messageSize') return fmt(T.evOneTooBig, { file, size: humanSize(error.size || 0), max: limitSize(error.max || SIZE.message) });
   if (c === 'limit') { // the limit's value in the sentence: a count, or a size where the limit is of bytes
     const what = error.limit === 'depth' || error.limit === 'messageDepth' ? T.evWhatDepth : error.limit === 'parts' ? T.evWhatParts : error.limit === 'messages' ? T.evWhatMessages : error.limit === 'attachments' ? T.evWhatAttachments : error.limit === 'entries' ? T.evWhatEntries : T.evWhatSize;
     const bytes = !['depth', 'messageDepth', 'parts', 'messages', 'attachments', 'entries'].includes(error.limit);
