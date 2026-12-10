@@ -97,6 +97,7 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   // Webarchive Viewer: the property list, archive and page readers, file names and sentences (src/webarchive/), its worker and the frame script
   ...fs.readdirSync(path.join(ROOT, 'src/webarchive')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/webarchive/${f}`, `/assets/webarchive/${f}`]),
   ['src/webarchive-worker.js', '/assets/webarchive-worker.js'], ['src/webarchive-frame.js', '/assets/webarchive-frame.js'],
+  ['src/mkv-tracks.js', '/assets/mkv-tracks.js'], // MKV Default Track: the reader and writer of a Matroska file's track header (read in slices, changed in place, read back)
   ['src/car-residual.js', '/assets/car-residual.js'], // Korea Car Depreciation Chart: the residual-rate table and its chart, also drawn here at build time (calcBox)
   ['src/pdf-meta.js', '/assets/pdf-meta.js'], // Remove PDF Metadata: what a PDF holds about itself and taking it out
   ['src/pdf-password.js', '/assets/pdf-password.js'], // Unlock PDF and Protect PDF: reading a PDF's encryption, the owner-password check, one file's unlock or protect

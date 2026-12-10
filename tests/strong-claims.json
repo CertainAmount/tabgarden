@@ -7566,5 +7566,167 @@
    "s": "Microsoft's page \"Import XML data\" (dated December 12, 2024, read on December 8, 2026) gives Data > Get Data > From File > From XML for Microsoft 365, and lists problems such as an XML table that would pass \"the Excel row limit of 1,048,576\", and \"Some or all of the data you imported was converted from its declared data type to text.\"",
    "basis": "research/xml-to-excel/SOURCES.md:23 a quotation of Microsoft's page, its words"
   }
+ ],
+ "mkv-default-track": [
+  {
+   "s": "Tick Forced on a subtitle track that should be chosen in its language even when subtitles would otherwise stay off, such as one holding only signs or foreign-language lines.",
+   "basis": "research/mkv-default-track/SOURCES.md:10 (RFC 9559 5.1.4.1.6)"
+  },
+  {
+   "s": "To make the same track the default in a whole season of episodes, use Rule for every file: choose Audio or Subtitle, type a language (jpn or ja), and press Make it the default.",
+   "basis": "tests/mkv-e2e.cjs mkvChecks: (the rule on 7 files)"
+  },
+  {
+   "s": "In every file, the first track of that kind in that language becomes the default and the others of that kind stop being one; files without such a track are listed and keep theirs.",
+   "basis": "tests/mkv-e2e.cjs mkvChecks: (the rule said: 2 files without French audio listed)"
+  },
+  {
+   "s": "No default of this kind takes Default off every track of that kind.",
+   "basis": "tests/mkv-e2e.cjs mkvChecks; src/tools/mkv-default-track.js ruleBox none"
+  },
+  {
+   "s": "To take the title out of a whole season of episodes, press Clear the file title under Rule for every file.",
+   "basis": "tests/mkv-e2e.cjs mkvChecks: (Clear the file title on four files)"
+  },
+  {
+   "s": "A new or longer title has to fit in the segment information and any empty space right after it.",
+   "basis": "tests/mkv-tracks.mjs T_long: refused as title-room; research/mkv-default-track/results.csv:335"
+  },
+  {
+   "s": "It first copies the whole file to a temporary file next to it, writes the change into that copy, and puts the copy in place when it is done (the File System Standard describes this, and Chrome's source makes the copy this way).",
+   "basis": "research/mkv-default-track/SOURCES.md:22 and research/mkv-default-track/SOURCES.md:24"
+  },
+  {
+   "s": "This page rewrites only that list:",
+   "basis": "tests/mkv-tracks.mjs editOnce: (writes inside the track header room)"
+  },
+  {
+   "s": "The new track header must fit in the bytes of the old one plus any empty space (a Void element) right after it.",
+   "basis": "tests/mkv-tracks.mjs editOnce: (rooms); research/mkv-default-track/results.csv:441"
+  },
+  {
+   "s": "The saved file has the same size as the original, and every byte outside the planned writes is the same.",
+   "basis": "tests/mkv-tracks.mjs editOnce: (length changed, byte changed outside the writes)"
+  },
+  {
+   "s": "RFC 9559 also allows a player to choose otherwise: \"The Matroska Player MAY override the Default flag for any reason\" (section 18.1).",
+   "basis": "research/mkv-default-track/SOURCES.md:13"
+  },
+  {
+   "s": "We did not open the saved files in VLC or any other player; the tests below read the flags with ffprobe.",
+   "basis": "research/mkv-default-track/SOURCES.md:39 (ffprobe in the test, no player)"
+  },
+  {
+   "s": "Its --delete option \"Deletes all occurrences of the property name\", so mkvpropedit movie.mkv --edit info --delete title takes the title out (put together from those two parts of the documentation, and not run here).",
+   "basis": "research/mkv-default-track/SOURCES.md:28"
+  },
+  {
+   "s": "Its documentation gives ffmpeg -i in.mkv -c copy -disposition:a:1 default out.mkv; without -map 0, ffmpeg picks one stream of each kind, so add -map 0 to keep every track.",
+   "basis": "research/mkv-default-track/SOURCES.md:29"
+  },
+  {
+   "s": "Several copies come in one ZIP only when it would stay under 4 GB; otherwise each file has its own link.",
+   "basis": "tests/mkv-e2e.cjs mkvChecks: (ZIP first, then a link per copy)"
+  },
+  {
+   "s": "Open a file to see its tracks, or use the rule for every file.",
+   "basis": "tests/mkv-e2e.cjs mkvChecks"
+  },
+  {
+   "s": "{file}: not read, its whole Segment carries a CRC-32 check that a change of the track header would break.",
+   "basis": "tests/mkv-tracks.mjs badFiles: (r11-segment-crc)"
+  },
+  {
+   "s": "{file}: not read, no track header (Tracks element) was found before its first cluster of unknown size (a live recording), and the index names none.",
+   "basis": "tests/mkv-tracks.mjs badFiles: (r12-live-no-tracks)"
+  },
+  {
+   "s": "The table is wider than the screen: scroll it sideways to see all seven columns.",
+   "basis": "tests/mkv-e2e.cjs mkvChecks: (widths)"
+  },
+  {
+   "s": "This change cannot be planned.",
+   "basis": "tests/mkv-tracks.mjs REFUSE_CHANGES"
+  },
+  {
+   "s": "In every file, the first track of that kind in that language becomes the default and the other tracks of that kind stop being one.",
+   "basis": "tests/mkv-e2e.cjs mkvChecks: (the rule on 7 files)"
+  },
+  {
+   "s": "Default taken off every {kind} track in {n} files.",
+   "basis": "tests/mkv-e2e.cjs mkvChecks; src/tools/mkv-default-track.js ruleBox none"
+  },
+  {
+   "s": "Nothing changed, so nothing was saved.",
+   "basis": "tests/mkv-e2e.cjs mkvChecks"
+  },
+  {
+   "s": "Nothing was saved: the changes of these files do not fit: {list}.",
+   "basis": "tests/mkv-e2e.cjs mkvChecks: (a change that does not fit: no link)"
+  },
+  {
+   "s": "Nothing was saved.",
+   "basis": "tests/mkv-e2e.cjs mkvChecks: (no link)"
+  },
+  {
+   "s": "The page reads only the file's headers, shows every track in a table (kind, codec, language, name, Default, Forced), and writes the change only into the header bytes of the file: the audio and video bytes are not rewritten, and the saved file has the same size (in Chrome and Edge, if you choose to change your original file, the browser makes a temporary copy of the whole file first; see below).",
+   "basis": "tests/mkv-tracks.mjs editOnce: rooms, length kept; research/mkv-default-track/measure.csv:5"
+  },
+  {
+   "s": "RFC 9559 (section 18.1) speaks of the default track \"for a given language\"; this page keeps one default per kind in each file when you tick Default or use the rule (ticking one takes Default off the other tracks of that kind), and No default of this kind clears them all.",
+   "basis": "research/mkv-default-track/SOURCES.md:13; tests/mkv-e2e.cjs mkvChecks: Default taken off the other audio track"
+  },
+  {
+   "s": "That writes a whole new file: on our 87.5 MiB test file (91,745,688 bytes: 30 seconds of uncompressed video, two audio and two subtitle tracks, made by ffmpeg), moving Default to the second audio track that way wrote 91,745,688 bytes, a new file as large as the original, in 0.10 seconds of CPU time, and ffprobe read the second audio track as the default.",
+   "basis": "research/mkv-default-track/measure.csv:4"
+  },
+  {
+   "s": "On December 11, 2026, before publishing, this page's code ran under Node 24 on a Mac against 23 MKV and WebM files made with ffmpeg 8.1.1 (a test picture, two tones and two small subtitle files, written with different ffmpeg options, three of them with a file title) and 36 files we wrote from the Matroska specification (24 to change and 12 that must be refused, among them files with CRC-32 checks, the track header after the audio and video, a live recording, BCP 47 tags, titles, the segment information written twice, names and a title to be taken out, and no room at all).",
+   "basis": "research/mkv-default-track/SOURCES.md:33"
+  },
+  {
+   "s": "Each file got up to ten changes: six of its tracks (Default and Forced turned over, two language codes, a longer name with Korean letters, every track changed at once, every name taken out, a language with its BCP 47 tag) and four of its title (taken out, a one-letter title, a long one, a short one together with flag changes).",
+   "basis": "tests/mkv-tracks.mjs SCENARIOS"
+  },
+  {
+   "s": "Not every change applies to every file: the language codes need a track without a BCP 47 tag, taking names out needs names, and taking the title out needs a title.",
+   "basis": "tests/mkv-tracks.mjs SCENARIOS"
+  },
+  {
+   "s": "On the ffmpeg files, 128 track changes were saved and 5 were refused because they did not fit (on files with 7, 14 and 66 bytes of room); 49 title changes were saved, the long title did not fit in any of the 23 files, and all 92 bad inputs were refused.",
+   "basis": "research/mkv-default-track/results.csv:470 (counts of results.csv by sample and scenario)"
+  },
+  {
+   "s": "On our own files, 89 track changes and 45 title changes were saved, 51 and 31 did not fit, 3 title changes were refused on the file whose segment information is written twice, all 97 bad inputs were refused, and all 12 files that must be refused were.",
+   "basis": "research/mkv-default-track/results.csv:322 (counts of results.csv by sample and scenario)"
+  },
+  {
+   "s": "In every saved copy, the bytes that differed from the original were all inside the track header, the segment information and the empty space after them, and the other top-level elements were unchanged; where a name or title was changed or taken out, no piece of 6 bytes or more of the old text was left in the file.",
+   "basis": "tests/mkv-tracks.mjs editOnce: rooms, another top-level element, old text left in the file"
+  },
+  {
+   "s": "On 177 of the 197 copies made from the ffmpeg files (the other 20 are the copies changed a second time, not read with ffprobe), ffprobe 8.1.1 read the default and forced flags, the language and the name of every stream and the file's title as we had set them, and the packets of each copy had the same framemd5 hashes as the original's.",
+   "basis": "research/mkv-default-track/results.csv:363 (probe and packets columns)"
+  },
+  {
+   "s": "A Python reader of ours, which shares no code with the page, read all 341 copies with the values we set, and every CRC-32 check in them matched.",
+   "basis": "research/mkv-default-track/results.csv:363 (py column)"
+  },
+  {
+   "s": "We also changed this page's code on purpose in 28 places (writes one byte off, a wrong CRC-32, a missing Default read as off, changes given to the next track, the end of the file left out of the saved copy, a cleared title's text left in its Void, the old bytes left after a shorter header, each limit refused at its own value, among others): the tests caught all 28.",
+   "basis": "tests/mkv-tracks.mjs MUTATIONS"
+  },
+  {
+   "s": "Only headers are rewritten; the audio and video bytes stay the same.",
+   "basis": "tests/mkv-tracks.mjs editOnce: rooms"
+  },
+  {
+   "s": "Default taken off every {kind} track in 1 file.",
+   "basis": "tests/mkv-e2e.cjs mkvChecks"
+  },
+  {
+   "s": "The audio and video bytes were not changed; only the headers were written.",
+   "basis": "tests/mkv-tracks.mjs editOnce: rooms"
+  }
  ]
 }

@@ -1,0 +1,373 @@
+// Browser checks for MKV Default Track, on the made-up files of tests/mkv-make.mjs (made into a temporary folder) and,
+// with ffmpeg installed, the files of research/mkv-default-track/make_samples.sh. What each saved file must be is worked
+// out here in Node with the same functions (src/mkv-tracks.js readMkv, planEdit, the writes put into a copy): the page's
+// copy must be those bytes; research/mkv-default-track/check.py (a second reader in Python) reads its tracks; with
+// ffmpeg, ffprobe reads its dispositions and the packet hashes (framemd5) are the original's. The path that writes into
+// the original file (File System Access: a file picker and a permission prompt) is not run here; the same write function
+// (saveInPlace) is run on a file of the page's own private storage (OPFS), which needs neither: what differs is said
+// in the result line. Called from e2e.cjs (sections mkv-default-track and mkv-default-track-node), or alone on a built
+// site: node tests/mkv-e2e.cjs [dist folder]
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
+const WAIT = require('./wait.cjs'); // the shared waits of the browser tests
+const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert'), crypto = require('crypto');
+const { spawnSync, execFileSync } = require('child_process');
+const { pathToFileURL } = require('url');
+const ROOT = path.join(__dirname, '..');
+const RES = path.join(ROOT, 'research/mkv-default-track');
+const ID = 'mkv-default-track';
+const AB = require('./ad-block.cjs'); // (every context and the browser started alone: no ad or statistics request leaves it)
+const { samples } = require('./mkv-samples.cjs');
+const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
+const has = (cmd) => { try { return spawnSync(cmd, ['-version'], { stdio: 'ignore' }).status === 0; } catch { return false; } };
+
+function mkvNodeChecks({ results }) {
+  const r = spawnSync(process.execPath, [path.join(__dirname, 'mkv-tracks.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 900000 });
+  assert.equal(r.status, 0, 'tests/mkv-tracks.mjs:\n' + r.stdout + r.stderr);
+  results.push(`${ID} (Node): ` + r.stdout.trim().split('\n').join('; '));
+}
+
+// the copy the page must give: the engine's writes put into the original's bytes; edits: { number: { … } }; title: as
+// planEdit takes it (undefined: unchanged)
+async function expectedCopy(M, bytes, edits, title = undefined) {
+  const model = await M.readMkv(new Blob([bytes]));
+  const plan = M.planEdit(model, new Map(Object.entries(edits).map(([k, v]) => [Number(k), v])), { title });
+  const out = Buffer.from(bytes); for (const x of plan.patches) out.set(x.bytes, x.pos);
+  return { out, plan, model };
+}
+
+async function mkvChecks({ browser, base, results, external, errors, axeJs }) {
+  const M = await import(pathToFileURL(path.join(ROOT, 'src/mkv-tracks.js')).href);
+  const DEV = samples(false), EXP = JSON.parse(fs.readFileSync(path.join(DEV, 'expected.json'), 'utf8'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-mkv-out-'));
+  const URL_ = `${base}/en/${ID}/`;
+  const out = [];
+  const D = (f) => path.join(DEV, f), bytesOf = (f) => fs.readFileSync(D(f));
+  const open = async (opts = {}) => { const ctx = await browser.newContext({ acceptDownloads: true, ...opts }); await AB.blockAds(ctx); const pg = await ctx.newPage();
+    pg.on('pageerror', (e) => errors.push(`${ID}: ${e}`)); pg.on('console', (m) => { if (m.type() === 'error') errors.push(`${ID}: ${m.text()}`); });
+    pg.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', ''].includes(u.hostname) && !/^(blob|data):/.test(r.url())) external.push(r.url()); });
+    pg.on('dialog', (d) => { errors.push(`${ID}: a dialog opened: ` + d.message()); d.dismiss(); });
+    await pg.goto(URL_, { waitUntil: 'networkidle' }); return [ctx, pg]; };
+  const blobOf = (pg, href) => pg.evaluate(async (h) => { const buf = new Uint8Array(await (await fetch(h)).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s); }, href).then((b) => Buffer.from(b, 'base64'));
+  const until = WAIT.untilFor(`${ID}: `, 120000, { rounds: true }); // tests/wait.cjs
+  const ready = (pg) => until(pg, () => !!document.querySelector('#mkt-ready, #mkt-stopped'), 'the track headers read');
+  const choose = async (pg, files) => { await pg.setInputFiles('#file', files); await ready(pg); };
+  const start = async (pg) => { await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 300000 }); return pg.$eval('#status', (e) => [e.className, e.textContent]); };
+  const links = (pg) => pg.$$eval('#output a.dl', (l) => l.map((a) => [a.getAttribute('download'), a.href]));
+  const text = (pg, sel) => pg.$eval(sel, (e) => e.textContent);
+  const filled = (t, what) => assert.ok(!/\{\w+\}| ,| \.(\s|$)|“”|: \.|undefined|NaN|\[object/.test(t), `${what}: an empty fill: ` + t.slice(0, 2500));
+  const py = (file) => JSON.parse(execFileSync('python3', ['-I', path.join(RES, 'check.py'), file], { encoding: 'utf8' }).trim());
+
+  try {
+  { // one file: the table as read; Default moved to the French track (the English one loses it), a name typed; the
+    // plan line; Save: one copy, the bytes Node works out, check.py reads the new values and every CRC-32
+    const [ctx, pg] = await open(); const reqs = []; pg.on('request', (r) => reqs.push(r.url()));
+    await choose(pg, D('m04-void-after.mkv'));
+    const e = EXP['m04-void-after.mkv'];
+    const t = await text(pg, '#options'); filled(t, 'the table');
+    assert.ok(t.includes('Track header read: 1 of 1 file.') && t.includes('No change yet.') && t.includes(`Room for longer names or codes: ${e.spare} bytes`), 'read: ' + t.slice(0, 1500));
+    for (const x of e.tracks) {
+      assert.equal(await pg.$eval(`#mkt-0-${x.number}-language`, (i) => i.value), x.language, `track ${x.number} language`);
+      assert.equal(await pg.$eval(`#mkt-0-${x.number}-name`, (i) => i.value), x.name || '', `track ${x.number} name`);
+      assert.equal(await pg.$eval(`#mkt-0-${x.number}-default`, (i) => i.checked), !!x.flagDefault, `track ${x.number} default`);
+      assert.equal(await pg.$eval(`#mkt-0-${x.number}-forced`, (i) => i.checked), !!x.flagForced, `track ${x.number} forced`);
+    }
+    await pg.click('#mkt-0-3-default');
+    assert.equal(await pg.$eval('#mkt-0-2-default', (i) => i.checked), false, 'Default taken off the other audio track');
+    await pg.fill('#mkt-0-2-name', 'Main');
+    await pg.fill('#mkt-0-3-name', 'Comment FR');
+    const want = await expectedCopy(M, bytesOf('m04-void-after.mkv'), { 2: { default: false }, 3: { default: true, name: 'Comment FR' } });
+    const line = await text(pg, '#mkt-line-0');
+    assert.ok(line.startsWith(`3 changes fit: Save writes ${want.plan.written.toLocaleString('en-US')} bytes of the file’s headers and copies the rest as it is.`), 'the plan line: ' + line);
+    const [cls, st] = await start(pg);
+    assert.ok(/ok/.test(cls), 'saved: ' + st);
+    const l = await links(pg); assert.equal(l.length, 1, 'one link'); assert.equal(l[0][0], 'm04-void-after.mkv', 'the name of the copy');
+    const got = await blobOf(pg, l[0][1]);
+    assert.equal(sha(got), sha(want.out), 'the copy is the bytes worked out in Node');
+    const p = path.join(tmp, 'm04.mkv'); fs.writeFileSync(p, got);
+    const c = py(p);
+    assert.equal(c.crc_bad, 0); assert.equal(c.tracks_elements, 1);
+    assert.deepEqual(c.tracks.map((x) => [x.number, x.default, x.name]), [[1, 1, null], [2, 0, 'Main'], [3, 1, 'Comment FR'], [4, 1, 'Full'], [5, 0, 'Signs']], 'check.py: ' + JSON.stringify(c.tracks));
+    assert.ok((await text(pg, '#output')).includes(`m04-void-after.mkv: 3 changes, ${want.plan.written.toLocaleString('en-US')} bytes of its headers written`), 'the result line');
+    assert.deepEqual(reqs.filter((u) => !u.startsWith(base) && !/^(blob|data):/.test(u)), [], 'no request leaves the page');
+    await ctx.close();
+    out.push(`one file: table as read, Default moved and names typed, plan ${want.plan.written} bytes, the copy = Node's bytes, check.py ${c.crc_checked} CRC-32 ok`);
+  }
+  { // several files with the rule (French audio the default): the files that have it changed, the others said; files
+    // not read said in words; a ZIP first and a link per copy, each copy the bytes Node works out
+    const [ctx, pg] = await open();
+    const names = ['m01-plain.mkv', 'm04-void-after.mkv', 'm09-bcp47.mkv', 'm12-no-room.mkv', 'm13-webm.webm', 'r02-text.mkv', 'r05-cut.mkv'];
+    await choose(pg, names.map(D));
+    assert.ok((await text(pg, '#mkt-ready')).startsWith('Track headers read: 5 of 7 files.'), 'read count');
+    const files = await text(pg, '#mkt-files');
+    assert.ok(files.includes('r02-text.mkv: not read, it does not start like a Matroska file') && files.includes('r05-cut.mkv: not read, it ends before the end its own sizes give'), 'refusals: ' + files);
+    await pg.fill('#mkt-rule-lang', 'fre'); await pg.click('#mkt-rule-apply');
+    const said = await text(pg, '#mkt-rule-said');
+    assert.equal(said, 'Set in 3 files: the fre audio track is the default. 2 files have no audio track in that language and keep theirs: m09-bcp47.mkv, m12-no-room.mkv.', 'the rule said: ' + said);
+    const [cls, st] = await start(pg);
+    assert.ok(/ok/.test(cls), 'saved: ' + st);
+    assert.ok(st.includes('Saved 3 of 5 files') && st.includes('r02-text.mkv: not read'), 'status: ' + st);
+    const l = await links(pg);
+    assert.deepEqual(l.map((x) => x[0]), ['mkv-tracks-changed.zip', 'm01-plain.mkv', 'm04-void-after.mkv', 'm13-webm.webm'], 'ZIP first, then a link per copy');
+    for (const [name, href] of l.slice(1)) {
+      const w = await expectedCopy(M, bytesOf(name), { 2: { default: false }, 3: { default: true } });
+      assert.equal(sha(await blobOf(pg, href)), sha(w.out), `${name}: the copy is the bytes worked out in Node`);
+    }
+    const zip = await blobOf(pg, l[0][1]);
+    assert.equal(zip.readUInt32LE(0), 0x04034b50, 'a ZIP');
+    await ctx.close();
+    out.push('rule on 7 files: 3 changed, 2 without French audio said, 2 not read said; ZIP first, each copy = Node\'s bytes');
+  }
+  { // a change that does not fit: the sizes said, and Save refuses with nothing saved
+    const [ctx, pg] = await open();
+    await choose(pg, D('m12-no-room.mkv'));
+    const long = 'A much longer name than the file has room for';
+    await pg.fill('#mkt-0-1-name', long);
+    let need = 0, have = 0, spare = 0;
+    try { await expectedCopy(M, bytesOf('m12-no-room.mkv'), { 1: { name: long } }); } catch (e) { ({ need, have, spare } = e.info); }
+    assert.ok(need > have, 'Node refuses it too');
+    assert.equal(await text(pg, '#mkt-line-0'), `This does not fit: the new track header needs ${need} bytes and the file has ${have} bytes for it, ${spare} more than now. Shorten a name, or change fewer values. This page does not move the header to the end of the file.`, 'the sizes said');
+    const [cls, st] = await start(pg);
+    assert.ok(/err/.test(cls) && st.includes('Nothing was saved: the changes of these files do not fit: m12-no-room.mkv.'), 'Save refused: ' + st);
+    assert.equal((await links(pg)).length, 0, 'no link');
+    await ctx.close();
+    out.push(`a change over the room: ${need} of ${have} bytes said, nothing saved`);
+  }
+  { // the file title: as read; a title too long for the room refused with the sizes Node works out; a shorter one saved,
+    // the copy the bytes Node works out, check.py and the engine read the new title
+    const [ctx, pg] = await open();
+    await choose(pg, D('m17-title.mkv'));
+    assert.equal(await pg.$eval('#mkt-0-title', (i) => i.value), 'Some.Show.S01E01.1080p.WEB', 'the title as read');
+    const long = 'Season 1, Episode 1: The beginning, a title much longer than the room';
+    let got = 0, max = 0;
+    try { await expectedCopy(M, bytesOf('m17-title.mkv'), {}, long); } catch (e) { ({ got, max } = e.info); }
+    assert.ok(got > max && max > 0, 'Node refuses it too');
+    await pg.fill('#mkt-0-title', long);
+    assert.equal(await text(pg, '#mkt-line-0'), `The new title does not fit: it is ${got} bytes and ${max} bytes fit in the segment information and the empty space after it. Shorten it. This page does not move that part of the file.`, 'the title room said');
+    assert.ok((await text(pg, '#mkt-file-0')).includes(`Room for the file title: ${max} bytes`), 'the room note');
+    await pg.fill('#mkt-0-title', 'Episode 1');
+    const want = await expectedCopy(M, bytesOf('m17-title.mkv'), {}, 'Episode 1');
+    assert.ok((await text(pg, '#mkt-line-0')).startsWith(`1 change fits: Save writes ${want.plan.written.toLocaleString('en-US')} bytes`), 'the plan line');
+    const [cls, st] = await start(pg);
+    assert.ok(/ok/.test(cls), 'saved: ' + st);
+    const l = await links(pg); assert.equal(l.length, 1, 'one link');
+    const b = await blobOf(pg, l[0][1]);
+    assert.equal(sha(b), sha(want.out), 'the copy is the bytes worked out in Node');
+    const p = path.join(tmp, 'm17.mkv'); fs.writeFileSync(p, b);
+    const c = py(p); assert.equal(c.title, 'Episode 1', 'check.py reads the new title'); assert.equal(c.crc_bad, 0);
+    await ctx.close();
+    out.push(`title: ${got} bytes over ${max} said, a shorter one saved (copy = Node's bytes, check.py reads it)`);
+  }
+  { // Clear the file title on four files: three cleared (one with CRC-32, one with a Void after), one with its segment
+    // information twice kept and said; the copies: Node's bytes, no title, the old text gone
+    const [ctx, pg] = await open();
+    const names = ['m17-title.mkv', 'm18-title-crc.mkv', 'm19-title-void-after.mkv', 'm22-two-info.mkv'];
+    await choose(pg, names.map(D));
+    await pg.click('#mkt-rule-notitle');
+    assert.equal(await text(pg, '#mkt-rule-said'), 'File title cleared in 3 files. 1 file keeps its title (segment information written twice): m22-two-info.mkv.', 'the rule said');
+    assert.equal(await pg.$eval('#mkt-0-title', (i) => i.value), '', 'the open title emptied');
+    const [cls, st] = await start(pg);
+    assert.ok(/ok/.test(cls) && st.includes('Saved 3 of 3 files'), 'saved: ' + st);
+    const l = await links(pg);
+    assert.deepEqual(l.map((x) => x[0]), ['mkv-tracks-changed.zip', ...names.slice(0, 3)], 'ZIP first, then a link per copy');
+    for (const [name, href] of l.slice(1)) {
+      const orig = bytesOf(name), model = await M.readMkv(new Blob([orig]));
+      const w = await expectedCopy(M, orig, {}, null), b = await blobOf(pg, href);
+      assert.equal(sha(b), sha(w.out), `${name}: the copy is the bytes worked out in Node`);
+      assert.equal(w.plan.titleMode, 'title-voided', `${name}: the Title made a Void`);
+      assert.ok(!b.includes(Buffer.from(model.title.value)), `${name}: the old title is gone from the copy`);
+      const p = path.join(tmp, 'c-' + name); fs.writeFileSync(p, b);
+      const c = py(p); assert.equal(c.title, null, `${name}: check.py reads no title`); assert.equal(c.crc_bad, 0, `${name}: CRC-32`);
+    }
+    await ctx.close();
+    out.push('Clear the file title on 4 files: 3 cleared (Title made a Void, old text gone, copies = Node\'s bytes, check.py: no title), 1 with two Info said');
+  }
+  { // heavy saving: 200 files changed by the rule, saved: each copy read back with a counted line, then the ZIP counted
+    // up to its total; then the same with Stop pressed while the ZIP is made: its sentence, no link (the shared
+    // heavy-file measure presses no button before Save: tests/mkv-heavy.cjs)
+    const HD = samples(true), many = path.join(HD, 'heavy', 'many');
+    const files = fs.readdirSync(many).filter((f) => f.endsWith('.mkv')).sort().slice(0, 200).map((f) => path.join(many, f));
+    const watch = (pg) => pg.evaluate(() => { window.__mk = []; let last = ''; new MutationObserver(() => { const t = (document.querySelector('#mkt-progress') || {}).textContent || ''; if (t && t !== last) { last = t; window.__mk.push(t); } }).observe(document.body, { subtree: true, childList: true, characterData: true }); });
+    const nums = (x) => Number(x.replace(/,/g, ''));
+    const steps = (lines, re) => lines.map((t) => re.exec(t)).filter(Boolean).map((m) => [nums(m[1]), nums(m[2])]);
+    const SAVING = /^Saving: file ([\d,]+) of ([\d,]+): /, ZIPPING = /^Making the ZIP: ([\d.,]+) of ([\d.,]+) MiB/;
+    { const [ctx, pg] = await open();
+      await choose(pg, files);
+      await pg.fill('#mkt-rule-lang', 'fre'); await pg.click('#mkt-rule-apply');
+      await watch(pg);
+      const [cls, st] = await start(pg);
+      assert.ok(/ok/.test(cls) && st.includes('Saved 200 of 200 files'), 'saved: ' + st.slice(0, 300));
+      const lines = await pg.evaluate(() => window.__mk), sv = steps(lines, SAVING), zp = steps(lines, ZIPPING);
+      assert.ok(new Set(sv.map((x) => x[0])).size >= 3 && sv.every((x, k) => x[1] === 200 && (k === 0 || x[0] >= sv[k - 1][0])) && sv.at(-1)[0] === 200, 'saving counted up to 200: ' + sv.slice(-3).join(' '));
+      assert.ok(zp.length && zp.every((x, k) => k === 0 || x[0] >= zp[k - 1][0]) && zp.at(-1)[0] === zp.at(-1)[1], 'the ZIP counted up to its total: ' + zp.slice(-3).join(' '));
+      const l = await links(pg);
+      assert.equal(l.length, 201, 'a ZIP and 200 links'); assert.equal(l[0][0], 'mkv-tracks-changed.zip');
+      await ctx.close();
+      out.push(`heavy save: 200 files saved with ${new Set(sv.map((x) => x[0])).size} counts of "file i of 200", the ZIP counted to ${zp.at(-1)[1]} MiB, 201 links`);
+    }
+    { const [ctx, pg] = await open();
+      await choose(pg, files);
+      await pg.fill('#mkt-rule-lang', 'fre'); await pg.click('#mkt-rule-apply');
+      const stop = await WAIT.pressWhen(pg, '#mkt-stop', WAIT.phaseText, ['#mkt-progress', ZIPPING.source], { what: 'Stop while the ZIP is made' });
+      const [cls, st] = await start(pg);
+      await stop.done();
+      assert.ok(/err/.test(cls) && st.includes('Stopped while making the ZIP. Nothing was saved.'), 'Stop in the ZIP: ' + st.slice(0, 300));
+      assert.equal((await links(pg)).length, 0, 'no link after Stop in the ZIP');
+      await ctx.close();
+      out.push('Stop while the ZIP was made: its sentence, no link');
+    }
+    { // a file of 85 MiB: its copy saved, the same bytes as worked out in Node (SHA-256 in the page)
+      const { mkv } = await import(pathToFileURL(path.join(__dirname, 'mkv-build.mjs')).href);
+      const head = mkv({ segmentUnknown: true, clusterUnknown: true, clusters: 1, tracksVoid: 40 }), big = Buffer.alloc(head.length + 85 * 1048576);
+      big.set(head); const bp = path.join(tmp, 'big-85.mkv'); fs.writeFileSync(bp, big);
+      const want = await expectedCopy(M, big, { 2: { default: false }, 3: { default: true } });
+      const [ctx, pg] = await open();
+      await choose(pg, bp);
+      await pg.fill('#mkt-rule-lang', 'fre'); await pg.click('#mkt-rule-apply');
+      const [cls, st] = await start(pg);
+      assert.ok(/ok/.test(cls), 'the 85 MiB file saved: ' + st);
+      const l = await links(pg); assert.equal(l.length, 1);
+      const got = await pg.evaluate(async (h) => { const b = await (await fetch(h)).arrayBuffer(); const d = new Uint8Array(await crypto.subtle.digest('SHA-256', b)); return [b.byteLength, [...d].map((x) => x.toString(16).padStart(2, '0')).join('')]; }, l[0][1]);
+      assert.deepEqual(got, [want.out.length, sha(want.out)], 'the 85 MiB copy is the bytes worked out in Node');
+      await ctx.close();
+      out.push(`a file of ${(big.length / 1048576).toFixed(1)} MiB saved: its copy = Node's bytes (SHA-256)`);
+    }
+    fs.rmSync(HD, { recursive: true, force: true });
+  }
+  { // one file and the rule: the sentence in the singular; after Save, choosing other files takes the old links away
+    const [ctx, pg] = await open();
+    await choose(pg, D('m04-void-after.mkv'));
+    await pg.fill('#mkt-rule-lang', 'fre'); await pg.click('#mkt-rule-apply');
+    assert.equal(await text(pg, '#mkt-rule-said'), 'Set in 1 file: the fre audio track is the default.', 'the rule said, one file');
+    await pg.click('#mkt-rule-none');
+    assert.equal(await text(pg, '#mkt-rule-said'), 'Default taken off every audio track in 1 file.', 'no default, one file');
+    await pg.fill('#mkt-rule-lang', 'fre'); await pg.click('#mkt-rule-apply');
+    const [cls, st] = await start(pg);
+    assert.ok(/ok/.test(cls) && st.includes('Saved the file; it was read back with its new tracks.'), 'one file saved: ' + st);
+    assert.equal((await links(pg)).length, 1, 'its link');
+    await choose(pg, D('m01-plain.mkv'));
+    assert.equal((await links(pg)).length, 0, 'other files chosen: the old link is gone');
+    assert.equal(await pg.$eval('#output', (e) => e.children.length), 0, 'other files chosen: no old result');
+    await ctx.close();
+    out.push('one file: rule sentences in the singular, "Saved the file"; choosing other files clears the old result');
+  }
+  { // every file to refuse: its sentence, no table
+    const [ctx, pg] = await open();
+    const bad = Object.keys(EXP).filter((f) => EXP[f].refuse).sort();
+    await choose(pg, bad.map(D));
+    const t = await text(pg, '#mkt-files'); filled(t, 'the refusals');
+    const SAYS = { empty: 'the file is empty', 'not-mkv': 'does not start like a Matroska file', doctype: 'it is an EBML file of the kind', cut: 'it ends before the end its own sizes give', 'after-segment': 'bytes follow the end of its Segment', 'two-tracks': 'it has two track headers', 'seek-mismatch': 'points at a track header other than', structure: 'its structure is broken', 'no-tracks': 'no track header', 'segment-crc': 'its whole Segment carries a CRC-32 check' };
+    for (const f of bad) assert.ok(t.includes(`${f}: not read, `) && t.includes(SAYS[EXP[f].refuse]), `${f} (${EXP[f].refuse}): ` + t);
+    assert.equal(await pg.$$eval('#mkt-files table', (x) => x.length), 0, 'no table');
+    await ctx.close();
+    out.push(`${bad.length} files refused, each in its sentence`);
+  }
+  { // the write into a file through its handle (saveInPlace), on a file of the page's private storage (OPFS): no picker,
+    // no permission prompt (the difference from a file of the device); the bytes after it are those Node works out
+    const [ctx, pg] = await open();
+    const want = await expectedCopy(M, bytesOf('m04-void-after.mkv'), { 2: { default: false, name: 'English 5.1' }, 3: { default: true } });
+    const r = await pg.evaluate(async ({ b64 }) => {
+      const src = performance.getEntriesByType('resource').map((e) => e.name).find((u) => /\/assets\/mkv-tracks[.\w]*\.js$/.test(u));
+      const M = await import(src);
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const root = await navigator.storage.getDirectory(), h = await root.getFileHandle('t.mkv', { create: true });
+      const w0 = await h.createWritable(); await w0.write(bytes); await w0.close();
+      const model = await M.readMkv(await h.getFile());
+      const edits = new Map([[2, { default: false, name: 'English 5.1' }], [3, { default: true }]]);
+      const plan = M.planEdit(model, edits), steps = [];
+      await M.saveInPlace(h, model, plan, M.expectedTracks(model, edits), { onStep: (s) => steps.push(s) });
+      const after = new Uint8Array(await (await h.getFile()).arrayBuffer());
+      // a Stop before the write: the file stays as it was
+      const model2 = await M.readMkv(await h.getFile()), ctl = new AbortController(); ctl.abort();
+      let stopped = '';
+      try { await M.saveInPlace(h, model2, M.planEdit(model2, new Map([[2, { default: true }]])), [], { signal: ctl.signal }); } catch (e) { stopped = e.name || String(e); }
+      const kept = new Uint8Array(await (await h.getFile()).arrayBuffer());
+      // then a file title written the same way
+      const model3 = await M.readMkv(await h.getFile());
+      await M.saveInPlace(h, model3, M.planEdit(model3, new Map(), { title: 'Ep 1' }), M.expectedTracks(model3, new Map()), { title: 'Ep 1' });
+      const titled = new Uint8Array(await (await h.getFile()).arrayBuffer());
+      await root.removeEntry('t.mkv');
+      const enc64 = (a) => { let s = ''; for (let i = 0; i < a.length; i += 8192) s += String.fromCharCode(...a.subarray(i, i + 8192)); return btoa(s); };
+      return { after: enc64(after), titled: enc64(titled), steps, stopped, same: kept.length === after.length && kept.every((x, i) => x === after[i]) };
+    }, { b64: bytesOf('m04-void-after.mkv').toString('base64') });
+    assert.equal(sha(Buffer.from(r.after, 'base64')), sha(want.out), 'the file after saveInPlace is the bytes worked out in Node');
+    assert.deepEqual(r.steps, ['check', 'copy', 'write', 'close', 'read'], 'the steps');
+    assert.ok(r.stopped && r.same, 'a Stop leaves the file as it was: ' + r.stopped);
+    const wt = await expectedCopy(M, want.out, {}, 'Ep 1');
+    assert.equal(sha(Buffer.from(r.titled, 'base64')), sha(wt.out), 'the file after a title written in place is the bytes worked out in Node');
+    await ctx.close();
+    out.push('saveInPlace on an OPFS file (no picker, no permission prompt: those of a device file not run): bytes = Node\'s (tracks, then a title), Stop leaves it');
+  }
+  if (has('ffmpeg') && has('ffprobe')) { // a file made by ffmpeg: the second audio track made the default; ffprobe reads it so, packets as before
+    const dir = fs.mkdtempSync(path.join(tmp, 'ff-'));
+    execFileSync('bash', [path.join(RES, 'make_samples.sh'), dir], { stdio: 'ignore' });
+    const f = path.join(dir, 'in', 's01-default.mkv'), bytes = fs.readFileSync(f);
+    const model = await M.readMkv(new Blob([bytes]));
+    const audio = model.tracks.filter((t) => t.kind === 'audio');
+    assert.ok(audio.length >= 2, 's01 has two audio tracks');
+    const [ctx, pg] = await open();
+    await choose(pg, f);
+    await pg.click(`#mkt-0-${audio[1].number}-default`);
+    const [cls, st] = await start(pg); assert.ok(/ok/.test(cls), 'saved: ' + st);
+    const p = path.join(tmp, 's01.mkv'); fs.writeFileSync(p, await blobOf(pg, (await links(pg))[0][1]));
+    const probe = (x) => JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', x]).toString()).streams.filter((s) => s.codec_type === 'audio').map((s) => s.disposition.default);
+    assert.deepEqual(probe(p), audio.map((t, i) => (i === 1 ? 1 : 0)), 'ffprobe: the second audio track is the default');
+    const pk = (x) => sha(execFileSync('ffmpeg', ['-v', 'error', '-i', x, '-map', '0', '-c', 'copy', '-f', 'framemd5', '-']).toString().split('\n').filter((l) => l && !l.startsWith('#')).join('\n'));
+    assert.equal(pk(p), pk(f), 'packet hashes as before');
+    await ctx.close();
+    out.push('ffmpeg file: ffprobe 8.1.1 reads the new default, framemd5 packets the same');
+  } else out.push('ffmpeg or ffprobe not found: the ffmpeg file was skipped');
+  { // axe light and dark with a table, the rule and a result
+    const [ctx, pg] = await open();
+    await choose(pg, [D('m09-bcp47.mkv'), D('r02-text.mkv')]);
+    await pg.click('#mkt-0-3-default');
+    await start(pg);
+    const axeSrc = fs.readFileSync(axeJs, 'utf8');
+    for (const scheme of ['light', 'dark']) {
+      await pg.emulateMedia({ colorScheme: scheme }); await pg.evaluate(axeSrc);
+      const v = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
+      assert.deepEqual(v, [], `axe ${scheme} ${ID}: ${v.join(' | ')}`);
+    }
+    await ctx.close();
+    out.push('axe 0 light/dark with a table, a BCP 47 track, a refusal and a result');
+  }
+  { // 360, 320 and 1280 px: no sideways page scroll with the table open (the table scrolls in its own box), and after the run
+    for (const [w, h] of [[360, 740], [320, 640], [1280, 800]]) {
+      const [ctx, pg] = await open(w < 1000 ? { viewport: { width: w, height: h }, isMobile: true, hasTouch: true } : { viewport: { width: w, height: h } });
+      await choose(pg, D('m09-bcp47.mkv'));
+      const m = () => pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth);
+      assert.equal(await m(), 0, `${w} px with the table`);
+      await pg.click('#mkt-0-3-default');
+      if (w < 1000) await pg.tap('#run'); else await pg.click('#run');
+      await pg.waitForSelector('#status.ok', { timeout: 60000 });
+      assert.equal(await m(), 0, `${w} px after the run`);
+      await ctx.close();
+    }
+    out.push('360, 320 and 1280 px: no sideways page scroll with the table and after the run');
+  }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); fs.rmSync(DEV, { recursive: true, force: true }); }
+  results.push(`${ID}: ` + out.join('; '));
+}
+module.exports = { mkvChecks, mkvNodeChecks };
+
+if (require.main === module) { // alone: node tests/mkv-e2e.cjs [dist]
+  const { chromium } = require(require('./paths.cjs').pwCore);
+  const { serve } = require('./serve.cjs');
+  (async () => {
+    const dist = process.argv[2] || path.join(__dirname, '..', 'dist');
+    const server = await serve(dist, 0, { keepAlive: false });
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const browser = await chromium.launch({ executablePath: require('./paths.cjs').chromeBin, args: ['--no-sandbox', ...AB.launchArgs()] });
+    const results = [], external = [], errors = [];
+    try {
+      await mkvChecks({ browser, base, results, external, errors, axeJs: require('./paths.cjs').axeJs });
+      assert.deepEqual(external, [], 'external requests: ' + external.join(', '));
+      assert.deepEqual(errors, [], 'page errors: ' + errors.join(' | '));
+      console.log(results.join('\n'));
+      console.log('MKV DEFAULT TRACK E2E OK');
+    } catch (e) {
+      console.log(results.join('\n'));
+      console.error('MKV DEFAULT TRACK E2E FAIL:', e.message);
+      process.exitCode = 1;
+    } finally { await browser.close(); server.close(); }
+  })();
+}

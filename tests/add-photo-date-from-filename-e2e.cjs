@@ -242,12 +242,38 @@ async function photoDateChecks({ browser, base, results, external, errors, axeJs
     assert.ok(own.includes(`The engine wrote ${res.length} copies, ${pub} of them from the public files`) && own.includes(`${good} of ${res.length} passed every check`), 'test numbers = results.csv');
     const S2 = S.length, g = (k) => S.filter((s) => s.group === k).length;
     assert.ok(own.includes(`made ${S2} test files: ${g('form') + g('maybe')} JPGs named in the forms above, ${g('refused')} with names the tool must not use, ${g('inside')} JPGs with different insides`) && own.includes(`${g('format')} in other formats`) && own.includes(`${g('broken')} broken ones`), 'sample numbers = samples.csv');
-    out.push('page: facts present, name table = name-forms.csv, numbers = results.csv and samples.csv, no banned words');
+    exiftoolSection(html, own, fs.readFileSync(path.join(RES, 'exiftool-compare.csv'), 'utf8'));
+    out.push('page: facts present, name table = name-forms.csv, numbers = results.csv and samples.csv, ExifTool section = exiftool-compare.csv, no banned words');
   }
   fs.rmSync(tmp, { recursive: true, force: true }); fs.rmSync(DEV, { recursive: true, force: true });
   results.push(`${ID}: ` + out.join('; '));
 }
-module.exports = { photoDateChecks, photoDateNodeChecks, samples };
+// The page's "Doing the same with ExifTool" section against research/add-photo-date-from-filename/exiftool-compare.csv
+// (written by exiftool-compare.mjs, 2026-12-11): the version, the counts of names with the same and a different date, the
+// backups, and for each name with a different date a table row with that name and both times ("No date" where ExifTool
+// wrote none). html: the served page; own: its text with the tags taken out.
+function exiftoolSection(html, own, csvText) {
+  const [head] = csvText.trim().split('\n'); const cols = head.split(',');
+  const rows = csvRows(csvText).map((r) => Object.fromEntries(cols.map((c, i) => [c, r[i]])));
+  const n = rows.length, diff = rows.filter((r) => r.exiftool_datetimeoriginal !== r.page_datetimeoriginal), same = n - diff.length;
+  const kept = rows.filter((r) => r.exiftool_original_kept === 'yes').length, versions = [...new Set(rows.map((r) => r.exiftool_version))];
+  assert.equal(versions.length, 1, 'exiftool-compare.csv: one ExifTool version');
+  for (const must of [`with ExifTool ${versions[0]} on a folder of copies of our ${n} named test JPGs`, `For ${same} of the ${n} names ExifTool wrote the same date and time as this page`,
+    `The other ${diff.length}:`, `The ${diff.length} test names where ExifTool ${versions[0]} and this page wrote different dates`,
+    `ExifTool left those last ${n - kept} files unchanged and made no _original copy of them; the other ${kept} got one`])
+    assert.ok(own.includes(must), `ExifTool section = exiftool-compare.csv: missing "${must}"`);
+  const sec = (html.match(/<h2[^>]*>Doing the same with ExifTool<\/h2>([\s\S]*?)<h2/) || [, ''])[1];
+  const trs = sec.match(/<tr>[\s\S]*?<\/tr>/g) || [];
+  const named = trs.slice(1).flatMap((t) => (t.match(/<code>([^<]*)<\/code>/g) || []).map((c) => c.slice(6, -7).replace(/&amp;/g, '&'))).sort();
+  assert.deepEqual(named, diff.map((r) => r.file_name).sort(), 'ExifTool table: its names are the names with a different date');
+  for (const r of diff) {
+    const tr = trs.find((t) => t.includes(`<code>${r.file_name.replace(/&/g, '&amp;')}</code>`));
+    assert.ok(tr, `ExifTool table: no row for ${r.file_name}`);
+    const et = r.exiftool_datetimeoriginal ? r.exiftool_datetimeoriginal.slice(11) : 'No date', pg = r.page_datetimeoriginal.slice(11);
+    assert.ok(tr.includes(et) && tr.includes(pg), `ExifTool table row of ${r.file_name}: wants ${et} and ${pg}`);
+  }
+}
+module.exports = { photoDateChecks, photoDateNodeChecks, samples, exiftoolSection };
 
 if (require.main === module) { // alone: node tests/add-photo-date-from-filename-e2e.cjs [dist]
   const { chromium } = require(require('./paths.cjs').pwCore);

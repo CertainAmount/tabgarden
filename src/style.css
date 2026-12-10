@@ -945,6 +945,23 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .em-cover-pics:has(> .em-cover-new:empty) .em-cover-now { flex-basis: 100%; }
 .em-cover-img { display: block; max-width: 160px; max-height: 240px; box-shadow: 0 0 0 1px var(--line); }
 .em-cover-now p, .em-cover-new p { margin: 4px 0 0; } .em-cover-btns { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px 12px; margin: 8px 0 0; }
+/* MKV Default Track: the files read, each with its table of tracks (scrolls in its own box), the rule for every file, where Save writes */
+.mkt-view { flex-basis: 100%; min-width: 0; } .mkt-view p, .mkt-view li { overflow-wrap: anywhere; }
+.mkt-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .mkt-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
+.mkt-files { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.mkt-details > summary { min-height: 48px; display: flex; align-items: center; flex-wrap: wrap; gap: 0 4px; cursor: pointer; overflow-wrap: anywhere; }
+.mkt-details > summary::marker { content: ''; } .mkt-details > summary::before { content: '\25B8'; margin-right: 4px; } .mkt-details[open] > summary::before { content: '\25BE'; }
+.mkt-state { color: var(--muted); } .mkt-state.cx-err { color: var(--err); }
+.options .mkt-table input[type=text] { min-height: 48px; } .options .mkt-table input.mkt-lang { width: 6em; } .options .mkt-table input.mkt-name { width: 14em; }
+.mkt-table td.mkt-box { text-align: center; vertical-align: middle; } .mkt-table .mkt-tag { display: block; margin: 4px 0 2px; color: var(--muted); font-size: 12px; } .mkt-table td.mkt-codec { max-width: 12em; }
+.mkt-notes { margin: 4px 0 0; padding-left: 1.2em; }
+.options fieldset.mkt-rule, .options fieldset.mkt-where { flex-basis: 100%; min-width: 0; margin: 8px 0 0; padding: 4px 12px 8px; border: 1px solid var(--line); border-radius: var(--r-sm); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; }
+.options fieldset.mkt-rule legend, .options fieldset.mkt-where legend { padding: 0 4px; }
+.options .mkt-rule input#mkt-rule-lang { width: 7em; } .mkt-btns { display: flex; flex-wrap: wrap; gap: 8px; } .mkt-said { flex-basis: 100%; margin: 4px 0 0; }
+.mkt-title { margin: 8px 0; } .mkt-title label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; } .options .mkt-title input[type=text] { min-height: 48px; font-weight: 400; width: 100%; max-width: 32em; box-sizing: border-box; } .mkt-title .hint { margin: 4px 0 0; }
+.mkt-warn { flex-basis: 100%; margin: 8px 0 0; padding: 4px 12px; border-left: 3px solid var(--note-edge); background: var(--note-bg); } .mkt-warn[hidden] { display: none; }
+.mkt-open-row { display: flex; margin: 0; padding: 0 0 12px; } [data-tool=mkv-default-track] { --o: 60px; }
+.mkt-done { margin: 8px 0 0; padding-left: 1.2em; } .mkt-done li { overflow-wrap: anywhere; }
 .em-checks, .em-left { margin: 4px 0 0; padding-left: 1.2em; } .em-table { margin: 8px 0 0; } .em-table td, .em-table th { max-width: 24em; overflow-wrap: anywhere; text-align: left; vertical-align: top; }
 /* VCS to ICS: the progress line, the notes (left out first, then changed, then kept as they are) with their lines, the table of items */
 .vx-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .vx-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
