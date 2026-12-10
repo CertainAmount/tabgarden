@@ -134,7 +134,11 @@ function notesFor(c, s, list) {
     say('xcMerges', k.merges, 'range', rest);
     say('xcBadRefs', k.badRefs, 'cell');
     if (k.textCut) first.push(fmt(T.xcCellsCut, { where: w, n: count(k.textCut, 'cell'), limit: num(SHEET_LIMITS.text) }));
-    if (k.outside) first.push(fmt(T.xcOutside, { where: w, n: count(k.outside, 'cell'), rows: num(SHEET_LIMITS.rows), cols: num(SHEET_LIMITS.cols) }));
+    // (2026-12-10: said as cells or rows; each kind the reader counted, with its limit)
+    if (k.outsideRows) first.push(fmt(T.xcOutsideRows, { where: w, n: count(k.outsideRows, 'row'), rows: num(SHEET_LIMITS.rows) }));
+    if (k.badRowNumbers) first.push(fmt(T.xcBadRowNumbers, { where: w, n: count(k.badRowNumbers, 'row') }));
+    if (k.outsideRowCells) first.push(fmt(T.xcOutsideRows, { where: w, n: count(k.outsideRowCells, 'cell'), rows: num(SHEET_LIMITS.rows) }));
+    if (k.outsideCols) first.push(fmt(T.xcOutsideCols, { where: w, n: count(k.outsideCols, 'cell'), cols: num(SHEET_LIMITS.cols) }));
     say('xcBadNumbers', k.badNumbers, 'cell', rest);
     say('xcOutOfOrder', k.outOfOrder, 'row', rest);
     if (gatherOver(sheet)) first.push(gatherSaid(w, sheet));

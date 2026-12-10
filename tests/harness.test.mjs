@@ -296,6 +296,12 @@ const indep = [];
   [true, false, true, true, false, false, false, true, false], 'over: the sentence says the value of its own limit');
   // (2026-12-10) a size in MiB with a thousands comma, as pages write it; another size is still not this one
   eq([H.saysLimit('a sheet over 2,048 MiB.', 2 ** 31), H.saysLimit('a sheet over 2,049 MiB.', 2 ** 31), H.saysLimit('over 1,024 KiB.', 1 << 20)], [true, false, true], 'over: a size in MiB or KiB with a thousands comma');
+  // (2026-12-10) a whole number of GiB; a size and its limit in two kinds of unit are found, one kind is not
+  eq([H.saysLimit('larger than the 8 GiB this tool reads', 8 * 2 ** 30), H.saysLimit('larger than the 8,192 MiB', 8 * 2 ** 30), H.saysLimit('the 9 GiB', 8 * 2 ** 30)], [true, true, false], 'over: a size in GiB');
+  eq([H.unitsMixed('an email in it is 600.00 MB, larger than the 512 MiB this tool reads'), H.unitsMixed('it is 600.01 MiB, larger than the 512 MiB'), H.unitsMixed('larger than 1,000 MB, the most'), H.unitsMixed(null)], ['MB and MiB', null, null, null], 'over: a sentence that writes sizes in MB and MiB is found');
+  // (2026-12-10 review, second) the same mix with a no-break space, a narrow no-break space, a thin space, no space, a
+  // unit in small letters, and a gigabyte beside a gibibyte; one kind with those spaces is not a mix
+  eq(['600.00 MB, larger than the 512 MiB', '600.00 MB beside 512 MiB', '600.00 MB beside 512 MiB', 'it is 600.00MB, more than the 512MiB', 'it is 600.00 mb, more than the 512 MiB', 'it is 9 gb, more than the 8 GiB', 'it is 9 GB, more than the 8 gib', 'it is 600.01 MiB, larger than the 512 MiB', 'it is 9GiB, more than 8GiB', 'a 64 KiB tail of 70 kB'].map(H.unitsMixed), ['MB and MiB', 'MB and MiB', 'MB and MiB', 'MB and MiB', 'mb and MiB', 'gb and GiB', 'GB and gib', null, null, 'kB and KiB'], 'over: units mixed with other spaces, none, or small letters are found');
   ok((await H.overProblems('t', { limits: [L], cases: { ...all, [keys[0]]: { make: () => 0, shows: 'some words of it' } } })).some((p) => /why/.test(p)), 'over: shows without why fails');
   ok((await H.overProblems('t', { limits: [L], cases: { ...all, [keys[0]]: { make: () => 0, code: 5 } } })).some((p) => /refusal code/.test(p)), 'over: a code that is no text fails');
   // the readers without a declaration: listed, and their number may only go down (it was 38 of 38 before 2026-12-09)
@@ -325,12 +331,32 @@ const indep = [];
     eq([(await H.overProblems('t', o(skip))).some((p) => /sizeFirst\['MAX_ITEMS'\] runs that check/.test(p)), (await H.overProblems('t', o(skip, sf(async () => null)))).filter((p) => /sizeFirst/.test(p)).length,
       (await H.overProblems('t', o({ make: () => 0, what: 'events and to-dos' }, sf(async () => null)))).some((p) => /for a limit whose case is a skip/.test(p))],
     [true, 0, true], 'over: a skip held before reading needs sizeFirst, and sizeFirst is for a skip');
-    const said = (f, n) => (f.size > n ? `a.file has more events than ${n.toLocaleString('en-US')}.` : null);
+    // (the sentence kept as one a page's function gave back, as pageCode keeps it; without that it fails: below)
+    const kept = (s) => { if (s) globalThis[H.PAGE_MADE].add(s); return s; };
+    const said = (f, n) => kept(f.size > n ? `a.file has more events than ${n.toLocaleString('en-US')}.` : null);
+    ok(/not one the page's code made/.test((await H.sizeFirstProblems('t', 'MAX_ITEMS', { what: 'more events than', check: async (f) => (f.size > 1000 ? 'a.file has more events than 1,000.' : null) }, 1000)).problems.join(' ')), 'sizeFirst: a sentence the check writes itself (not the page\'s code) fails');
     const run = (check) => H.sizeFirstProblems('t', 'MAX_ITEMS', { what: 'more events than', check }, 1000).then((r) => r.problems.map((p) => p.replace(/:.*/s, '')).length ? r.problems.join(' | ') : 'ok');
     eq([await run(async (f) => said(f, 1000)), /read before its size/.test(await run(async (f) => { await f.arrayBuffer(); return said(f, 1000); })),
       /refused as over it/.test(await run(async (f) => said(f, 999))), /does not hold the limit/.test(await run(async (f) => said(f, 1000).replace('1,000', '2,000'))),
       /does not hold what/.test(await run(async (f) => (f.size > 1000 ? 'a.file has more pages than 1,000.' : null))), /was read/.test(await run(async (f) => { try { await f.text(); } catch { /* a reader that drops the error */ } return said(f, 1000); }))],
     ['ok', true, true, true, true, true], 'sizeFirst: a check that reads the file, refuses at the limit, or says another value or thing fails');
+  }
+  // the sentence made by the page's code (2026-12-10, second review: seeds that wrote it with toolString or pageSays
+  // passed with the page's mapping broken): what, the value and the count must be in texts the page's functions gave back
+  {
+    const c = { what: 'cards, more than this page' }, said = 'a.json has more than 250,000 cards, more than this page reads from one board.';
+    const pm = (made, cc = c, s = said) => H.pageMadeProblem('t', 'LIMITS.cards', cc, s, new Set(made), 250000);
+    eq([pm([]), pm([said]), pm(['a.json has more than', '250,000', 'cards, more than this page reads from one board.']), pm(['a.json has cards, more than this page reads from one board.'], c, 'a.json has cards, more than this page reads from one board. (250,000)'),
+      pm([said], { ...c, count: 3 }), pm([said.replace('250,000', '250,000 (3 left out)')], { ...c, count: 3 }, said.replace('250,000', '250,000 (3 left out)'))].map((x) => (x ? x.replace(/[:(].*/s, '').trim() : 'ok')),
+    ['the sentence is not one the page\'s code made', 'ok', 'the limit', 'the limit', 'the count', 'ok'],
+    'pageMadeProblem: a sentence no function of the page gave back, or whose value or count is not in one of its texts, fails');
+    ok(Object.keys(H.PAGE_EXCEPT).length <= H.PAGE_EXCEPT_MAX && H.PAGE_EXCEPT_MAX === 0, `tests/hostile.mjs PAGE_EXCEPT: ${Object.keys(H.PAGE_EXCEPT).length} entries, at most ${H.PAGE_EXCEPT_MAX} (0 since 2026-12-10: every over case's sentence comes from the page's code)`);
+    // pageCode keeps what the named functions give back (texts, lists of them, errors, thrown errors), not fmt or T
+    const { pageCode } = await import('./hostile-seeds/limits.mjs');
+    globalThis[H.PAGE_MADE] = new Set();
+    const P = await pageCode('trello-json-to-excel', ['MiB', 'ROWS', 'WHY', 'why']);
+    const s1 = P.why('a.json', { code: 'too-many-cards', limit: 250000 }), s2 = P.fmt(P.T.trCardsLimit, { file: 'b.json', limit: '1' });
+    eq([globalThis[H.PAGE_MADE].has(s1), globalThis[H.PAGE_MADE].has(s2)], [true, false], 'pageCode keeps the texts of the named functions, not of fmt');
   }
   // a reader whose cut comes one level early (> made >=): its note is given at the limit itself, which under sees
   // (2026-12-10 review: a note given on every file passed, with no input under the limit)

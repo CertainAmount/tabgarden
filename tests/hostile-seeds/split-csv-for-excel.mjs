@@ -1,12 +1,12 @@
 // Inputs over the limits of split-csv-for-excel (tests/hostile.mjs over), sizes from the source.
-import { pageSays } from './limits.mjs';
-import { LIMITS } from '../../src/csv-excel.js';
+import { pageCode } from './limits.mjs';
+import { LIMITS, CsvError } from '../../src/csv-excel.js';
 import { split, MAX_PARTS, HEAD_CAP } from '../../src/csv-split.js';
 const te = new TextEncoder();
 const fflate = await import(new URL('../../node_modules/fflate/esm/index.mjs', import.meta.url).href);
 const opts = { encoding: 'utf-8', delimiter: ',' };
-// the page's sentence (src/tools/split-csv-for-excel.js sentence(): the code's string, numbers written as the page does)
-const refused = (o) => (o.refused && o.error ? pageSays('split-csv-for-excel', o.error.code, { file: 'a.csv', ...o.error.info, limit: o.error.info.limit ?? '', n: o.error.info.n ?? '', row: o.error.info.row ?? '' }) : null);
+// the page's sentence (src/tools/split-csv-for-excel.js sentence(), run as the page has it)
+const refused = async (o) => (o.refused && o.error ? (await pageCode('split-csv-for-excel', ['sentence'], { CsvError })).sentence(o.error, { name: 'a.csv' }) : null);
 const toXlsx = (v, blob) => split(blob, { ...opts, to: 'xlsx', fflate });
 export const over = {
   limits: ['src/csv-split.js#MAX_PARTS', 'src/csv-split.js#HEAD_CAP', 'src/csv-excel.js#LIMITS'],

@@ -2,9 +2,10 @@
 // hostile body put where its reader has to go through it.
 import { deflateSync } from 'node:zlib';
 import { te, cat } from './common.mjs';
-import { pageCode } from './limits.mjs';
+import { pageCode, ReadPastLimit } from './limits.mjs';
 import { pdfOf, pagesPdf } from './pdf-to-text.mjs';
 import { DEFAULT_LIMITS } from '../../src/pdf-append/doc.js';
+import * as E from '../../src/pdf-append/index.js';
 // PDF: one page whose content stream is the body, with a right cross-reference table
 export function pdf(body) {
   const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>'];
@@ -28,8 +29,9 @@ const contentPdf = (content, deflate = false) => pdfOf([CAT, '<< /Type /Pages /K
 const streamsPdf = (n) => pdfOf([CAT, '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>', ...[0, 1].map(() => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents [${'5 0 R '.repeat(n)}] >>`), ['<< >>', te.encode('0 0 m\n')]]);
 const fieldsPdf = (n) => pdfOf(['<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [' + Array.from({ length: n }, (_, i) => `${i + 4} 0 R`).join(' ') + '] >> >>', ONE, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>', ...Array.from({ length: n }, () => '<< /FT /Tx /T (f) >>')]);
 // the page's own sentences (src/tools/sign-pdf.js): a refusal at open, a page items cannot go on, the warnings above the pages
-const page = () => pageCode('sign-pdf', ['mib', 'OPEN_LIMITS', 'openLimit', 'SAVE_LIMITS', 'saveLimit', 'engineError', 'tooLarge', 'CONTENT_LIMITS', 'contentWhy', 'readyLine', 'sigLines'], { UserError: class extends Error {}, unlockLink: () => null });
-const refused = async (o) => (o.refused ? (await page()).openLimit({ name: 'a.pdf' }, o.error, L) : null);
+const page = () => pageCode('sign-pdf', ['mib', 'OPEN_LIMITS', 'openLimit', 'SAVE_LIMITS', 'saveLimit', 'engineError', 'tooLarge', 'openChosen', 'CONTENT_LIMITS', 'contentWhy', 'readyLine', 'sigLines'], { UserError: class extends Error {}, unlockLink: () => null });
+// (a refusal at open goes through the page's engineError, as open() gives it)
+const refused = async (o) => (o.refused ? (await page()).engineError({ name: 'a.pdf' }, o.error, L).message : null);
 // the first page that takes no items, said on it, and the line under the file that counts them
 const blocked = async (o) => {
   const pages = (o.value && o.value.pages) || [], pg = pages.find((x) => x.contentState === 'unknown'), P = await page();
@@ -38,8 +40,9 @@ const blocked = async (o) => {
 const saving = 'skip: held when items are saved (src/pdf-append/write.js append), not by open, the reader a chosen file is given to';
 export const over = {
   limits: ['src/pdf-append/doc.js#DEFAULT_LIMITS'],
-  // the page's check of a file's size before it reads it (src/tools/sign-pdf.js open, tooLarge)
-  sizeFirst: { 'DEFAULT_LIMITS.maxFileBytes': { what: 'the most this tool opens in one go', name: 'a.pdf', check: async (file) => { const e = (await page()).tooLarge(file, L); return e ? e.message : null; } } },
+  // the page's check of a file's size before it reads it: the page's own opening of a chosen file (src/tools/sign-pdf.js
+  // openChosen, which open() calls), on a stand-in of the file, so a read put before the size check fails
+  sizeFirst: { 'DEFAULT_LIMITS.maxFileBytes': { what: 'the most this tool opens in one go', name: 'a.pdf', check: async (file) => (await page()).openChosen(file, E).then(() => null, (e) => { if (e instanceof ReadPastLimit) throw e; return e.message; }) } },
   cases: {
     'DEFAULT_LIMITS.maxFileBytes': 'skip: over 512 MiB, past the 100 MB a test may make; the page refuses such a file from its size before reading it (src/tools/sign-pdf.js open), with the sentence of this limit',
     // a cross-reference table whose subsection names more objects than the limit (refused before its entries are read)

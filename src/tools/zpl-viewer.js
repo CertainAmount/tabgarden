@@ -152,8 +152,12 @@ function sayNotes(list) {
   if (quiet.length) out.push({ code: 'no-effect', text: fmt(T[WHY['no-effect']], { list: quiet.join(', ') }) });
   return out;
 }
+// the engine's size limits (src/zpl-engine.js LIMITS.bytes and .pictures, not imported here: the engine loads in the
+// worker): a file over BYTES is refused from its size before it is read; a refusal of the engine gives its own limit
+const MiB = 1048576, BYTES = 32 * MiB, PICTURES = 64 * MiB;
 function refusal(code, info = {}, name = '') {
-  return fmt(T[REFUSED[code] || 'zvFailed'], { file: name, mb: num(Math.round((info.got || 0) / 104857.6) / 10), limit: num(code === 'too-big' ? 32 : info.limit || 0), w: num(info.w || 0), h: num(info.h || 0), mib: num(64), seconds: num(QUIET / 1000) });
+  // (the size of a file over the limit rounded up to a tenth of a MiB: one byte over is not said as the limit itself)
+  return fmt(T[REFUSED[code] || 'zvFailed'], { file: name, mb: num(Math.ceil((info.got || 0) / 104857.6) / 10), limit: num(code === 'too-big' ? (info.limit || BYTES) / MiB : info.limit || 0), w: num(info.w || 0), h: num(info.h || 0), mib: num((code === 'pictures' && info.limit || PICTURES) / MiB), seconds: num(QUIET / 1000) });
 }
 let shownUrl = null;
 function previewBox(c) {
@@ -188,7 +192,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   const file = files[0], mine = current.ask;
   current.running = mine;
   const name = madeHere.has(file) ? 'label' : fileStem(file.name, { ext: /\.(zpl|prn|txt)$/i, fallback: 'label' });
-  if (file.size > 32 * 1048576) throw new UserError(refusal('too-big', { got: file.size }, file.name));
+  if (file.size > BYTES) throw new UserError(refusal('too-big', { got: file.size, limit: BYTES }, file.name));
   const code = await textOf(file);
   const size = sizeDots();
   if (!size) throw new UserError(T.zvSizeBad);

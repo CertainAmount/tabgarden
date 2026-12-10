@@ -1,7 +1,7 @@
 // Hostile seed of sms-backup-xml-to-excel (tests/hostile.mjs, TOOL_TESTS hostile.seed): a valid small backup of its
 // format with the hostile body put where its reader has to go through it.
 import { te } from './common.mjs';
-import { pageSays } from './limits.mjs';
+import { pageCode } from './limits.mjs';
 import { LIMITS } from '../../src/sms-read.js';
 import { fileNotes } from '../../src/sms-sheet.js';
 // an SMS backup whose message text holds the body (its bytes read as Latin-1, written as an attribute value with & < "
@@ -20,9 +20,12 @@ const sms = (body, more = '') => `<sms address="+15550000001" date="176454720000
 // a backup of the record given, k times; an MMS of n text parts
 const smses = (rec, k) => te.encode(head + rec.repeat(k) + '</smses>\n');
 const mmsOf = (n) => te.encode(head + `<mms date="1764547200000" msg_box="1" address="+1555"><parts>${'<part seq="0" ct="text/plain" text="a" />'.repeat(n)}</parts></mms>\n</smses>\n`);
-const refused = (o) => (o.refused && o.error ? pageSays('sms-backup-xml-to-excel', o.error.code, { limit: o.error.limit || 0 }) : null);
+// the page's sentences (src/tools/sms-backup-xml-to-excel.js, run as the page has them): a refusal (why()) and the notes
+// about the files read (notesFor(), each file's notes of src/sms-sheet.js fileNotes in the page's line)
+const page = () => pageCode('sms-backup-xml-to-excel', ['ROWS', 'WHY', 'why', 'notesFor'], { fileNotes });
+const refused = async (o) => (o.refused && o.error ? (await page()).why('a.xml', o.error) : null);
 // the file's note that holds the words given (a count over a limit: cut or left out, and said)
-const noted = (words) => (o) => (!o.refused && o.value ? (fileNotes(o.value.counts).find((n) => n.text.includes(words)) || {}).text || null : null);
+const noted = (words) => async (o) => { if (o.refused || !o.value) return null; const n = (await page()).notesFor({ docs: [{ name: 'a.xml', read: o.value }] }); return [...n.first, ...n.rest].find((t) => t.includes(words)) || null; };
 export const over = {
   limits: ['src/sms-read.js#LIMITS'],
   cases: {

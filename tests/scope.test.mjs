@@ -157,8 +157,11 @@ for (const [what, list, want] of cases) {
     // imports a seed reaching that helper adds that test's scope; the helper named by build.mjs -> full
     const lim = 'tests/hostile-seeds/limits.mjs', withRead = (extra = {}) => ({ headText: (p) => (p === lim ? read(p) + "\nconst ZQ = '../../improve/data/zq-seed-data';\n" : extra[p] !== undefined ? extra[p] : read(p)) });
     const scx = (over) => scopeOf([{ path: 'bets/webtools/improve/data/zq-seed-data/a.bin' }], ctx(over)).scope;
-    assert.equal(scx(withRead()), 'pages', 'a folder a seed helper reads: the seeds run in every scope'); n++;
-    assert.equal(scx(withRead({ 'tests/crop.mjs': read('tests/crop.mjs') + "\nimport './hostile-seeds/crop-image.mjs';\n" })), T('crop-image'), 'and a test outside the folder imports a seed that imports the helper: that test\'s scope'); n++;
+    // (2026-12-10: tests/zpl-viewer.mjs and tests/mail-view.mjs import the helper itself, to run the page's own sentence
+    // code with pageCode, so a folder it reads is in their scope too; before that no test outside the folder did: 'pages')
+    const outsideUsers = ['email-file-viewer', 'zpl-viewer'];
+    assert.equal(scx(withRead()), T(...outsideUsers), 'a folder a seed helper reads: the seeds run in every scope, and the tests outside the folder that import the helper'); n++;
+    assert.equal(scx(withRead({ 'tests/crop.mjs': read('tests/crop.mjs') + "\nimport './hostile-seeds/crop-image.mjs';\n" })), T('crop-image', ...outsideUsers), 'and a test outside the folder imports a seed that imports the helper: that test\'s scope'); n++;
     assert.equal(scx(withRead({ 'build.mjs': read('build.mjs') + "\nimport './tests/hostile-seeds/crop-image.mjs';\n" })), 'full', 'a seed reaching the helper named by build.mjs: full'); n++;
     assert.equal(scx({}), 'pages', 'the folder read by no test: nothing'); n++;
   }

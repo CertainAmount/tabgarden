@@ -100,6 +100,10 @@ function tableOf(id, caption, head, rows) {
     el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((v) => el('td', {}, cellText(v))))))));
 }
 
+// a read file's sentences about what it did not keep: the places past the list's limit, and the reader's notes
+// (src/xlsx-links-sheet.js noteLines) in the order the section shows them (tests/hostile-seeds runs these two)
+const overLine = (r) => (r.counts.over ? fmt(T.fxOver, { n: num(r.counts.over), limit: num(LIMITS.rows) }) : null);
+const noteTexts = (r) => noteLines(r).sort((a, b) => b.lead - a.lead).map((x) => x.text);
 function fileSection(d, k) {
   const sec = el('section', { class: 'fx-file', 'data-file': String(k + 1) }, el('h2', { class: 'fx-name' }, d.name));
   if (!d.read) { sec.append(el('p', { class: 'cx-err fx-refused' }, d.why)); return sec; }
@@ -127,15 +131,15 @@ function fileSection(d, k) {
       sec.append(tableOf(`fx-pcap-${k}`, cap, head, main.slice(0, SHOW).map(row)));
       if (main.length > SHOW) sec.append(el('p', { class: 'hint fx-more' }, fmt(T.fxMore, { n: num(main.length - SHOW) })));
     }
-    if (r.counts.over) sec.append(el('p', { class: 'hint fx-over' }, fmt(T.fxOver, { n: num(r.counts.over), limit: num(LIMITS.rows) })));
+    if (r.counts.over) sec.append(el('p', { class: 'hint fx-over' }, overLine(r)));
     if (links.length) {
       const det = el('details', { class: 'fx-links' }, el('summary', {}, fmt(T.fxLinksSum, { n: num(links.length) })));
       det.append(tableOf(`fx-hcap-${k}`, links.length > SHOW ? fmt(T.fxPlacesCapSome, { n: num(SHOW), total: num(links.length) }) : fmt(T.fxPlacesCap, { n: num(links.length) }), head, links.slice(0, SHOW).map(row)));
       sec.append(det);
     }
   }
-  const notes = noteLines(r);
-  if (notes.length) sec.append(el('ul', { class: 'fx-notes' }, ...notes.sort((a, b) => b.lead - a.lead).map((x) => el('li', {}, x.text))));
+  const notes = noteTexts(r);
+  if (notes.length) sec.append(el('ul', { class: 'fx-notes' }, ...notes.map((x) => el('li', {}, x))));
   // how to find them in Excel, for the kinds found
   const kinds = new Set(d.rows.map((x) => x.kind));
   const routes = Object.keys(ROUTES).filter((x) => kinds.has(x)).map((x) => T[ROUTES[x]]);

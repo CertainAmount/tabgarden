@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { te, cat } from './common.mjs';
-import { pageSays } from './limits.mjs';
+import { pageCode } from './limits.mjs';
 import { LIMITS } from '../../src/pdf-size-split.js';
 
 const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -39,7 +39,13 @@ export function manyPages(n) {
 }
 
 // ---------- over the limits of src/pdf-size-split.js (tests/hostile.mjs over) ----------
-const refused = (o) => { if (!o.refused || !o.error) return null; const i = o.error.info || {}; return pageSays('split-pdf', o.error.code, { file: 'a.pdf', limit: i.limit || 0, pages: i.pages || 0 }); };
+// the page's sentence (src/tools/split-pdf.js sizeRefusal(), run as the page has it), given the error as
+// src/pdf-size-split-worker.js passes it on ({ code, ...info }) and a typed limit of 1 MB
+const refused = async (o) => {
+  if (!o.refused || !o.error) return null;
+  const P = await pageCode('split-pdf', ['nf', 'inUnit', 'SZ_SAYS', 'sizeRefusal']);
+  return P.sizeRefusal({ code: o.error.code, ...(o.error.info || {}) }, 'a.pdf', '1 MB (1,000,000 bytes)', (n, up) => P.inUnit(n, 'MB', up));
+};
 export const over = {
   limits: ['src/pdf-size-split.js#LIMITS'],
   cases: {

@@ -5627,6 +5627,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       { name: 'long-page', tools: ['split-long-pdf-page'], run: lpChecks },
       { name: 'crop-pdf', tools: ['crop-pdf'], run: () => require('./crop-pdf-e2e.cjs').cropPdfChecks({ browser, base, results, external, errors, axeJs: AXE, fix: FIX }) }, // Crop PDF (tests/crop-pdf-e2e.cjs)
       { name: 'split-pdf-size', tools: ['split-pdf'], run: () => require('./split-pdf-size-e2e.cjs').splitSizeChecks({ browser, base, results, external, errors, axeJs: AXE, fix: FIX }) }, // Split PDF by file size (tests/split-pdf-size-e2e.cjs)
+      { name: 'split-pdf-next', tools: ['split-pdf', 'merge-pdf'], run: () => require('./split-pdf-next-e2e.cjs').splitNextChecks({ browser, base, results, external, errors, axeJs: AXE, FIX, ROOT }) }, // the "Next:" line under Split PDF's results (tests/split-pdf-next-e2e.cjs)
       { name: 'png', tools: ['compress-image'], run: () => require('./png-e2e.cjs').pngChecks({ browser, base, results, external, errors }) }, // Compress Image PNG formats
       { name: 'crop', tools: ['crop-image'], run: cropChecks },
       { name: 'location', tools: ['remove-location', 'compress-image', 'resize-image'], run: locChecks },

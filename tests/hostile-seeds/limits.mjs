@@ -4,18 +4,9 @@ import fs from 'node:fs';
 
 const TOOLS_MJS = new URL('../../tools.mjs', import.meta.url);
 const PAGE = (id) => new URL(`../../src/tools/${id}.js`, import.meta.url);
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
 
-// The sentence a tool's page shows for a refusal code: the page script src/tools/<id>.js must map the code to a string
-// key (written there as `'<code>': '<key>'`, `<code>: '<key>'` or `<code>: T.<key>`), and the key must be a string of the tool (tools.mjs
-// strings.en, else UI.en); vars fill its {placeholders} ({file} is a.file; numbers written as the page writes them).
-// null when the page maps no key to that code.
-export async function pageSays(id, code, vars = {}) {
-  const page = fs.readFileSync(PAGE(id), 'utf8');
-  const m = new RegExp(`(?:'${esc(code)}'|(?<![\\w-])${esc(code)}(?![\\w-]))\\s*:\\s*(?:'([A-Za-z0-9]+)'|T\\.([A-Za-z0-9]+)\\b)`).exec(page);
-  if (!m) return null;
-  return toolString(id, m[1] || m[2], vars);
-}
+// (pageSays and toolString, which made a page's sentence from a code's string key in the seed, are gone since
+// 2026-12-10: a seed that wrote the sentence itself passed with the page's code broken. Use pageCode.)
 // The page's own code (2026-12-10 review: a note or cut whose sentence a seed put together from the tool's strings
 // still passed with the page's line taken out, mapped to another sentence or written without its value): the named
 // functions and constants of src/tools/<id>.js, cut out of the file as they are written there (definitionOf) and run
@@ -24,8 +15,23 @@ export async function pageSays(id, code, vars = {}) {
 // module the page hands its strings to (pageNotes(…, T, fmt)). A seed's says calls them with the reader's
 // outcome, so a sentence the page no longer makes, or makes without its value, fails the case.
 const COMMON = new URL('../../src/common.js', import.meta.url);
+// What the page's own functions gave back (2026-12-10 review: 25 seeds put the sentence together from the strings with
+// toolString or pageSays, so a page whose code mapped a note to another key, merge-epub's meLeftCut to meLeftDeep or
+// vcs-to-ics's long to vxOutside, still passed): every text a function named in pageCode returns (or a list or object
+// of texts it returns, or a promise of them) is kept here, and tests/hostile.mjs looks for the sentence of each over
+// case among them (pageMade). fmt, T and num are not kept: a seed that calls them writes the sentence itself.
+const MADE = '__hostilePageMade';
+export const pageMade = () => (globalThis[MADE] ||= new Set());
+
+const keepMade = (v, d = 0) => {
+  if (typeof v === 'string') pageMade().add(v);
+  else if (v instanceof Error) { if (typeof v.message === 'string') pageMade().add(v.message); }
+  else if (v && typeof v.then === 'function') return v.then((x) => keepMade(x, d), (e) => { keepMade(e); throw e; });
+  else if (v && typeof v === 'object' && d < 3 && (Array.isArray(v) || Object.getPrototypeOf(v) === Object.prototype)) for (const x of Array.isArray(v) ? v : Object.values(v)) keepMade(x, d + 1);
+  return v;
+};
 export async function pageCode(id, names, scope = {}) {
-  const { definitionOf } = await import('../tool-tests.mjs');
+  const { definitionOf } = await import('../source-cut.mjs');
   const page = fs.readFileSync(PAGE(id), 'utf8'), common = fs.readFileSync(COMMON, 'utf8');
   const { TOOLS, UI } = await import(TOOLS_MJS.href), entry = TOOLS.find((t) => t.id === id);
   const T = { ...UI.en, ...((entry && entry.strings && entry.strings.en) || {}) };
@@ -33,17 +39,17 @@ export async function pageCode(id, names, scope = {}) {
   const own = [...(!names.includes('num') && definitionOf(page, 'num') ? ['num'] : []), ...names];
   const body = [take(common, 'fmt', 'src/common.js'), take(common, 'humanSize', 'src/common.js'), ...own.map((n) => take(page, n, `src/tools/${id}.js`))].join('\n');
   const all = { T, ...scope };
-  return new Function(...Object.keys(all), `${body}\nreturn { T, fmt, ${own.join(', ')} };`)(...Object.values(all));
+  const got = new Function(...Object.keys(all), `${body}\nreturn { T, fmt, ${own.join(', ')} };`)(...Object.values(all));
+  // (a sentence the page throws, as an error of its own, is kept too)
+  const wrap = (f) => function (...a) { let v; try { v = f.apply(this, a); } catch (e) { keepMade(e); throw e; } return keepMade(v); };
+  for (const n of names) {
+    if (n === 'num') continue;
+    if (typeof got[n] === 'function') got[n] = wrap(got[n]);
+    // a table of the page's functions (PROBLEM[code](x)): each of them
+    else if (got[n] && typeof got[n] === 'object' && !Array.isArray(got[n])) for (const [k, f] of Object.entries(got[n])) if (typeof f === 'function') got[n][k] = wrap(f);
+  }
+  return got;
 }
-// a string of the tool by key, its {placeholders} filled from vars
-export async function toolString(id, key, vars = {}) {
-  const { TOOLS, UI } = await import(TOOLS_MJS.href), entry = TOOLS.find((t) => t.id === id);
-  const s = ((entry && entry.strings && entry.strings.en) || {})[key] ?? UI.en[key];
-  if (typeof s !== 'string') return null;
-  const all = { file: 'a.file', ...vars };
-  return s.replace(/\{([a-z]+)\}/gi, (x, k) => (k in all ? (typeof all[k] === 'number' ? all[k].toLocaleString('en-US') : String(all[k])) : x));
-}
-
 // A ZIP whose entry of that name declares another unpacked size, and deflate (a stored entry's two sizes must agree), in
 // its local and central headers (the bytes stay as they are): a limit on an entry's size is held from what it
 // declares, before anything is unpacked
@@ -84,7 +90,9 @@ export function bigFile(size, head = new Uint8Array(0), name = 'a.file', tail = 
 // (a worker imports ../vendor/fflate.mjs, the copy the build puts there: here the same package from node_modules)
 const workers = new Map();
 let vendorMapped = false;
-export async function workerJob(src, job) {
+// progress: a list the progress messages are put in (a worker that answers a read in its progress, such as
+// src/epub-worker.js { what: 'read', read }), when given
+export async function workerJob(src, job, progress = null) {
   if (!globalThis.self) globalThis.self = globalThis;
   if (!vendorMapped) {
     const { register } = await import('node:module'), to = new URL('../../node_modules/fflate/esm/index.mjs', import.meta.url).href;
@@ -100,7 +108,7 @@ export async function workerJob(src, job) {
   return new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(new Error(`${src}: no answer to ${job.type} in 10 s`)), 10000);
     const done = (f) => (x) => { clearTimeout(t); delete globalThis.postMessage; f(x); };
-    globalThis.postMessage = (m) => { if (m && m.progress === undefined) done(resolve)(m); };
+    globalThis.postMessage = (m) => { if (m && m.progress === undefined) done(resolve)(m); else if (progress && m) progress.push(m.progress); };
     Promise.resolve(workers.get(src)({ data: { id: 1, job } })).catch(done(reject));
   });
 }

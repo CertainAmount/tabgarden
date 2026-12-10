@@ -1,7 +1,7 @@
 // Hostile seed of word-tracked-changes-to-excel (tests/hostile.mjs, TOOL_TESTS hostile.seed): a valid small file of its format with the
 // hostile body put where its reader has to go through it.
 import { zip, cat, utf8Of } from './common.mjs';
-import { pageSays } from './limits.mjs';
+import { pageCode } from './limits.mjs';
 import { LIMITS } from '../../src/word-changes-read.js';
 // Word: a document whose one tracked insertion holds the body as its text, and whose deletion holds it as deleted text
 // (the reader keeps the text of each change, and the text around it for the context columns)
@@ -24,7 +24,8 @@ function word(paragraphs, notes) {
 }
 
 // ---------- over each limit of src/word-changes-read.js (tests/hostile.mjs over), sizes from LIMITS ----------
-const refused = (o) => (o.refused && o.error ? pageSays('word-tracked-changes-to-excel', o.error.code, { limit: o.error.limit || 0, mib: (o.error.limit || 0) / 1048576, what: o.error.what || '' }) : null);
+// the page's sentence for a refusal (src/tools/word-tracked-changes-to-excel.js why(), run as the page has it)
+const refused = async (o) => (o.refused && o.error ? (await pageCode('word-tracked-changes-to-excel', ['ROWS', 'WHY', 'why'])).why('a.docx', o.error) : null);
 const shown = 'a display length: longer text is shown cut there in its cell, and no change is left out';
 export const over = {
   limits: ['src/word-changes-read.js#LIMITS'],

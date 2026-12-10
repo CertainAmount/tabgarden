@@ -3,8 +3,9 @@
 // each line kept as a piece of its own took about 190 bytes of memory for 4 bytes of file). A CR or LF of the body
 // becomes a space and, in the quoted-printable one, an = becomes x, so the shape of the lines stays; a NUL becomes x
 // too (a NUL every few bytes makes the file look like UTF-16, a path the case nul already runs).
-import { pageSays } from './limits.mjs';
-import { MAX_BYTES, MAX_FIELDS } from '../../src/vcard.js';
+import { pageCode } from './limits.mjs';
+import { MAX_BYTES, MAX_FIELDS, VcfError } from '../../src/vcard.js';
+import { CsvError } from '../../src/csv-excel.js';
 const te = new TextEncoder();
 function lines(head, body, before, after) {
   const h = te.encode(head), tail = te.encode('\r\nEND:VCARD\r\n'), step = before.length + 1 + after.length;
@@ -25,7 +26,8 @@ export const folded = (body) => lines('BEGIN:VCARD\r\nVERSION:3.0\r\nNOTE:a', bo
 export const quotedPrintable = (body) => lines('BEGIN:VCARD\r\nVERSION:2.1\r\nNOTE;ENCODING=QUOTED-PRINTABLE:a=', body, te.encode('\r\n'), te.encode('='));
 
 // ---------- over each limit of src/vcard.js (tests/hostile.mjs over) ----------
-const refused = (o) => (o.refused && o.error ? pageSays('vcf-to-excel', o.error.code, { file: 'a.vcf', limit: (o.error.info || {}).limit || 0 }) : null);
+// the page's sentence (src/tools/vcf-to-excel.js sentence(), run as the page has it)
+const refused = async (o) => (o.refused && o.error ? (await pageCode('vcf-to-excel', ['sentence'], { VcfError, CsvError })).sentence(o.error, { name: 'a.vcf' }) : null);
 export const over = {
   limits: ['src/vcard.js#MAX_BYTES', 'src/vcard.js#MAX_FIELDS'],
   cases: {

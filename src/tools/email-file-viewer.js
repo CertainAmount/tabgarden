@@ -111,8 +111,13 @@ const picker = filePicker({
 });
 
 // ---------- sentences ----------
-// a size limit as the limit sentences write it: whole MiB (512 MiB, 8,192 MiB), else as a file size is written
-const limitSize = (n) => (n >= 1048576 && n % 1048576 === 0 ? num(n / 1048576) + ' MiB' : humanSize(n));
+// a size limit as the limit sentences write it: whole GiB or MiB (8 GiB, 512 MiB), else as a file size is written
+const UNITS = [[1073741824, 'GiB'], [1048576, 'MiB']];
+const unitOf = (n) => UNITS.find(([u]) => n >= u && n % u === 0);
+const limitSize = (n) => { const u = unitOf(n); return u ? num(n / u[0]) + ' ' + u[1] : humanSize(n); };
+// a size said next to its limit, in the limit's unit (2026-12-10: 600.00 MB beside 512 MiB), rounded up to two
+// decimals so a size just over the limit never reads as the limit itself
+const sizeBeside = (n, max) => { const u = unitOf(max); return u ? num(Math.ceil((n / u[0]) * 100) / 100) + ' ' + u[1] : humanSize(n); };
 function sentence(error, file) {
   const c = error.code;
   if (c === 'empty') return fmt(T.evEmpty, { file });
@@ -121,11 +126,11 @@ function sentence(error, file) {
   if (c === 'not-email' || c === 'not-mbox') return fmt(T.evNotMail, { file });
   if (c === 'not-msg') return fmt(T.evNotMsg, { file });
   if (c === 'encrypted') return fmt(T.evEncryptedAll, { file });
-  if (c === 'limit' && error.limit === 'messageSize') return fmt(T.evOneTooBig, { file, size: humanSize(error.size || 0), max: limitSize(error.max || SIZE.message) });
+  if (c === 'limit' && error.limit === 'messageSize') return fmt(T.evOneTooBig, { file, size: sizeBeside(error.size || 0, error.max || SIZE.message), max: limitSize(error.max || SIZE.message) });
   if (c === 'limit') { // the limit's value in the sentence: a count, or a size where the limit is of bytes
     const what = error.limit === 'depth' || error.limit === 'messageDepth' ? T.evWhatDepth : error.limit === 'parts' ? T.evWhatParts : error.limit === 'messages' ? T.evWhatMessages : error.limit === 'attachments' ? T.evWhatAttachments : error.limit === 'entries' ? T.evWhatEntries : T.evWhatSize;
     const bytes = !['depth', 'messageDepth', 'parts', 'messages', 'attachments', 'entries'].includes(error.limit);
-    return error.max ? fmt(T.evLimit, { file, what, max: bytes ? humanSize(error.max) : num(error.max) }) : fmt(T.evLimitNoMax, { file, what });
+    return error.max ? fmt(T.evLimit, { file, what, max: bytes ? limitSize(error.max) : num(error.max) }) : fmt(T.evLimitNoMax, { file, what });
   }
   if (c === 'time') return fmt(T.evTime, { file, s: num(QUIET / 1000) });
   if (c === 'memory') return fmt(T.evMemory, { file });
@@ -320,6 +325,13 @@ async function pick(i) {
 }
 
 // ---------- Open email ----------
+// a chosen file refused from its size alone, before the worker is given it (null: it goes on); the worker holds each
+// kind's own limit as it opens the file (src/mail-worker.js open). tests/hostile-seeds/email-file-viewer.mjs runs both
+function beforeReading(f) {
+  if (!f.size) return sentence({ code: 'empty' }, f.name);
+  if (f.size > SIZE.mbox) return sentence({ code: 'big', max: SIZE.mbox, mbox: true }, f.name);
+  return null;
+}
 document.getElementById('run').addEventListener('click', () => run(async () => {
   hideFrame();
   for (const u of urls.splice(0)) URL.revokeObjectURL(u);
@@ -327,8 +339,8 @@ document.getElementById('run').addEventListener('click', () => run(async () => {
   if (!f) throw new UserError(T.needFile);
   state = { file: f, mbox: null, message: null, where: null };
   const mine = state;
-  if (!f.size) throw new UserError(sentence({ code: 'empty' }, f.name));
-  if (f.size > SIZE.mbox) throw new UserError(sentence({ code: 'big', max: SIZE.mbox, mbox: true }, f.name));
+  const before = beforeReading(f);
+  if (before) throw new UserError(before);
   warm();
   const t0 = performance.now();
   const r = await work({ type: 'open', file: f, labels: LABELS }, (p) => setStatus(fmt(T.evIndexing, { pct: Math.floor(p.progress * 100), n: num(p.messages) })));

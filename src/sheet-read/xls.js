@@ -127,7 +127,7 @@ export async function openXls(src, cfb, limits) {
       case R.DATE1904: doc.date1904 = data.length >= 2 && u16(data, 0) === 1; break;
       case R.BOUNDSHEET: {
         if (data.length < 8) throw new ReadError('damaged', 'sheet record');
-        if (doc.sheets.length >= limits.sheets) throw new ReadError('too-big', 'too many sheets');
+        if (doc.sheets.length >= limits.sheets) throw new ReadError('too-big', `too many sheets (more than ${limits.sheets})`);
         const pos = u32(data, 0), hs = data[4] & 3, dt = data[5];
         const name = xlString(data, 6, true).s;
         const kind = dt === 0 ? 'worksheet' : dt === 1 ? 'macro' : dt === 2 ? 'chart' : dt === 6 ? 'vba' : 'other';
@@ -172,7 +172,7 @@ export async function openXls(src, cfb, limits) {
     const p = new Pieces(sstPieces);
     p.skip(4);
     const n = p.u32();
-    if (n > limits.strings) throw new ReadError('too-big', 'too many shared strings');
+    if (n > limits.strings) throw new ReadError('too-big', `too many shared strings (more than ${limits.strings})`);
     let cut = 0;
     for (let i = 0; i < n; i++) {
       let s;
@@ -236,9 +236,9 @@ export async function* xlsRows(doc, sh, opts, info) {
   const recs = records(doc.w, sh.pos);
   const rowsMap = new Map();
   const hidden = new Set();
-  let outside = 0, cells = 0;
+  let outside = 0, pastRow = 0, cells = 0;
   const put = (r, c, cell) => {
-    if (r >= doc.limits.rows || c >= doc.limits.cols) { outside++; return; }
+    if (r >= doc.limits.rows || c >= doc.limits.cols) { outside++; if (r >= doc.limits.rows) pastRow++; return; }
     if (++cells > doc.limits.cells) throw new ReadError('too-big', `more than ${doc.limits.cells} cells in the sheet`);
     let row = rowsMap.get(r);
     if (!row) { row = []; rowsMap.set(r, row); }
@@ -299,7 +299,8 @@ export async function* xlsRows(doc, sh, opts, info) {
       default:
     }
   }
-  if (outside) info.notes.push({ code: 'cells-outside', detail: outside });
+  // (detail: all of them; what they are: cells past the last row, cells past the last column)
+  if (outside) info.notes.push({ code: 'cells-outside', detail: outside, cellsPastRow: pastRow, cellsPastCol: outside - pastRow });
   const keys = [...new Set([...rowsMap.keys(), ...hidden])].sort((a, b) => a - b);
   for (const r of keys) {
     const cells = rowsMap.get(r) || [];

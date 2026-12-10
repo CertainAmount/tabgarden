@@ -59,6 +59,8 @@ const short = (s) => (s.length > 60 ? s.slice(0, 60) + '…' : s);
 const names = (list) => { const a = [...new Set(list)]; return a.slice(0, 5).map((s) => `“${short(s)}”`).join(', ') + (a.length > 5 ? fmt(T.xxAndMore, { n: num(a.length - 5) }) : ''); };
 const plural = (n, one, many) => fmt(n === 1 ? one : many, { n: num(n) });
 
+// the reader's too-big details that are not limit:<name>:<value> but hold their value (src/sheet-read/cfb.js, xls.js)
+const TOO_BIG = [[/^too many directory entries \(more than (\d+)\)$/, 'xxTooBigDirectory'], [/^too many sheets \(more than (\d+)\)$/, 'xxLimit_sheets'], [/^too many shared strings \(more than (\d+)\)$/, 'xxLimit_strings']];
 // What a file holds that is not text-sniffed as BIFF: said in words (the engine's refusals and a few looks of our own)
 async function refusal(f, r) {
   if (r.fake) return fakeRefusal(f, r);
@@ -85,8 +87,14 @@ async function refusal(f, r) {
   }
   if (r.error === 'no-worksheets') return fmt(T.xxNoSheets, { file: f.name });
   // (a limit of the reader names itself and its value in the detail, limit:<name>:<value>; the compound file's
-  // directory says its words; anything else, no number, since none is known here)
-  if (r.error === 'too-big') { const m = /^limit:(\w+):(\d+)$/.exec(r.detail || ''); return fmt(m && T['xxLimit_' + m[1]] ? T['xxLimit_' + m[1]] : /directory entries/.test(r.detail || '') ? T.xxTooBigDirectory : T.xxTooBig, { file: f.name, n: m ? num(+m[2]) : '' }); }
+  // directory, the sheets and the shared text say their words and value, "… (more than N)"; anything else, no number,
+  // since none is known here: a file that is not an .xls, refused by the reader of its own kind)
+  if (r.error === 'too-big') {
+    const d = r.detail || '', m = /^limit:(\w+):(\d+)$/.exec(d), w = !m && TOO_BIG.find(([re]) => re.test(d));
+    if (m && T['xxLimit_' + m[1]]) return fmt(T['xxLimit_' + m[1]], { file: f.name, n: num(+m[2]) });
+    if (w) return fmt(T[w[1]], { file: f.name, n: num(+w[0].exec(d)[1]) });
+    return fmt(T.xxTooBig, { file: f.name });
+  }
   if (r.error === 'memory') return fmt(T.xxMemory, { file: f.name });
   if (r.error === 'damaged') return fmt(T.xxDamaged, { file: f.name });
   return fmt(T.errUnknownFile, { file: f.name });

@@ -76,6 +76,7 @@ export const TOOLS = [
     guides: ['extract-pages-from-pdf', 'what-merging-pdfs-keeps-and-loses', 'online-file-converters-and-privacy'],
     uses: ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/result-preview.js', 'src/heavy.js', 'src/pdf-size-split.js', 'src/pdf-size-split-worker.js'], // what is copied with the pages and what is left out; the page pictures to split by and the result preview; split by size in a worker
     measured: 'toolMeasuredSplit', // live site November 28 (round6-live); the page pictures (2026-12-01) only on a local copy so far
+    next: ['compress-pdf', 'merge-pdf', 'organize-pdf'], // "Next:" under its results (src/common.js run option next; test R5 2026-12-10)
     jsKeys: ['unlockLink', 'spOverlap', 'spPerRange', 'spErrRange', 'spCutHelp', 'spCut', 'spPlanOne', 'spPlan', 'spPlanEach', 'spFile', 'spFiles', 'spOut', 'spGrid', 'spPlanPage', 'spCutOff', 'spCutNone', 'pagesLoading', // strings only this page's script reads
       'rpTitle', 'rpSome', 'rpFirst', 'rpMore', 'rpPx', 'rpOf', 'rpPageOf', 'rpPlay', 'rpStop', 'rpLength', 'rpNoScript', 'mgPages', 'mgPagesOne', 'mgNoPreview', 'mgOffline', 'mgNoEngine'], // the page pictures and the result preview (src/result-preview.js)
     // a radio button or check box whose chosen button was on a page left out of a saved file (src/pdf-pages.js copied.cleared)
@@ -765,7 +766,7 @@ export const TOOLS = [
       mtPickLegend: 'Read {file} as', mtGuessMark: '{enc} (best guess)', mtKeepOne: 'Leave as it is',
       mtTickLabel: 'Rewrite {field} of {file}', mtCaption: '{file}: what players show now, and what the same bytes read as',
       mtColField: 'Rewrite field', mtColNow: 'Shown now', mtColPicked: '(picked)', mtScroll: 'The table scrolls sideways for more encodings.', mtScrollResult: 'The table scrolls sideways.',
-      mtCannot: '(not readable this way)', mtLong: '(longer than 64 KB, not shown; unticked at first, and written in the picked encoding when ticked)',
+      mtCannot: '(not readable this way)', mtLong: '(longer than 64 KiB, not shown; unticked at first, and written in the picked encoding when ticked)',
       mtMore: 'Show {k} more files ({n} not shown)', mtMoreRows: 'And {n} more fields not shown here; the ticked ones are written too.',
       mtSkipped: '{n} ticked fields cannot be read as {enc} and stay as they are.',
       mtFTitle: 'Title', mtFArtist: 'Artist', mtFAlbum: 'Album', mtFAlbumArtist: 'Album artist', mtFComposer: 'Composer', mtFGenre: 'Genre', mtFComment: 'Comment', mtFLyrics: 'Lyrics', mtFPicture: 'Picture description', mtFUser: 'User text {d}', mtFYear: 'Year', mtFTrack: 'Track', mtFOther: 'Text frame {id}',
@@ -773,7 +774,7 @@ export const TOOLS = [
       mtEncKo: 'Korean (EUC-KR / CP949)', mtEncJa: 'Japanese (Shift_JIS)', mtEncZh: 'Chinese, simplified (GBK)', mtEncTw: 'Chinese, traditional (Big5)', mtEncRu: 'Cyrillic (Windows-1251)', mtEncWe: 'Western (Windows-1252)', mtEncU8: 'UTF-8',
       mtEncCe: 'Central European (Windows-1250)', mtEncEl: 'Greek (Windows-1253)', mtEncTr: 'Turkish (Windows-1254)', mtEncHe: 'Hebrew (Windows-1255)', mtEncAr: 'Arabic (Windows-1256)', mtEncBa: 'Baltic (Windows-1257)', mtEncTh: 'Thai (Windows-874)', mtEncKoi: 'Cyrillic (KOI8-R)', mtEncL1: 'Western (ISO-8859-1)',
       mtHidden: '{n} frames are compressed or encrypted; they are copied as they are and not read.',
-      mtBudget: 'Some fields were not compared (longer than 64 KB, or past the first {items} fields, {kib} KiB or {s} seconds of comparing in one file). The ones over 64 KB are not ticked, since they cannot be shown; tick one to write it in the picked encoding.',
+      mtBudget: 'Some fields were not compared (longer than 64 KiB, or past the first {items} fields, {kib} KiB or {s} seconds of comparing in one file). The ones over 64 KiB are not ticked, since they cannot be shown; tick one to write it in the picked encoding.',
       mtNoAudio: 'No MPEG audio frames were found in the first {kib} KiB after the tags; the tags can still be fixed.',
       mtOther: '{file}: this is a {format} file, not MP3, so it was left out. This page fixes the tags of MP3 files only.',
       mtEmpty: '{file} is empty (0 bytes).',
@@ -2286,8 +2287,10 @@ export const TOOLS = [
       evHidden: 'Rows hidden in the sheet, saved like the others: {n}.',
       evMergedSaid: 'Merged cells cover {n} more rows in the chosen columns; only the first row of each has the value unless you tick the box above.',
       evTextCut: '{n} cells were longer than the 32,767 characters a spreadsheet cell holds and were cut there.',
-      evOutside: '{n} cells or rows outside the sheet’s limits (past row {rows} or column {cols}) were left out.',
-      evOutsideOne: '1 cell or row outside the sheet’s limits (past row {rows} or column {cols}) was left out.',
+      evOutsideRows: '{n} rows past row {rows}, the last a sheet holds, were left out.', evOutsideRowOne: '1 row past row {rows}, the last a sheet holds, was left out.',
+      evOutsideRowCells: '{n} cells past row {rows}, the last a sheet holds, were left out.', evOutsideRowCellOne: '1 cell past row {rows}, the last a sheet holds, was left out.',
+      evOutsideCols: '{n} cells past column {cols}, the last a sheet holds, were left out.', evOutsideColOne: '1 cell past column {cols}, the last a sheet holds, was left out.',
+      evBadRowNumbers: '{n} rows whose row number could not be read were left out.', evBadRowNumberOne: '1 row whose row number could not be read was left out.',
       evTextCutOne: '1 cell was longer than the 32,767 characters a spreadsheet cell holds and was cut there.',
       evCsvCut: 'A cell in row {row} is longer than 1,048,576 characters and was cut there.',
       evCsvQuote: 'A quote opened in row {row} is never closed, so the rest of the file was read as one cell.',
@@ -2387,7 +2390,8 @@ export const TOOLS = [
       xcMerges: '{where}: {n}; each value stays in the top-left cell of its range and the other cells are empty.',
       xcMergedLeft: '{where}: {n} inside merged ranges but not in their top-left cell, left out.',
       xcBadRefs: '{where}: {n} pointing to a shared text the file does not have; they are empty.',
-      xcOutside: '{where}: {n} or rows outside the sheet’s limits (past row {rows} or column {cols}), left out.',
+      xcOutsideRows: '{where}: {n} past row {rows}, the last a sheet holds, left out.', xcOutsideCols: '{where}: {n} past column {cols}, the last a sheet holds, left out.',
+      xcBadRowNumbers: '{where}: {n} whose row number could not be read, left out.',
       xcBadNumbers: '{where}: {n} marked as numbers but holding text, written as that text.',
       xcOutOfOrder: '{where}: {n} listed out of order in the file, written in row order (the sheet is gathered in memory for that).',
       xcGatherOver: '{where} lists its rows out of order and holds {n} with {chars} characters of text; to put rows in order this page gathers at most {limit} cells and {limitChars} characters in memory, so it cannot be saved here. Untick it to save the other sheets.',
@@ -2609,7 +2613,9 @@ export const TOOLS = [
       'xxKind_xls-biff5': 'an Excel 5.0/95 workbook', 'xxKind_xls-biff2-4': 'an Excel 2.0 to 4.0 sheet', 'xxKind_xls-old': 'an old Excel file', xxKind_xlsb: 'an Excel binary workbook (.xlsb)', xxKind_ods: 'an OpenDocument spreadsheet (.ods)', xxKind_numbers: 'a Numbers file',
       xxNoSheets: '{file} has no worksheets (only charts or macro sheets), so there is nothing to convert.',
       xxTooBig: '{file} holds more than this page converts at once.',
-      xxTooBigDirectory: '{file} has more entries in its compound file directory (the list of the parts inside an .xls) than this page reads.',
+      xxTooBigDirectory: '{file} has more than {n} entries in its compound file directory (the list of the parts inside an .xls), more than this page reads.',
+      xxLimit_sheets: '{file} lists more than {n} sheets (worksheets, chart sheets and macro sheets together), more than this page reads at once.',
+      xxLimit_strings: '{file} says it holds more than {n} pieces of shared text, more than this page reads at once.',
       xxDamaged: '{file} could not be read; it may be damaged or cut off.',
       xxWriteFailed: 'The .xlsx copy of {file} could not be written (the tab may have run out of memory).',
       xxNothing: 'Nothing was converted.',
@@ -3027,7 +3033,7 @@ export const TOOLS = [
       emOverEntry: 'Not opened: one of its files unpacks to more than {gib} GiB, the most this page reads as one file.',
       emOverFiles: 'the saved book would hold more than {limit} files, the most this page writes.',
       emOverOut: 'the saved file would be over {mb} MB, the most this page writes.',
-      emSummary: 'EPUB {version} · {chapters} · {files} files · {size}', emChapter1: '1 chapter', emChapters: '{n} chapters', emKB: '{n} KB', emMB: '{n} MB',
+      emSummary: 'EPUB {version} · {chapters} · {files} files · {size}', emChapter1: '1 chapter', emChapters: '{n} chapters', emKB: '{n} KB', emMB: '{n} MB', emMiB: '{n} MiB',
       emWillSave: '{n} details differ from the book: {list}. Save EPUB writes them.', emWillSave1: '1 detail differs from the book: {list}. Save EPUB writes it.',
       emNoChanges: 'Nothing changed yet. Change a detail or choose a new cover picture, then press Save EPUB.',
       emField: { title: 'Title', authors: 'Authors', language: 'Language', publisher: 'Publisher', date: 'Date', description: 'Description', subjects: 'Subjects', rights: 'Rights', identifier: 'Identifier', series: 'Series', cover: 'Cover picture', modified: 'Last modified (set by this page)' },
@@ -3218,7 +3224,7 @@ export const TOOLS_KO = {
       mtScroll: '표를 옆으로 밀면 인코딩이 더 있습니다.',
       mtScrollResult: '표를 옆으로 밀 수 있습니다.',
       mtCannot: '(이 인코딩으로 읽을 수 없음)',
-      mtLong: '(64 KB보다 길어 보여 주지 않음. 처음에는 선택되지 않고, 선택하면 고른 인코딩으로 씀)',
+      mtLong: '(64 KiB보다 길어 보여 주지 않음. 처음에는 선택되지 않고, 선택하면 고른 인코딩으로 씀)',
       mtMore: '파일 {k}개 더 보기(보이지 않는 파일 {n}개)',
       mtMoreRows: '여기 보이지 않는 칸이 {n}개 더 있습니다. 선택된 칸은 함께 씁니다.',
       mtSkipped: '선택한 칸 가운데 {n}개는 {enc} 인코딩으로 읽을 수 없어 그대로 둡니다.',
@@ -3257,7 +3263,7 @@ export const TOOLS_KO = {
       mtEncKoi: '키릴 문자(KOI8-R)',
       mtEncL1: '서유럽(ISO-8859-1)',
       mtHidden: '압축되거나 암호화된 프레임 {n}개는 읽지 않고 그대로 복사합니다.',
-      mtBudget: '일부 칸은 비교하지 않았습니다(64 KB보다 길거나, 한 파일에서 처음 {items}개 칸, {kib} KiB, {s}초를 넘음). 64 KB가 넘는 칸은 보여 줄 수 없어 선택하지 않았습니다. 선택하면 고른 인코딩으로 씁니다.',
+      mtBudget: '일부 칸은 비교하지 않았습니다(64 KiB보다 길거나, 한 파일에서 처음 {items}개 칸, {kib} KiB, {s}초를 넘음). 64 KiB가 넘는 칸은 보여 줄 수 없어 선택하지 않았습니다. 선택하면 고른 인코딩으로 씁니다.',
       mtNoAudio: '태그 뒤 처음 {kib} KiB에서 MPEG 오디오 프레임을 찾지 못했습니다. 태그는 그래도 고칠 수 있습니다.',
       mtOther: '{file}: MP3가 아니라 {format} 파일이라 뺐습니다. 이 페이지는 MP3 파일의 태그만 고칩니다.',
       mtEmpty: '{file} 파일이 비어 있습니다(0바이트).',
@@ -3518,6 +3524,7 @@ export const UI = {
     errEngine: 'The PDF engine of this page could not be loaded, so nothing was converted. Check your internet connection, then press Start again (or reload the page).',
     allTools: 'All tools', about: 'About', privacyPolicy: 'Privacy', contact: 'Contact', terms: 'Terms', guides: 'Guides', guidesIntro: 'Practical guides about PDF, image and other files, written from tests we ran with these tools.', language: 'Language',
     related: 'Related tools', faq: 'Frequently asked questions', noJs: 'This tool needs JavaScript to run in your browser.',
+    nextLabel: 'Next:', // the line under the results of a tool whose entry has `next` (build.mjs jsStrings; none on a page in a language without it)
     skip: 'Skip to main content', relatedGuides: 'Guides for this tool', updated: 'Last updated', home: 'Home', selected: 'Files selected:',
     navGroups: { pdf: 'PDF tools', image: 'Image tools', data: 'Spreadsheets', doc: 'Documents', archive: 'Audio & archives', calc: 'Calculators' }, // the names of GROUPS: header menu, home page sections, list above the footer
     navTools: 'Tools', // the header menu button that opens every tool by group

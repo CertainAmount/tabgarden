@@ -1,7 +1,7 @@
 // Hostile seed of merge-split-ics (tests/hostile.mjs, TOOL_TESTS hostile.seed): a valid small file of its format with the
 // hostile body put where its reader has to go through it.
 import { zip } from './common.mjs';
-import { toolString } from './limits.mjs';
+import { pageCode } from './limits.mjs';
 import { MAX_BYTES, MAX_TOTAL, MAX_PARTS, plan } from '../../src/ics-merge.js';
 // iCalendar: one event of a calendar with the body as its lines (Merge & Split ICS reads each item's lines)
 export function ics(body) {
@@ -23,11 +23,10 @@ function zipSaying(sizes) {
   for (let i = 0; i + 4 <= z.length && k < sizes.length; i++) if (z[i] === 0x50 && z[i + 1] === 0x4b && z[i + 2] === 1 && z[i + 3] === 2) { new DataView(z.buffer).setUint32(i + 24, sizes[k++], true); }
   return z;
 }
-// the page's sentence (src/tools/merge-split-ics.js refusal(): a ZIP's own sentence, then one for each file of it), its
-// sizes in MB of 1,048,576 bytes as the page says at its top
-const KEY = { big: 'mxBig', zipTotal: 'mxZipTotal', zipNothing: 'mxZipNothing', tooManyParts: 'mxTooManyParts' };
-const one = (file, e) => toolString('merge-split-ics', KEY[e.code], { file: e.file || file, mib: (e.limit || 0) / MiB, parts: e.parts || 0, limit: e.limit || 0, mb: Math.ceil((e.bytes || 0) / MiB) });
-const refused = async (o) => { if (!o.refused || !o.error || !KEY[o.error.code]) return null; const i = { code: o.error.code, ...o.error.info }; return [await one('a.zip', i), ...await Promise.all((i.reasons || []).map((r) => one(r.entry, { code: r.code, file: r.entry, limit: r.limit })))].join(' '); };
+// the page's sentence (src/tools/merge-split-ics.js refusal(), run as the page has it: a ZIP's own sentence, then one
+// for each file of it), its sizes in MB of 1,048,576 bytes as the page says at its top; the error as the worker passes it
+// on ({ code, ...info })
+const refused = async (o) => (o.refused && o.error ? (await pageCode('merge-split-ics', ['MB', 'REFUSE', 'refusal', 'zipReasons', 'refusalOne'])).refusal('a.zip', { code: o.error.code, ...o.error.info }) : null);
 const inMB = (n) => ({ shows: `the ${n / MiB} MB this tool reads`, why: 'the page writes sizes in MB of 1,048,576 bytes, as it says at its top' });
 export const over = {
   limits: ['src/ics-merge.js#MAX_BYTES', 'src/ics-merge.js#MAX_TOTAL', 'src/ics-merge.js#MAX_PARTS'],

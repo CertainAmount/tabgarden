@@ -21,15 +21,17 @@ const table = async (doc, input) => {
     return { table: t, data: await t.load(0) };
   } catch (e) { if (e instanceof SheetError) return { error: e }; throw e; }
 };
-const page = () => pageCode('excel-to-vcf', ['limitWords', 'refusal', 'readNotes', 'colsNote'], { SheetError, MAX_BYTES, MAX_ROWS, MAX_COLS, sheetLimit, overLimit, width, LIM: { sheet: SHEET_LIMITS, zip: ZIP_LIMITS, xml: XML_LIMITS } });
+const page = () => pageCode('excel-to-vcf', ['limitWords', 'refusal', 'OUTSIDE', 'readNotes', 'colsNote'], { SheetError, MAX_BYTES, MAX_ROWS, MAX_COLS, sheetLimit, overLimit, width, LIM: { sheet: SHEET_LIMITS, zip: ZIP_LIMITS, xml: XML_LIMITS } });
+const opening = () => pageCode('excel-to-vcf', ['openChosen'], { SheetError, openTable, LIM: {}, loadSheetRead: async () => sheetRead, loadLimits: async () => ({ sheet: SHEET_LIMITS, zip: ZIP_LIMITS, xml: XML_LIMITS }) });
 const said = async (o) => {
   const P = await page(), f = { name: 'a.xlsx' };
   if (o.refused) return P.refusal(typeof o.error === 'string' ? new SheetError('book', { error: o.error, detail: o.value && o.value.detail }) : o.error, f);
   const v = o.value;
   return v && v.data ? [...P.readNotes(v).left, P.colsNote(v.data.rows)].filter(Boolean).join(' ') || null : null;
 };
-// (the text cut said in this page's words, the sheet with too many merged ranges read in part)
-const WHAT = { 'LIMITS.text': 'were longer than the', 'LIMITS.merges': 'stopped early (it has more merged ranges' };
+// (the text cut said in this page's words, the sheet with too many merged ranges read in part; rows past the last row
+// and cells past the last column each said as what they are, 2026-12-10: both were cells or rows)
+const WHAT = { 'LIMITS.text': 'were longer than the', 'LIMITS.merges': 'stopped early (it has more merged ranges', 'LIMITS.rows': 'rows past row', 'LIMITS.cols': 'cells past column' };
 const fromSheet = (k) => { const c = sheetOver.cases[k]; return typeof c === 'string' ? c : { ...c, ...(WHAT[k] ? { what: WHAT[k] } : {}), after: table, says: said }; };
 // rows of contacts: a column of names, n rows under it; cols columns in the first row
 const rowsBook = (n) => book({ data: '<row r="1"><c r="A1" t="inlineStr"><is><t>Name</t></is></c></row>' + Array.from({ length: n }, (_, i) => `<row r="${i + 2}"><c r="A${i + 2}"><v>${i}</v></c></row>`).join('') });
@@ -37,7 +39,9 @@ const colsBook = (n) => book({ data: `<row r="1">${Array.from({ length: n }, (_,
 const colOf = (n) => { let s = ''; for (; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
 export const over = {
   limits: [...sheetOver.limits, 'src/contacts-sheet.js#MAX_BYTES', 'src/contacts-sheet.js#MAX_ROWS', 'src/contacts-sheet.js#MAX_COLS'],
-  sizeFirst: { MAX_BYTES: { what: 'this page reads.', name: 'a.xlsx', check: async (file) => { try { await openTable(file, { sheetRead, name: 'a.xlsx' }); return null; } catch (e) { if (e instanceof SheetError) return (await page()).refusal(e, file); throw e; } } } },
+  // the page's own opening of a chosen file (src/tools/excel-to-vcf.js openChosen, which choose() calls), on a stand-in of
+  // a workbook (2026-12-10 review, second: openTable alone was run, so a read the page put before it passed)
+  sizeFirst: { MAX_BYTES: { what: 'this page reads.', name: 'a.xlsx', head: new Uint8Array([0x50, 0x4b, 3, 4]), check: async (file) => { const P = await page(), O = await opening(); try { await O.openChosen(file, {}); return null; } catch (e) { if (e instanceof SheetError) return P.refusal(e, file); throw e; } } } },
   cases: {
     ...Object.fromEntries(Object.keys(sheetOver.cases).map((k) => [k, fromSheet(k)])),
     MAX_BYTES: 'skip: more than 100 MB of input would be needed (100 MiB); the page refuses a file over it from its size before reading it',

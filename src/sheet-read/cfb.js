@@ -7,6 +7,8 @@
 import { ReadError } from './zip.js';
 
 export const CFB_SIG = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+// the most directory entries walked; a file of more is refused with the value in its detail (too-big)
+export const CFB_LIMITS = { entries: 100000 };
 const END = 0xfffffffa; // sector numbers at or above this end a chain (MAXREGSECT is 0xFFFFFFFA)
 const NOSTREAM = 0xffffffff;
 
@@ -118,7 +120,7 @@ export async function openCfb(src, limits) {
       if (i === NOSTREAM || i >= END) continue;
       if (i >= nent || visited.has(i)) throw new ReadError('damaged', 'directory tree loops or points outside');
       visited.add(i);
-      if (visited.size > 100000) throw new ReadError('too-big', 'too many directory entries');
+      if (visited.size > CFB_LIMITS.entries) throw new ReadError('too-big', `too many directory entries (more than ${CFB_LIMITS.entries})`);
       const e = ent(i);
       stack.push(e.left, e.right);
       const path = prefix + e.name.toLowerCase();

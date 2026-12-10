@@ -145,8 +145,8 @@ const picker = filePicker({
 // ---------- sentences ----------
 // what a limit counts (src/webarchive/read.js resources, src/webarchive/plist.js objects, depth, xmlTokens, src/mail/mime.js depth)
 const LIMIT_WHAT = { resources: 'waWhatFiles', objects: 'waWhatObjects', depth: 'waWhatDepth', xmlTokens: 'waWhatTokens', attachments: 'waWhatFiles' };
-// a size limit as the limit sentences write it: whole MiB (1,024 MiB), else as a file size is written
-const limitSize = (n) => (n >= 1048576 && n % 1048576 === 0 ? num(n / 1048576) + ' MiB' : humanSize(n));
+// a size limit as the limit sentences write it: whole GiB or MiB (1 GiB, 512 MiB), else as a file size is written
+const limitSize = (n) => (n >= 1073741824 && n % 1073741824 === 0 ? num(n / 1073741824) + ' GiB' : n >= 1048576 && n % 1048576 === 0 ? num(n / 1048576) + ' MiB' : humanSize(n));
 function sentence(error, file) {
   const c = error.code;
   if (c === 'empty') return fmt(T.waEmpty, { file });
@@ -177,10 +177,12 @@ function saveBlob(blob, name) {
   const a = el('a', { href: u, download: name }); document.body.append(a); a.click(); a.remove();
 }
 
+// the notes of a page of the archive: the archive's notices on its main page only (src/webarchive/notes.js pageNotes)
+const notesOf = (p, notices) => pageNotes(p, p.frame === 0 ? notices : [], T, fmt);
 function drawNotes() {
   const box = document.getElementById('wa-notes');
   if (!box || !state || !state.page) return;
-  const list = pageNotes(state.page, state.page.frame === 0 ? state.notices : [], T, fmt);
+  const list = notesOf(state.page, state.notices);
   box.replaceChildren(...list.map((x) => el('li', { 'data-note': x.key }, x.text)));
   box.hidden = !list.length;
 }
@@ -188,7 +190,7 @@ function drawNotes() {
 // the saved HTML is shared without this page: the same lines that are under the buttons go at its top, folded away
 const escHtml = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 function savedWithNotes(p) {
-  const list = pageNotes(p, p.frame === 0 ? state.notices : [], T, fmt);
+  const list = notesOf(p, state.notices);
   if (!list.length) return p.savedHtml;
   const box = `<details style="font:14px/1.4 sans-serif;margin:8px;padding:8px;border:1px solid #888;background:#fff;color:#111"><summary>${escHtml(T.waSavedNotes)}</summary><ul>${list.map((x) => `<li>${escHtml(x.text)}</li>`).join('')}</ul></details>\n`;
   const at = p.savedHtml.indexOf('<body>\n');

@@ -160,6 +160,14 @@ const read = (f) => { const b = fs.readFileSync(path.join(DEV, f)); try { return
   ok(codes('^XA^CI28^FO0,0^A0N,10,10^FH^FD' + '_E2_82_AC'.repeat(L) + 'a^FS^XZ').includes('field-long'), 'one more character: field-long');
   const big = refused(() => E.parseZpl('^XA' + 'x'.repeat(E.LIMITS.bytes) + '^XZ'));
   eq(big.code, 'too-big', 'more than 32 MiB of code: refused');
+  // the page's sentence of it (src/tools/zpl-viewer.js refusal, run as the page has it): one byte over is said over the
+  // limit, in the limit's unit (2026-12-10: "is 32 MiB; this page reads up to 32 MiB", the size rounded to the limit)
+  {
+    const { pageCode } = await import('./hostile-seeds/limits.mjs');
+    const P = await pageCode('zpl-viewer', ['QUIET', 'REFUSED', 'MiB', 'refusal']);
+    eq(P.refusal('too-big', { got: E.LIMITS.bytes + 1, limit: E.LIMITS.bytes }, 'a.zpl'), 'a.zpl is 32.1 MiB; this page reads up to 32 MiB of code at once.', 'a file one byte over 32 MiB: said as 32.1 MiB, over the 32 MiB');
+    eq(P.refusal('too-big', { got: E.LIMITS.bytes + 1 }, 'a.zpl'), 'a.zpl is 32.1 MiB; this page reads up to 32 MiB of code at once.', 'the page\'s own check of the size (no limit given): the same');
+  }
   const [p] = drawAll(H('picture-1600x1200.zpl'), { dpmm: 8, width: 100, height: 100 });
   eq([p.width, p.height, dark(p, 0, 0, 1600, 1200)], [1600, 1200, 1600 * 1200 / 2], 'a picture of 1,600 x 1,200 dots from Z64');
 }

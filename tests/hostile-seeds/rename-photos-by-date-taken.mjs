@@ -1,7 +1,7 @@
 // Hostile seed of rename-photos-by-date-taken (tests/hostile.mjs, TOOL_TESTS hostile.seed): a valid small file of its
 // format with the hostile body put where its reader has to go through it.
 import { cat, be32, le16, le32 } from './common.mjs';
-import { toolString, bigFile } from './limits.mjs';
+import { pageCode, bigFile } from './limits.mjs';
 import { READ_LIMITS } from '../../src/rename-dates.js';
 // the JPEG every photo tool starts from: its XMP and comment segments hold the body (walked segment by segment)
 export { jpeg } from './common.mjs';
@@ -31,16 +31,13 @@ const pngChunk = (type, data) => cat(be32(data.length), type, data, be32(0));
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const box = (t, ...p) => { const b = cat(...p); return cat(be32(8 + b.length), t, b); };
 const ftyp = (brand) => box('ftyp', brand, be32(0), brand);
-// the row's sentence (src/tools/rename-photos-by-date-taken.js notesCell(): a limit passed, said with the part and the
-// limit, sizes in MB of 1,048,576 bytes as the page says at its top; or the reader's own words for a damaged file)
-const LIMIT_WORDS = { head: 'rnpLimitHead', segments: 'rnpLimitSegments', chunks: 'rnpLimitChunks', boxes: 'rnpLimitBoxes', item: 'rnpLimitItem', meta: 'rnpLimitMeta', keys: 'rnpLimitKeys' };
+// the row's sentence: the page's notesCell (src/tools/rename-photos-by-date-taken.js: a limit passed, said with the part
+// and the limit, sizes in MB of 1,048,576 bytes as the page says at its top; or the reader's own words for a damaged
+// file), given a photo whose date could not be read and the row as src/rename-photos-worker.js makes it of the error
 const refused = async (o) => {
   if (!o.refused || !o.error) return null;
-  const e = { code: o.error.code, ...o.error.info };
-  if (e.code === 'damaged') return toolString('rename-photos-by-date-taken', 'rnpErrDamaged', { why: e.why });
-  if (e.code !== 'limit') return null;
-  const limit = e.why === 'head' || e.why === 'item' || e.why === 'meta' ? `${Math.round(e.limit / MiB)} MB` : e.limit.toLocaleString('en-US');
-  return toolString('rename-photos-by-date-taken', 'rnpErrLimit', { what: await toolString('rename-photos-by-date-taken', LIMIT_WORDS[e.why]), limit });
+  const i = o.error.info || {}, P = await pageCode('rename-photos-by-date-taken', ['MB', 'WHY', 'ERR', 'LIMIT_WORDS', 'limitText', 'notesCell']);
+  return P.notesCell({ wall: null, why: 'error', bad: [] }, { error: { code: o.error.code, why: i.why || '', limit: i.limit || 0 } });
 };
 const inMB = (n) => ({ shows: `the ${n / MiB} MB this page reads`, why: 'the page writes sizes in MB of 1,048,576 bytes, as it says at its top' });
 const L = READ_LIMITS;

@@ -2,9 +2,9 @@
 // hostile body put where its reader has to go through it.
 import { deflateSync } from 'node:zlib';
 import { te, cat } from './common.mjs';
-import { pageSays } from './limits.mjs';
+import { pageCode } from './limits.mjs';
 import { LIMITS } from '../../src/pdf-forms-read.js';
-import { FILE_NOTES, fileCount } from '../../src/pdf-forms-sheet.js';
+import { FILE_NOTES, FIELD_FLAGS, fileCount, longCells } from '../../src/pdf-forms-sheet.js';
 // PDF with a filled form: one text field whose value is a text stream holding the body, and a second field whose value is
 // the body's length written as text, so a reader of form values goes through the body (PDF Form Data to Excel)
 export function pdfForm(body) {
@@ -64,9 +64,11 @@ const tx = (name, v = '(x)') => `<< /FT /Tx /T (${name}) /V ${v} >>`;
 const xfaOf = (data) => pdfOf([`<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /XFA 5 0 R >> >>`, ...PAGE, tx('keep', '(K)'),
   ['<< >>', cat('<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data>', data, '</xfa:data></xfa:datasets></xdp:xdp>')]]);
 const MiB = 1048576;
-// the page's sentence for a refusal (its WHY table and string), or for XFA data left out, the file's note
-const refusal = (o) => (o.refused && o.error && o.error.code ? pageSays('pdf-form-data-to-excel', o.error.code, { limit: o.error.limit || 0, mib: (o.error.limit || 0) / MiB, minutes: 0 }) : null);
-const xfaLeftOut = (o) => (!o.refused && o.value && fileCount('xfaTooLarge', o.value) ? FILE_NOTES.find((n) => n[0] === 'xfaTooLarge')[1] : null);
+// the page's sentences (src/tools/pdf-form-data-to-excel.js, run as the page has them): a refusal (why(), its WHY table
+// and string) and the notes about the files read (notesFor(): XFA data left out is a note of the file)
+const page = () => pageCode('pdf-form-data-to-excel', ['MiB', 'ROWS', 'WHY', 'why', 'notesFor'], { FILE_NOTES, FIELD_FLAGS, fileCount, longCells });
+const refusal = async (o) => (o.refused && o.error && o.error.code ? (await page()).why('a.pdf', o.error) : null);
+const xfaLeftOut = async (o) => { if (o.refused || !o.value) return null; const n = (await page()).notesFor({ docs: [{ name: 'a.pdf', read: o.value }] }, { view: 'list' }, { out: 'csv' }); return [...n.first, ...n.rest].join('\n') || null; };
 const L = LIMITS;
 export const over = {
   limits: ['src/pdf-forms-read.js#LIMITS'],

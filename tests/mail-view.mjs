@@ -75,7 +75,11 @@ for (const [name, f] of [['addressText', (n) => { const many = Array.from({ leng
   ['addressText group', (n) => { const many = Array.from({ length: n }, (_, k) => ({ name: 'x', address: `a${k}@example.org` })); return () => addressText([{ group: 'g', members: many }]); }],
   ['uniqueNames same', (n) => { const l = Array(n).fill('a.pdf'); return () => uniqueNames(l); }],
   ['uniqueNames numbered', (n) => { const l = Array.from({ length: n }, (_, k) => (k % 2 ? 'a.pdf' : `a (${k}).pdf`)); return () => uniqueNames(l); }]]) {
-  await time(name + ' (items)', f, { sizes: [100000, 400000], ratio: 8, cap: 2000 });
+  // uniqueNames is timed on 75,000 and 300,000: at 400,000 keys V8's Map itself costs more per key (measured 2026-12-10,
+  // CPU time, best of 5: 100,000 -> 400,000 gave 6.4 to 8.2 times, on the limit; 75,000 -> 300,000 gave 4.6 to 4.9, and the smaller
+  // size stays over the 20 ms floor under which linear() does not compare),
+  // so the larger pair failed a deploy on an unchanged function. A square cost is still 16 times.
+  await time(name + ' (items)', f, { sizes: name.startsWith('uniqueNames') ? [75000, 300000] : [100000, 400000], ratio: 8, cap: 2000 });
 }
 console.log(`  slowest main-thread function on a built input: ${slowestName}, ${slowest.toFixed(1)} ms`);
 
@@ -141,5 +145,19 @@ await bad('note.txt', te.encode('just some text\nwithout headers'), 'not-email')
   ok(tnef.message.attachments.some((a) => a.tnef), 'worker: winmail.dat listed as a file');
 }
 fs.rmSync(tmp, { recursive: true, force: true });
+
+// ---- the page's sizes beside their limits (src/tools/email-file-viewer.js sentence, run as the page has it): one
+// unit in a sentence, the limit's (2026-12-10: "600.00 MB, larger than the 512 MiB"), a size just over the limit rounded
+// up, and a limit of whole GiB written in GiB (8,192 MiB was)
+{
+  const { pageCode } = await import('./hostile-seeds/limits.mjs');
+  const { SIZE } = await import('../src/mail-view.js');
+  const P = await pageCode('email-file-viewer', ['QUIET', 'UNITS', 'unitOf', 'limitSize', 'sizeBeside', 'sentence'], { SIZE });
+  const MiB = 1048576, GiB = 1024 * MiB;
+  eq(P.sentence({ code: 'limit', limit: 'messageSize', size: 600 * MiB, max: 512 * MiB }, 'a.mbox'), 'a.mbox: an email in it is 600 MiB, larger than the 512 MiB this tool reads for one email in a browser tab, so it was not opened.', 'page: an email over its size, in MiB like the limit');
+  eq(P.sentence({ code: 'limit', limit: 'messageSize', size: 512 * MiB + 1, max: 512 * MiB }, 'a.mbox').match(/is ([\d,.]+ MiB)/)[1], '512.01 MiB', 'page: one byte over the limit does not read as the limit');
+  eq(P.sentence({ code: 'big', mbox: true, max: 8 * GiB }, 'a.mbox').includes('the 8 GiB this tool reads'), true, 'page: a limit of whole GiB in GiB');
+  eq(P.sentence({ code: 'limit', limit: 'stream', max: GiB }, 'a.msg').includes('(1 GiB)'), true, 'page: a byte limit of a part in GiB');
+}
 console.log(`mail-view tests: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

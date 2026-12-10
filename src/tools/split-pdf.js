@@ -308,6 +308,12 @@ const nf = (n) => n.toLocaleString('en-US');
 const inUnit = (n, unit, up = false) => { const d = (unit === 'MB' ? 1e6 : 1e3) / 100; return `${((up ? Math.ceil(n / d) : Math.floor(n / d)) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\u00a0${unit}`; };
 // a refusal or a worker that did not answer, in words (code -> string key)
 const SZ_SAYS = { 'empty': 'errEmpty', 'too-large': 'szTooLarge', 'too-many-pages': 'szTooManyPages', 'encrypted': 'errEncrypted', 'damaged': 'errBadPdf', 'no-pages': 'errNoPagesInPdf', 'limit': 'szErrLimit', 'all-over': 'szAllOver', 'memory': 'errMemory', 'unreadable': 'szUnreadable', 'engine': 'szEngine', 'time': 'szTime', 'crashed': 'szCrashed', 'failed': 'errUnknownFile' };
+// the sentence of a refusal of the split by size (er: the worker's error; limitFull: the typed limit as said; size(n,
+// up): bytes in the typed unit), run by tests/hostile-seeds/split-pdf.mjs as the page has it
+const sizeRefusal = (er, name, limitFull, size) => {
+  const v = { file: name, limit: nf(er.limit || 0), pages: nf(er.pages || 0), page: er.page, bytes: nf(er.smallest || 0), need: size(er.smallest || 0, true), size: limitFull };
+  return fmt(T[er.code === 'all-over' && er.pages === 1 ? 'szAllOverOne' : SZ_SAYS[er.code] || 'errUnknownFile'], v);
+};
 const compressLink = () => ({ href: `/${document.documentElement.lang || 'en'}/compress-pdf/`, text: T.szCompress });
 let szUrls = [];
 async function bySize(file, note) {
@@ -332,10 +338,9 @@ async function bySize(file, note) {
     } });
   } finally { line.end(); }
   if (ans.error) {
-    const er = ans.error, v = { file: file.name, limit: nf(er.limit || 0), pages: nf(er.pages || 0), page: er.page, bytes: nf(er.smallest || 0), need: size(er.smallest || 0, true), size: limitFull };
+    const er = ans.error;
     if (er.code === 'stopped') return { say: fmt(T.szStopped, { file: file.name }), kind: 'ok' };
-    const key = er.code === 'all-over' && er.pages === 1 ? 'szAllOverOne' : SZ_SAYS[er.code] || 'errUnknownFile';
-    throw new UserError(fmt(T[key], v), er.detail, er.code === 'encrypted' ? unlockLink() : er.code === 'all-over' ? compressLink() : undefined);
+    throw new UserError(sizeRefusal(er, file.name, limitFull, size), er.detail, er.code === 'encrypted' ? unlockLink() : er.code === 'all-over' ? compressLink() : undefined);
   }
   const done = ans.done;
   if (done.within) return { say: fmt(T.szWithin, { file: file.name, bytes: nf(done.size), size: size(done.size), limit: limitFull }), kind: 'ok' };
@@ -435,7 +440,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
     const show = await loadPreview();
     if (show) show.pdf(blob, `${stem}-extract.pdf`, idx.length);
   }
-}));
+}, { next: T.next })); // "Next:" and three tools under the results (tools.mjs `next`; none where the page has no T.next)
 // field names in a sentence: the first five, then (+ the rest counted)
 const listNames = (names) => names.slice(0, 5).join(', ') + (names.length > 5 ? ` (+${names.length - 5})` : '');
 // the first page and page count of each file made, under the links (one file: its pages)

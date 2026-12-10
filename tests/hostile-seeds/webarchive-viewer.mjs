@@ -38,11 +38,11 @@ const archive = (more = '') => `<dict><key>WebMainResource</key>${res('https://a
 // frames inside frames, n deep
 const frames = (n) => { let s = archive(); for (let i = 0; i < n; i++) s = archive(`<key>WebSubframeArchives</key><array>${s}</array>`); return s; };
 // the page's sentence for a refusal (src/tools/webarchive-viewer.js sentence(), run as the page has it) and its note of
-// an archive's notice alone (src/webarchive/notes.js pageNotes, as the page calls it, on a page that counted nothing)
-const page = () => pageCode('webarchive-viewer', ['QUIET', 'LIMIT_WHAT', 'limitSize', 'sentence']);
+// an archive's notice alone (the page's notesOf, with src/webarchive/notes.js pageNotes, on the main page of an archive that counted nothing)
+const page = () => pageCode('webarchive-viewer', ['QUIET', 'LIMIT_WHAT', 'limitSize', 'sentence', 'notesOf'], { pageNotes });
 const refused = async (o) => { const e = o.value && o.value.error; return e ? (await page()).sentence(e, 'a.webarchive') : null; };
 const nothing = new Proxy({}, { get: (_, k) => (k === 'picturesNotShownKinds' ? [] : 0) });
-const noted = (code) => async (o) => { const n = o.value && !o.value.error && (o.value.notices || []).find((x) => x.code === code); if (!n) return null; const P = await page(); return pageNotes({ counts: nothing, blocked: nothing }, [n], P.T, P.fmt).map((x) => x.text).join(' ') || null; };
+const noted = (code) => async (o) => { const n = o.value && !o.value.error && (o.value.notices || []).find((x) => x.code === code); if (!n) return null; return (await page()).notesOf({ counts: nothing, blocked: nothing, frame: 0 }, [n]).map((x) => x.text).join(' ') || null; };
 const limit = { code: 'limit' };
 export const over = {
   limits: ['src/webarchive/read.js#READ_LIMITS', 'src/webarchive/plist.js#LIMITS'],

@@ -1,8 +1,8 @@
 // Hostile seed of repair-wav (tests/hostile.mjs, TOOL_TESTS hostile.seed): a valid small file of its format with the
 // hostile body put where its reader has to go through it.
 import { cat, le32, le16 } from './common.mjs';
-import { toolString, pageCode } from './limits.mjs';
-import { HEAD_MAX, CHUNKS_MAX, TAIL_SEARCH } from '../../src/wav-repair.js';
+import { pageCode } from './limits.mjs';
+import { HEAD_MAX, CHUNKS_MAX, TAIL_SEARCH, WavError } from '../../src/wav-repair.js';
 // WAV: 16-bit mono PCM, a LIST chunk holding the body before the audio
 export function wav(body) {
   const pad = body.length & 1 ? [0] : [];
@@ -12,8 +12,8 @@ export function wav(body) {
 }
 
 // ---------- over the limits of src/wav-repair.js (tests/hostile.mjs over), sizes from the source ----------
-// the page's sentence (src/tools/repair-wav.js sentence(): a structure it does not handle, and why)
-const refused = async (o) => (o.refused && o.error && o.error.code === 'structure' ? toolString('repair-wav', 'wavStructure', { file: 'a.wav', why: await toolString('repair-wav', { head: 'wavWhyHead', chunk: 'wavWhyChunk', ds64: 'wavWhyDs64', twofmt: 'wavWhyTwoFmt' }[o.error.info.why]) }) : null);
+// the page's sentence (src/tools/repair-wav.js sentence(), run as the page has it: a structure it does not handle, and why)
+const refused = async (o) => (o.refused && o.error ? (await pageCode('repair-wav', ['WHY', 'sentence'], { WavError })).sentence(o.error, { name: 'a.wav' }) : null);
 const fmtChunk = cat('fmt ', le32(16), le16(1), le16(1), le32(8000), le32(16000), le16(2), le16(16)), audio = cat('data', le32(400), new Uint8Array(400));
 const riff = (...chunks) => { const body = cat(...chunks); return cat('RIFF', le32(4 + body.length), 'WAVE', body); };
 export const over = {

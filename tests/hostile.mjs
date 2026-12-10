@@ -73,8 +73,10 @@
 //   A rule a case cannot keep is an entry of OVER_EXCEPT with its reason ('<tool id> <case key> <what|count|under>');
 //   the entries may only go down (OVER_EXCEPT_MAX), and an entry whose rule the case now keeps fails
 // 알림·잘림 시험의 문장은 화면 길로 만든다 (2026-12-10 review: 12 changes of a page's sentence passed, since the seeds put
-//   the sentence together from the strings): says gives the sentence the page's own code makes (pageSays, or the page's
-//   functions run by pageCode of tests/hostile-seeds/limits.mjs), not one a seed writes from tools.mjs keys
+//   the sentence together from the strings): says gives the sentence the page's own code makes (the page's functions run
+//   by pageCode of tests/hostile-seeds/limits.mjs), not one a seed writes from tools.mjs keys. Kept by a rule since the
+//   second review of 2026-12-10 (25 seeds still wrote it with toolString or pageSays): the value, what and count must be
+//   in texts the functions named in pageCode gave back (pageMadeProblem, PAGE_EXCEPT below), for sizeFirst too
 // A tool with a reader and no `over` is listed as "no limit inputs" with the count; that count may only go down
 // (OVER_NONE_MAX in tests/harness.test.mjs).
 //
@@ -148,9 +150,18 @@ export function limitForms(n) {
   if (typeof n !== 'number' || !Number.isFinite(n)) return [];
   const f = [n.toLocaleString('en-US'), String(n)];
   // (2026-12-10) also with thousands commas, as pages write their numbers (2,048 MiB)
+  if (n >= 1073741824 && n % 1073741824 === 0) f.push(`${n / 1073741824} GiB`, `${(n / 1073741824).toLocaleString('en-US')} GiB`);
   if (n >= 1048576 && n % 1048576 === 0) f.push(`${n / 1048576} MiB`, `${(n / 1048576).toLocaleString('en-US')} MiB`);
   if (n >= 1024 && n % 1024 === 0) f.push(`${n / 1024} KiB`, `${(n / 1024).toLocaleString('en-US')} KiB`);
   return [...new Set(f)];
+}
+// a sentence that writes sizes in two kinds of unit (2026-12-10 review: "an email in it is 600.00 MB, larger than the\n// 512 MiB"; MB there counted 1,048,576 bytes like MiB, so the two read as different amounts): the units it mixes, or null
+// (2026-12-10 review, second: only one plain space was looked for, so 600.00 MB, 600.00MB and 600.00 mb beside
+// 512 MiB passed; \s holds the no-break and narrow spaces, and the units are found in either case)
+export function unitsMixed(said) {
+  if (typeof said !== 'string') return null;
+  const dec = said.match(/\d\s*(KB|MB|GB|TB)(?![A-Za-z])/i), bin = said.match(/\d\s*(KiB|MiB|GiB|TiB)(?![A-Za-z])/i);
+  return dec && bin ? `${dec[1]} and ${bin[1]}` : null;
 }
 // whether the sentence says the limit: one of its forms, not part of a longer number (2026-12-10 review: a sentence
 // with any number in it passed, so a refusal with another limit's sentence, cards over their limit said as checklist
@@ -243,11 +254,14 @@ export async function sizeFirstProblems(id, key, sf, value) {
   if (typeof value !== 'number') return { problems: [`${at}: the limit has no number value`] };
   const [f, reads] = stand(value + 1);
   let said = null;
+  globalThis[PAGE_MADE] = new Set();
   try { said = await sf.check(f); } catch (e) { p.push(e instanceof ReadPastLimit ? `${at}: the file was read before its size was looked at (${e.message})` : `${at}: threw ${(e && e.stack) || e}`); }
   if (reads.n) p.push(`${at}: the file one byte over the limit was read (${reads.n} whole reads) before it was refused`);
   if (!p.length) {
     if (!saysLimit(said, value, sf.shows)) p.push(`${at}: the sentence does not hold the limit (${limitForms(value).join(' or ')}): ${JSON.stringify(said)}`);
     for (const w of words) if (typeof said !== 'string' || !said.includes(w)) p.push(`${at}: the sentence does not hold what is over it (${JSON.stringify(w)}): ${JSON.stringify(said)}`);
+    if (!p.length && unitsMixed(said)) p.push(`${at}: the sentence writes sizes in ${unitsMixed(said)}; write a size and its limit in one unit: ${JSON.stringify(said)}`);
+    if (!p.length) { const pm = pageMadeProblem(id, 'size:' + key, sf, said, globalThis[PAGE_MADE], value); if (pm) p.push(`${at}: ${pm}`); }
   }
   const [g] = stand(value);
   let under = null;
@@ -293,6 +307,27 @@ export const OVER_EXCEPT = {
   'excel-to-vcf MAX_COLS count': 'the note names the columns offered for matching; the columns past them are not counted',
 };
 export const OVER_EXCEPT_MAX = 27; // (2026-12-10, when the rules came in: 27, none of them what)
+// The sentence made by the page's code (2026-12-10 review, second: 25 seeds made the expected sentence from the tool's
+// strings with toolString or pageSays, so a page whose code gave a note another key passed): the texts the functions
+// named in pageCode (tests/hostile-seeds/limits.mjs) gave back while says ran are kept, and among those of 20
+// characters or more that the sentence holds, what (each of its words, when a list), the limit's value (or shows) and
+// the count must each be in one. A sentence a seed writes itself (toolString, pageSays, fmt(T.…), a literal) holds no
+// such text and fails. A case that cannot take its sentence from the page's code is an entry here with the reason
+// ('<tool id> <case key>'); the entries may only go down (PAGE_EXCEPT_MAX)
+export const PAGE_MADE = '__hostilePageMade';
+export const PAGE_EXCEPT = {};
+export const PAGE_EXCEPT_MAX = 0;
+export function pageMadeProblem(id, key, c, said, made, n) {
+  if (PAGE_EXCEPT[`${id} ${key}`] !== undefined) return null;
+  const lines = [...(made || [])].filter((m) => typeof m === 'string' && m.length >= 20 && typeof said === 'string' && said.includes(m));
+  if (!lines.length) return `the sentence is not one the page's code made (no text of 20 characters or more given back by a function named in pageCode is in it): run the page's own functions in says (pageCode of tests/hostile-seeds/limits.mjs), not toolString, pageSays or fmt(T.…): ${String(said).slice(0, 160)}`;
+  const words = wordsOf(c), miss = words.filter((w) => !lines.some((l) => l.includes(w)));
+  if (miss.length) return `what (${JSON.stringify(miss)}) is not in a text the page's code made: ${lines.map((l) => JSON.stringify(l.slice(0, 120))).join(' | ')}`;
+  // one sentence of the limit: its what and its value in one text the page made
+  if (!lines.some((l) => saysLimit(l, n, c.shows) && (words.length !== 1 || l.includes(words[0])))) return `the limit (${c.shows !== undefined ? JSON.stringify(c.shows) : limitForms(n).join(' or ')}) is not in a text the page's code made: ${lines.map((l) => JSON.stringify(l.slice(0, 120))).join(' | ')}`;
+  if (c.count !== undefined && !lines.some((l) => saysLimit(l, c.count))) return `the count (${c.count}) is not in a text the page's code made: ${lines.map((l) => JSON.stringify(l.slice(0, 120))).join(' | ')}`;
+  return null;
+}
 export const OVER_RULES = ['what', 'count', 'under'];
 // a sentence's template: its numbers taken out (two limits written with one template differ in their numbers only),
 // and the word after a number in one form (1 cell, 2 cells)
@@ -390,7 +425,9 @@ async function child(id, c) {
     if (oc.cut && o.refused) out.problems.push(`over ${key}: refused, the case declares a cut (a result that says what was cut)`);
     out.outcomes.push(o.refused ? 'refused' : 'result');
     let said = null;
+    globalThis[PAGE_MADE] = new Set();
     try { said = oc.says ? await oc.says(o) : o.refused ? (typeof o.error === 'string' ? o.error : o.error && o.error.message) : null; } catch (e) { said = null; out.problems.push(`says threw: ${e.message}`); }
+    const pageTexts = globalThis[PAGE_MADE];
     out.said = typeof said === 'string' ? said.slice(0, 200) : said;
     out.sentence = said;
     if (!out.problems.length) { const sp = sentenceProblem(said); if (sp) out.problems.push(`over ${key} (${u.length.toLocaleString('en-US')} bytes, ${out.outcomes[0]}): ${sp}`); }
@@ -409,7 +446,10 @@ async function child(id, c) {
       if (!saysLimit(said, n, oc.shows)) out.problems.push(`over ${key}: the sentence does not say this limit (${oc.shows !== undefined ? JSON.stringify(oc.shows) : limitForms(n).join(' or ')}): ${String(said).slice(0, 200)}`);
       else if (oc.what !== undefined && ![].concat(oc.what).every((w) => said.includes(w))) out.problems.push(`over ${key}: the sentence does not name what is over this limit (${JSON.stringify(oc.what)}): ${String(said).slice(0, 200)}`);
       // the number of things cut, as the input puts them past the limit (a count changed, or always 1, fails)
+      else if (unitsMixed(said)) out.problems.push(`over ${key}: the sentence writes sizes in ${unitsMixed(said)}; write a size and its limit in one unit: ${String(said).slice(0, 200)}`);
       else if (oc.count !== undefined && !saysLimit(said, oc.count)) out.problems.push(`over ${key}: the sentence does not hold the number of things cut (${oc.count.toLocaleString('en-US')}): ${String(said).slice(0, 200)}`);
+      // made by the page's own code: the value, what and count are in texts the page's functions gave back
+      else { const pm = pageMadeProblem(id, key, oc, said, pageTexts, n); if (pm) out.problems.push(`over ${key}: ${pm}`); }
     }
     // just under the limit: a result, and no sentence of this limit (a note given on every file fails)
     if (oc.under) {
@@ -528,6 +568,13 @@ export async function main(argv) {
   const exN = Object.keys(OVER_EXCEPT).length;
   if (exN > OVER_EXCEPT_MAX) problems.push(`tests/hostile.mjs OVER_EXCEPT: ${exN} entries, more than ${OVER_EXCEPT_MAX}: the list may only shrink`);
   for (const e of Object.keys(OVER_EXCEPT)) if (!overs[e.split(' ')[0]]) problems.push(`tests/hostile.mjs OVER_EXCEPT '${e}': no tool with an over declaration`);
+  const peN = Object.keys(PAGE_EXCEPT).length;
+  if (peN > PAGE_EXCEPT_MAX) problems.push(`tests/hostile.mjs PAGE_EXCEPT: ${peN} entries, more than ${PAGE_EXCEPT_MAX}: the list may only shrink`);
+  for (const [e, why] of Object.entries(PAGE_EXCEPT)) {
+    const [eid, ek] = e.split(' '), o = overs[eid];
+    if (!o || !(ek.startsWith('size:') ? o.sizeFirst && o.sizeFirst[ek.slice(5)] : o.cases[ek] && typeof o.cases[ek] === 'object')) problems.push(`tests/hostile.mjs PAGE_EXCEPT '${e}': no such case that runs`);
+    if (!/\S.{11,}/.test(why || '')) problems.push(`tests/hostile.mjs PAGE_EXCEPT '${e}': give the reason`);
+  }
   const failed = [], knownSeen = [];
   for (const r of results) {
     if (!r.problems.length) continue;

@@ -77,9 +77,10 @@ export const over = {
     // (each cut: two past the limit, counted; under: one at the limit)
     'LIMITS.text': { cut: true, what: 'text longer than', count: 2, make: () => book({ data: `<row r="1">${textCell('A', L.text + 1)}${textCell('B', L.text + 1)}</row>` }), under: () => book({ data: `<row r="1">${textCell('A', L.text)}</row>` }), says: said },
     // cells one row past the last row, and one column past the last column: left out, said
-    'LIMITS.rows': { cut: true, what: 'past row', count: 2, make: () => book({ data: `<row r="1"><c r="A1"><v>1</v></c></row><row r="${L.rows + 1}"><c r="A${L.rows + 1}"><v>1</v></c></row><row r="${L.rows + 2}"><c r="A${L.rows + 2}"><v>1</v></c></row>` }),
-      under: () => book({ data: `<row r="1"><c r="A1"><v>1</v></c></row><row r="${L.rows}"><c r="A${L.rows}"><v>1</v></c></row>` }), says: said },
-    'LIMITS.cols': { cut: true, what: 'or column', count: 2, make: () => book({ data: `<row r="1"><c r="A1"><v>1</v></c><c r="${col(L.cols + 1)}1"><v>1</v></c></row><row r="2"><c r="${col(L.cols + 1)}2"><v>1</v></c></row>` }),
+    'LIMITS.rows': { cut: true, what: 'rows past row', count: 2, make: () => book({ data: `<row r="1"><c r="A1"><v>1</v></c></row><row r="${L.rows + 1}"><c r="A${L.rows + 1}"><v>1</v></c></row><row r="${L.rows + 2}"><c r="A${L.rows + 2}"><v>1</v></c></row>` }),
+      // (under: with rows whose number is not a row number, which are not past the last row: 2026-12-10 review, second)
+      under: () => book({ data: `<row r="1"><c r="A1"><v>1</v></c></row>${['abc', '0', '-1', '1.5'].map((r) => `<row r="${r}"><c><v>1</v></c></row>`).join('')}<row r="${L.rows}"><c r="A${L.rows}"><v>1</v></c></row>` }), says: said },
+    'LIMITS.cols': { cut: true, what: 'cells past column', count: 2, make: () => book({ data: `<row r="1"><c r="A1"><v>1</v></c><c r="${col(L.cols + 1)}1"><v>1</v></c></row><row r="2"><c r="${col(L.cols + 1)}2"><v>1</v></c></row>` }),
       under: () => book({ data: `<row r="1"><c r="A1"><v>1</v></c><c r="${col(L.cols)}1"><v>1</v></c></row>` }), says: said },
     // a sheet of more merged ranges than are read: that sheet not read, said (under: as many as are read)
     'LIMITS.merges': { cut: true, what: 'more merged ranges', make: () => merged(L.merges + 1), under: () => merged(L.merges), says: said },

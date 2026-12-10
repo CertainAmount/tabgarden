@@ -2,8 +2,8 @@
 // cover page, and the hostile body as its title and description in the package document (which src/epub-edit.js
 // readForEdit parses with the offsets of its elements) and inside the cover page it reads to find the cover picture.
 import { zip, cat, utf8Of, le16 } from './common.mjs';
-import { pageCode, declare } from './limits.mjs';
-import { LIMITS, readForEdit } from '../../src/epub-edit.js';
+import { pageCode, declare, workerJob } from './limits.mjs';
+import { LIMITS } from '../../src/epub-edit.js';
 const OPF = 'http://www.idpf.org/2007/opf', DC = 'http://purl.org/dc/elements/1.1/', XH = 'http://www.w3.org/1999/xhtml', OPS = 'http://www.idpf.org/2007/ops';
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0, 0x90, 0x77, 0x53, 0xde]);
 export function epub(body, cover = PNG) {
@@ -29,8 +29,9 @@ const refused = async (o) => { const e = o.value && o.value.error; return e ? (a
 const EXPORT = 'skip: a limit of the copy being written (counted when Save makes it), not of reading the book';
 export const over = {
   limits: ['src/epub-edit.js#LIMITS'],
-  // the reader's check of the book's size before it reads it (src/epub-edit.js readForEdit), said by the page (why)
-  sizeFirst: { 'LIMITS.bytes': { what: 'Not opened: larger than', shows: '1,000 MB', why: 'the page writes this limit in MB (1,000,000 bytes)', name: 'a.epub', check: async (file) => { const r = await readForEdit(file); return r.error ? (await page()).why(r.error.code, r.error.limit) : null; } } },
+  // the check of the book's size before it is read: the page gives the chosen file to its worker (src/epub-edit-worker.js
+  // read, through src/epub-edit.js readForEdit), whose refusal the page says (why)
+  sizeFirst: { 'LIMITS.bytes': { what: 'Not opened: larger than', shows: '1,000 MB', why: 'the page writes this limit in MB (1,000,000 bytes)', name: 'a.epub', check: async (file) => { const r = ((await workerJob('src/epub-edit-worker.js', { type: 'read', file })).read) || {}; return r.error ? (await page()).why(r.error.code, r.error.limit) : null; } } },
   cases: {
     'LIMITS.bytes': 'skip: more than 100 MB of input would be needed (1,000,000,000 bytes); the page refuses a book over it from its size before reading it',
     'LIMITS.entries': { what: 'files, more than this page', code: 'entries', make: () => counted(epub('a'), LIMITS.entries + 1), says: refused },

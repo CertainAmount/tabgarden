@@ -1,6 +1,6 @@
 // Hostile seed of xml-to-excel (tests/hostile.mjs, TOOL_TESTS hostile.seed): a valid small file of its format with the
 // hostile body put where its reader has to go through it.
-import { pageSays } from './limits.mjs';
+import { pageCode, bigFile } from './limits.mjs';
 import { LIMITS } from '../../src/xml-table-read.js';
 // XML: the body as the content of the first of two repeating elements (XML to Excel reads it as the text of a row)
 export function xml(body) {
@@ -13,7 +13,9 @@ export function xml(body) {
 // ---------- over each limit of src/xml-table-read.js (tests/hostile.mjs over), sizes from LIMITS ----------
 const te = new TextEncoder(), MiB = 1048576;
 const doc = (s) => te.encode('<?xml version="1.0" encoding="UTF-8"?>\n' + s + '\n');
-const refused = (o) => (o.refused && o.error ? pageSays('xml-to-excel', o.error.code, { ...(o.error.info || o.error), limit: (o.error.info || o.error).limit || 0, mib: ((o.error.info || o.error).limit || 0) / MiB, line: 1, minutes: 0 }) : null);
+// the page's sentence for a refusal (src/tools/xml-to-excel.js refusal(), run as the page has it), given the error as
+// src/xml-table-read.js TableJobs passes it on ({ ...info, code })
+const refused = async (o) => (o.refused && o.error ? (await pageCode('xml-to-excel', ['QUIET', 'REFUSE', 'refusal'])).refusal('a.xml', { ...(o.error.info || {}), code: o.error.code }) : null);
 // entity references that expand to more characters than the limit: each level ten of the one below
 const entities = () => {
   let decl = '<!ENTITY e0 "' + 'x'.repeat(100) + '">', n = 100, k = 0;
@@ -23,7 +25,9 @@ const entities = () => {
 export const over = {
   limits: ['src/xml-table-read.js#LIMITS'],
   cases: {
-    'LIMITS.bytes': `skip: over ${LIMITS.bytes / MiB} MiB, and test inputs stay under 100 MB`,
+    // a stand-in of a file one byte over (test inputs stay under 100 MB): read() looks at its size before any byte
+    // (2026-12-10 review, second: the page's sentence of this limit had no case)
+    'LIMITS.bytes': { what: 'this page reads in a browser tab', code: 'big', make: () => bigFile(LIMITS.bytes + 1, doc('<r/>'), 'h.xml'), says: refused },
     'LIMITS.depth': { what: 'elements nested more than', code: 'deep', make: () => doc('<a>'.repeat(LIMITS.depth + 1) + '</a>'.repeat(LIMITS.depth + 1)), says: refused },
     'LIMITS.paths': { what: 'different element paths', code: 'paths', make: () => doc('<r>' + Array.from({ length: LIMITS.paths + 1 }, (_, i) => `<p${i}/>`).join('') + '</r>'), says: refused },
     'LIMITS.tag': { what: 'a tag, comment or DOCTYPE', code: 'tag', make: () => doc(`<r a="${'v'.repeat(LIMITS.tag + 1)}"><row>1</row><row>2</row></r>`), says: refused },

@@ -2,8 +2,8 @@
 // hostile body put where its reader has to go through it.
 // the JPEG every photo tool starts from: its XMP and comment segments hold the body
 import { cat, be32, le16, le32 } from './common.mjs';
-import { toolString, bigFile } from './limits.mjs';
-import { LIMITS } from '../../src/photo-dates.js';
+import { pageCode, bigFile } from './limits.mjs';
+import { LIMITS, DateError, KIND_LABEL } from '../../src/photo-dates.js';
 export { jpeg } from './common.mjs';
 
 // ---------- over each limit of src/photo-dates.js LIMITS (tests/hostile.mjs over) ----------
@@ -21,7 +21,7 @@ const heicMeta = (pieces) => full('meta', 0, full('hdlr', 0, be32(0), 'pict', ne
   full('iinf', 0, be16(1), full('infe', 2, be16(1), be16(0), 'Exif', [0])),
   full('iloc', 0, [0x44, 0x00], be16(1), be16(1), be16(0), be16(pieces.length), ...pieces.map(([o, l]) => cat(be32(o), be32(l)))));
 // the page's sentence (src/tools/shift-photo-dates.js sentence(): metadata it cannot read safely, and the reader's why)
-const refused = (o) => (o.refused && o.error && o.error.code === 'damaged' ? toolString('shift-photo-dates', 'pdDamaged', { file: 'a.file', why: o.error.info.why || '' }) : null);
+const refused = async (o) => (o.refused && o.error ? (await pageCode('shift-photo-dates', ['sentence'], { DateError, KIND_LABEL, amountText: () => '1 hour' })).sentence(o.error, { name: 'a.file' }, 3600) : null);
 const shift = (name) => [name, { seconds: 3600 }];
 export const over = {
   limits: ['src/photo-dates.js#LIMITS'],

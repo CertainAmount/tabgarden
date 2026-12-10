@@ -3045,8 +3045,8 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "The ones over 64 KB are not ticked, since they cannot be shown; tick one to write it in the picked encoding.",
-   "basis": "old sentence, basis not checked"
+   "s": "The ones over 64 KiB are not ticked, since they cannot be shown; tick one to write it in the picked encoding.",
+   "basis": "tests/mp3-tags.mjs a 70 KB title starts unticked (a field over FIELD_MAX, 64 KiB, is not examined and not ticked at first)"
   },
   {
    "s": "This page fixes the tags of MP3 files only.",

@@ -125,12 +125,15 @@ function drawFix(b) {
 
 // what reading the file and the sheet left out or stopped at (c.table, c.data): the cells cut, counted; a sheet read
 // only in part, with the limit it reached in the page's words and its value
+const OUTSIDE = [['rows', 'evOutsideRowOne', 'evOutsideRows'], ['rowsBadNumber', 'evBadRowNumberOne', 'evBadRowNumbers'], ['cellsPastRow', 'evOutsideRowCellOne', 'evOutsideRowCells'], ['cellsPastCol', 'evOutsideColOne', 'evOutsideCols']];
 function readNotes(c) {
   const left = [], info = [];
   let textCut = 0;
   for (const x of [...(c.data.notes || []), ...(c.table.notes || [])]) {
     if (x.code === 'text-cut') textCut += Number(x.detail) || 1;
-    if (x.code === 'cells-outside' && LIM.sheet) left.push(fmt(Number(x.detail) === 1 ? T.evOutsideOne : T.evOutside, { n: num(Number(x.detail) || 0), rows: num(LIM.sheet.rows), cols: num(LIM.sheet.cols) }));
+    // (2026-12-10: said as cells or rows; what the reader counted, each with its limit: whole rows past the last row
+    // (.xlsx), cells past the last row (.xls), cells past the last column)
+    if (x.code === 'cells-outside' && LIM.sheet) for (const [k, one, many] of OUTSIDE) if (x[k]) left.push(fmt(x[k] === 1 ? T[one] : T[many], { n: num(x[k]), rows: num(LIM.sheet.rows), cols: num(LIM.sheet.cols) }));
     if (x.code === 'csv-cut') left.push(fmt(T.evCsvCut, { row: num(x.row) }));
     if (x.code === 'csv-quote') left.push(fmt(T.evCsvQuote, { row: num(x.row) }));
     if (x.code === 'macros') info.push(T.evMacros);
@@ -238,6 +241,16 @@ async function loadSheet(c, i) {
   if (current === c) draw();
 }
 
+// the chosen file opened as a table, the page's only way in: its first bytes say whether the workbook reader is needed,
+// then openTable holds the size limit before anything more is read (tests/hostile-seeds/excel-to-vcf.mjs runs it on a
+// stand-in of a file over the limit)
+async function openChosen(f, c) {
+  // a workbook needs the reader of src/sheet-read/; a CSV is read by csv-excel.js, already here
+  const head = new Uint8Array(await f.slice(0, 4).arrayBuffer());
+  const book = (head[0] === 0x50 && head[1] === 0x4b) || (head[0] === 0xd0 && head[1] === 0xcf);
+  if (book) { try { [c.engine, LIM] = await Promise.all([loadSheetRead(), loadLimits()]); } catch (e) { throw new SheetError('engine'); } }
+  return openTable(f, { sheetRead: c.engine, name: f.name });
+}
 async function choose(files) {
   const f = files[0];
   if (!f) { current = null; draw(); return; }
@@ -245,11 +258,7 @@ async function choose(files) {
   current = c; draw();
   c.ready = (async () => {
     try {
-      // a workbook needs the reader of src/sheet-read/; a CSV is read by csv-excel.js, already here
-      const head = new Uint8Array(await f.slice(0, 4).arrayBuffer());
-      const book = (head[0] === 0x50 && head[1] === 0x4b) || (head[0] === 0xd0 && head[1] === 0xcf);
-      if (book) { try { [c.engine, LIM] = await Promise.all([loadSheetRead(), loadLimits()]); } catch (e) { throw new SheetError('engine'); } }
-      c.table = await openTable(f, { sheetRead: c.engine, name: f.name });
+      c.table = await openChosen(f, c);
       const first = c.table.sheets.findIndex((s) => s.state === 'visible');
       c.reading = false;
       await loadSheet(c, first < 0 ? 0 : first);

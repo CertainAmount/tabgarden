@@ -1,4 +1,4 @@
-import { T, el, fmt, filePicker, run, addDownload, baseName, setStatus, UserError, afterLoad, humanSize } from '../common.js';
+import { T, el, fmt, filePicker, run, addDownload, baseName, setStatus, UserError, afterLoad } from '../common.js';
 import { decodeXml, prolog, kindOf, plan, askedSheet, refName, resultKind, leadingDoctype, titleOf, forFrame, readableLog, XsltError, TREE_SHEET, EMBEDDED_SHEET, MAX_FILES, MAX_TOTAL, MAX_BYTES, TIME_LIMIT } from '../xslt-read.js';
 import { safeHtml } from '../mail/safe-html.js';
 
@@ -60,6 +60,14 @@ function sentence(e, name) {
   const k = { empty: 'xvEmpty', big: 'xvBig', encoding: 'xvEncoding', bytes: 'xvBytes' }[e.code];
   return k ? fmt(T[k], { file: name, label: e.info.label || '', at: num(e.info.at || 0), mib: num(MAX_BYTES / 1048576) }) : null;
 }
+// the files chosen together over a limit, said from their number and sizes before any of them is read (null: within
+// them); tests/hostile-seeds/xml-xslt-viewer.mjs runs it on stand-ins of the files
+function tooMany(files) {
+  if (files.length > MAX_FILES) return fmt(T.xvTooMany, { n: num(files.length), max: num(MAX_FILES) });
+  const total = files.reduce((s, f) => s + f.size, 0);
+  if (total > MAX_TOTAL) return fmt(T.xvTooMuch, { size: num(Math.ceil((total / 1048576) * 100) / 100) + ' MiB', mib: num(MAX_TOTAL / 1048576) });
+  return null;
+}
 async function choose(files) {
   if (!files.length) { current = null; draw(); return; }
   const c = { files: files.slice(), reading: true, skipped: [] };
@@ -67,9 +75,8 @@ async function choose(files) {
   setTimeout(warm); // after this module has run to its end (a file chosen before the script loaded is read while the module is still starting)
   c.ready = (async () => {
     try {
-      if (files.length > MAX_FILES) throw new UserError(fmt(T.xvTooMany, { n: num(files.length), max: num(MAX_FILES) }));
-      const total = files.reduce((s, f) => s + f.size, 0);
-      if (total > MAX_TOTAL) throw new UserError(fmt(T.xvTooMuch, { size: humanSize(total), mib: num(MAX_TOTAL / 1048576) }));
+      const many = tooMany(files);
+      if (many) throw new UserError(many);
       const found = [];
       const names = new Set();
       for (const f of files) {

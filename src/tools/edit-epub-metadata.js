@@ -142,7 +142,9 @@ function makeForm(r) {
 // the IDPF method's key is made from the identifier (EPUB 3.3, 4.4.3); Adobe's method is not in that section
 const lockText = (method) => (method === 'idpf' ? T.emIdentifierLocked : T.emIdentifierLockedAdobe);
 // the cover line of a cover larger than is shown (its type, its size and the limit)
-const coverBigLine = (cover) => fmt(T.emCoverBig, { type: typeName(cover.type), size: size(cover.size || 0), mib: num(LIMITS.picture / MiB) });
+// (the picture's size in MiB like its limit, rounded up so one just over it never reads as the limit; 2026-12-10: it was
+// in MB, 16.8 MB beside 16 MiB)
+const coverBigLine = (cover) => fmt(T.emCoverBig, { type: typeName(cover.type), size: fmt(T.emMiB, { n: num(Math.ceil(((cover.size || 0) / MiB) * 10) / 10) }), mib: num(LIMITS.picture / MiB) });
 const typeName = (t) => ({ 'image/jpeg': 'JPEG', 'image/png': 'PNG', 'image/gif': 'GIF', 'image/webp': 'WebP', 'image/svg+xml': 'SVG' }[t] || t);
 
 // what the form holds now, as editBook takes it

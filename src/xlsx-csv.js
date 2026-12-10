@@ -134,7 +134,7 @@ export const newCounts = () => ({
   rowsVis: 0, colsVis: 0,                   // the same over the cells in rows and columns that are not hidden
   hiddenRows: 0, hiddenCols: 0,             // hidden (or filtered out) within the used range
   hiddenRowsVis: 0, hiddenColsVis: 0,       // hidden within rowsVis and colsVis (the lines and fields left out)
-  merges: 0, noValue: 0, outside: 0, outOfOrder: 0, badNumbers: 0, badRefs: 0,
+  merges: 0, noValue: 0, outsideRows: 0, badRowNumbers: 0, outsideRowCells: 0, outsideCols: 0, outOfOrder: 0, badNumbers: 0, badRefs: 0,
   textCut: 0,                               // text cells of the sheet longer than the engine's limit, cut there (sheet-read text-cut)
   chars: 0,                                 // characters of text in the cells with a value (what gathering rows holds)
 });
@@ -210,7 +210,8 @@ export async function scanBook(input, { onProgress = null, limits = null } = {})
     k.merges = info.merges.length;
     k.noValue = info.formulasNoValue || 0;
     for (const x of info.notes) {
-      if (x.code === 'cells-outside') k.outside += x.detail;
+      // (what they are: whole rows past the last row (.xlsx), cells past the last row (.xls), cells past the last column)
+      if (x.code === 'cells-outside') { k.outsideRows += x.rows || 0; k.badRowNumbers += x.rowsBadNumber || 0; k.outsideRowCells += x.cellsPastRow || 0; k.outsideCols += x.cellsPastCol || 0; }
       else if (x.code === 'bad-numbers') k.badNumbers += x.detail;
       else if (x.code === 'text-cut') k.textCut += x.detail;
       else if (x.code === 'bad-string-refs') k.badRefs += x.detail;

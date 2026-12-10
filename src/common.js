@@ -534,7 +534,10 @@ export function progress(i, n) {
 // When the run ends, the results are scrolled into view (on a phone they are otherwise below the fold).
 // fn gets note(text): things the user should know about a finished result (shown after "Done").
 // autoSave: false for a tool whose result is shown on the page (HWP Viewer): its links are offered, none saved at once.
-export async function run(fn, { autoSave = true } = {}) {
+// next: off unless given; T.next of a page whose tools.mjs entry has `next` (build.mjs jsStrings): { label, links:
+// [{ href, text }] }. After a run that made files (not after an error, or a run that ends with its own words and no
+// file), one line under the results: "Next:" and plain links to those tools. A new run clears it with the results.
+export async function run(fn, { autoSave = true, next = null } = {}) {
   const btn = document.getElementById('run');
   const status = document.getElementById('status');
   const output = document.getElementById('output');
@@ -575,6 +578,8 @@ export async function run(fn, { autoSave = true } = {}) {
       setStatus(`${doneNotes} ${shown}${notes.length > 3 ? ' ' + fmt(T.moreNotes, { n: notes.length - 3 }) : ''}${saving}`, 'ok notes');
       if (notes.length > 3) output.append(el('ul', { class: 'notes' }, ...notes.map((m) => el('li', {}, m))));
     }
+    // last in the results, so the Tab order is the downloads, then these links; a plain list of links (no live region)
+    if (next && next.links && next.links.length && hasResults) output.append(el('div', { class: 'nx-line' }, el('span', {}, next.label), el('ul', { role: 'list' }, ...next.links.map((l) => el('li', {}, el('a', { href: l.href }, l.text))))));
   } catch (e) {
     const u = explain(e);
     if (u.detail || !(e instanceof UserError)) console.warn(e);

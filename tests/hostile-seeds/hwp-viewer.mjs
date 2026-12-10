@@ -1,7 +1,7 @@
 // Hostile seed of hwp-viewer (tests/hostile.mjs, TOOL_TESTS hostile.seed): a valid small file of its format with the
 // hostile body put where its reader has to go through it.
 import { zip, cat, utf8Of, te, le32 } from './common.mjs';
-import { toolString, pageCode, declare } from './limits.mjs';
+import { pageCode, declare } from './limits.mjs';
 import { cfb } from './cfb.mjs';
 import { LIMITS, HwpError, detect, checkHwp5, listZip } from '../../src/hwp-read.js';
 // HWPX of one section of the XML given (inside the section element)

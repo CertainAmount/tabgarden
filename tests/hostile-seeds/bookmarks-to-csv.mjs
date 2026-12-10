@@ -1,8 +1,9 @@
 // Hostile seed of bookmarks-to-csv (tests/hostile.mjs, TOOL_TESTS hostile.seed): a valid small file of its format with the
 // hostile body put where its reader has to go through it.
 import { te, cat, le32 } from './common.mjs';
-import { toolString } from './limits.mjs';
+import { pageCode } from './limits.mjs';
 import { LIMITS } from '../../src/bookmarks/index.js';
+import { MAX_BYTES } from '../../src/bookmarks-sheet.js';
 import { FX_LIMITS } from '../../src/bookmarks-firefox.js';
 // (mozLz40\0, the unpacked size, then a token of 15 literals and the rest of the length in bytes of 255: the last step of
 // an LZ4 block has literals only)
@@ -23,10 +24,8 @@ export function html(body) {
 }
 
 // ---------- over the limits of the .html reader (src/bookmarks/index.js) and the Firefox reader (src/bookmarks-firefox.js) ----------
-const MiB = 1048576;
-// the page's sentence (src/tools/bookmarks-to-csv.js refusal(): the code's string, sizes in MiB rounded up)
-const KEY = { 'too-large': 'bmBig', 'too-deep': 'bmDeep', 'too-many-bookmarks': 'bmMany', 'too-many-folders': 'bmMany', 'too-many-tabs': 'bmManyTabs', 'jsonlz4-too-large': 'bmLz4Big' };
-const refused = (o) => { if (!o.refused || !o.error || !KEY[o.error.code]) return null; const e = o.error, mib = (n) => Math.ceil(n / MiB); return toolString('bookmarks-to-csv', KEY[e.code], { file: 'a.html', mib: LIMITS.bytes / MiB, limit: e.limit ? mib(e.limit) : '', declared: e.declared ? mib(e.declared) : '' }); };
+// the page's sentence (src/tools/bookmarks-to-csv.js refusal(), run as the page has it)
+const refused = async (o) => (o.refused && o.error ? (await pageCode('bookmarks-to-csv', ['refusal'], { MAX_BYTES })).refusal('a.html', o.error) : null);
 const page = (inside) => te.encode(`<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n${inside}</DL><p>\n`);
 // a Firefox bookmark backup (.json) whose root holds the children given (JSON text)
 const backup = (children) => te.encode(`{"type":"text/x-moz-place-container","root":"placesRoot","children":[${children}]}`);

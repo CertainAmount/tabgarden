@@ -675,6 +675,8 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .options fieldset.pt-perms legend { padding: 0 4px; }
 .options label.check { flex-wrap: nowrap; min-width: 0; max-width: 100%; }
 .output .err-link { margin: 4px 0; }
+/* "Next:" under a tool's results (src/common.js run option next): plain text links, each at least 24 px to press, wrapping on a phone */
+.output .nx-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; margin: 8px 0; } .nx-line ul { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; padding: 0; list-style: none; } .nx-line a { display: inline-flex; align-items: center; min-height: 24px; overflow-wrap: anywhere; }
 /* Unlock PDF and Protect PDF: the options' height before the script draws them, measured 2026-11-30 from 280 to 1920 px wide (research/unlock-pdf) */
 [data-tool=unlock-pdf] { --o: 96.78px; }
 @media (max-width: 815px) { [data-tool=unlock-pdf] { --o: 119.17px; } }

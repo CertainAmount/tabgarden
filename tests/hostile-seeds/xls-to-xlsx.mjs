@@ -3,6 +3,8 @@
 import { cat, le16, le32 } from './common.mjs';
 import { pageCode } from './limits.mjs';
 import { BOOK_LIMITS } from '../../src/sheet-read/xls-book.js';
+import { CFB_LIMITS } from '../../src/sheet-read/cfb.js';
+import { LIMITS as XLSX_LIMITS } from '../../src/sheet-read/xlsx.js';
 const rec = (type, data) => cat(le16(type), le16(data.length), data);
 // many byte arrays as one (a list too long to spread into cat)
 const join = (list) => { let n = 0; for (const x of list) n += x.length; const o = new Uint8Array(n); let k = 0; for (const x of list) { o.set(x, k); k += x.length; } return o; };
@@ -83,13 +85,71 @@ const merges = (n) => { const out = []; for (let k = 0; k < n;) { const m = Math
 const blanks = (n) => { const r = rec(0x0fff, new Uint8Array(0)); return Array.from({ length: n }, () => r); };
 // rows of one cell each, in sheets of 65,536 rows
 const rowSheets = (n) => { const out = []; for (let k = 0; k < n;) { const m = Math.min(65536, n - k), recs = new Array(m); for (let r = 0; r < m; r++) recs[r] = rkCell(r, 0); out.push(recs); k += m; } return out; };
-// the page's sentence for a file it did not convert (src/tools/xls-to-xlsx.js refusal)
-const page = () => pageCode('xls-to-xlsx', ['refusal']);
+// the page's sentences (src/tools/xls-to-xlsx.js, run as the page has them): a file it did not convert (refusal) and
+// what a converted file's copy leaves out (sentences)
+const page = () => pageCode('xls-to-xlsx', ['TOO_BIG', 'refusal', 'short', 'names', 'plural', 'sentences']);
 const said = async (o) => (o.value && o.value.error ? (await page()).refusal({ name: 'a.xls', size: 1, slice: () => new Blob([]) }, o.value) : null);
+const left = (words) => async (o) => (o.value && !o.value.error ? (await page()).sentences('a.xls', o.value).left.find((t) => t.includes(words)) || null : null);
 const writing = 'skip: held while the copy is written (src/sheet-read/xls-book.js book.formula, called by src/xls-xlsx-write.js), not by readBook, the reader a chosen file is given to';
+// a shared text table of the strings given (one byte a character), split into an SST record and CONTINUE records as
+// Excel writes them: a string's header whole in one record, its characters going on in the next after a flag byte
+function sstOf(strs) {
+  const MAX = 8224, recs = [];
+  let cur = [cat(le32(strs.length), le32(strs.length))], room = MAX - 8, type = 0x00fc;
+  const flush = (lead) => { recs.push(rec(type, join(cur))); type = 0x003c; cur = lead ? [lead] : []; room = MAX - (lead ? lead.length : 0); };
+  for (const s of strs) {
+    if (room < 4) flush(null);
+    cur.push(cat(le16(s.length), [0])); room -= 3;
+    for (let k = 0; k < s.length;) { if (!room) flush(new Uint8Array([0])); const m = Math.min(room, s.length - k); cur.push(new TextEncoder().encode(s.slice(k, k + m))); room -= m; k += m; }
+  }
+  flush(null);
+  return recs;
+}
+// a compound file whose directory holds n entries (the root and n - 1 empty streams, each the right sibling of the one
+// before), in as many directory sectors as that takes; FAT sectors (and DIFAT sectors past 109 of them) before it
+function dirCfb(n) {
+  const nd = Math.ceil(n / 4);
+  let nfat = 1, ndif = 0;
+  for (;;) { ndif = Math.max(0, Math.ceil((nfat - 109) / 127)); if (nfat * 128 >= nfat + ndif + nd) break; nfat++; }
+  const dirAt = nfat + ndif, fat = new Uint32Array(nfat * 128).fill(0xffffffff);
+  for (let i = 0; i < nfat; i++) fat[i] = 0xfffffffd;
+  for (let i = 0; i < ndif; i++) fat[nfat + i] = 0xfffffffc;
+  for (let i = 0; i < nd; i++) fat[dirAt + i] = i === nd - 1 ? 0xfffffffe : dirAt + i + 1;
+  const dif = new Uint32Array(ndif * 128).fill(0xffffffff);
+  for (let k = 0; k < ndif; k++) {
+    for (let j = 0; j < 127; j++) { const s = 109 + k * 127 + j; if (s < nfat) dif[k * 128 + j] = s; }
+    dif[k * 128 + 127] = k + 1 < ndif ? nfat + k + 1 : 0xfffffffe;
+  }
+  const head = new Uint8Array(512), hv = new DataView(head.buffer);
+  head.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+  hv.setUint16(24, 0x3e, true); hv.setUint16(26, 3, true); hv.setUint16(28, 0xfffe, true); hv.setUint16(30, 9, true); hv.setUint16(32, 6, true);
+  hv.setUint32(44, nfat, true); hv.setUint32(48, dirAt, true); hv.setUint32(56, 4096, true); hv.setUint32(60, 0xfffffffe, true);
+  hv.setUint32(68, ndif ? nfat : 0xfffffffe, true); hv.setUint32(72, ndif, true);
+  for (let i = 0; i < 109; i++) hv.setUint32(76 + 4 * i, i < nfat ? i : 0xffffffff, true);
+  const dir = new Uint8Array(nd * 512), dv = new DataView(dir.buffer);
+  for (let i = 0; i < n; i++) {
+    const o = i * 128, name = i ? 'e' : 'Root Entry';
+    for (let j = 0; j < name.length; j++) dv.setUint16(o + 2 * j, name.charCodeAt(j), true);
+    dv.setUint16(o + 64, (name.length + 1) * 2, true); dir[o + 66] = i ? 2 : 5;
+    dv.setUint32(o + 68, 0xffffffff, true); dv.setUint32(o + 72, i && i + 1 < n ? i + 1 : 0xffffffff, true); dv.setUint32(o + 76, i ? 0xffffffff : 1, true);
+    dv.setUint32(o + 116, 0xfffffffe, true);
+  }
+  return join([head, new Uint8Array(fat.buffer), new Uint8Array(dif.buffer), dir]);
+}
+const X = XLSX_LIMITS, xlsxOnly = 'skip: a limit of the .xlsx reader (src/sheet-read/xlsx.js); readBook, the reader of an .xls here, holds only sheets, strings and text of these',
+  readSheet = 'skip: held by src/sheet-read/xls.js readSheet (the .xls reader of other tools); readBook reads each sheet itself, under BOOK_LIMITS';
 export const over = {
-  limits: ['src/sheet-read/xls-book.js#BOOK_LIMITS'],
+  limits: ['src/sheet-read/xls-book.js#BOOK_LIMITS', 'src/sheet-read/cfb.js#CFB_LIMITS', 'src/sheet-read/xlsx.js#LIMITS'],
   cases: {
+    // (2026-12-10: the directory's refusal had no input and said no value)
+    'CFB_LIMITS.entries': { what: 'entries in its compound file directory', make: () => dirCfb(CFB_LIMITS.entries + 2), says: said },
+    'LIMITS.sheets': { what: 'chart sheets and macro sheets together', make: () => books([], Array.from({ length: X.sheets + 1 }, () => [])), says: said },
+    // a table of shared text that says it holds one string more than the limit (refused before any is read)
+    'LIMITS.strings': { what: 'pieces of shared text', make: () => book([rec(0x00fc, cat(le32(X.strings + 1), le32(X.strings + 1)))], []), says: said },
+    // two shared texts one character longer than a cell holds: cut there, counted and said (under: two of the limit's length)
+    'LIMITS.text': { cut: true, what: 'texts longer than the', count: 2, make: () => book(sstOf(['a'.repeat(X.text + 1), 'b'.repeat(X.text + 1)]), []), under: () => book(sstOf(['a'.repeat(X.text), 'b'.repeat(X.text)]), []), says: left('texts longer than the') },
+    'LIMITS.part': xlsxOnly, 'LIMITS.stringChars': xlsxOnly, 'LIMITS.sheet': xlsxOnly, 'LIMITS.ms': xlsxOnly,
+    'LIMITS.cells': readSheet, 'LIMITS.rows': readSheet, 'LIMITS.cols': readSheet, 'LIMITS.merges': readSheet,
     'BOOK_LIMITS.cells': { what: 'cells with a value or a format', make: () => book([], cells(B.cells + 1)), says: said },
     'BOOK_LIMITS.rows': { what: 'rows in all its sheets', make: () => books([], rowSheets(B.rows + 1)), says: said },
     'BOOK_LIMITS.parts': { what: 'merged ranges, hyperlinks', make: () => book([], merges(B.parts + 1)), says: said },

@@ -1,7 +1,7 @@
 // Hostile seed of zpl-viewer (tests/hostile.mjs, TOOL_TESTS hostile.seed): a valid small label with the hostile body put
 // where the reader has to go through it.
 import { cat } from './common.mjs';
-import { pageSays, pageCode } from './limits.mjs';
+import { pageCode } from './limits.mjs';
 import { LIMITS } from '../../src/zpl-engine.js';
 // a label whose text field holds the body
 export function label(body) {
@@ -15,7 +15,9 @@ export function picture(body) {
 
 // ---------- over each limit of src/zpl-engine.js (tests/hostile.mjs over), sizes from LIMITS ----------
 const te = new TextEncoder(), MiB = 1048576, L = LIMITS;
-const refused = (o) => { if (!o.refused || !o.error) return null; const e = o.error, i = e.info || {}; return pageSays('zpl-viewer', e.code, { ...i, limit: e.code === 'too-big' ? i.limit / MiB : i.limit || 0, mib: (i.limit || 0) / MiB, mb: Math.round((i.got || 0) / 104857.6) / 10 }); }; // (as the page fills it)
+// the page's sentence for a refusal (src/tools/zpl-viewer.js refusal(), run as the page has it, given the error as
+// src/zpl-worker.js passes it on: { code, info })
+const refused = async (o) => (o.refused && o.error ? (await pageCode('zpl-viewer', ['QUIET', 'REFUSED', 'MiB', 'refusal'])).refusal(o.error.code, o.error.info, 'a.zpl') : null);
 // a label drawn with a note of this code (readZpl counts each note's code): the page's sentence for it
 // (2026-12-10: the page's own sayNotes, run on the reader's notes of that code, so a count or a line the page gets
 // wrong fails; the reader keeps the notes of the codes it is given, rest: [{ keep }])

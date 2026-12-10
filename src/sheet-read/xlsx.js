@@ -336,7 +336,7 @@ export async function* xlsxRows(doc, sh, opts, info) {
   let row = null, rowNum = 0, nextCol = 0;
   let cType = 'n', cS = 0, cCol = 0, cF = false, raw = '', collect = 0, inIs = false, skip = 0, hasV = false;
   let inData = false, cSkip = false, rowSkip = false, lastRow = 0, cells = 0, rowsSeen = 0;
-  let outside = 0, backwards = 0;
+  let outside = 0, rowsOut = 0, rowsBad = 0, backwards = 0;
   const t0 = performance.now();
   const h = {
     open(n, a, empty) {
@@ -358,8 +358,11 @@ export async function* xlsxRows(doc, sh, opts, info) {
       else if (n === 'row') {
         const r = a.r !== undefined ? Number(a.r) : rowNum + 1;
         nextCol = 0;
-        rowSkip = !(Number.isInteger(r) && r >= 1 && r <= L.rows);
-        if (rowSkip) { outside++; row = { row: 0, cells: [] }; }
+        // left out: a row past the last row, or one whose number is not a row number (r="abc", "0", "-1", "1.5"),
+        // each counted as what it is (2026-12-10 review: the second were said as rows past row 1,048,576)
+        const bad = !(Number.isInteger(r) && r >= 1);
+        rowSkip = bad || r > L.rows;
+        if (rowSkip) { outside++; if (bad) rowsBad++; else rowsOut++; row = { row: 0, cells: [] }; }
         else {
           if (r <= lastRow) backwards++;
           lastRow = r; rowNum = r;
@@ -403,7 +406,9 @@ export async function* xlsxRows(doc, sh, opts, info) {
     text(t) { if (collect) { raw += t; if (raw.length > L.text * 4) throw new ReadError('too-big', 'a cell value is too long'); } },
   };
   const notes = () => {
-    if (outside) info.notes.push({ code: 'cells-outside', detail: outside });
+    // (detail: all of them; what they are: whole rows past the last row, rows whose number could not be read, cells
+    // past the last column)
+    if (outside) info.notes.push({ code: 'cells-outside', detail: outside, rows: rowsOut, rowsBadNumber: rowsBad, cellsPastCol: outside - rowsOut - rowsBad });
     if (backwards) info.notes.push({ code: 'rows-out-of-order', detail: backwards });
     if (doc.badNumbers) { info.notes.push({ code: 'bad-numbers', detail: doc.badNumbers }); doc.badNumbers = 0; }
     // text cells (inline, or formula results) longer than limits.text, cut there: counted as the shared strings are

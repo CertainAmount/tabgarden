@@ -570,7 +570,14 @@ const JS_KEYS = ['a4', 'letter', 'orientation', 'portrait', 'landscape', 'orient
 // a tool can name its main button differently (Organize PDF Pages: Save PDF); the hint and the label after a run that name it go along
 // a tool's own strings (`jsKeys` in its tools.mjs entry) go into its page only, so other tool pages do not grow;
 // `strings` holds sentences of one tool that are not in UI at all (Compress Image's PNG labels)
-const jsStrings = (t, tool, lang) => tool.kind === 'calc' ? (tool.strings[lang] || tool.strings.en) : ({ ...Object.fromEntries([...JS_KEYS, ...(tool.jsKeys || [])].filter((k) => lang === 'en' || k in t).map((k) => { if (!(k in UI.en)) { console.error(`tools.mjs: ${tool.id} names a string ${k} that UI.en does not have`); process.exit(1); } return [k, t[k]]; })), ...(tool.startDisabled?.[lang] ? { startDisabled: tool.startDisabled[lang] } : {}), ...(tool.runAgain?.[lang] ? { runAgain: tool.runAgain[lang] } : {}), ...(tool.strings ? tool.strings[lang] || tool.strings.en : {}) });
+// `next` in a tool's entry: tools named on one line under its results (src/common.js run option next), by their names and
+// pages in this language; left out of a page whose language has no UI.nextLabel, so no English line on such a page
+const nextOf = (t, tool, lang) => (tool.next && t.nextLabel ? { next: { label: t.nextLabel, links: tool.next.map((id) => {
+  const x = TOOLS.find((y) => y.id === id);
+  if (!x || x === tool) { console.error(`tools.mjs: ${tool.id} next names '${id}', which is not another tool`); process.exit(1); }
+  return { href: langHref(lang, id), text: nameIn(lang, x) };
+}) } } : {});
+const jsStrings = (t, tool, lang) => tool.kind === 'calc' ? (tool.strings[lang] || tool.strings.en) : ({ ...nextOf(t, tool, lang), ...Object.fromEntries([...JS_KEYS, ...(tool.jsKeys || [])].filter((k) => lang === 'en' || k in t).map((k) => { if (!(k in UI.en)) { console.error(`tools.mjs: ${tool.id} names a string ${k} that UI.en does not have`); process.exit(1); } return [k, t[k]]; })), ...(tool.startDisabled?.[lang] ? { startDisabled: tool.startDisabled[lang] } : {}), ...(tool.runAgain?.[lang] ? { runAgain: tool.runAgain[lang] } : {}), ...(tool.strings ? tool.strings[lang] || tool.strings.en : {}) });
 // A tool page in another language than English (Korean, 2026-12-03) must not show an English sentence where the
 // English page shows one of its strings. The build stops when, for that page:
 // - its tools.mjs entry has no text in that language for name, short, title, description, limit, run, runAgain or

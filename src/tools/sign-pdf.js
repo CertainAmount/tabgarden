@@ -347,6 +347,18 @@ const engineError = (file, e, L, step = 'open') => {
 };
 // a file over the engine's size limit, from its size alone (nothing of it read): the error said, else null
 const tooLarge = (file, L) => (file.size > L.maxFileBytes ? engineError(file, { code: 'too-large', message: `file is larger than ${L.maxFileBytes} bytes` }, L) : null);
+// the chosen file opened by the engine (E): an empty file, and one over the engine's size limit, refused from its size
+// before anything of it is read; the engine's refusal said in words. The page's only read of the chosen file's bytes
+// (tests/hostile-seeds/sign-pdf.mjs runs it on a stand-in of a file over the limit)
+async function openChosen(file, E) {
+  if (!file.size) throw new UserError(fmt(T.errEmpty, { file: file.name }));
+  const big = tooLarge(file, E.DEFAULT_LIMITS);
+  if (big) throw big;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const doc = await E.open(bytes);
+  if (doc.error) throw engineError(file, doc.error, E.DEFAULT_LIMITS);
+  return { bytes, doc };
+}
 async function open(file) {
   // the last file's download link and result picture go at once: several documents are often signed one after another
   clearDoc(); build(); clearOutput();
@@ -355,14 +367,9 @@ async function open(file) {
   try {
     const [E, P] = await Promise.all([loadEngine(), loadPdfjs().catch((e) => { throw new UserError(T.spErrViewer, String((e && e.detail) || e)); })]);
     if (my !== token) return;
-    if (!file.size) throw new UserError(fmt(T.errEmpty, { file: file.name }));
-    // over the engine's size limit: said from the file's size, before the whole file is read into memory
-    const big = tooLarge(file, E.DEFAULT_LIMITS);
-    if (big) throw big;
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const doc = await E.open(bytes);
+    // over the engine's size limit: said from the file's size, before the whole file is read into memory (openChosen)
+    const { bytes, doc } = await openChosen(file, E);
     if (my !== token) return;
-    if (doc.error) throw engineError(file, doc.error, E.DEFAULT_LIMITS);
     const sg = doc.signatures;
     if (sg.docMDP === 1) throw engineError(file, { code: 'certified-no-changes' });
     const task = openByRanges(P.pdfjs, P.worker, file, true);
