@@ -1533,7 +1533,11 @@ PDFDocument.prototype.copyPages = function (...a) {
       for (const p of [...PAGE_IDS.map((id) => `/en/${id}/`), ...guides.map((g) => `/en/guides/${g}/`)]) {
         const h = (await get(p)).text; const main = h.match(/<main[^>]*>([\s\S]*)<\/main>/)[1];
         assert.equal((main.match(new RegExp(MADE.source, 'g')) || []).length, 1, p + ': one made-by line with the date');
-        assert.ok(main.indexOf('<p class="meta">') < main.indexOf('<p class="lead">') || /^\/en\/guides\//.test(p), p + ': made-by line under the heading');
+        // where (2026-12-11): a guide has it under its heading and lead, before the article; a tool page under the tool box,
+        // so that on a phone the tool comes right after the heading and lead (it took 67 px of a 360 px screen above the tool)
+        const at = main.indexOf('<p class="meta">'), art = main.indexOf('<article'), lead = main.indexOf('<p class="lead">');
+        if (/^\/en\/guides\//.test(p)) assert.ok(lead < at && at < art, p + ': made-by line between the lead and the article');
+        else assert.ok(main.indexOf('<section class="tool') < at && at < art && /<\/section>\s*<p class="meta">/.test(main), p + ': made-by line right under the tool box, before the article');
         assert.equal((main.match(/AI agents/g) || []).length, 1, p + ': the made-by text appears once');
       }
       // guide list: each guide says what its test measured and links its raw data, which answers 200
@@ -5097,7 +5101,7 @@ PDFDocument.prototype.copyPages = function (...a) {
   // the text from 1000 px (hidden on a phone and in print), its links going to this page's own h2; DOM order unchanged.
   async function wideLayoutChecks() {
     const out = [];
-    const pages = ['/', '/en/compress-image/', '/en/merge-pdf/', '/en/guides/jpg-png-webp/', '/en/privacy/', '/en/guides/', '/en/how-we-measure/', '/en/car-depreciation/'];
+    const pages = ['/', '/en/compress-image/', '/en/merge-pdf/', '/en/guides/jpg-png-webp/', '/en/privacy/', '/en/guides/', '/en/how-we-measure/', '/en/car-depreciation/', '/en/split-pdf/', '/en/guides/wav-files-over-4-gb/'];
     for (const [w, mob, cols] of [[320, true, 1], [360, true, 1], [600, false, 2], [768, false, 3], [1024, false, 4], [1280, false, 4], [1920, false, 4], [2560, false, 4]]) {
       const ctx = await browser.newContext({ viewport: { width: w, height: 900 }, isMobile: mob, hasTouch: mob }); const pg = await ctx.newPage();
       for (const u of pages) {
@@ -5110,11 +5114,11 @@ PDFDocument.prototype.copyPages = function (...a) {
           const cards = [...document.querySelectorAll('ul.cards:not(.guide-cards) > li')];
           const ps = [...document.querySelectorAll('.article p, .article li')].filter((p) => p.getClientRects().length);
           const toc = document.querySelector('.page-toc'); const h2 = document.querySelectorAll('.article h2').length;
-          const lead = document.querySelector('main > .lead'), meas = document.querySelector('main > p.measured');
+          const lead = document.querySelector('main > .lead'), meas = document.querySelector('main > p.measured'), made = document.querySelector('main > p.meta');
           return { hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, off: Math.max(...edges.map((x) => Math.abs(x - mL))), contW: mR - mL,
             cols: cards.length ? cards.filter((c) => Math.abs(R(c).top - R(cards[0]).top) < 2).length : null,
             widest: ps.length ? Math.max(...ps.map((p) => R(p).width)) : 0, measure: parseFloat(getComputedStyle(document.documentElement).fontSize) * 38,
-            fullLead: lead ? Math.abs(R(lead).width - (mR - mL)) < 1 : null, fullMeas: meas ? Math.abs(R(meas).width - (mR - mL)) < 1 : null,
+            fullLead: lead ? Math.abs(R(lead).width - (mR - mL)) < 1 : null, greyW: Math.max(0, ...[meas, made].filter(Boolean).map((e) => R(e).width)),
             h2, toc: toc ? { shown: toc.getClientRects().length > 0, right: R(toc).right - mR, links: [...toc.querySelectorAll('a')].map((a) => a.getAttribute('href')), ids: [...document.querySelectorAll('.article h2[id]')].map((h) => '#' + h.id), beforeArticle: !!(toc.compareDocumentPosition(document.querySelector('.article')) & Node.DOCUMENT_POSITION_FOLLOWING) } : null };
         });
         const at = `${u} at ${w} px`;
@@ -5124,7 +5128,9 @@ PDFDocument.prototype.copyPages = function (...a) {
         if (u === '/') assert.equal(m.cols, cols, `${at}: ${cols} card columns`);
         assert.ok(m.widest <= m.measure + 0.5, `${at}: body text ${m.widest} px wide, over --measure ${m.measure} px`);
         if (m.fullLead !== null) assert.ok(m.fullLead, at + ': the lead takes the whole container');
-        if (m.fullMeas !== null) assert.ok(m.fullMeas, at + ': the measured line takes the whole container');
+        // the 14 px grey lines under the tool (measured line, made-by line) at most --measure: at 1440 px the measured line ran
+        // 155 characters a line over 1,200 px (2026-12-11, improve/data/2026-12-11-readability)
+        assert.ok(m.greyW <= m.measure + 0.5, `${at}: measured or made-by line ${m.greyW} px wide, over --measure ${m.measure} px`);
         if (m.h2 >= 3 && u !== '/') {
           assert.ok(m.toc, at + ': "On this page" list on a page with 3+ sections');
           assert.deepEqual(m.toc.links, m.toc.ids, at + ': the list links each h2 of the article, in order');
@@ -5132,6 +5138,35 @@ PDFDocument.prototype.copyPages = function (...a) {
           assert.equal(m.toc.shown, w >= 1000, `${at}: list ${w >= 1000 ? 'beside the text' : 'hidden'}`);
           if (w >= 1000) assert.ok(Math.abs(m.toc.right) < 1, `${at}: list ends on the container's right line`);
         }
+        // 2026-12-11 (improve/data/2026-12-11-readability), each against what was measured before the change:
+        const r2 = await pg.evaluate(async () => {
+          const R = (e) => e.getBoundingClientRect(); const main = document.querySelector('main'), tool = document.querySelector('main > .tool'), h1 = main.querySelector('h1');
+          const measure = parseFloat(getComputedStyle(document.documentElement).fontSize) * 38;
+          // the tool box comes right after the heading, the lead and the one-line limit (the made-by line went under it)
+          const between = tool ? [...main.children].filter((c) => (h1.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) && (c.compareDocumentPosition(tool) & Node.DOCUMENT_POSITION_FOLLOWING)).map((c) => c.className) : null;
+          const pick = document.querySelector('.picker');
+          // tables: one wider than its box scrolls inside it with its row names kept in view and the edge shadow; one of 3
+          // columns or fewer is no wider than the text
+          const tables = [...document.querySelectorAll('.article .table-wrap')].map((w) => { const t = w.querySelector('table'), th = t.querySelector('tbody th[scope=row]'), cols = Math.max(...[...t.rows].map((r) => r.cells.length));
+            return { over: w.scrollWidth - w.clientWidth, sticky: th ? getComputedStyle(th).position : null, shadow: /radial-gradient/.test(getComputedStyle(w).backgroundImage), narrow: cols <= 3 ? R(w).width <= measure + 0.5 : true }; });
+          // the contents list from 1000 px: still on the screen once the article has scrolled by, and over no table
+          let toc = null; const list = document.querySelector('.page-toc');
+          if (list && list.getClientRects().length) {
+            const art = document.querySelector('.article'); scrollTo(0, R(art).top + scrollY + R(art).height / 2 - innerHeight / 2);
+            await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+            const t = R(list); const hit = [...document.querySelectorAll('.article .table-wrap, .article p, .related')].filter((e) => { const b = R(e); return b.width && b.left < t.right && b.right > t.left && b.top < t.bottom && b.bottom > t.top; }).length;
+            toc = { inView: t.top >= 0 && t.top < innerHeight && t.bottom > 0, hit, sticky: getComputedStyle(list).position }; scrollTo(0, 0);
+          }
+          return { between, pickTop: pick ? R(pick).top + scrollY : null, tables, toc };
+        });
+        if (r2.between) assert.deepEqual(r2.between.filter((c) => !/^(lead|tool-limit)$/.test(c)), [], at + ': only the lead and the limit line between the heading and the tool box');
+        if (u === '/en/split-pdf/' && w === 360) assert.ok(r2.pickTop <= 288, `${at}: Choose a file at y ${r2.pickTop} (378 before the made-by line went under the tool box, 287 after; improve/data/2026-12-11-readability)`);
+        for (const [i, t] of r2.tables.entries()) {
+          assert.ok(t.over <= 0 || (t.sticky === 'sticky' && t.shadow), `${at}: table ${i + 1} is ${t.over} px wider than its box with no kept row names or no edge shadow`);
+          assert.ok(t.narrow, `${at}: table ${i + 1} has 3 columns or fewer but is wider than the text`);
+        }
+        if (u === '/en/guides/wav-files-over-4-gb/' && w === 360) assert.ok(r2.tables.some((t) => t.over > 100), `${at}: the test meant a table wider than the phone (it was 139 px over), none is`);
+        if (r2.toc) assert.deepEqual(r2.toc, { inView: true, hit: 0, sticky: 'sticky' }, `${at}: the contents list follows the scroll beside the article and covers nothing`);
       }
       if (w === 1280) {
         await pg.goto(base + '/en/guides/jpg-png-webp/', { waitUntil: 'load' });
@@ -5143,7 +5178,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       out.push(w);
       await ctx.close();
     }
-    results.push(`wide layout: ${out.join(', ')} px, ${pages.length} pages: header, main, tool list and footer on one line, container up to 1200 px, home cards 1-4 columns, body text <= 38rem, lead and measured line full width, "On this page" beside the text from 1000 px, before the article, hidden in print`);
+    results.push(`wide layout: ${out.join(', ')} px, ${pages.length} pages: header, main, tool list and footer on one line, container up to 1200 px, home cards 1-4 columns, body text <= 38rem, lead full width, measured and made-by lines <= 38rem, tool box right after the heading and lead, tables scroll in their box with row names kept and an edge shadow (3 columns or fewer no wider than the text), "On this page" beside the article from 1000 px and following the scroll over nothing, before the article, hidden in print`);
   }
 
 
