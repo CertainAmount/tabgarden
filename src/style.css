@@ -955,6 +955,11 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .options .mkt-table input[type=text] { min-height: 48px; } .options .mkt-table input.mkt-lang { width: 6em; } .options .mkt-table input.mkt-name { width: 14em; }
 .mkt-table td.mkt-box { text-align: center; vertical-align: middle; } .mkt-table .mkt-tag { display: block; margin: 4px 0 2px; color: var(--muted); font-size: 12px; } .mkt-table td.mkt-codec { max-width: 12em; }
 .mkt-notes { margin: 4px 0 0; padding-left: 1.2em; }
+/* Default and Forced: the cell is the label, 48 px to press (the box 22 px in it); on a phone the codec is folded under
+   the kind and its column hidden, so Track, Kind, Default and Forced fit 320 px without scrolling the table sideways */
+.mkt-table td.mkt-box { padding: 0; } .options .mkt-table label.mkt-hit { display: flex; justify-content: center; min-width: 48px; min-height: 48px; cursor: pointer; }
+.mkt-table .mkt-kcodec { display: none; }
+@media (max-width: 639.98px) { .mkt-table .mkt-codec { display: none; } .mkt-table .mkt-kcodec { display: block; max-width: 6em; margin-top: 2px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; } }
 .options fieldset.mkt-rule, .options fieldset.mkt-where { flex-basis: 100%; min-width: 0; margin: 8px 0 0; padding: 4px 12px 8px; border: 1px solid var(--line); border-radius: var(--r-sm); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; }
 .options fieldset.mkt-rule legend, .options fieldset.mkt-where legend { padding: 0 4px; }
 .options .mkt-rule input#mkt-rule-lang { width: 7em; } .mkt-btns { display: flex; flex-wrap: wrap; gap: 8px; } .mkt-said { flex-basis: 100%; margin: 4px 0 0; }

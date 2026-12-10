@@ -7641,10 +7641,6 @@
    "basis": "tests/mkv-tracks.mjs badFiles: (r12-live-no-tracks)"
   },
   {
-   "s": "The table is wider than the screen: scroll it sideways to see all seven columns.",
-   "basis": "tests/mkv-e2e.cjs mkvChecks: (widths)"
-  },
-  {
    "s": "This change cannot be planned.",
    "basis": "tests/mkv-tracks.mjs REFUSE_CHANGES"
   },
@@ -7669,7 +7665,7 @@
    "basis": "tests/mkv-e2e.cjs mkvChecks: (no link)"
   },
   {
-   "s": "The page reads only the file's headers, shows every track in a table (kind, codec, language, name, Default, Forced), and writes the change only into the header bytes of the file: the audio and video bytes are not rewritten, and the saved file has the same size (in Chrome and Edge, if you choose to change your original file, the browser makes a temporary copy of the whole file first; see below).",
+   "s": "The page reads only the file's headers, shows every track in a table (kind, Default, Forced, language, name, codec), and writes the change only into the header bytes of the file: the audio and video bytes are not rewritten, and the saved file has the same size (in Chrome and Edge, if you choose to change your original file, the browser makes a temporary copy of the whole file first; see below).",
    "basis": "tests/mkv-tracks.mjs editOnce: rooms, length kept; research/mkv-default-track/measure.csv:5"
   },
   {

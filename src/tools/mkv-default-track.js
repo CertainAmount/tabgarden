@@ -15,7 +15,12 @@ import { readMkv, planEdit, patchedBlob, expectedTracks, checkTracks, saveInPlac
 const num = (n) => Number(n).toLocaleString('en-US');
 const MiB = 1048576;
 const MBF = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const mbs = (n) => MBF.format(n / MiB);
+// a size with its unit, all binary: bytes under 1 KiB, KiB under 0.1 MiB (a small file was "0.0 MiB"), else MiB; of
+// two sizes said together (done of total), both in the unit of the larger, so one sentence has one unit
+const unitOf = (n) => n === 1 ? 'byte' : n < 1024 ? 'bytes' : n < MiB / 10 ? 'KiB' : 'MiB';
+const inUnit = (n, u) => u === 'bytes' || u === 'byte' ? num(n) : MBF.format(n / (u === 'KiB' ? 1024 : MiB));
+const size = (n) => `${inUnit(n, unitOf(n))} ${unitOf(n)}`;
+const sizes = (a, b) => { const u = unitOf(Math.max(a, b)); return [inUnit(a, u), `${inUnit(b, u)} ${u}`]; };
 const opts = document.getElementById('options');
 const canInPlace = typeof window.showOpenFilePicker === 'function';
 // Chrome and Edge: the row with "Open files to change in place", first in the options (whose height style.css keeps
@@ -77,7 +82,7 @@ function planLine(n, p) {
 }
 // what reading found, said under the table
 function readNotes(m) {
-  const s = [fmt(T.mkReadBytes, { n: num(m.bytesRead), size: mbs(m.size) })];
+  const s = [m.bytesRead >= m.size ? fmt(T.mkReadAll, { size: size(m.size) }) : fmt(T.mkReadBytes, { n: num(m.bytesRead), size: size(m.size) })];
   if (m.after) s.push(T.mkAfterClusters);
   if (m.crc) s.push(T.mkCrc);
   s.push(m.room.spare ? fmt(T.mkSpare, { n: num(m.room.spare) }) : T.mkNoSpare);
@@ -143,8 +148,10 @@ function row(x, k, t) {
   }
   const name = el('input', { type: 'text', id: id('name'), class: 'mkt-name', maxlength: '200', autocomplete: 'off', 'aria-label': fmt(T.mkNameOf, { n: num(t.number) }) });
   name.value = u.name;
+  // the box inside a label that fills its cell: a 48 px target for a finger (style.css .mkt-hit), the box itself 22 px
   const box = (f, label) => { const c = el('input', { type: 'checkbox', id: id(f), 'aria-label': fmt(label, { n: num(t.number) }) }); c.checked = u[f]; return c; };
   const def = box('default', T.mkDefaultOf), forced = box('forced', T.mkForcedOf);
+  const hit = (c) => el('td', { class: 'mkt-box' }, el('label', { class: 'mkt-hit' }, c));
   lang.addEventListener('input', () => { u.language = lang.value; refresh(x); });
   if (tag) tag.addEventListener('input', () => { u.bcp47 = tag.value; refresh(x); });
   name.addEventListener('input', () => { u.name = name.value; refresh(x); });
@@ -155,8 +162,13 @@ function row(x, k, t) {
     refresh(x);
   });
   forced.addEventListener('change', () => { u.forced = forced.checked; refresh(x); });
-  return el('tr', {}, el('th', { scope: 'row' }, num(t.number)), el('td', {}, KIND(t.kind)), el('td', { class: 'mkt-codec' }, clip(t.codec || '?', 40).text), langCell, el('td', {}, name), el('td', { class: 'mkt-box' }, def), el('td', { class: 'mkt-box' }, forced));
+  // Default and Forced right after the kind, the codec last (COLS): on a phone the two boxes pressed most are on screen
+  // without scrolling the table sideways (360 and 320 px); there the codec column is folded under the kind as small
+  // text (style.css .mkt-kcodec), read in the Kind cell, and its own column is hidden
+  const codec = clip(t.codec || '?', 40).text;
+  return el('tr', {}, el('th', { scope: 'row' }, num(t.number)), el('td', {}, KIND(t.kind), el('span', { class: 'mkt-kcodec' }, ...codec.split('/').flatMap((x, i) => i ? ['/', el('wbr'), x] : [x]))), hit(def), hit(forced), langCell, el('td', {}, name), el('td', { class: 'mkt-codec' }, codec));
 }
+const COLS = () => [T.mkColNumber, T.mkColKind, T.mkColDefault, T.mkColForced, T.mkColLanguage, T.mkColName, T.mkColCodec];
 // the file title: an input when the file has one segment information, else the reason in a sentence
 function titleBox(x, k) {
   if (x.model.title.state !== 'ok') return el('p', { class: 'hint mkt-title', id: `mkt-${k}-title-said` }, x.model.title.state === 'two' ? T.mkTitleTwo : T.mkTitleNone);
@@ -169,7 +181,7 @@ function table(x, k) {
   const cap = `mkt-cap-${k}`;
   return el('div', { class: 'cx-table mkt-table', role: 'region', 'aria-labelledby': cap, tabindex: '0' }, el('table', {},
     el('caption', { id: cap }, fmt(x.model.tracks.length === 1 ? T.mkTable1 : T.mkTable, { n: num(x.model.tracks.length), file: x.file.name })),
-    el('thead', {}, el('tr', {}, ...[T.mkColNumber, T.mkColKind, T.mkColCodec, T.mkColLanguage, T.mkColName, T.mkColDefault, T.mkColForced].map((h) => el('th', { scope: 'col' }, h)))),
+    el('thead', {}, el('tr', {}, ...COLS().map((h, i) => el('th', { scope: 'col', ...(i === 6 ? { class: 'mkt-codec' } : {}) }, h)))),
     el('tbody', {}, ...x.model.tracks.map((t) => row(x, k, t)))));
 }
 // a file's section: a summary line (name, tracks, state) and, when opened, its table and notes (made when first opened:
@@ -399,7 +411,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       try { diffs = checkTracks(await readMkv(blob, { signal: ctrl.signal }), expected, s.title); } catch (e) { if (e instanceof MkvStop) { stopped = true; break; } diffs = [{ field: 'read' }]; }
       if (diffs.length) { failed.push(fmt(T.mkCheckFailed, { file: x.file.name })); continue; }
       copies.push({ x, s, blob });
-      done.push(fmt(countOf(s) === 1 ? T.mkDoneCopy1 : T.mkDoneCopy, { file: x.file.name, n: num(countOf(s)), bytes: num(s.plan.written), rest: mbs(x.model.size - s.plan.written) }));
+      done.push(fmt(countOf(s) === 1 ? T.mkDoneCopy1 : T.mkDoneCopy, { file: x.file.name, n: num(countOf(s)), bytes: num(s.plan.written), rest: size(x.model.size - s.plan.written) }));
     }
     if (stopped && !inPlace) throw new UserError(fmt(todo.length === 1 ? T.mkStopped1 : T.mkStopped, { n: num(0), all: num(todo.length) }));
     // several copies: a ZIP of them too (stored, not compressed; the copies are slices of the originals, read in pieces)
@@ -407,7 +419,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       const out = uniqueNames(copies.map((c) => c.x.file.name)).map((name, k) => ({ name, blob: copies[k].blob }));
       let zip = null;
       try {
-        zip = await zipCounted(zipBlob, out, { signal: ctrl.signal, onProgress: (d, all) => line.say(fmt(T.mkZipping, { done: mbs(d), total: mbs(all) }), d >= all) });
+        zip = await zipCounted(zipBlob, out, { signal: ctrl.signal, onProgress: (d, all) => { const [done, total] = sizes(d, all); line.say(fmt(T.mkZipping, { done, total }), d >= all); } });
         if (!zip) note(T.zipTooBig);
       } catch (e) {
         if (e instanceof StopError) { stopped = true; throw new UserError(T.mkZipStopped); } // (nothing half saved)

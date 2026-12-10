@@ -65,6 +65,11 @@ async function mkvChecks({ browser, base, results, external, errors, axeJs }) {
     const e = EXP['m04-void-after.mkv'];
     const t = await text(pg, '#options'); filled(t, 'the table');
     assert.ok(t.includes('Track header read: 1 of 1 file.') && t.includes('No change yet.') && t.includes(`Room for longer names or codes: ${e.spare} bytes`), 'read: ' + t.slice(0, 1500));
+    // the size of a small file in its own unit (it was "Read 600 bytes of this 0.0 MiB file"): bytes under 1 KiB, KiB
+    // under 0.1 MiB, worked out here from the file, one binary unit in the sentence
+    const fsize = bytesOf('m04-void-after.mkv').length, sz = (n) => n < 1024 ? `${n.toLocaleString('en-US')} bytes` : n < 104857.6 ? `${(n / 1024).toFixed(1)} KiB` : `${(n / 1048576).toFixed(1)} MiB`;
+    const readNote = await text(pg, '.mkt-notes li');
+    assert.ok((readNote === `Read this file to its end: ${sz(fsize)}.` || new RegExp(`^Read [\\d,]+ bytes of this file of ${sz(fsize).replace('.', '\\.')}; the rest is not read\\.$`).test(readNote)) && !/0\.0 MiB/.test(t), `the size said of a ${fsize}-byte file: ` + readNote);
     for (const x of e.tracks) {
       assert.equal(await pg.$eval(`#mkt-0-${x.number}-language`, (i) => i.value), x.language, `track ${x.number} language`);
       assert.equal(await pg.$eval(`#mkt-0-${x.number}-name`, (i) => i.value), x.name || '', `track ${x.number} name`);
@@ -87,7 +92,7 @@ async function mkvChecks({ browser, base, results, external, errors, axeJs }) {
     const c = py(p);
     assert.equal(c.crc_bad, 0); assert.equal(c.tracks_elements, 1);
     assert.deepEqual(c.tracks.map((x) => [x.number, x.default, x.name]), [[1, 1, null], [2, 0, 'Main'], [3, 1, 'Comment FR'], [4, 1, 'Full'], [5, 0, 'Signs']], 'check.py: ' + JSON.stringify(c.tracks));
-    assert.ok((await text(pg, '#output')).includes(`m04-void-after.mkv: 3 changes, ${want.plan.written.toLocaleString('en-US')} bytes of its headers written`), 'the result line');
+    assert.ok((await text(pg, '#output')).includes(`m04-void-after.mkv: 3 changes, ${want.plan.written.toLocaleString('en-US')} bytes of its headers written; the other ${sz(fsize - want.plan.written)} copied as they are.`), 'the result line: ' + (await text(pg, '#output')).slice(0, 400));
     assert.deepEqual(reqs.filter((u) => !u.startsWith(base) && !/^(blob|data):/.test(u)), [], 'no request leaves the page');
     await ctx.close();
     out.push(`one file: table as read, Default moved and names typed, plan ${want.plan.written} bytes, the copy = Node's bytes, check.py ${c.crc_checked} CRC-32 ok`);
@@ -189,7 +194,7 @@ async function mkvChecks({ browser, base, results, external, errors, axeJs }) {
     const watch = (pg) => pg.evaluate(() => { window.__mk = []; let last = ''; new MutationObserver(() => { const t = (document.querySelector('#mkt-progress') || {}).textContent || ''; if (t && t !== last) { last = t; window.__mk.push(t); } }).observe(document.body, { subtree: true, childList: true, characterData: true }); });
     const nums = (x) => Number(x.replace(/,/g, ''));
     const steps = (lines, re) => lines.map((t) => re.exec(t)).filter(Boolean).map((m) => [nums(m[1]), nums(m[2])]);
-    const SAVING = /^Saving: file ([\d,]+) of ([\d,]+): /, ZIPPING = /^Making the ZIP: ([\d.,]+) of ([\d.,]+) MiB/;
+    const SAVING = /^Saving: file ([\d,]+) of ([\d,]+): /, ZIPPING = /^Making the ZIP: ([\d.,]+) of ([\d.,]+) (?:bytes|KiB|MiB)$/; // (both sizes in the unit of the total)
     { const [ctx, pg] = await open();
       await choose(pg, files);
       await pg.fill('#mkt-rule-lang', 'fre'); await pg.click('#mkt-rule-apply');
@@ -202,7 +207,7 @@ async function mkvChecks({ browser, base, results, external, errors, axeJs }) {
       const l = await links(pg);
       assert.equal(l.length, 201, 'a ZIP and 200 links'); assert.equal(l[0][0], 'mkv-tracks-changed.zip');
       await ctx.close();
-      out.push(`heavy save: 200 files saved with ${new Set(sv.map((x) => x[0])).size} counts of "file i of 200", the ZIP counted to ${zp.at(-1)[1]} MiB, 201 links`);
+      out.push(`heavy save: 200 files saved with ${new Set(sv.map((x) => x[0])).size} counts of "file i of 200", the ZIP counted to ${zp.at(-1)[1]} ${/ (\S+)$/.exec(lines.filter((t) => ZIPPING.test(t)).at(-1))[1]}, 201 links`);
     }
     { const [ctx, pg] = await open();
       await choose(pg, files);
@@ -336,6 +341,14 @@ async function mkvChecks({ browser, base, results, external, errors, axeJs }) {
       await choose(pg, D('m09-bcp47.mkv'));
       const m = () => pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth);
       assert.equal(await m(), 0, `${w} px with the table`);
+      // the boxes pressed most are on screen without scrolling the table sideways (they were the last two of seven
+      // columns, off screen at 360 px): the first track's Default and Forced, with their 48 px cells, inside the
+      // viewport and the table's own box, its sideways scroll at 0; the line "wider than the screen" only when it is
+      const box = await pg.evaluate(async () => { await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); const t = document.querySelector('.mkt-table'), tb = t.getBoundingClientRect(), vw = document.documentElement.clientWidth;
+        return { scrollLeft: t.scrollLeft, over: t.scrollWidth > t.clientWidth, wide: !document.getElementById('mkt-wide-0').hidden, boxes: ['default', 'forced'].map((f) => { const c = document.getElementById(`mkt-0-1-${f}`), b = c.getBoundingClientRect(), l = c.closest('label').getBoundingClientRect();
+          return { f, inView: b.left >= 0 && b.right <= vw && b.left >= tb.left && b.right <= tb.right, w: Math.round(l.width), h: Math.round(l.height) }; }) }; });
+      assert.ok(box.scrollLeft === 0 && box.boxes.every((x) => x.inView && x.w >= 48 && x.h >= 48), `${w} px: the first track's Default and Forced on screen, 48 px: ` + JSON.stringify(box));
+      assert.equal(box.wide, box.over, `${w} px: the line "wider than the screen" shown only when the table is: ` + JSON.stringify(box));
       await pg.click('#mkt-0-3-default');
       if (w < 1000) await pg.tap('#run'); else await pg.click('#run');
       await pg.waitForSelector('#status.ok', { timeout: 60000 });
