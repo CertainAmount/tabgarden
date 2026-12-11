@@ -508,7 +508,7 @@ export const TOOLS = [
     name: { en: 'Resize Image', ko: '이미지 크기 조절' },
     short: { en: 'Change image width and height in pixels or percent.', ko: '이미지 가로·세로를 픽셀이나 퍼센트로 바꿉니다.' },
     title: { en: 'Resize Images by Pixels or Percent, Without Uploading' },
-    description: { en: 'Change the width and height of JPG, PNG, WebP, GIF, BMP and AVIF images in pixels or by percent, keeping the aspect ratio if you want. Runs on your device.' },
+    description: { en: 'Reduce or change the pixel size of JPG, PNG, WebP, GIF, BMP and AVIF images by pixels or percent, keeping the aspect ratio if you want. No upload.' },
     guides: ['resize-images-without-losing-quality', 'shrink-photos-for-upload-limits', 'phone-photos-sideways-exif-orientation'],
   },
   {
@@ -952,7 +952,7 @@ export const TOOLS = [
     name: { en: 'Email File Viewer', ko: '메일 파일 보기' },
     short: { en: 'Open an .eml, .msg or .mbox file and read it as a mail program shows it: sender, date, the formatted message and its attachments.', ko: '.eml·.msg·.mbox 메일 파일을 메일 프로그램처럼 엽니다: 보낸 사람, 날짜, 꾸며진 본문과 첨부 파일.' },
     title: { en: 'Email File Viewer: Open EML, MSG and MBOX Files Online' },
-    description: { en: 'Open .eml, Outlook .msg and .mbox mail files in your browser: sender, date, the formatted message with its pictures, and attachments to save. No upload.' },
+    description: { en: 'View .eml, Outlook .msg and .mbox mail files in your browser: sender, date, the formatted message with its pictures, and attachments to save. No upload.' },
     guides: ['online-file-converters-and-privacy', 'why-zip-file-names-break'],
     // the mail engine (engines/mail/src copied unchanged); the worker that reads the file; the values shown and saved; the frame the body is shown in
     uses: ['src/mail/index.js', 'src/mail/mime.js', 'src/mail/msg.js', 'src/mail/mbox.js', 'src/mail/header.js', 'src/mail/charset.js', 'src/mail/bytes.js', 'src/mail/names.js', 'src/mail/cfb.js', 'src/mail/rtf.js', 'src/mail/der.js', 'src/mail/html.js', 'src/mail/safe-html.js', 'src/mail-worker.js', 'src/mail-view.js', 'src/xslt-frame.js'],

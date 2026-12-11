@@ -5652,6 +5652,11 @@ PDFDocument.prototype.copyPages = function (...a) {
       const pc = JSON.parse(require('child_process').execFileSync('python3', ['-I', path.join(__dirname, 'page-checklist.py'), DIST, tj], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 120000 }));
       fs.rmSync(tj, { force: true });
       assert.equal(Object.keys(pc.pages).length, paths.length, 'page-checklist.py read every sitemap page');
+      // the searchers' words in each English tool and guide page's head, read from the sources and from this build
+      // (tests/head-terms.test.mjs, 2026-12-11)
+      const ht = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'head-terms.test.mjs'), '--dist', DIST], { encoding: 'utf8', timeout: 120000 });
+      assert.equal(ht.status, 0, 'tests/head-terms.test.mjs:\n' + ht.stdout + ht.stderr);
+      results.push(ht.stdout.trim().split('\n').pop());
       for (const [k, item] of [['A', '4-overlap-A'], ['B', '4-overlap-B'], ['H', '5-headings']]) for (const [a, b, v] of pc.over[k]) fails.push(`${item} ${a} x ${b}: ${(k === 'H' ? v : (v * 100).toFixed(1) + '%')}`);
       // debts: a failure listed in PAGE_DEBTS passes with its reason; a listed debt that no longer fails is an error
       const key = (f) => f.replace(/: .*$/, '');
