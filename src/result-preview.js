@@ -277,9 +277,11 @@ export function pdfFiles(items, { size = null } = {}) {
 }
 
 // ---------- sound ----------
-// A Play button for a WAV (or any sound the browser decodes). The site's Content-Security-Policy lets media load from
-// this site only, not from blob: addresses, so there is no <audio> element: the result is decoded with the Web Audio
-// API when Play is pressed and played from memory; data-seconds is its length as decoded.
+// A Play button for a WAV (or any sound the browser decodes). Written when the site's Content-Security-Policy let media
+// load from this site only, not from blob: addresses, so there is no <audio> element: the result is decoded with the Web
+// Audio API when Play is pressed and played from memory (the whole sound decoded at once); data-seconds is its length as
+// decoded. Since 2026-12-11 the CSP has media-src blob:, and Repair WAV makes an <audio> on its link's Blob when Listen
+// is pressed (src/tools/repair-wav.js: it streams the copy instead of decoding all of it).
 export function audio(blob, name) {
   const play = fmt(T.rpPlay, { file: name });
   const btn = el('button', { type: 'button', class: 'btn rp-play', 'aria-pressed': 'false' }, play);

@@ -164,6 +164,7 @@ main > p.meta, main > p.measured, main > .measured > p { max-width: var(--measur
 summary { padding-block: 12px; cursor: pointer; }
 .output .dl-row { padding: 4px 0; } .output .sl-result { margin: 4px 0 8px; overflow-wrap: anywhere; } /* Remove Location: one line per file, long names wrap */
 .output .wav-result, .output .wav-part { margin: 4px 0 8px; overflow-wrap: anywhere; } .options .wav-plan { flex-basis: 100%; margin: 0; padding-left: 1.2em; overflow-wrap: anywhere; } .options .wav-plan:empty { display: none; } .options label.wav-big { flex-wrap: wrap; max-width: 100%; min-width: 0; } .options label.wav-big select { max-width: 100%; min-width: 0; } /* Repair WAV */
+.output .wav-listen { display: flex; width: max-content; max-width: 100%; height: 48px; margin: 6px 0 0; } .output .wav-play { display: block; width: 100%; max-width: 360px; height: 48px; margin: 6px 0 0; } .output .wav-play[hidden] { display: none; } .output .wav-noplay { margin: 6px 0 0; overflow-wrap: anywhere; } .output .wav-noplay:empty { margin: 0; } /* Repair WAV: the player beside each copy, its sentence when the browser cannot play it */
 .output .pd-result { margin: 4px 0 8px; overflow-wrap: anywhere; } /* Shift Photo Dates: one line per file */
 .pd-preview.pm-table th:first-child { min-width: 6.5em; } .pm-table td.v { min-width: 9em; } .pd-preview.pm-table th:last-child, .pm-table td.c { min-width: 4.5em; } .pm-table thead th { overflow-wrap: normal; } .pm-table tr.g th { background: var(--soft); } /* Remove PDF Metadata: words are not cut one letter a line at 360 px; the table scrolls sideways instead */
 .tool .pd-preview { max-width: 100%; margin: 12px 0 0; } .pd-preview th, .pd-preview td { overflow-wrap: anywhere; } .pd-preview td.d { white-space: nowrap; } .pd-preview th:first-child { min-width: 9em; } .pd-preview th:last-child, .pd-preview td.n { min-width: 6em; } /* a narrow screen scrolls the table sideways instead of folding a file name one letter per line (360 px, 2026-11-30) */ .tool .pd-note { margin: 6px 0 0; font-size: 14px; } /* its preview table, below the button */
@@ -1032,3 +1033,15 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .options .xe-said { margin: 0; font-weight: 600; overflow-wrap: anywhere; } .options .xe-said.xe-short { color: var(--fg); }
 .xe-notes { font-size: 14px; margin: 4px 0; padding-left: 24px; overflow-wrap: anywhere; } .xe-notes li { margin: 2px 0; } .xe-notes li.xe-out { font-weight: 600; }
 .xe-table td { max-width: 20em; }
+/* MP3 Volume Without Re-encoding: the change (dB box, slider, step line, buttons and boxes one under another), then a
+   block per file; the progress line with its Stop beside it */
+.mg-view { flex-basis: 100%; min-width: 0; } .mg-view p, .mg-view li { overflow-wrap: anywhere; }
+.mg-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .mg-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
+.options fieldset.mg-change { min-width: 0; margin: 8px 0 0; padding: 4px 12px 10px; border: 1px solid var(--line); border-radius: var(--r-sm); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.options fieldset.mg-change legend { padding: 0 4px; }
+.options .mg-change input#mg-db { width: 6.5em; } .options .mg-change label.mg-range { width: 100%; } .options .mg-change input#mg-range { width: min(22rem, 100%); min-height: 48px; }
+.options .mg-change .mg-step { margin: 0; } .mg-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.mg-files { margin: 12px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; }
+.mg-file { padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); } .mg-file p { margin: 4px 0; } .mg-name { font-weight: 600; }
+.mg-notes { margin: 4px 0 0; padding-left: 1.2em; font-size: 14px; } .mg-play .mg-say { margin-left: 4px; }
+.mg-done { margin: 8px 0; padding-left: 1.2em; } .mg-done li { overflow-wrap: anywhere; } .mg-result-row { margin: 4px 0; overflow-wrap: anywhere; }

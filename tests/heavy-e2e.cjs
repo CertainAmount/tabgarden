@@ -46,8 +46,12 @@ const GAP_MS = 1000; // (1): the same limit as the tools' own checks before (PDF
 
 async function heavyCheck({ browser, base, made, external, errors }) {
   const d = made, id = d.id, URL_ = `${base}/en/${id}/`;
+  made.__navs = []; made.__opened = 0;
   const open = async ({ init = null, before = null } = {}) => {
-    const ctx = await browser.newContext(); const pg = await ctx.newPage();
+    const ctx = await browser.newContext(); const pg = await ctx.newPage(); const nth = ++made.__opened;
+    // where each page of this check went (2026-12-12: "Execution context was destroyed" four times with no place named)
+    pg.on('framenavigated', (f) => { if (f === pg.mainFrame()) made.__navs.push(`page ${nth} -> ${f.url().slice(0, 80)}`); }); pg.on('crash', () => made.__navs.push(`page ${nth} crashed`)); pg.on('download', (dl) => made.__navs.push(`page ${nth} download ${dl.suggestedFilename()}`));
+    if (process.env.HEAVY_DEBUG) { const cdp = await ctx.newCDPSession(pg); await cdp.send('Runtime.enable'); await cdp.send('Page.enable'); for (const ev of ['Runtime.executionContextDestroyed', 'Runtime.executionContextsCleared', 'Runtime.executionContextCreated', 'Page.frameStartedLoading', 'Page.frameNavigated', 'Page.navigatedWithinDocument', 'Inspector.targetCrashed', 'Page.frameDetached']) cdp.on(ev, (x) => made.__navs.push(`page ${nth} ${ev} ${JSON.stringify(x).slice(0, 160)}`)); for (const ev of ['close', 'load', 'domcontentloaded']) pg.on(ev, () => made.__navs.push(`page ${nth} ${ev}`)); }
     pg.on('pageerror', (e) => errors.push(`${id} heavy: ${e}`)); pg.on('console', (m) => { if (m.type() === 'error') errors.push(`${id} heavy: ${m.text()}`); });
     pg.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', ''].includes(u.hostname) && !/^(blob|data):/.test(r.url())) external.push(r.url()); });
     // workers made and ended, counted in the page (the page's own count of jobs could say "stopped" without ending one)
@@ -259,7 +263,7 @@ async function heavyChecks({ browser, base, results, external, errors, TOOL_TEST
     const made = require(path.join(__dirname, '..', file))[name]();
     try {
       assert.equal(made.id, id, `${t.heavy.big}: made for ${made.id}, not ${id}`);
-      said.push(await heavyCheck({ browser, base, made, external, errors }).catch((e) => { if (e && typeof e.message === 'string' && !e.message.startsWith(id)) e.message = `${id} heavy: ${e.message}`; throw e; })); // (which tool: a Playwright error does not say)
+      said.push(await heavyCheck({ browser, base, made, external, errors }).catch(async (e) => { if (e && typeof e.message === 'string' && !e.message.startsWith(id)) e.message = `${id} heavy: ${e.message}`; if (/context was destroyed|Target closed|crash/i.test(e.message)) await new Promise((r) => setTimeout(r, 500)); /* (the event of the navigation comes after the error) */ if (/context was destroyed|Target closed|crash/i.test(e.message)) e.message += ` [pages of this check, in order: ${(made.__navs || []).slice(process.env.HEAVY_DEBUG ? -30 : -12).join('; ')}]`; throw e; })); // (which tool: a Playwright error does not say)
     } finally { if (made.cleanup) made.cleanup(); } // (its temporary folder goes also when a check fails)
   }
   const debts = Object.values(TOOL_TESTS).filter((t) => typeof t.heavy === 'string' && t.heavy.startsWith('debt: ')).length;

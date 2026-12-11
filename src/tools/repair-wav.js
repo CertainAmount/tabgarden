@@ -58,10 +58,42 @@ async function preview(files) {
   if (n !== shown) return; // a newer choice is being read
   plan.replaceChildren(...lines.map((t) => el('li', {}, t))); // textContent: file names are never read as HTML
 }
+// A Listen button under each copy's link. Pressed, it becomes an <audio controls> on the link's own Blob address (no
+// second copy of the audio) and plays. Not an <audio preload="none"> from the start: Chromium 128 reads a blob: address
+// at once whatever preload says (readyState 4 within 1.5 s, 2026-12-11), so every copy of a batch would be opened by
+// the browser's media player as soon as the run ends; a player made only on a press reads only the copy asked for.
+// Playing one copy pauses the others. A copy the browser does not play (in our test: 64-bit float) gets a sentence in
+// place of the player. A new run first clears the results (src/common.js clearOutput revokes their addresses); the
+// players made are then stopped and let go of here.
+let players = [];
+function letGo() {
+  for (const [au, stop] of players) { stop.abort(); au.pause(); au.removeAttribute('src'); au.load(); }
+  players = [];
+}
+function player(a, name) {
+  const label = fmt(T.wavListen, { file: name });
+  const btn = el('button', { type: 'button', class: 'btn wav-listen', 'aria-label': label }, T.wavListenBtn);
+  const say = el('p', { class: 'wav-noplay', role: 'status' });
+  btn.addEventListener('click', () => {
+    const stop = new AbortController();
+    const au = el('audio', { class: 'wav-play', controls: '', 'aria-label': label });
+    au.addEventListener('error', () => { const held = document.activeElement === au; au.hidden = true; say.textContent = fmt(T.wavNoPlay, { file: name }); if (held) a.focus(); }, { signal: stop.signal }); // the hidden player cannot keep the focus: it goes to this copy's download link, not to the top of the page
+    au.addEventListener('play', () => { for (const [o] of players) if (o !== au) o.pause(); }, { signal: stop.signal });
+    au.src = a.href;
+    players.push([au, stop]);
+    btn.replaceWith(au);
+    au.focus();
+    au.play().catch(() => {}); // a copy it cannot play: the error event above says so
+  }, { once: true });
+  a.after(btn, say);
+  a.parentElement.dataset.resultPreview = 'audio'; // tools.mjs RESULTS: the result shown on the page (tests/e2e.cjs)
+}
+
 const picker = filePicker({ accept: 'audio/wav,audio/x-wav,audio/wave,audio/vnd.wave,.wav,.wave,.bwf', multiple: true, reorder: false, skipped: T.wavSkipped, onChange: (files) => preview(files || []) });
 big.addEventListener('change', () => preview(picker.files));
 
 document.getElementById('run').addEventListener('click', () => run(async (note) => {
+  letGo();
   const files = picker.files;
   if (!files.length) throw new UserError(T.needFiles);
   const out = [], failed = [];
@@ -78,6 +110,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
         const name = `${baseName(f.name)}-repaired${several ? `-part${i + 1}` : ''}.wav`;
         out.push({ name, blob: o.blob });
         a = addDownload(o.blob, name);
+        player(a, name);
         if (several) a.parentElement.append(el('p', { class: 'wav-part' }, fmt(T.wavPart, { i: i + 1, n: p.outputs.length, d: dur(o.seconds) })));
       }
       a.parentElement.append(el('p', { class: 'wav-result' }, line(f, p, true)));

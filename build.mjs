@@ -98,6 +98,9 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ...fs.readdirSync(path.join(ROOT, 'src/webarchive')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/webarchive/${f}`, `/assets/webarchive/${f}`]),
   ['src/webarchive-worker.js', '/assets/webarchive-worker.js'], ['src/webarchive-frame.js', '/assets/webarchive-frame.js'],
   ['src/mkv-tracks.js', '/assets/mkv-tracks.js'], // MKV Default Track: the reader and writer of a Matroska file's track header (read in slices, changed in place, read back)
+  // MP3 Volume Without Re-encoding: the frame walker and gain writer, the loudness check around the WebAssembly decoder
+  // (built by research/mp3-volume-without-re-encoding/decoder/build.sh and committed, research/mp3-volume-without-re-encoding/decoder/README.md) and the worker that runs both
+  ['src/mp3-gain.js', '/assets/mp3-gain.js'], ['src/mp3-peak.js', '/assets/mp3-peak.js'], ['src/mp3-gain-worker.js', '/assets/mp3-gain-worker.js'], ['src/mp3peak/mp3peak.wasm', '/assets/mp3peak/mp3peak.wasm'],
   ['src/car-residual.js', '/assets/car-residual.js'], // Korea Car Depreciation Chart: the residual-rate table and its chart, also drawn here at build time (calcBox)
   ['src/pdf-meta.js', '/assets/pdf-meta.js'], // Remove PDF Metadata: what a PDF holds about itself and taking it out
   ['src/pdf-password.js', '/assets/pdf-password.js'], // Unlock PDF and Protect PDF: reading a PDF's encryption, the owner-password check, one file's unlock or protect
@@ -397,7 +400,7 @@ const longDate = (d, lang) => new Date(d.slice(0, 10) + 'T00:00:00Z').toLocaleDa
 // known values; preview 'none' needs its reason (previewWhyNone) on a tool that was not on the site on 2026-12-01.
 // PREVIEW_NONE_2026_12_01 is the list of that day (bets/webtools/improve/2026-12-01-result-form-sweep.md): it may only
 // get shorter, as tools gain a preview (tests/e2e.cjs checks it against the same list).
-const PREVIEW_NONE_2026_12_01 = ['compress-pdf', 'unlock-pdf', 'protect-pdf', 'tiff-to-pdf', 'remove-location', 'resize-image', 'repair-wav'];
+const PREVIEW_NONE_2026_12_01 = ['compress-pdf', 'unlock-pdf', 'protect-pdf', 'tiff-to-pdf', 'remove-location', 'resize-image'];
 {
   const KINDS = ['pdf', 'image', 'table', 'text', 'document', 'audio', 'archive', 'chart', 'contacts'], PREVIEWS = ['pages', 'image', 'table', 'text', 'audio', 'frame', 'cards', 'none'], DELIVERS = ['single', 'links+zip', 'zip'];
   const stop = (m) => { console.error('tools.mjs RESULTS: ' + m); process.exit(1); };
@@ -467,7 +470,9 @@ function page({ lang, slug = '', title, description, body, script, type = 'websi
   // decide whether a tool-page CSP that keeps connect-src 'self' can coexist with ads.
   // Also in ad mode: no manual ad slots are built. During the AdSense review only Auto ads (the script in
   // <head>) run; manual placements come after approval, away from the tool controls.
-  const csp = ads ? '' : `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self'; script-src 'self' ${IMPORT_MAP_CSP} https://static.cloudflareinsights.com; worker-src 'self' blob:; connect-src 'self' blob: data: https://cloudflareinsights.com; object-src 'none'; base-uri 'none'">`;
+  // media-src blob: (2026-12-11): Repair WAV's Listen plays a copy from the Blob address of its download link, made on
+  // this page (a blob: address belongs to the origin that made it); without it <audio src="blob:…"> is refused.
+  const csp = ads ? '' : `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self'; script-src 'self' ${IMPORT_MAP_CSP} https://static.cloudflareinsights.com; worker-src 'self' blob:; connect-src 'self' blob: data: https://cloudflareinsights.com; object-src 'none'; base-uri 'none'">`;
   const nav = siteNav(lang, noindex ? null : slug);
   const cur = (s) => (!noindex && s === slug ? ' aria-current="page"' : ''); /* the one link to this very page carries aria-current */
   // language switcher only when there is something to switch to (an empty labelled span was an axe violation)

@@ -103,7 +103,18 @@ async function actWhen(pg, act, when, arg, { ms = 120000, what = act.click || ac
     // true once the step was taken (without waiting)
     taken: async () => !!(await pg.evaluate((k) => window.__tgAct[k + ':done'], key)),
     done: async () => {
-      const r = await pg.evaluate((k) => window.__tgAct[k], key);
+      // read in short looks, not one evaluate held open on the page's promise: held open across the press it ended four
+      // times (2026-12-11/12, Merge EPUB heavy, Stop ending a worker) as "Execution context was destroyed" with no
+      // navigation, crash or context event on the page (tests/heavy-e2e.cjs HEAVY_DEBUG). The same result is read: the
+      // watcher stores it under key + ':done' when its promise settles, and always settles (its own time limit).
+      // A page that really went elsewhere has no such key: that ends here as a failure, in words.
+      let r, seen = true;
+      for (let k = 0; k < Math.ceil(ms / 50) + 200 && seen; k++) {
+        [seen, r] = await pg.evaluate((key) => [!!window.__tgAct && key in window.__tgAct, window.__tgAct ? window.__tgAct[key + ':done'] : undefined], key);
+        if (r) break;
+        await pg.waitForTimeout(50);
+      }
+      if (!seen) throw new Error(`waited to act on ${what}: the page lost its watcher (it went to another document)`);
       if (!r || !r.ok) throw new Error(`waited to act on ${what}: the condition never held while it was there (${ms} ms)`);
       return r.value;
     },

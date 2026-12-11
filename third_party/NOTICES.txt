@@ -84,6 +84,20 @@ Rust crates
   served in: png-same.wasm (built from src/png), png-fewer.wasm (built from src/png)
   license text: LICENSE-png-crates.txt
 
+nanomp3-core (Rust)
+  version: 0.2.0 (research/mp3-volume-without-re-encoding/decoder/Cargo.lock)
+  license: MIT OR Apache-2.0 (used under MIT)
+  project: https://crates.io/crates/nanomp3-core
+  served in: mp3peak.wasm (built from src/mp3peak)
+  license text: LICENSE-mp3peak-crates.txt
+
+Rust standard library (in the MP3 decoder)
+  version: 1.99.1 (research/mp3-volume-without-re-encoding/decoder/rust-toolchain.toml)
+  license: MIT OR Apache-2.0 (used under MIT; Unicode-3.0 for its Unicode tables)
+  project: https://github.com/rust-lang/rust
+  served in: mp3peak.wasm (built from src/mp3peak)
+  license text: LICENSE-rust-std-mp3peak.txt
+
 Rust standard library
   version: 1.99.1 (src/png/rust-toolchain.toml)
   license: MIT OR Apache-2.0 (used under MIT; Unicode-3.0 for its Unicode tables)

@@ -20,7 +20,7 @@ const has = (errs, re, what) => assert.ok(errs.some((e) => re.test(e)), `${what}
 
 t('build.mjs serves the packages the declaration knows, and the site\'s own WebAssembly modules', () => {
   assert.deepEqual([...new Set(served.files.filter(([s]) => s.startsWith('node_modules/')).map(([s]) => s.split('/')[1]))].sort(), ['@cantoo', 'fflate', 'pdf-lib', 'pdfjs-dist', 'xslt-polyfill']); // @cantoo/pdf-lib: Unlock PDF and Protect PDF (2026-11-30); xslt-polyfill: XML + XSLT Viewer (2026-12-02)
-  assert.deepEqual(served.files.map(([s]) => s).filter((s) => s.endsWith('.wasm')).sort(), ['src/jpegtran/jpegtran.wasm', 'src/png/png-fewer.wasm', 'src/png/png-same.wasm']);
+  assert.deepEqual(served.files.map(([s]) => s).filter((s) => s.endsWith('.wasm')).sort(), ['src/jpegtran/jpegtran.wasm', 'src/mp3peak/mp3peak.wasm', 'src/png/png-fewer.wasm', 'src/png/png-same.wasm']); // mp3peak: MP3 Volume Without Re-encoding (2026-12-11)
   assert.ok(served.files.some(([s]) => s === 'src/tools/merge-pdf.js'), 'tool scripts listed from src/tools/');
   assert.deepEqual(served.dirs.map(([s]) => s), ['node_modules/pdfjs-dist/cmaps', 'node_modules/pdfjs-dist/standard_fonts']);
 });
@@ -75,6 +75,8 @@ function scratch(edit) {
   fs.cpSync(path.join(ROOT, 'licenses'), path.join(d, 'licenses'), { recursive: true });
   fs.cpSync(path.join(ROOT, 'fonts'), path.join(d, 'fonts'), { recursive: true });
   fs.cpSync(path.join(ROOT, 'content/en'), path.join(d, 'content/en'), { recursive: true });
+  // license texts kept beside a module's source in research/ (MP3 Volume Without Re-encoding's decoder)
+  for (const c of JSON.parse(fs.readFileSync(path.join(ROOT, 'third-party.json'), 'utf8')).components || []) for (const l of c.license || []) if (l.from && l.from.startsWith('research/')) { fs.mkdirSync(path.dirname(path.join(d, l.from)), { recursive: true }); fs.copyFileSync(path.join(ROOT, l.from), path.join(d, l.from)); }
   fs.mkdirSync(path.join(d, 'src'));
   for (const e of fs.readdirSync(path.join(ROOT, 'src'))) if (e === 'png') fs.cpSync(path.join(ROOT, 'src/png'), path.join(d, 'src/png'), { recursive: true, filter: (s) => !s.includes(`${path.sep}rust${path.sep}target`) }); else fs.symlinkSync(fs.realpathSync(path.join(ROOT, 'src', e)), path.join(d, 'src', e));
   const nm = path.join(d, 'node_modules'); fs.mkdirSync(nm);

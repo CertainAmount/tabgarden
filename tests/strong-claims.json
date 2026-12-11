@@ -7724,5 +7724,163 @@
    "s": "The audio and video bytes were not changed; only the headers were written.",
    "basis": "tests/mkv-tracks.mjs editOnce: rooms"
   }
+ ],
+ "mp3-volume-without-re-encoding": [
+  {
+   "s": "MP3 changes volume only in steps of 1.505 dB, so the nearest step to what you type is used and shown.",
+   "basis": "research/mp3-volume-without-re-encoding/SOURCES.md:23 (one gain step scales the samples by 2^(1/4)); tests/mp3-gain-e2e.cjs mp3GainChecks: (the step line)"
+  },
+  {
+   "s": "Each file gets a few lines: its length, sample rate, channels and frames; its loudest sample in dBFS and how many steps it can go up before any sample goes over full scale.",
+   "basis": "tests/mp3-gain-e2e.cjs mp3GainChecks: (the loudest line, the read lines)"
+  },
+  {
+   "s": "The page changes nothing else.",
+   "basis": "tests/mp3-gain.mjs checkOne: (bytes that differ only at gain values and CRCs; check.py outside 0 in partC)"
+  },
+  {
+   "s": "Because only the gain values change, the change can be taken back: open the saved copy here, choose the opposite change (-3.0 dB for a copy made at +3.0 dB), and save.",
+   "basis": "tests/mp3-gain-e2e.cjs mp3GainChecks: (-3.0 dB on the +3.0 dB copy gives the original bytes)"
+  },
+  {
+   "s": "In our tests, every one of 202 copies changed back this way was the original file byte for byte, including frames whose CRC was already wrong (they keep the same mismatch).",
+   "basis": "tests/mp3-gain.mjs checkOne: (undo; research/mp3-volume-without-re-encoding/results.csv column undo, 200 rows same)"
+  },
+  {
+   "s": "This holds only when no gain value stopped at 0 or 255: the page says when one would, and how far the file can go with none stopped.",
+   "basis": "tests/mp3-gain.mjs heldBy; tests/mp3-gain-e2e.cjs mp3GainChecks: (held said before and after Save)"
+  },
+  {
+   "s": "While each file is checked, the page decodes all of it in your browser with a WebAssembly MP3 decoder (nanomp3-core 0.2.0, MIT or Apache-2.0, a Rust port of minimp3) and keeps, for each sample, the smallest step up at which it would go over full scale.",
+   "basis": "tests/mp3-gain.mjs partC: (the page decoder against ffmpeg: peak and counts over full scale)"
+  },
+  {
+   "s": "So for any change you pick, the count of samples that would clip is ready without decoding the file again.",
+   "basis": "tests/mp3-gain.mjs partC: (overAt from one decoding of the original against ffmpeg decoding each copy)"
+  },
+  {
+   "s": "On the 104 saved copies of those files that stayed within twice full scale and kept one sample rate, the number of samples the page counted as over full scale for that change was the number over 1.0 in ffmpeg's decoding of the copy, exactly.",
+   "basis": "tests/mp3-gain.mjs partC: (overOurs equals overFf in research/mp3-volume-without-re-encoding/results.csv)"
+  },
+  {
+   "s": "That loud file was already over full scale before any change, and the page says so for such a file.",
+   "basis": "tests/mp3-gain-e2e.cjs mp3GainChecks: (the loud file: Already over full scale)"
+  },
+  {
+   "s": "For the 104 copies that stayed within twice full scale, of files whole and of one sample rate, the loudest sample and the RMS level of the copy were the original's times 2^(k/4), for a change of k steps, within a relative difference of 1.4 × 10⁻⁵.",
+   "basis": "tests/mp3-gain.mjs partC: (ffPeak and ffRms within 1e-4 asserted; max measured 1.4e-5 in results.csv)"
+  },
+  {
+   "s": "ffmpeg with CRC checking (-err_detect crccheck) found no CRC error in any copy.",
+   "basis": "tests/mp3-gain.mjs partC: (crcErrors 0 for every copy in results.csv)"
+  },
+  {
+   "s": "A Python reader of ours, which shares no code with the page, read every frame's side information field by field and found no changed byte outside the gain values and the CRC checks, and the same size.",
+   "basis": "tests/mp3-gain.mjs partC: (check.py diff: same_length and outside 0)"
+  },
+  {
+   "s": "Changing the copy back gave the original file, byte for byte (138 of 138).",
+   "basis": "tests/mp3-gain.mjs checkOne: (undo same, 138 of the part C rows)"
+  },
+  {
+   "s": "On the frames we wrote, every gain value came out as the rule gives it (0 stays 0, a value stops at 255 or 0 and is counted), CRCs that were wrong stayed wrong by the same amount, and walking a file in pieces of 1, 7, 300 or 4,096 bytes wrote the same bytes as walking it whole.",
+   "basis": "tests/mp3-gain.mjs partA"
+  },
+  {
+   "s": "We also changed this page's code on purpose in 20 places (the gain read one bit early, the CRC not written again, a wrong CRC made right, 255 wrapping round to 0, a gain of 0 given the change, MPEG-2 frames read with the MPEG-1 layout, the Info frame changed, an Info frame after a CRC or a VBRI frame taken as audio, an APE, Lyrics3 or ID3v1 tag read as audio, an ID3v2.4 footer or an ID3v2 tag between frames taken as audio, a piece of the file written twice, a false frame header in junk taken as a frame, among others): the tests caught all 20.",
+   "basis": "tests/mp3-gain.mjs MUTATIONS"
+  },
+  {
+   "s": "We did not play the saved files in a media player or a phone, did not try MP3s from encoders other than LAME and ffmpeg's libmp3lame, and ran the browser tests in Chromium only.",
+   "basis": "research/mp3-volume-without-re-encoding/SOURCES.md:30 (Not tested)"
+  },
+  {
+   "s": "A file with no MP3 frames in its first 1 MiB after its tags, or with only tags.",
+   "basis": "tests/mp3-gain.mjs partB: (r-sync.mp3 refused as not-mp3, r-tag-only.mp3 as no-frames); research/mp3-volume-without-re-encoding/limits.csv:3"
+  },
+  {
+   "s": "One file may be up to 2,048 MiB; a larger one is refused from its size, with the limit, before it is read (tried on a stand-in of 2,147,483,649 bytes that holds only its size and first frames, not on a real file that large).",
+   "basis": "research/mp3-volume-without-re-encoding/limits.csv:2 (tried over on a stand-in in the hostile seed)"
+  },
+  {
+   "s": "Several copies come in one ZIP only when it would stay under 4 GB; otherwise each file has its own link.",
+   "basis": "tests/heavy.mjs zipCounted: (the shared ZIP limit of src/heavy.js)"
+  },
+  {
+   "s": "Increase or lower MP3 volume losslessly: only each frame’s gain value changes, in 1.5 dB steps.",
+   "basis": "tests/mp3-gain.mjs checkOne: (only gain values and CRCs differ)"
+  },
+  {
+   "s": "MP3 changes volume only in steps of 1.505 dB; the nearest step to what you type is used and said.",
+   "basis": "research/mp3-volume-without-re-encoding/SOURCES.md:23 (one gain step scales the samples by 2^(1/4)); tests/mp3-gain-e2e.cjs mp3GainChecks: (the step line)"
+  },
+  {
+   "s": "{file}: not changed, it holds no MP3 frames (only tags, or something else).",
+   "basis": "tests/mp3-gain.mjs partB: (r-tag-only.mp3 refused as no-frames)"
+  },
+  {
+   "s": "By this page’s decoder, it can go up {db} ({n} steps) before any sample goes over full scale.",
+   "basis": "tests/mp3-gain-e2e.cjs mp3GainChecks: (As loud as possible: the change Node works out, no file clips)"
+  },
+  {
+   "s": "Any step up makes some samples go over full scale.",
+   "basis": "tests/mp3-gain.mjs partC: (overAt at 1 step is above 0 when the loudest step room is 0)"
+  },
+  {
+   "s": "Already over full scale: the loudest sample is {dbfs} dBFS and {n} samples ({pct}) are over it now, before any change.",
+   "basis": "tests/mp3-gain-e2e.cjs mp3GainChecks: (the loud file)"
+  },
+  {
+   "s": "Every sample of this file is silent (0).",
+   "basis": "tests/mp3-gain.mjs partA: (made-up frames decode as silence, peak 0)"
+  },
+  {
+   "s": "Silent: nothing to clip.",
+   "basis": "tests/mp3-gain.mjs partA: (made-up frames decode as silence, peak 0)"
+  },
+  {
+   "s": "Some gain values would stop at 255, the most a frame holds: this file can go up {db} ({max} steps) with none stopped.",
+   "basis": "tests/mp3-gain-e2e.cjs mp3GainChecks: (held said before Save, d-held.mp3)"
+  },
+  {
+   "s": "Some gain values would stop at 0: this file can go down {db} ({max} steps) with none stopped.",
+   "basis": "tests/mp3-gain.mjs heldBy: (values below 1 stop at 0, part A at -40 steps)"
+  },
+  {
+   "s": "Its frames change sample rate or channels part way (files joined together); every MP3 frame gets the change.",
+   "basis": "tests/mp3-gain-e2e.cjs mp3GainChecks: (joined files said; each copy = Node bytes, every frame changed)"
+  },
+  {
+   "s": "{db}: {n} steps of 1.505 dB (MP3 changes volume only in these steps; the nearest one is used).",
+   "basis": "tests/mp3-gain-e2e.cjs mp3GainChecks: (the step line)"
+  },
+  {
+   "s": "{db}: 1 step of 1.505 dB (MP3 changes volume only in these steps; the nearest one is used).",
+   "basis": "tests/mp3-gain-e2e.cjs mp3GainChecks: (the step line, one step form of the same string)"
+  },
+  {
+   "s": "Nothing to save: the change is 0 dB.",
+   "basis": "tests/mp3-gain-e2e.cjs mp3GainChecks: (Save at 0 dB refused)"
+  },
+  {
+   "s": "Nothing to save: every file would clip with any step up, and the change is lowered to 0 for each.",
+   "basis": "tests/mp3-gain-e2e.cjs mp3GainChecks: (Lower the change: the loud file at 0 dB)"
+  },
+  {
+   "s": "Nothing was saved.",
+   "basis": "tests/mp3-gain-heavy.cjs heavyCase: (Stop in the last step, no result link)"
+  },
+  {
+   "s": "{file}: {db}, {changed} gain values changed in {frames} frames; {held} stopped at 0 or 255, so choosing {back} on this copy will not give the original back exactly.",
+   "basis": "tests/mp3-gain-e2e.cjs mp3GainChecks: (held said after Save)"
+  },
+  {
+   "s": "On the other 2, MPEG-2 files that use intensity stereo in every frame, the page’s loudest sample was 28 % below ffmpeg’s and within 0.07 % of Apple’s afconvert (macOS 26.5.2); a third file of that kind agreed with ffmpeg.",
+   "basis": "research/mp3-volume-without-re-encoding/other_decoders.csv:8 and research/mp3-volume-without-re-encoding/other_decoders.csv:9 (r07, r08; r02 on line 3)"
+  },
+  {
+   "s": "Every count on this page is for the frames as the page decodes them.",
+   "basis": "tests/mp3-gain.mjs partC: (the counts over full scale come from the page's decoder, src/mp3-peak.js)"
+  }
  ]
 }

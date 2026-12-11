@@ -14,6 +14,7 @@
   "guides/which-date-is-the-date-taken": ["date", "taken", "exif"],
   "guides/why-zip-file-names-break": ["general", "purpose", "bit", "flag", "utf"],
   "hwp-viewer": ["hwp"],
+  "mp3-volume-without-re-encoding": ["increase", "mp3", "volume", "encoding", "lossless", "gain", "quality"],
   "organize-pdf": ["pdf"],
   "remove-location": ["location"],
   "remove-pdf-metadata": ["remove", "delete", "clean", "metadata", "pdf", "author", "title"],
