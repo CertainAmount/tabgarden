@@ -141,7 +141,7 @@ export function pacer(signal, onProgress, slice = 16, now = Date.now) {
 // The text is the tool's own sentence with counted values ("file 2 of 5 · page 140 of 300"): the words are in tools.mjs.
 export function progressLine({ id, stopId, stopLabel = 'Stop', onStop = null, lineClass = 'hint', stopClass = 'btn', boxClass = '', every = 100, announce = 2000 } = {}) {
   const box = document.createElement('div');
-  if (boxClass) box.className = boxClass;
+  box.className = boxClass ? `live-line ${boxClass}` : 'live-line'; // shown while the results are hidden during a run (style.css .output.in-run)
   const p = document.createElement('p');
   p.className = lineClass;
   if (id) p.id = id;

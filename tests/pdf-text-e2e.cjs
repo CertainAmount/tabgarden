@@ -196,6 +196,19 @@ async function pdfTextChecks({ browser, base, results, external, errors, axeJs }
     await ctx.close();
     out.push(`Stop during the reading: pages 1 to ${p} of 3,000 kept with the line saying where it stopped, the next file Not read`);
   }
+  { // While Start's reading runs, Stop is where a pointer can press it (WAIT.onScreen: shown, the element at its middle)
+    // and pressed then ends the reading (review 2026-12-11: the results area hidden during a run hid the counted line and Stop with it, and a plain WAIT.pressWhen clicked it in the page all the same)
+    const [ctx, pg] = await open();
+    await choose(pg, [path.join(H, 'heavy/h-long-3000.pdf')]);
+    const stop = await WAIT.pressWhen(pg, '#p2t-stop', WAIT.onScreen, ['#p2t-stop', '#p2t-progress', '^Reading: page (?:[2-9]|\\d{2,}) of'], { what: 'Stop where a pointer can press it, during the run' });
+    await pg.click('#run');
+    await stop.done();
+    await pg.waitForSelector('#status.ok, #status.err', { timeout: 120000 });
+    const [a, la] = await state(pg, 'h-long-3000.pdf');
+    assert.equal(a, 'Partly read', 'the file under Stop pressed where a pointer can: ' + la);
+    await ctx.close();
+    out.push('Start then Stop where a pointer can press it (shown, the element at its middle): the file Partly read');
+  }
   { // 1280, 360 and 320 px: no sideways page scroll with the results (long names, long lines of text); axe
     const axeSrc = fs.readFileSync(axeJs, 'utf8');
     for (const [w, h] of [[1280, 800], [360, 740], [320, 640]]) {

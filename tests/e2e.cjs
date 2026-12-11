@@ -19,6 +19,9 @@ const DIST = path.join(ROOT, 'dist');
 const FIX = path.join(ROOT, 'fixtures');
 const ADS = !!require('fs').existsSync(path.join(ROOT, 'dist', 'ads.txt'));
 const TOOL_IDS = ['images-to-pdf', 'pdf-to-images', 'merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'sign-pdf', 'add-page-numbers', 'split-long-pdf-page', 'crop-pdf', 'unlock-pdf', 'protect-pdf', 'tiff-to-pdf', 'remove-pdf-metadata', 'remove-location', 'shift-photo-dates', 'heic-to-jpg', 'compress-image', 'resize-image', 'crop-image', 'add-photo-date-from-filename', 'rename-photos-by-date-taken', 'repair-wav', 'fix-zip-file-names', 'fix-mp3-tag-encoding', 'fix-csv-for-excel', 'hwp-viewer', 'xml-xslt-viewer', 'email-file-viewer', 'webarchive-viewer', 'zpl-viewer', 'word-comments-to-excel', 'word-tracked-changes-to-excel', 'pdf-comments-to-excel', 'pdf-form-data-to-excel', 'trello-json-to-excel', 'sms-backup-xml-to-excel', 'xml-to-excel', 'vcf-to-excel', 'split-csv-for-excel', 'ics-to-csv', 'merge-split-ics', 'vcs-to-ics', 'bookmarks-to-csv', 'excel-to-vcf', 'xlsx-to-csv', 'atproto-car-to-csv', 'xls-to-xlsx', 'find-external-links-in-excel', 'search-multiple-pdfs', 'pdf-to-text', 'merge-epub', 'edit-epub-metadata', 'mkv-default-track'];
+// pages whose article has a table of 8 columns or more: build.mjs gives them .toc-wide, the "On this page" list beside the
+// text from 1280 px instead of 1000 (2026-12-11, improve/data/2026-12-12-cls-after-file); fixed here, a new one is added by hand
+const TOC_WIDE = ['/en/car-depreciation/', '/en/compress-pdf/', '/en/crop-pdf/', '/en/split-long-pdf-page/'];
 // Calculators (tools.mjs kind 'calc'): tool pages without a file input. They are in every page-level check (sitemap,
 // dates, header menu, tool list, measured line, layout shift) through PAGE_IDS, in TOOLS order after the file tools,
 // and have their own checks (calcChecks) instead of the file runs that loop over TOOL_IDS.
@@ -957,6 +960,25 @@ PDFDocument.prototype.copyPages = function (...a) {
     const about = (await get('/en/about/')).text;
     for (const [n, h] of [['about', about], ['how-we-measure', hm]]) assert.ok(h.includes(SRC) && /verify-live\.sh/.test(h), n + ': source link and verify-live.sh');
     assert.ok(!/iLovePDF|Smallpdf|PDF24|iLoveIMG/i.test(hm + home), 'other sites are not named on the site');
+    // ``` blocks of a page's text (build.mjs md): drawn as a code box, the backticks not left as text (2026-12-11: the
+    // pdf-to-text and mkv-default-track pages showed them, their sample lines run together into paragraphs)
+    const fenced = [];
+    for (const lang of ['en', 'ko']) for (const sub of ['', 'guides/']) {
+      const dir = path.join(ROOT, 'content', lang, sub); if (!fs.existsSync(dir)) continue;
+      for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.md') && !x.startsWith('_'))) {
+        const blocks = (fs.readFileSync(path.join(dir, f), 'utf8').match(/^```[\w-]*\s*$/gm) || []).length / 2; if (!blocks) continue;
+        const p = `/${lang}/${sub}${f.slice(0, -3)}/`; const r = await get(p); if (r.status !== 200) continue; // a language not built
+        const pres = [...r.text.matchAll(/<pre class="code" tabindex="0"><code>([^<]*)<\/code><\/pre>/g)].map((x) => x[1]);
+        assert.equal(pres.length, blocks, `${p}: ${blocks} code blocks in its text, ${pres.length} drawn`);
+        assert.ok(!/``/.test(r.text.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, '')), p + ': backticks of a ``` block left as text');
+        fenced.push(p);
+      }
+    }
+    assert.ok(fenced.length >= 2, 'pages with ``` blocks: ' + fenced.join(' '));
+    { const wide = []; for (const p of locs) if (/<div class="with-toc toc-wide">/.test((await get(p)).text)) wide.push(p);
+      assert.deepEqual(wide.sort(), [...TOC_WIDE].sort(), 'pages built with .toc-wide (the list beside the text from 1280 px): the fixed list TOC_WIDE');
+      results.push(`.toc-wide: ${wide.length} pages, the fixed list (${wide.join(', ')})`); }
+    results.push(`code blocks: ${fenced.length} pages (${fenced.join(', ')}), each block a <pre>, no \`\`\` left as text`);
   }
   // (out of siteChecks 2026-12-02 so the two halves can run in two jobs at once; both run in every scope)
   async function siteBuildChecks() {
@@ -1273,14 +1295,43 @@ PDFDocument.prototype.copyPages = function (...a) {
       results.push('run count: error -> "Done." -> "Done again (run 2)." (a failed run is not counted)');
     }
     { // touch targets 48 px at 360 px wide, no sideways page scroll, results scrolled into view
+      // Controls a chosen file brings into the tool box that sit in a box scrolled sideways with their middle past the right
+      // edge of the screen: the page itself had no sideways scroll while MKV Default Track's Default and Forced were off a
+      // 360 px screen (2026-12-10). Frozen at the counts of 2026-12-11 (improve/data/2026-12-12-cls-after-file,
+      // controls_off_right): a tool may have at most its count here, a tool not here none
+      const OFF_RIGHT_OK = { 'mkv-default-track': 5 }, offRightSeen = {}; // MKV: the 5 Name fields (mkt-0-1-name to mkt-0-5-name)
       const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }); const pg = await ctx.newPage();
+      // While a task runs the results are hidden (src/common.js run, style.css .output.in-run); what says how far it has got
+      // and what stops it must not be: every button named Stop or Cancel in #output, the live region beside it, and all of
+      // a counted line (src/heavy.js progressLine, .live-line) are looked at each time #output changes during the run and
+      // must be visible (review 2026-12-11: three tools' Stop could not be clicked). A line made by hand: class live-line
+      await ctx.addInitScript(() => {
+        window.__hiddenLive = [];
+        const look = () => { const out = document.getElementById('output'); if (!out || !out.classList.contains('in-run')) return;
+          const btns = [...out.querySelectorAll('button')].filter((b) => /^(stop|cancel)$/i.test(b.textContent.trim()) || b.closest('.live-line'));
+          const live = [...out.querySelectorAll('.live-line [aria-live]'), ...btns.flatMap((b) => [...(b.parentElement ? b.parentElement.querySelectorAll(':scope > [aria-live]') : [])])];
+          for (const e of [...live, ...btns]) if (getComputedStyle(e).visibility !== 'visible') { const n = e.id || e.tagName.toLowerCase() + (e.getAttribute('aria-live') ? '[aria-live]' : ''); if (!window.__hiddenLive.includes(n)) window.__hiddenLive.push(n); } };
+        new MutationObserver(look).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+      });
+      const hiddenLiveSeen = [];
       for (const id of TOOL_IDS) { if (!runsTool(id)) continue; // (a scope's tools only: E2E_SCOPE)
         await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
         const f = toolFiles(id, 'mobile');
         await pg.setInputFiles('#file', f);
         if (id === 'split-pdf') await pg.check('#each');
         await toolSetup(pg, id);
+        { // (each box scrolled back to its start first, as a person sees it: a setup click can scroll one)
+          const off = await WAIT.settled(pg, () => { const vw = document.documentElement.clientWidth;
+            for (const x of document.querySelectorAll('main > .tool *')) if (x.scrollLeft) x.scrollLeft = 0;
+            const scroller = (e) => { for (let x = e.parentElement; x && !x.matches('main'); x = x.parentElement) { const o = getComputedStyle(x).overflowX; if ((o === 'auto' || o === 'scroll') && x.scrollWidth > x.clientWidth) return x; } return null; };
+            return [...document.querySelectorAll('main > .tool :is(input:not([type=file]):not([type=hidden]), select, button, textarea)')].filter((e) => e.checkVisibility()).filter((e) => { const r = e.getBoundingClientRect(); return (r.left + r.right) / 2 > vw && scroller(e); }).map((e) => e.id || e.name || e.className || e.tagName); }, undefined, { minMs: 800 }); // (minMs: a tool that draws its options once it has read the file)
+          assert.ok(off.length <= (OFF_RIGHT_OK[id] || 0), `${id}: ${off.length} controls past the right edge of a 360 px screen in a box scrolled sideways (${off.slice(0, 6).join(', ')}); allowed ${OFF_RIGHT_OK[id] || 0}`);
+          offRightSeen[id] = off.length;
+        }
         await pg.tap('#run'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
+        const hiddenLive = await pg.evaluate(() => window.__hiddenLive);
+        assert.deepEqual(hiddenLive, [], `${id}: a live region or a Stop button in the results was hidden while the task ran`);
+        hiddenLiveSeen.push(id);
         // the results are scrolled into view one frame after the status line (src/common.js run(), layout shift): poll up to 1 s
         for (let t = Date.now(); Date.now() - t < 1000 && !(await pg.$eval('#output a.dl', (a) => { const r = a.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }).catch(() => false)); await pg.waitForTimeout(50));
         const m = await pg.evaluate(() => {
@@ -1296,7 +1347,8 @@ PDFDocument.prototype.copyPages = function (...a) {
         if (f.length > 1 || hasFlag(id, 'several-results')) assert.ok(/\.zip$/.test(m.first) || hasFlag(id, 'one-result'), `${id}: first link ${m.first}`); // (TOOL_TESTS flags: one-result, Images to PDF, Merge PDF and TIFF to PDF make one PDF of several files, XML + XSLT Viewer one HTML of a document and its stylesheet; several-results, one file gives a ZIP first)
       }
       await ctx.close();
-      results.push(`mobile 360 px: every control and download link >= 48 px on ${TOOL_IDS.filter(runsTool).length} tools,`+' no sideways scroll, first result in view (ZIP first)');
+      results.push(`mobile 360 px: no live region or Stop in the results hidden while the task ran on ${hiddenLiveSeen.length} tools`);
+      results.push(`mobile 360 px: every control and download link >= 48 px on ${TOOL_IDS.filter(runsTool).length} tools,`+' no sideways scroll, first result in view (ZIP first); controls past the right edge in a sideways box after the file: ' + (Object.entries(offRightSeen).filter(([, n]) => n).map(([i, n]) => `${i} ${n}`).join(', ') || 'none'));
     }
     if (runsTool('organize-pdf')) { // organize-pdf, Save pressed before the page grid is ready (a slow phone): a grid put in above the result after
       // the result had been scrolled into view would push the download link off the screen. The PDF.js
@@ -4977,6 +5029,47 @@ PDFDocument.prototype.copyPages = function (...a) {
       results.push(`layout shift after a ${ms} ms Compress Image run with the lost-detail note at 360 px: ${(ls - before).toFixed(4)}`);
       await c2.close();
     }
+    { // Layout shift from choosing a file to the result when reading takes longer than half a second (a big file, a slow
+      // phone): what a tool draws then is not within 500 ms of an input, so it counts. Review of 2026-12-11: the made-by
+      // line, the measured line and the article under the tool box moved down in view at each step. src/common.js
+      // holdBelow makes the box reach the bottom of the screen at the choice and at Start (style.css --hold). Here what
+      // the file needs read (Blob, FileReader, createImageBitmap, a message to a worker) in the first 700 ms after the
+      // choice or the press of Start waits until then (improve/data/2026-12-12-cls-after-file measure.cjs SLOW=700).
+      // Per tool: the most counted shift (the measure after the change and 0.05 for a busy machine). And nothing under the
+      // box is among the moved elements of a counted shift. src/common.js also keeps the results hidden while the task runs
+      // and shows them with the final status line (style.css .output.in-run): drawn earlier, the status line growing above
+      // them and the ZIP link put in first moved them.
+      // (measured before -> after the change, 2026-12-11: remove-pdf-metadata 0.304 -> 0.024, organize-pdf 0.286 -> 0.094,
+      // split-pdf 0.454 -> 0, zpl-viewer 0.570 -> 0.014, sms-backup-xml-to-excel 0.408 -> 0.055, fix-mp3-tag-encoding 0.283 -> 0.037)
+      const AFTER_FILE = { 'remove-pdf-metadata': 0.075, 'organize-pdf': 0.15, 'split-pdf': 0.05, 'zpl-viewer': 0.065, 'sms-backup-xml-to-excel': 0.1, 'fix-mp3-tag-encoding': 0.09 };
+      const seen = [];
+      for (const [id, most] of Object.entries(AFTER_FILE)) { if (!runsTool(id)) continue;
+        const c3 = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }); const p3 = await c3.newPage();
+        p3.on('pageerror', (e) => errors.push(`${id} cls after a file: ${e}`));
+        await p3.addInitScript((d) => { // (no clock read: a timer opens the gate; tests/harness.test.mjs)
+          let open = true, h = 0; const waiting = []; window.__held = 0;
+          const hold = () => { open = false; clearTimeout(h); h = setTimeout(() => { open = true; for (const f of waiting.splice(0)) f(); }, d); };
+          addEventListener('change', (e) => { if (e.target.id === 'file') hold(); }, true);
+          addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#run')) hold(); }, true);
+          for (const [o, n] of [[Blob.prototype, 'arrayBuffer'], [Blob.prototype, 'text'], [Blob.prototype, 'bytes'], [window, 'createImageBitmap']]) { const f = o[n]; if (!f) continue; o[n] = function (...a) { if (open) return f.apply(this, a); window.__held++; return new Promise((ok) => waiting.push(() => ok(f.apply(this, a)))); }; }
+          for (const [o, n] of [...['readAsArrayBuffer', 'readAsText', 'readAsDataURL', 'readAsBinaryString'].map((x) => [FileReader.prototype, x]), [Worker.prototype, 'postMessage']]) { const f = o[n]; if (!f) continue; o[n] = function (...a) { if (open) return f.apply(this, a); window.__held++; waiting.push(() => f.apply(this, a)); }; }
+          window.__ls = [];
+          new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__ls.push([e.value, (e.sources || []).filter((x) => { const n = x.node && (x.node.nodeType === 1 ? x.node : x.node.parentElement); return n && n.isConnected && !n.closest('main > .tool') && n.closest('main'); }).map((x) => { const n = x.node.nodeType === 1 ? x.node : x.node.parentElement; return n.tagName.toLowerCase() + (n.className ? '.' + String(n.className).split(' ')[0] : ''); })]); }).observe({ type: 'layout-shift', buffered: true });
+        }, 700);
+        await p3.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' }); await p3.waitForTimeout(600);
+        const n0 = await p3.evaluate(() => window.__ls.length);
+        await p3.setInputFiles('#file', toolFiles(id, 'mobile')); await toolSetup(p3, id); await p3.waitForTimeout(1500);
+        await p3.tap('#run'); await p3.waitForSelector('#status.ok', { timeout: 60000 }); await p3.waitForTimeout(1500);
+        const r = await p3.evaluate((n) => ({ held: window.__held, es: window.__ls.slice(n) }), n0);
+        await c3.close();
+        const sum = r.es.reduce((s, [v]) => s + v, 0), under = [...new Set(r.es.flatMap(([, u]) => u))];
+        assert.ok(r.held > 0, `${id} cls after a file: no read was held, the test proves nothing`);
+        assert.deepEqual(under, [], `${id} at 360 px: what is under the tool box moved in view after a file or after Start`);
+        assert.ok(sum <= most, `${id} at 360 px: layout shift ${sum.toFixed(4)} from choosing a file to the result with reading held 700 ms (want <= ${most})`);
+        seen.push(`${id} ${sum.toFixed(4)}`);
+      }
+      if (seen.length) results.push(`layout shift from a file to the result with reading held 700 ms at 360 px, nothing under the tool box moved: ${seen.join(', ')}`);
+    }
     const ctx = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 360, height: 740 } }); const pg = await ctx.newPage();
     for (const id of TOOL_IDS) {
       await pg.goto(`${base}/en/${id}/`, { waitUntil: 'load' });
@@ -5114,12 +5207,12 @@ PDFDocument.prototype.copyPages = function (...a) {
           const cards = [...document.querySelectorAll('ul.cards:not(.guide-cards) > li')];
           const ps = [...document.querySelectorAll('.article p, .article li')].filter((p) => p.getClientRects().length);
           const toc = document.querySelector('.page-toc'); const h2 = document.querySelectorAll('.article h2').length;
-          const lead = document.querySelector('main > .lead'), meas = document.querySelector('main > p.measured'), made = document.querySelector('main > p.meta');
+          const lead = document.querySelector('main > .lead'), meas = document.querySelector('main > p.measured'), made = document.querySelector('main > p.meta'), homeNote = document.querySelector('main > .measured > p');
           return { hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, off: Math.max(...edges.map((x) => Math.abs(x - mL))), contW: mR - mL,
             cols: cards.length ? cards.filter((c) => Math.abs(R(c).top - R(cards[0]).top) < 2).length : null,
             widest: ps.length ? Math.max(...ps.map((p) => R(p).width)) : 0, measure: parseFloat(getComputedStyle(document.documentElement).fontSize) * 38,
-            fullLead: lead ? Math.abs(R(lead).width - (mR - mL)) < 1 : null, greyW: Math.max(0, ...[meas, made].filter(Boolean).map((e) => R(e).width)),
-            h2, toc: toc ? { shown: toc.getClientRects().length > 0, right: R(toc).right - mR, links: [...toc.querySelectorAll('a')].map((a) => a.getAttribute('href')), ids: [...document.querySelectorAll('.article h2[id]')].map((h) => '#' + h.id), beforeArticle: !!(toc.compareDocumentPosition(document.querySelector('.article')) & Node.DOCUMENT_POSITION_FOLLOWING) } : null };
+            fullLead: lead ? Math.abs(R(lead).width - (mR - mL)) < 1 : null, greyW: Math.max(0, ...[meas, made, homeNote].filter(Boolean).map((e) => R(e).width)),
+            h2, toc: toc ? { shown: toc.getClientRects().length > 0, wide: toc.parentElement.classList.contains('toc-wide'), right: R(toc).right - mR, links: [...toc.querySelectorAll('a')].map((a) => a.getAttribute('href')), ids: [...document.querySelectorAll('.article h2[id]')].map((h) => '#' + h.id), beforeArticle: !!(toc.compareDocumentPosition(document.querySelector('.article')) & Node.DOCUMENT_POSITION_FOLLOWING) } : null };
         });
         const at = `${u} at ${w} px`;
         assert.equal(m.hscroll, 0, at + ': sideways scroll');
@@ -5128,15 +5221,20 @@ PDFDocument.prototype.copyPages = function (...a) {
         if (u === '/') assert.equal(m.cols, cols, `${at}: ${cols} card columns`);
         assert.ok(m.widest <= m.measure + 0.5, `${at}: body text ${m.widest} px wide, over --measure ${m.measure} px`);
         if (m.fullLead !== null) assert.ok(m.fullLead, at + ': the lead takes the whole container');
-        // the 14 px grey lines under the tool (measured line, made-by line) at most --measure: at 1440 px the measured line ran
-        // 155 characters a line over 1,200 px (2026-12-11, improve/data/2026-12-11-readability)
-        assert.ok(m.greyW <= m.measure + 0.5, `${at}: measured or made-by line ${m.greyW} px wide, over --measure ${m.measure} px`);
+        // the 14 px grey lines under the tool (measured line, made-by line) and the home's measured note at most --measure: at
+        // 1440 px the measured line ran 155 characters a line over 1,200 px (2026-12-11, improve/data/2026-12-11-readability);
+        // the home's note was not asked (a copy without its rule passed, review of 2026-12-11)
+        assert.ok(m.greyW <= m.measure + 0.5, `${at}: measured, made-by line or the home's measured note ${m.greyW} px wide, over --measure ${m.measure} px`);
         if (m.h2 >= 3 && u !== '/') {
           assert.ok(m.toc, at + ': "On this page" list on a page with 3+ sections');
           assert.deepEqual(m.toc.links, m.toc.ids, at + ': the list links each h2 of the article, in order');
           assert.ok(m.toc.beforeArticle, at + ': the list comes before the article (reading and Tab order)');
-          assert.equal(m.toc.shown, w >= 1000, `${at}: list ${w >= 1000 ? 'beside the text' : 'hidden'}`);
-          if (w >= 1000) assert.ok(Math.abs(m.toc.right) < 1, `${at}: list ends on the container's right line`);
+          // a page with a table of 8 columns or more (build.mjs .toc-wide) from 1280 px: beside the list from 1000 px, its
+          // table scrolled in the article's column up to 1200 px (2026-12-11, improve/data/2026-12-12-cls-after-file)
+          assert.equal(m.toc.wide, TOC_WIDE.includes(u), `${at}: .toc-wide ${m.toc.wide}, the fixed list TOC_WIDE says ${TOC_WIDE.includes(u)}`);
+          const from = TOC_WIDE.includes(u) ? 1280 : 1000;
+          assert.equal(m.toc.shown, w >= from, `${at}: list ${w >= from ? 'beside the text' : 'hidden'}`);
+          if (w >= from) assert.ok(Math.abs(m.toc.right) < 1, `${at}: list ends on the container's right line`);
         }
         // 2026-12-11 (improve/data/2026-12-11-readability), each against what was measured before the change:
         const r2 = await pg.evaluate(async () => {
@@ -5157,7 +5255,7 @@ PDFDocument.prototype.copyPages = function (...a) {
             const t = R(list); const hit = [...document.querySelectorAll('.article .table-wrap, .article p, .related')].filter((e) => { const b = R(e); return b.width && b.left < t.right && b.right > t.left && b.top < t.bottom && b.bottom > t.top; }).length;
             toc = { inView: t.top >= 0 && t.top < innerHeight && t.bottom > 0, hit, sticky: getComputedStyle(list).position }; scrollTo(0, 0);
           }
-          return { between, pickTop: pick ? R(pick).top + scrollY : null, tables, toc };
+          return { between, pickTop: pick ? R(pick).top + scrollY : null, tables, toc, tocShown: !!(list && list.getClientRects().length) };
         });
         if (r2.between) assert.deepEqual(r2.between.filter((c) => !/^(lead|tool-limit)$/.test(c)), [], at + ': only the lead and the limit line between the heading and the tool box');
         if (u === '/en/split-pdf/' && w === 360) assert.ok(r2.pickTop <= 288, `${at}: Choose a file at y ${r2.pickTop} (378 before the made-by line went under the tool box, 287 after; improve/data/2026-12-11-readability)`);
@@ -5165,6 +5263,8 @@ PDFDocument.prototype.copyPages = function (...a) {
           assert.ok(t.over <= 0 || (t.sticky === 'sticky' && t.shadow), `${at}: table ${i + 1} is ${t.over} px wider than its box with no kept row names or no edge shadow`);
           assert.ok(t.narrow, `${at}: table ${i + 1} has 3 columns or fewer but is wider than the text`);
         }
+        // with the contents list beside the article (from 1000 px), no table of the article scrolls sideways in its column
+        if (r2.tocShown) assert.deepEqual(r2.tables.map((t) => t.over).filter((o) => o > 0), [], `${at}: tables wider than the article's column beside the contents list`);
         if (u === '/en/guides/wav-files-over-4-gb/' && w === 360) assert.ok(r2.tables.some((t) => t.over > 100), `${at}: the test meant a table wider than the phone (it was 139 px over), none is`);
         if (r2.toc) assert.deepEqual(r2.toc, { inView: true, hit: 0, sticky: 'sticky' }, `${at}: the contents list follows the scroll beside the article and covers nothing`);
       }
@@ -5178,7 +5278,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       out.push(w);
       await ctx.close();
     }
-    results.push(`wide layout: ${out.join(', ')} px, ${pages.length} pages: header, main, tool list and footer on one line, container up to 1200 px, home cards 1-4 columns, body text <= 38rem, lead full width, measured and made-by lines <= 38rem, tool box right after the heading and lead, tables scroll in their box with row names kept and an edge shadow (3 columns or fewer no wider than the text), "On this page" beside the article from 1000 px and following the scroll over nothing, before the article, hidden in print`);
+    results.push(`wide layout: ${out.join(', ')} px, ${pages.length} pages: header, main, tool list and footer on one line, container up to 1200 px, home cards 1-4 columns, body text <= 38rem, lead full width, measured and made-by lines and the home's measured note <= 38rem, tool box right after the heading and lead, tables scroll in their box with row names kept and an edge shadow (3 columns or fewer no wider than the text), "On this page" beside the article from 1000 px (1280 px on a page with a table of 8 columns or more; no table scrolls beside it) and following the scroll over nothing, before the article, hidden in print`);
   }
 
 

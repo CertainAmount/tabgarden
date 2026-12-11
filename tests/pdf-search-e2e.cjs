@@ -211,6 +211,20 @@ async function pdfSearchChecks({ browser, base, results, external, errors, axeJs
     await ctx.close();
     out.push(`Stop during the search: ${a['pages searched']} of 3,000 pages kept as Partly read, the next file Not searched`);
   }
+  { // While the search runs, Stop is where a pointer can press it (WAIT.onScreen: shown, the element at its middle) and
+    // pressed then ends the search (review 2026-12-11: the results area hidden during a run hid the counted line and Stop with it, and a plain WAIT.pressWhen clicked it in the page all the same)
+    const [ctx, pg] = await open();
+    await choose(pg, [path.join(H, 'heavy/h-long-3000.pdf')]);
+    await pg.fill('#smp-words', 'invoice');
+    const stop = await WAIT.pressWhen(pg, '#smp-search-stop', WAIT.onScreen, ['#smp-search-stop', '#smp-search-progress', '^Searching: page (?:[2-9]|\\d{2,}) of'], { what: 'Stop where a pointer can press it, during the search' });
+    await pg.click('#run');
+    await stop.done();
+    await pg.waitForSelector('#status.ok, #status.err', { timeout: 120000 });
+    const a = fileRow(await csvs(pg), 'h-long-3000.pdf');
+    assert.equal(a.status, 'Partly read', 'the file under Stop pressed where a pointer can: ' + JSON.stringify(a));
+    await ctx.close();
+    out.push(`Search then Stop where a pointer can press it: ${a['pages searched']} of 3,000 pages kept`);
+  }
   { // 1280, 360 and 320 px: no sideways page scroll with the results (long names, the table of files and words); axe
     const axeSrc = fs.readFileSync(axeJs, 'utf8');
     for (const [w, h] of [[1280, 800], [360, 740], [320, 640]]) {

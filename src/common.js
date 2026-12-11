@@ -304,6 +304,33 @@ export async function readPdf(PDFDocument, file, options) {
 // task runs. While no file is chosen the "Choose" button is the main (filled) button; afterwards Start is.
 let ready = false, running = false, hasResults = false, runs = 0, runLabel = null;
 let pickNote = ''; // why the last picked files were left out, repeated if Start is pressed with nothing chosen
+// What is under the tool box (made-by line, measured line, article) is not moved in view, step by step, while the box
+// grows after a file is chosen (its row, the options or preview a tool draws once it has read the file) or after Start
+// (old results cleared, then the new ones): with reading held 700 ms, up to 0.66 at 360 px (Crop Image), 0.30 (Remove
+// PDF Metadata); review of 2026-12-11, improve/data/2026-12-12-cls-after-file. At the choice (after Start is scrolled
+// into view) and at Start (before the old results go, and again once the status line has been focused, which can scroll
+// the page), in the same task, the box is made at least as tall as it is and as the room down to the bottom of the
+// screen (--hold, style.css): what is under it leaves the view in that one step, and what the tool draws later grows
+// the box out of view. It gets shorter only right after the person's own input, where a move is theirs (Layout
+// Instability hadRecentInput): a new choice of files takes it again from what the box now holds (fresh), and after a
+// task a press or a key inside the box lets it go back to what it holds (review 2026-12-11: an empty band was left, Crop
+// PDF at 1440 px 1403 px for 1004, Add Page Numbers at 360 px 1956 for 1750, kept after the next file).
+function holdBelow(fresh = false) {
+  const box = document.querySelector('main > .tool'); if (!box) return;
+  if (fresh) box.style.removeProperty('--hold');
+  const r = box.getBoundingClientRect(), want = Math.ceil(Math.max(r.height, innerHeight - r.top));
+  if (want > (parseFloat(box.style.getPropertyValue('--hold')) || 0)) box.style.setProperty('--hold', want + 'px');
+}
+let letGo = null;
+function releaseHoldOnInput() {
+  const box = document.querySelector('main > .tool'); if (!box || letGo) return;
+  letGo = (e) => {
+    if (running || !box.contains(e.target)) return;
+    removeEventListener('pointerdown', letGo, true); removeEventListener('keydown', letGo, true); letGo = null;
+    box.style.removeProperty('--hold');
+  };
+  addEventListener('pointerdown', letGo, true); addEventListener('keydown', letGo, true);
+}
 function setReady(v) {
   ready = v;
   const btn = document.getElementById('run'), hint = document.getElementById('run-hint'), pick = document.querySelector('.picker');
@@ -424,6 +451,7 @@ export function filePicker({ accept, multiple, reorder, onChange, skipped: skipp
     const r = document.getElementById('run'); if (!r || !files.length) return;
     const b = r.getBoundingClientRect();
     if (b.bottom > innerHeight - 16) scrollBy(0, Math.ceil(b.bottom - innerHeight) + 16); else if (b.top < 0) r.scrollIntoView({ block: 'nearest' });
+    holdBelow(true); // (after the scroll: the room is measured where the box now is)
   };
   input.addEventListener('change', () => { add(input.files); input.value = ''; showStart(); });
   // a file chosen while this script was still downloading (slow connection) is already in the input, and its
@@ -543,11 +571,18 @@ export async function run(fn, { autoSave = true, next = null } = {}) {
   const output = document.getElementById('output');
   const box = document.getElementById('progress');
   if (!ready) { setStatus(pickNote ? `${T.startDisabled}\n${pickNote}` : T.startDisabled); return; } // Start pressed before choosing a file (or after every file was left out)
+  holdBelow();
   clearOutput();
   hasResults = false;
   setStatus(T.working);
   lastShown = 0; lastStep = 0;
   status.focus();
+  holdBelow();
+  // What the task puts into the results while it runs (links made one by one, a ZIP link put in first) is shown with
+  // the final status line, in the same task: drawn earlier, it was moved in view when the status line above it took its
+  // longer text and the progress bar went (Split PDF 0.29, Fix MP3 Tag Encoding 0.32 at 360 px with reading held 700 ms;
+  // improve/data/2026-12-12-cls-after-file). The progress bar and the status line say how far it has got meanwhile.
+  output.classList.add('in-run');
   running = true;
   btn.disabled = true;
   const notes = [];
@@ -594,6 +629,8 @@ export async function run(fn, { autoSave = true, next = null } = {}) {
     if (u.detail) output.append(el('details', { class: 'tech' }, el('summary', {}, T.details), el('code', {}, u.detail)));
   } finally {
     running = false;
+    output.classList.remove('in-run');
+    releaseHoldOnInput();
     if (box) box.hidden = true;
     setReady(ready);
     status.focus({ preventScroll: true });

@@ -175,7 +175,7 @@ function staticDeps(p, seen = new Set()) {
 }
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-// --- tiny markdown: ## / ### headings, paragraphs, - lists, 1. lists, **bold**, `code`, [text](url)
+// --- tiny markdown: ## / ### headings, paragraphs, - lists, 1. lists, ``` blocks, **bold**, `code`, [text](url)
 // {ko:text} marks a few words of Korean inside an English page (WCAG 3.1.2, language of parts): <span lang="ko">
 function inline(s) {
   return esc(s).replace(/\{ko:([^{}]+)\}/g, '<span lang="ko">$1</span>').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, '<code>$1</code>')
@@ -204,9 +204,15 @@ function md(text) {
       table = null; caption = null;
     }
   };
+  // ``` fences: the lines between them as they are (a command, a sample of a file's text) in <pre><code>, escaped, not
+  // read as markdown. They were read as paragraphs: the backticks showed as text and the sample's lines ran together
+  // (pdf-to-text, mkv-default-track; 2026-12-11). A focusable box: it scrolls sideways when a line is longer than the screen
+  let code = null;
   for (const raw of text.split('\n')) {
     const line = raw.trimEnd();
     let m;
+    if (code) { if (/^```\s*$/.test(line)) { out.push(`<pre class="code" tabindex="0"><code>${esc(code.join('\n'))}</code></pre>`); code = null; } else code.push(line); continue; }
+    if (/^```[\w-]*$/.test(line.trim())) { flush(); code = []; continue; }
     if (!line.trim()) { flush(); continue; }
     if (/^\|.*\|$/.test(line)) { if (!table) { const c = para.length === 1 && /^Table:\s+/.test(para[0]) ? para[0].replace(/^Table:\s+/, '') : null; if (c) para = []; flush(); caption = c; table = []; } table.push(line); continue; }
     if (table) flush();
@@ -216,6 +222,7 @@ function md(text) {
     if (list) flush();
     para.push(line.trim());
   }
+  if (code) throw new Error('a ``` block without its closing ```');
   flush();
   return out.join('\n');
 }
@@ -645,7 +652,11 @@ function withToc(lang, html) {
 }
 // the list and its article in one box: from 1000 px the list is a column beside the article and follows the scroll (style.css
 // .with-toc). The box ends with the article, so the list never runs over what comes after it (related lists, tool list)
-const tocArticle = (a) => a.toc ? `<div class="with-toc">${a.toc}<article class="article">${a.html}</article></div>` : `<article class="article">${a.html}</article>`;
+// a table of 8 columns or more in the article (.toc-wide): with the list beside it, three such tables (Compress PDF, Split
+// Long PDF Page, the car chart) were 8 to 132 px wider than the article's column from 1000 to 1200 px wide and scrolled
+// sideways; style.css puts that page's list beside the text from 1280 px (improve/data/2026-12-12-cls-after-file)
+const WIDE_TABLE = /<thead><tr>(?:<th\b[^>]*>(?:(?!<\/th>)[\s\S])*<\/th>){8,}<\/tr><\/thead>/;
+const tocArticle = (a) => a.toc ? `<div class="with-toc${WIDE_TABLE.test(a.html) ? ' toc-wide' : ''}">${a.toc}<article class="article">${a.html}</article></div>` : `<article class="article">${a.html}</article>`;
 const madeLine = (lang, modified) => { const t = UI[lang]; return `<p class="meta">${t.madeBy ? `${esc(t.madeBy)} <a ${langAttr(lang, 'about')}>${esc(t.madeByAbout)}${langMark(lang, 'about')}</a>${t.howWeMeasure ? `, <a ${langAttr(lang, 'how-we-measure')}>${esc(t.howWeMeasure.toLowerCase())}${langMark(lang, 'how-we-measure')}</a>` : ''}. ` : ''}${esc(t.updated)}: <time datetime="${modified}">${esc(longDate(modified, lang))}</time></p>`; };
 
 // A calculator (tools.mjs kind 'calc', Korea Car Depreciation Chart): no file input, so not the file tool box. The form,

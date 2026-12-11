@@ -24,8 +24,9 @@
 //                                               opts.ms, default 120 s), taken() -> whether it has acted yet }
 //   actWhen(pg, act, when, arg, opts)           the same with act { click: sel } or { files: sel, list: [fileOf(path)] }
 //                                               (a choice of files made at that moment: files set, input + change sent)
-//   phaseText / present                         `when`s: [selector, RegExp source] -> its text when it matches;
-//                                               selector -> the element is there
+//   phaseText / present / onScreen              `when`s: [selector, RegExp source] -> its text when it matches;
+//                                               selector -> the element is there; selector -> a pointer could press it
+//                                               (shown, enabled, the element at its middle on screen)
 //   settled(pg, fn, arg, opts)                  (b) after the page's fonts are loaded, fn(arg) every frame until it gives
 //                                               the same value (JSON) opts.frames frames in a row (default 3) and at
 //                                               least opts.minMs have passed (a fixed wait it replaces), which is
@@ -113,6 +114,17 @@ const pressWhen = (pg, press, when, arg, opts) => actWhen(pg, { click: press }, 
 const phaseText = ([watch, text]) => { const e = document.querySelector(watch); const t = e ? e.textContent : ''; return t && new RegExp(text).test(t) ? t : null; };
 // a `when`: selector -> true when that element is there
 const present = (sel) => !!document.querySelector(sel);
+// a `when`: selector -> true when a pointer could press that element: shown (visibility and opacity), not disabled, and
+// the element at its middle once scrolled on screen is it (what Playwright's click waits for before it presses). With
+// pressWhen it is pressed only then (review 2026-12-11: Stop in a box hidden during the run was still clicked in the page)
+// ([selector, watched selector, RegExp source, n]: and the watched element's text matches, as phaseText, and has shown
+// n different matching texts so far, this one included: n 3 = the line has counted on twice)
+const onScreen = (a) => { const [sel, watch, text, n = 1] = Array.isArray(a) ? a : [a];
+  if (watch) { const t = (document.querySelector(watch) || {}).textContent || ''; if (!new RegExp(text).test(t)) return false;
+    const seen = (window.__onScreenSeen = window.__onScreenSeen || new Set()); seen.add(t); if (seen.size < n) return false; }
+  const b = document.querySelector(sel); if (!b || b.disabled || !b.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
+  b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); if (!r.width || !r.height) return false;
+  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && (hit === b || b.contains(hit)); };
 // a file for actWhen's files: { name, type, b64 }
 const fileOf = (p, type = '') => ({ name: require('path').basename(p), type, b64: require('fs').readFileSync(p).toString('base64') });
 
@@ -150,4 +162,4 @@ async function untilNode(fn, what, ms = 30000, { every = 50, quiet = false, roun
   throw new Error(`waited for ${what}`);
 }
 
-module.exports = { until, untilFor, poll, untilNode, actWhen, pressWhen, phaseText, present, fileOf, settled };
+module.exports = { until, untilFor, poll, untilNode, actWhen, pressWhen, phaseText, present, onScreen, fileOf, settled };

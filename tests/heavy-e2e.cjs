@@ -131,6 +131,19 @@ async function heavyCheck({ browser, base, made, external, errors }) {
     await until(pg, has, 'the next file after Stop', 120000, d.ready);
     await ctx.close();
   }
+  { // (3) Stop where a pointer can press it (WAIT.onScreen: shown, enabled, the element at its middle on screen), pressed
+    // then, ends the work (review 2026-12-11: the results area hidden during a run hid the counted line and Stop with it, and a plain WAIT.pressWhen clicked it in the page all the same)
+    const [ctx, pg] = await open();
+    const slow = await slowDown(ctx, pg, d.slow);
+    // pressed once three different counted lines were shown, as (3) above (at the first count nothing may be done yet:
+    // ZPL Viewer then says "Stopped before any label was drawn", not its stop sentence)
+    const stop = await WAIT.pressWhen(pg, d.stop, WAIT.onScreen, [d.stop, d.progress, d.counted.source, 3], { what: 'Stop where a pointer can press it, after three counted lines' });
+    await pg.setInputFiles('#file', d.big);
+    await stop.done();
+    await until(pg, said, 'the stop sentence after Stop pressed where a pointer can', 120000, [d.stoppedAt, d.stopped.source]);
+    await speedUp(slow);
+    await ctx.close();
+  }
   { // (3) other files chosen while working: the work before ends (as stopped, not by running to its end)
     const [ctx, pg] = await open();
     const slow = await slowDown(ctx, pg, d.slow);
@@ -246,7 +259,7 @@ async function heavyChecks({ browser, base, results, external, errors, TOOL_TEST
     const made = require(path.join(__dirname, '..', file))[name]();
     try {
       assert.equal(made.id, id, `${t.heavy.big}: made for ${made.id}, not ${id}`);
-      said.push(await heavyCheck({ browser, base, made, external, errors }));
+      said.push(await heavyCheck({ browser, base, made, external, errors }).catch((e) => { if (e && typeof e.message === 'string' && !e.message.startsWith(id)) e.message = `${id} heavy: ${e.message}`; throw e; })); // (which tool: a Playwright error does not say)
     } finally { if (made.cleanup) made.cleanup(); } // (its temporary folder goes also when a check fails)
   }
   const debts = Object.values(TOOL_TESTS).filter((t) => typeof t.heavy === 'string' && t.heavy.startsWith('debt: ')).length;
