@@ -15,6 +15,7 @@
   "guides/why-zip-file-names-break": ["general", "purpose", "bit", "flag", "utf"],
   "hwp-viewer": ["hwp"],
   "mp3-volume-without-re-encoding": ["increase", "mp3", "volume", "encoding", "lossless", "gain", "quality"],
+  "join-mp3-without-re-encoding": ["join", "merge", "mp3", "encoding", "chapters"],
   "organize-pdf": ["pdf"],
   "remove-location": ["location"],
   "remove-pdf-metadata": ["remove", "delete", "clean", "metadata", "pdf", "author", "title"],

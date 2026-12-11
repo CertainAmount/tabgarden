@@ -7882,5 +7882,71 @@
    "s": "Every count on this page is for the frames as the page decodes them.",
    "basis": "tests/mp3-gain.mjs partC: (the counts over full scale come from the page's decoder, src/mp3-peak.js)"
   }
+ ],
+ "join-mp3-without-re-encoding": [
+  {
+   "s": "The page puts the files' audio frames one after another, so the sound is not decoded or encoded again: every audio frame of the joined MP3 is the same bytes as in its file, and the quality stays as it was.",
+   "basis": "tests/mp3-join.mjs checkJoin: (check.py audio_same on every join of parts A and B); tests/mp3-join-e2e.cjs mp3JoinChecks: (the page's file = Node's bytes, check.py audio_same)"
+  },
+  {
+   "s": "In our tests on 28 pieces cut from files made with 7 LAME and ffmpeg settings, the page's count matched what ffmpeg 8.1.1 decoded in all 28: 2 to 5 frames, about 52 to 131 ms.",
+   "basis": "research/join-mp3-without-re-encoding/seams.txt:29 (28 joins, equal in 28; the rows above it, 2 to 5 frames)"
+  },
+  {
+   "s": "Pieces cut one after another and joined back in their own order are the original frames again: in our test, a file cut in two and joined back decoded to exactly the samples of the uncut file's frames.",
+   "basis": "tests/mp3-join.mjs partB: (B3, the joined frames are the original's and decode to the same samples)"
+  },
+  {
+   "s": "The files joined must all be one MPEG version (1, 2 or 2.5), one sample rate and one number of channels.",
+   "basis": "research/join-mp3-without-re-encoding/SOURCES.md:22 (minimp3 hdr_compare; ffmpeg resampling, minimp3 losing sync); tests/mp3-join.mjs partA: (A3, A4)"
+  },
+  {
+   "s": "One Xing or Info header in front (Info when every frame has one bit rate, Xing when they differ): the frame count, the byte count and a 100-entry table for seeking, so a player that reads it shows the length of the whole file and not that of the first file (ffprobe did, in our tests).",
+   "basis": "tests/mp3-join.mjs checkJoin: (check.py Xing counts and seek table, marker; ffprobe length)"
+  },
+  {
+   "s": "A Python reader of ours, which shares no code with the page, found the joined file's audio frames to be byte for byte the inputs' audio frames one after another, and read the header's frame and byte counts, its seek table and the LAME extension's CRC as they should be, and the chapters at the times worked out from each file's frame count.",
+   "basis": "tests/mp3-join.mjs checkJoin: (check.py on every join)"
+  },
+  {
+   "s": "We also changed this page's code on purpose in 22 places (the seek table in 255ths, one frame fewer counted, the first file's padding written for the last, the LAME CRC one byte short, the track number kept, a file whose frames change kind joined, the MPEG-2 overlap counted as MPEG-1, chapter times rounded down, among others): the tests caught all 22.",
+   "basis": "tests/mp3-join.mjs MUTATIONS"
+  },
+  {
+   "s": "We did not try MP3s from encoders other than LAME and ffmpeg's libmp3lame, and ran the browser tests in Chromium only.",
+   "basis": "research/join-mp3-without-re-encoding/SOURCES.md:50 (Not tested)"
+  },
+  {
+   "s": "One file may be up to 2,048 MiB; a larger one is refused from its size, with the limit, before it is read (tried on a stand-in of 2,147,483,649 bytes that holds only its size, not on a real file that large).",
+   "basis": "research/join-mp3-without-re-encoding/limits.csv:2 (tried over on a stand-in in the hostile seed)"
+  },
+  {
+   "s": "Files that cannot be joined that way are named before you start.",
+   "basis": "tests/mp3-join-e2e.cjs mp3JoinChecks: (the mono, 48 kHz and WAV files named in the list before Join)"
+  },
+  {
+   "s": "Joins only files of one MPEG version, sample rate and number of channels; the others are named and left out, because joining them would need the sound encoded again.",
+   "basis": "tests/mp3-join.mjs partA: (A3); research/join-mp3-without-re-encoding/SOURCES.md:22"
+  },
+  {
+   "s": "{file}: not joined, it holds no MP3 frames (only tags, or something else).",
+   "basis": "tests/mp3-join.mjs partA: (A10, a tag only refused as no-frames)"
+  },
+  {
+   "s": "{file}: not joined, its own frames change from {a} to {b} at frame {at} (files joined before); this page joins files whose frames are all one kind.",
+   "basis": "tests/mp3-join.mjs partA: (A4, frames change kind at frame 5)"
+  },
+  {
+   "s": "Each file’s own Xing, Info or VBRI header is left out; one new header for the whole file is written in front, so a player that reads it shows the full length.",
+   "basis": "tests/mp3-join.mjs checkJoin: (check.py: one Xing/Info frame, the audio frames only; ffprobe length)"
+  },
+  {
+   "s": "Nothing was saved.",
+   "basis": "tests/mp3-join-heavy.cjs heavyCase: (Stop in the last step, no result link)"
+  },
+  {
+   "s": "The audio frames are the files’ own bytes, one after another; nothing was decoded or encoded again.",
+   "basis": "tests/mp3-join-e2e.cjs mp3JoinChecks: (the page's file = Node's bytes, check.py audio_same)"
+  }
  ]
 }

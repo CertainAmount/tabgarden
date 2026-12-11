@@ -251,7 +251,7 @@ async function partE() {
 }
 
 // ---------- mutations ----------
-// each: [what, search, replace] on src/mp3-gain.js; the copy must fail a check of A or B
+// each: [what, search, replace] on src/mp3-gain.js or src/mp3-frames.js; the copy must fail a check of A or B
 const MUTATIONS = [
   ['global_gain one bit early', 'const bit = before + p * per + 21', 'const bit = before + p * per + 20'],
   ['CRC not written again', "if (h.crc && changed) {", 'if (false) {'],
@@ -263,7 +263,7 @@ const MUTATIONS = [
   ['MPEG-2 parts as MPEG-1', 'const PART = { 1: 59, 2: 63 };', 'const PART = { 1: 59, 2: 59 };'],
   ['one granule in MPEG-1', 'const parts = (v === 1 ? 2 : 1) * h.channels', 'const parts = 1 * h.channels'],
   ['the APE tag read as audio', "if (ascii(f, 0, 8) === 'APETAGEX') {", 'if (false) {'],
-  ['ID3v1 read as audio', "if (end - start >= 128 && ascii(await at(128), 0, 3) === 'TAG') { end -= 128; continue; }", ''],
+  ['ID3v1 read as audio', "if (end - start >= 128 && ascii(await at(128), 0, 3) === 'TAG') { end -= 128; ends.push('id3v1'); continue; }", ''],
   ['a piece walked twice', 'carry = b.subarray(done); base += done;', 'carry = b.subarray(Math.max(0, done - 1)); base += Math.max(0, done - 1);'],
   ['no frame check after junk', 'let ok = base + i === st.expect;', 'let ok = true;'],
   ['steps added twice', 'let n = g + k;', 'let n = g + 2 * k;'],
@@ -275,12 +275,23 @@ const MUTATIONS = [
   ['Lyrics3 read as audio', "if (ascii(f, 6, 9) === 'LYRICS200' && /^\\d{6}$/.test(ascii(f, 0, 6))) {", 'if (false) {'],
   ['an ID3v2 tag between frames walked', 'if (b[i] === 0x49) {', 'if (false) {'],
 ];
+// (the frame walk itself is in src/mp3-frames.js, shared with Join MP3 Without Re-encoding since 2026-12-12: a mutation
+// whose text is there is made in a copy of that file, and a copy of the engine imports the copy)
+const FRAMES = path.join(SITE, 'src/mp3-frames.js');
 async function mutations() {
-  const src = fs.readFileSync(ENGINE, 'utf8'), out = [];
+  const src = fs.readFileSync(ENGINE, 'utf8'), fsrc = fs.readFileSync(FRAMES, 'utf8'), out = [];
   for (const [what, a, b] of MUTATIONS) {
-    if (!src.includes(a)) { ok(false, `mutation "${what}": its text is not in the engine`); continue; }
+    const inEngine = src.includes(a), inFrames = fsrc.includes(a);
+    if (!inEngine && !inFrames) { ok(false, `mutation "${what}": its text is not in the engine or src/mp3-frames.js`); continue; }
     const f = path.join(path.dirname(ENGINE), `.mp3-gain-mutant-${process.pid}.js`);
-    fs.writeFileSync(f, src.replace(a, b));
+    const ff = path.join(path.dirname(ENGINE), `.mp3-frames-mutant-${process.pid}.js`);
+    if (inEngine) fs.writeFileSync(f, src.replace(a, b));
+    else {
+      fs.writeFileSync(ff, fsrc.replace(a, b));
+      const g = src.replace("from './mp3-frames.js'", `from './${path.basename(ff)}'`);
+      ok(g !== src, 'the engine imports src/mp3-frames.js (the mutation harness relies on it)');
+      fs.writeFileSync(f, g);
+    }
     const before = fail, kept = fails.length;
     let caught = false;
     try {
@@ -288,7 +299,7 @@ async function mutations() {
       const f0 = fail;
       await partA(M); await partB(M, { quick: true });
       caught = fail > f0;
-    } catch { caught = true; } finally { fs.rmSync(f, { force: true }); }
+    } catch { caught = true; } finally { fs.rmSync(f, { force: true }); fs.rmSync(ff, { force: true }); }
     // the mutant's failures are what was wanted: not counted
     fail = before; fails.length = kept;
     out.push(`${caught ? 'caught' : 'MISSED'}: ${what}`);
