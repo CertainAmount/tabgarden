@@ -139,7 +139,8 @@ function row(x, k, t) {
   const u = x.ui.get(t.number), id = (f) => `mkt-${k}-${t.number}-${f}`;
   const lang = el('input', { type: 'text', id: id('language'), class: 'mkt-lang', maxlength: '6', autocomplete: 'off', spellcheck: 'false', 'aria-label': fmt(T.mkLanguageOf, { n: num(t.number) }) });
   lang.value = u.language;
-  const langCell = el('td', {}, lang);
+  // data-label: the column's name, shown before the field on a phone, where a row is a card (style.css)
+  const langCell = el('td', { 'data-label': T.mkColLanguage }, lang);
   let tag = null;
   if (t.bcp47 !== null) {
     tag = el('input', { type: 'text', id: id('bcp47'), class: 'mkt-lang', maxlength: '35', autocomplete: 'off', spellcheck: 'false', 'aria-label': fmt(T.mkBcp47Of, { n: num(t.number) }) });
@@ -166,7 +167,7 @@ function row(x, k, t) {
   // without scrolling the table sideways (360 and 320 px); there the codec column is folded under the kind as small
   // text (style.css .mkt-kcodec), read in the Kind cell, and its own column is hidden
   const codec = clip(t.codec || '?', 40).text;
-  return el('tr', {}, el('th', { scope: 'row' }, num(t.number)), el('td', {}, KIND(t.kind), el('span', { class: 'mkt-kcodec' }, ...codec.split('/').flatMap((x, i) => i ? ['/', el('wbr'), x] : [x]))), hit(def), hit(forced), langCell, el('td', {}, name), el('td', { class: 'mkt-codec' }, codec));
+  return el('tr', {}, el('th', { scope: 'row' }, num(t.number)), el('td', {}, KIND(t.kind), el('span', { class: 'mkt-kcodec' }, ...codec.split('/').flatMap((x, i) => i ? ['/', el('wbr'), x] : [x]))), hit(def), hit(forced), langCell, el('td', { 'data-label': T.mkColName }, name), el('td', { class: 'mkt-codec' }, codec));
 }
 const COLS = () => [T.mkColNumber, T.mkColKind, T.mkColDefault, T.mkColForced, T.mkColLanguage, T.mkColName, T.mkColCodec];
 // the file title: an input when the file has one segment information, else the reason in a sentence

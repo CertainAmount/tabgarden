@@ -21,14 +21,25 @@ const snap = el('div', { class: 'crop-snap', 'aria-hidden': 'true' });
 const box = el('div', { id: 'crop-box', class: 'crop-box', tabindex: '0', role: 'group', 'aria-label': T.cropBox, 'aria-describedby': 'crop-info' },
   ...['nw', 'ne', 'sw', 'se'].map((h) => el('span', { class: 'crop-h ' + h, 'data-h': h })));
 const stage = el('div', { class: 'crop-stage' }, canvas, snap, box);
+// Room for the preview, empty, from the choice until the preview is in (and under a shorter one until the person's next
+// press or key in the tool box). The preview is drawn after reading, which for a big picture or a slow phone is more than
+// half a second after the choice: drawn then, and scrolled into view in the same frame, it moved the Start band, the
+// status line and what is under the tool box in view (layout shift 0.37 at 360 px and 0.14 at 1440 px with reading held
+// 700 ms, improve/data/2026-12-12-cls-after-file). So the controls and this room are shown and scrolled into view at the
+// choice itself, and the preview and the line under it (empty until then, three lines on a phone) take the room's place.
+// Half the screen height, the most the stylesheet gives a preview (.crop-canvas), and three lines of that line.
+const room = el('div', { class: 'crop-room', 'aria-hidden': 'true', hidden: '' });
 const info = el('p', { id: 'crop-info', class: 'hint crop-info', 'aria-live': 'polite' });
 // the aspect ratio sits with the turn buttons above the preview, so both are on screen with it (live check 2026-11-30:
 // below the number fields it was off the first screen at 1280 x 800 and 360 x 740)
-const wrap = el('div', { class: 'crop', hidden: '' }, turnRow, el('label', { for: 'crop-ratio' }, T.ratio + ' ', ratio), stage, info, el('div', { class: 'crop-nums' }, lx, ly, lw, lh), lfit);
+const wrap = el('div', { class: 'crop', hidden: '' }, turnRow, el('label', { for: 'crop-ratio' }, T.ratio + ' ', ratio), stage, info, room, el('div', { class: 'crop-nums' }, lx, ly, lw, lh), lfit);
 opts.append(wrap);
 
 let refused = ''; // why the chosen file cannot be used, when that is known before Start
 let S = null; // the chosen picture: { file, kind, w, h (stored), gw, gh, orient, bmp (preview), pscale }
+// the room's height and the line's height when it was taken (keepRoom); declared before the picker is made, which takes
+// a file chosen while this script was loading at once (src/common.js filePicker)
+let roomPx = 0, infoPx = 0;
 let user = ID, rect = null; // the user's turns, and the selection in the turned picture (null = whole picture)
 let worker = null, workerReady = null, jobs = 0; const waiting = new Map();
 function startWorker() {
@@ -57,8 +68,36 @@ async function choose(f) {
   if (f && S && S.file === f) return; // the same file again: keep the turns and the selection
   refused = '';
   if (S && S.bmp) S.bmp.close();
-  S = null; user = ID; rect = null; wrap.hidden = true;
+  S = null; user = ID; rect = null; wrap.hidden = true; room.hidden = true; roomPx = 0; wrap.inert = false;
   if (!f) return;
+  keepRoom(f);
+  await read(f);
+  wrap.inert = false;
+  if (!S) { wrap.hidden = true; room.hidden = true; roomPx = 0; } // refused: no controls, the reason on the status line
+}
+// the room: shown with the controls (not usable yet: inert) at the choice, and scrolled into view right after the
+// shared code has put Start in view (src/common.js showStart, later in the same task)
+function keepRoom(f) {
+  stage.hidden = true; info.textContent = ''; wrap.inert = true; wrap.hidden = false;
+  lfit.hidden = !(f.type === 'image/jpeg' || /\.jpe?g$/i.test(f.name)); // (the fit choice is for JPG only; read below)
+  roomPx = innerHeight / 2 + 3 * (parseFloat(getComputedStyle(info).lineHeight) || 20); room.style.height = roomPx + 'px'; room.hidden = false; room.classList.add('wait');
+  infoPx = info.getBoundingClientRect().height;
+  queueMicrotask(bringIntoView);
+}
+// once the preview is in: the room (under the line, so the line stays with the preview) keeps what the preview and the
+// longer line do not take; the box's flex gap (8 px, style.css .crop) comes with the preview
+function fillRoom() {
+  if (!roomPx || room.hidden) return;
+  room.classList.remove('wait');
+  // (no preview: the room goes, so the line that says so is not under an empty band)
+  const rest = stage.hidden ? 0 : roomPx - stage.getBoundingClientRect().height - 8 - (info.getBoundingClientRect().height - infoPx);
+  if (rest >= 1) room.style.height = rest + 'px'; else { room.hidden = true; roomPx = 0; }
+}
+{ const tool = wrap.closest('main > .tool') || document;
+  // let go only for a press or key on what is above the room (the buttons, the picture), which does not move: what is
+  // below it would move under the finger (the first tap on Start then missed it, 2026-12-12)
+  for (const ev of ['pointerdown', 'keydown']) tool.addEventListener(ev, (e) => { if (roomPx && !wrap.inert && e.target instanceof Node && room.compareDocumentPosition(e.target) & Node.DOCUMENT_POSITION_PRECEDING && !e.target.contains(room)) { room.hidden = true; roomPx = 0; } }, true); }
+async function read(f) {
   const type = await sniff(f);
   const kind = { 'image/jpeg': 'jpeg', 'image/png': 'png', 'image/webp': 'webp' }[type];
   if (!kind) { setStatus(fmt(T.errCropType, { file: f.name }), 'err'); return; }
@@ -89,17 +128,25 @@ async function choose(f) {
     S = { file: f, kind, w: facts.w, h: facts.h, gw: facts.gw, gh: facts.gh, orient: facts.orient, orientUnread: !!facts.orientUnread, bmp: null, pscale: 1 };
   }
   lfit.hidden = kind !== 'jpeg';
-  stage.hidden = !S.bmp; wrap.hidden = false; draw(); setRect(null);
+  stage.hidden = !S.bmp; wrap.hidden = false; draw(); setRect(null); fillRoom();
   if (!S.bmp) info.textContent = fmt(T.errCropPreview, { file: f.name }) + ' ' + info.textContent;
-  else bringIntoView();
 }
 // Once a picture is chosen, the turn buttons, the aspect ratio and the preview are scrolled on screen together, above
 // the Start band (live check 2026-11-30: on a 360 x 740 phone the preview began below the first screen, at 1280 x 800
 // its lower 150 px were cut off). Only the page scrolls; focus stays where the user left it.
+// (At the choice the room stands where the preview will be. The tool box is held down to the bottom of the screen as it
+// is after the scroll, as src/common.js holdBelow does at the choice: what is under the box stays out of view.)
 function bringIntoView() {
-  const top = wrap.getBoundingClientRect().top, bottom = stage.getBoundingClientRect().bottom;
+  if (wrap.hidden) return;
+  const top = wrap.getBoundingClientRect().top, bottom = (stage.hidden ? room : stage).getBoundingClientRect().bottom;
   const bar = document.querySelector('.run-bar'), end = Math.min(innerHeight, bar ? bar.getBoundingClientRect().top : innerHeight);
-  if (top < 0 || bottom > end) scrollBy(0, top - 8);
+  if (!(top < 0 || bottom > end)) return;
+  const by = top - 8, tool = wrap.closest('main > .tool');
+  if (tool) {
+    const r = tool.getBoundingClientRect(), want = Math.ceil(innerHeight + by - r.top);
+    if (want > r.height && want > (parseFloat(tool.style.getPropertyValue('--hold')) || 0)) tool.style.setProperty('--hold', want + 'px');
+  }
+  scrollBy(0, by);
 }
 function draw() {
   if (!S.bmp) return;

@@ -1554,7 +1554,7 @@ PDFDocument.prototype.copyPages = function (...a) {
   async function researchGuideChecks() {
     const get = async (p) => { const r = await fetch(base + p); return { status: r.status, type: r.headers.get('content-type') || '', text: await r.text() }; };
     const guides = fs.readdirSync(path.join(DIST, 'en/guides'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
-    assert.equal(guides.length, 13, 'thirteen guides'); // 13 with which-date-is-the-date-taken and why-zip-file-names-break, 11 with wav-files-over-4-gb (2026-11-30)
+    assert.equal(guides.length, 14, 'fourteen guides'); // 14 with edit-mp3-without-re-encoding (2026-12-12), 13 with which-date-is-the-date-taken and why-zip-file-names-break, 11 with wav-files-over-4-gb (2026-11-30)
     let links = 0, tables = 0;
     const PRIVATE = { test: (s) => [/\/home\/[a-z]|\/Users\/[A-Za-z]|[a-z0-9._%+-]+@[a-z0-9-]+\.[a-z]{2,}/i, ...INTERNAL_WORDS].some((re) => re.test(s)) };
     for (const g of guides) {
@@ -1568,7 +1568,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       const words = art.replace(/<[^>]+>/g, ' ').replace(/&[a-z]+;/g, ' ').split(/\s+/).filter(Boolean);
       const first = words.slice(0, 100).join(' ');
       assert.ok(/^Short answer:/.test(first) && /\d/.test(first.replace(/^Short answer:/, '')), `${g}: no measured number in the first 100 words: ${first.slice(0, 120)}`);
-      assert.ok(/November (28|30), 2026,? \(?Korea time/.test(first), /* 30: wav-files-over-4-gb, which-date-is-the-date-taken */ `${g}: date (Korea time) of the measurement in the first 100 words`);
+      assert.ok(/(November (28|30)|December 12), 2026,? \(?Korea time/.test(first), /* 30: wav-files-over-4-gb, which-date-is-the-date-taken; December 12: edit-mp3-without-re-encoding */ `${g}: date (Korea time) of the measurement in the first 100 words`);
       assert.ok(!/This guide (explains|shows|answers|walks|covers|compares|reports)|sounds like|sounds trivial/i.test(art), `${g}: stock phrase`);
       // tables: caption, column and row headers, a named focusable scroll region
       for (const t of art.matchAll(/<div class="table-wrap"([^>]*)><table>([\s\S]*?)<\/table>/g)) {
@@ -5197,7 +5197,9 @@ PDFDocument.prototype.copyPages = function (...a) {
       // (measured before -> after the change, 2026-12-11: remove-pdf-metadata 0.304 -> 0.024, organize-pdf 0.286 -> 0.094,
       // split-pdf 0.454 -> 0, zpl-viewer 0.570 -> 0.014, sms-backup-xml-to-excel 0.408 -> 0.055, fix-mp3-tag-encoding 0.283 -> 0.037)
       // repair-wav 0.0183 before and after its Listen buttons (2026-12-11), so 0.07
-      const AFTER_FILE = { 'remove-pdf-metadata': 0.075, 'organize-pdf': 0.15, 'split-pdf': 0.05, 'zpl-viewer': 0.065, 'sms-backup-xml-to-excel': 0.1, 'fix-mp3-tag-encoding': 0.09, 'repair-wav': 0.07 };
+      // crop-image 0.371 -> 0 and crop-pdf 0.153 -> 0.0013 (2026-12-12): the room for the preview and the line under it
+      // is kept from the choice (src/tools/crop-image.js, src/tools/crop-pdf.js), so 0.05 each
+      const AFTER_FILE = { 'remove-pdf-metadata': 0.075, 'organize-pdf': 0.15, 'split-pdf': 0.05, 'zpl-viewer': 0.065, 'sms-backup-xml-to-excel': 0.1, 'fix-mp3-tag-encoding': 0.09, 'repair-wav': 0.07, 'crop-image': 0.05, 'crop-pdf': 0.05 };
       const seen = [];
       for (const [id, most] of Object.entries(AFTER_FILE)) { if (!runsTool(id)) continue;
         const c3 = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }); const p3 = await c3.newPage();
@@ -5433,6 +5435,25 @@ PDFDocument.prototype.copyPages = function (...a) {
       }
       out.push(w);
       await ctx.close();
+    }
+    { // article tables of 5 columns or more on a 360 px phone: no body row taller than TALL_ROW px. The shared rule (style.css,
+      // 7em row names, such a table at least 36em) still left rows of a word or two a line where the row names were long or
+      // the last column was prose: Add Page Numbers 420 px (18 lines), Remove PDF Metadata 263 px, Crop PDF 151 px
+      // (2026-12-12); their own rules made them wider instead. Every English page whose built HTML has such a table.
+      const TALL_ROW = 210, five = [];
+      const walk = (d, rel) => { for (const n of fs.readdirSync(d)) { const f = path.join(d, n); if (fs.statSync(f).isDirectory()) walk(f, rel + n + '/'); else if (n === 'index.html' && [...fs.readFileSync(f, 'utf8').matchAll(/<div class="table-wrap"[^>]*><table>([\s\S]*?)<\/table>/g)].some((m) => ((m[1].match(/<tr>([\s\S]*?)<\/tr>/) || ['', ''])[1].match(/<t[hd][\s>]/g) || []).length >= 5)) five.push('/' + rel); } };
+      walk(path.join(DIST, 'en'), 'en/');
+      const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }); const pg = await ctx.newPage();
+      const seen = [];
+      for (const u of five.sort()) {
+        await pg.goto(base + u, { waitUntil: 'load' });
+        const t = await pg.evaluate(() => [...document.querySelectorAll('.article .table-wrap table')].filter((t) => Math.max(...[...t.rows].map((r) => r.cells.length)) >= 5).map((t) => Math.round(Math.max(...[...t.tBodies].flatMap((b) => [...b.rows]).map((r) => r.getBoundingClientRect().height)))));
+        assert.ok(t.length, `${u}: its HTML has a table of 5 columns or more, the page has none`);
+        for (const [i, hgt] of t.entries()) { assert.ok(hgt <= TALL_ROW, `${u} at 360 px: a row of its ${i + 1}. table of 5 columns or more is ${hgt} px tall (want <= ${TALL_ROW})`); seen.push(hgt); }
+      }
+      await ctx.close();
+      assert.ok(five.includes('/en/add-page-numbers/') && five.length >= 10, `pages with a table of 5 columns or more: ${five.length} (${five.slice(0, 3).join(', ')}…), the search found too few`);
+      out.push(`360 (${five.length} pages with a 5+ column table, tallest row ${Math.max(...seen)} px)`);
     }
     results.push(`wide layout: ${out.join(', ')} px, ${pages.length} pages: header, main, tool list and footer on one line, container up to 1200 px, home cards 1-4 columns, body text <= 38rem, lead full width, measured and made-by lines and the home's measured note <= 38rem, tool box right after the heading and lead, tables scroll in their box with row names kept and an edge shadow (3 columns or fewer no wider than the text), "On this page" beside the article from 1000 px (1280 px on a page with a table of 8 columns or more; no table scrolls beside it) and following the scroll over nothing, before the article, hidden in print`);
   }

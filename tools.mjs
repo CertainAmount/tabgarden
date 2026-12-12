@@ -766,7 +766,7 @@ export const TOOLS = [
     short: { en: 'MP3 titles or artists that show as garbled letters: see them read in other encodings side by side, then save copies with the tags in Unicode.' },
     title: { en: 'Fix MP3 Tag Encoding: Garbled Titles and Artists, No Upload' },
     description: { en: 'Garbled MP3 titles or artists? See each tag read as CP949, Shift_JIS, GBK, Big5 or Windows-1251 side by side, pick one, and save copies. Audio kept.' },
-    guides: ['why-zip-file-names-break', 'online-file-converters-and-privacy'],
+    guides: ['why-zip-file-names-break', 'edit-mp3-without-re-encoding', 'online-file-converters-and-privacy'], // the second: tags rewritten with the audio frames left as they are
     uses: ['src/mp3-tags.js', 'src/id3/index.js', 'src/id3/source.js', 'src/id3/sha256.js', 'src/id3/tags.js', 'src/id3/genres.js', 'src/id3/text.js', 'src/id3/mpeg.js', 'src/id3/diagnose.js', 'src/id3/guess.js', 'src/id3/write.js'], // what is shown and written per file; the ID3 reader, the guess and the rewrite (a copy of bets/webtools/engines/id3/src)
     limit: { en: 'For titles and artists that show as \u00c7\u00d1\u00b1\u00db-like letters: which encoding is right is a guess, so check each file\u2019s table before Start. Only the tags change.' }, // one line above the tool
     measured: 'toolMeasuredMp3', // measured on a local copy before it was published (research/fix-mp3-tag-encoding)
@@ -3256,7 +3256,7 @@ export const TOOLS = [
     short: { en: 'Make MP3 files louder or quieter in steps of 1.5 dB without encoding the sound again: see which files would clip, listen first, and save copies.', ko: 'MP3를 다시 인코딩하지 않고 1.5 dB 단위로 크게·작게 바꿉니다. 클리핑 여부를 미리 보고 들어 본 뒤 사본으로 저장합니다.' },
     title: { en: 'Increase MP3 Volume Without Re-encoding: Lossless MP3 Gain' },
     description: { en: 'Increase or lower MP3 volume losslessly: only each frame’s gain value changes, in 1.5 dB steps. See clipping before you save, listen first. No upload.' },
-    guides: ['online-file-converters-and-privacy', 'wav-files-over-4-gb'], // the second: another audio file changed without rewriting its sound
+    guides: ['edit-mp3-without-re-encoding', 'online-file-converters-and-privacy'], // the first: which MP3 edits keep the audio frames (volume steps among them)
     // the frame walker and gain writer, the loudness check around the WebAssembly decoder, the worker that runs both,
     // the MPEG header reader it shares with Fix MP3 Tag Encoding, and the decoder module
     uses: ['src/mp3-gain.js', 'src/mp3-frames.js', 'src/mp3-peak.js', 'src/mp3-gain-worker.js', 'src/id3/mpeg.js', 'src/heavy.js', 'src/safe-out.js', 'src/csv-excel.js', 'src/mp3peak/mp3peak.wasm'],
@@ -3336,7 +3336,7 @@ export const TOOLS = [
     short: { en: 'Join MP3 files into one in the order you set, with the same audio bytes (not encoded again) and a chapter for each file. Files that cannot be joined that way are named before you start.', ko: 'MP3 여러 개를 정한 순서대로 하나로 합칩니다. 오디오 바이트는 그대로(다시 인코딩하지 않음), 파일마다 챕터를 넣고, 이렇게 합칠 수 없는 파일은 시작 전에 알려 줍니다.' },
     title: { en: 'Join MP3 Files Without Re-encoding: Merge MP3 with Chapters' },
     description: { en: 'Merge MP3 files into one without re-encoding: the same audio bytes, a chapter per file, and a header so players show the full length. No upload.' },
-    guides: ['online-file-converters-and-privacy', 'wav-files-over-4-gb'], // the second: another audio file put together without rewriting its sound
+    guides: ['edit-mp3-without-re-encoding', 'online-file-converters-and-privacy'], // the first: which MP3 edits keep the audio frames (joining among them)
     // the engine (frames, the new Xing/Info header, the tag and chapters), the frame walk it shares with MP3 Volume
     // Without Re-encoding, the worker that runs it, and the ID3 reader and writer it takes the first file's tag with
     uses: ['src/mp3-join.js', 'src/mp3-frames.js', 'src/mp3-join-worker.js', 'src/id3/index.js', 'src/id3/source.js', 'src/id3/sha256.js', 'src/id3/tags.js', 'src/id3/genres.js', 'src/id3/text.js', 'src/id3/mpeg.js', 'src/id3/diagnose.js', 'src/id3/guess.js', 'src/id3/write.js', 'src/heavy.js', 'src/safe-out.js', 'src/csv-excel.js'],

@@ -5,6 +5,7 @@
   "crop-pdf": ["crop", "pdf", "pages", "trim"],
   "email-file-viewer": ["email", "viewer", "view", "eml", "msg"],
   "find-external-links-in-excel": ["find", "external", "links", "excel"],
+  "guides/edit-mp3-without-re-encoding": ["edit", "mp3", "encoding", "cut", "join", "volume", "tag"],
   "guides/extract-pages-from-pdf": ["extract", "extraction", "pages", "pdf", "select", "take"],
   "guides/image-quality-vs-file-size": ["image", "quality", "size", "relationship"],
   "guides/jpg-png-webp": ["jpg", "png"],

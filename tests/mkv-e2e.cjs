@@ -349,6 +349,20 @@ async function mkvChecks({ browser, base, results, external, errors, axeJs }) {
           return { f, inView: b.left >= 0 && b.right <= vw && b.left >= tb.left && b.right <= tb.right, w: Math.round(l.width), h: Math.round(l.height) }; }) }; });
       assert.ok(box.scrollLeft === 0 && box.boxes.every((x) => x.inView && x.w >= 48 && x.h >= 48), `${w} px: the first track's Default and Forced on screen, 48 px: ` + JSON.stringify(box));
       assert.equal(box.wide, box.over, `${w} px: the line "wider than the screen" shown only when the table is: ` + JSON.stringify(box));
+      // on a phone every field of every track (Language, its BCP 47 tag, Name) is inside the screen and the table's box
+      // with no sideways scroll of the table: a row is a card there (style.css, data-label); the 5 Name fields were past
+      // the right edge at 360 px (2026-12-12, improve/data/2026-12-12-cls-after-file controls_off_right)
+      if (w < 640) {
+        const f = await pg.evaluate(() => { const t = document.querySelector('.mkt-table'), tb = t.getBoundingClientRect(), vw = document.documentElement.clientWidth;
+          const all = [...t.querySelectorAll('input')];
+          return { over: t.scrollWidth - t.clientWidth, n: all.length, kinds: [...new Set(all.map((i) => i.id.split('-').pop()))].sort(), out: all.filter((i) => { const b = i.getBoundingClientRect(); return !(b.width > 0 && b.left >= 0 && b.right <= vw && b.left >= tb.left - 0.5 && b.right <= tb.right + 0.5); }).map((i) => i.id),
+            small: [...t.querySelectorAll('input[type=text]')].filter((i) => i.getBoundingClientRect().width < (i.maxLength > 6 ? 120 : 64)).map((i) => i.id), labels: [...t.querySelectorAll('td[data-label]')].map((c) => getComputedStyle(c, '::before').content).filter((c) => c === 'none' || c === '""').length }; });
+        assert.ok(f.over <= 0 && f.out.length === 0 && f.small.length === 0 && f.labels === 0 && f.kinds.join() === 'bcp47,default,forced,language,name', `${w} px: every field of the table on screen, no sideways scroll in the table, the name and BCP 47 fields 120 px or wider (a language code of up to 6 letters 64 px), each with its column's name: ` + JSON.stringify(f));
+        // and the cards pass axe as the table did at 1280 px (above): the table's own rules, contrast, names, targets
+        await pg.evaluate(fs.readFileSync(axeJs, 'utf8'));
+        const v = await pg.evaluate(() => axe.run({ include: [['.mkt-table']] }, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
+        assert.deepEqual(v, [], `axe ${w} px, the table as cards: ${v.join(' | ')}`);
+      }
       await pg.click('#mkt-0-3-default');
       if (w < 1000) await pg.tap('#run'); else await pg.click('#run');
       await pg.waitForSelector('#status.ok', { timeout: 60000 });

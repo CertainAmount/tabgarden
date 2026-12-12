@@ -29,10 +29,17 @@ const canvas = el('canvas', { class: 'crop-canvas', 'aria-hidden': 'true' });
 const box = el('div', { id: 'cp-box', class: 'crop-box', tabindex: '0', role: 'group', 'aria-label': T.cpdBox, 'aria-describedby': 'cp-info' },
   ...['nw', 'ne', 'sw', 'se'].map((h) => el('span', { class: 'crop-h ' + h, 'data-h': h })));
 const stage = el('div', { class: 'crop-stage', hidden: '' }, canvas, box);
+// Room for the page picture, empty, from the choice until the picture is in (and under a shorter one until the person's
+// next press or key in the tool box): the picture is drawn after reading, which for a big file or a slow phone is more
+// than half a second after the choice, and the fields under it then moved down in view (layout shift 0.15 at 360 px with
+// reading held 700 ms, improve/data/2026-12-12-cls-after-file). As tall as an A4 page in portrait is drawn (the
+// stylesheet fits the picture to the box width and half the screen height, .crop-canvas), and two lines of the line
+// under it ("Opening …" then the page and the size kept, two lines on a phone)
+const room = el('div', { class: 'cp-room', 'aria-hidden': 'true', hidden: '' });
 const info = el('p', { id: 'cp-info', class: 'hint crop-info', 'aria-live': 'polite' });
 const wrap = el('div', { class: 'crop cp', hidden: '' },
   el('div', { class: 'crop-turn', role: 'group', 'aria-label': T.cpdPages }, prev, next, findBtn, resetBtn),
-  stage, info,
+  stage, room, info,
   el('div', { class: 'crop-nums', role: 'group', 'aria-label': T.cpdCut }, field('t', T.cpdTop), field('r', T.cpdRight), field('b', T.cpdBottom), field('l', T.cpdLeft)),
   el('div', { class: 'crop-nums' }, el('label', { for: 'cp-unit' }, T.cpdUnit + ' ', unit), el('label', { for: 'cp-scope' }, T.cpdApply + ' ', scope), rangesRow, el('label', { for: 'cp-find-how' }, T.cpdFindHow + ' ', findHow)));
 opts.append(wrap);
@@ -108,9 +115,10 @@ afterLoad(() => loadPdfjs().catch(() => {}));
 async function open(file) {
   const my = ++token;
   if (S && S.pdf) S.pdf.destroy().catch(() => {});
-  S = null; cur = 0; own.clear(); stage.hidden = true; info.textContent = '';
+  S = null; cur = 0; own.clear(); stage.hidden = true; info.textContent = ''; room.hidden = true; roomPx = 0;
   if (!file) return;
   info.textContent = fmt(T.cpdOpening, { file: file.name });
+  keepRoom();
   try {
     // pdf-lib (which saves) refuses every encrypted PDF: say so before drawing, with the sentence Save PDF gives
     if (file.size && await hasEncrypt(file)) throw new UserError(fmt(T.errEncrypted, { file: file.name }));
@@ -124,9 +132,46 @@ async function open(file) {
   } catch (e) {
     if (my !== token) return;
     const x = explain(e, file, 'pdf'); if (x.detail) console.warn(e);
-    stage.hidden = true; info.textContent = x.message;
+    stage.hidden = true; room.hidden = true; roomPx = 0; info.textContent = x.message;
   }
 }
+// the room: the height the picture will likely take, kept by the empty block (stage hidden), then by the picture and
+// the block under it together; the box's flex gap (8 px, style.css .crop) comes with the picture. The line under them
+// says "Opening …" meanwhile, so it stays below the room (put above it, it moved down with the picture: 0.0126 at
+// 1440 px)
+let roomPx = 0, infoPx = 0;
+function keepRoom() {
+  const w = wrap.clientWidth; if (!w) return;
+  roomPx = Math.min(innerHeight / 2, w * Math.SQRT2) + 2 * (parseFloat(getComputedStyle(info).lineHeight) || 20);
+  room.style.height = roomPx + 'px'; room.hidden = false; room.classList.add('wait'); infoPx = info.getBoundingClientRect().height;
+  queueMicrotask(bringIntoView);
+}
+// After the shared code has put Save PDF in view at the choice (src/common.js showStart, later in the same task), the
+// page buttons and the room are scrolled on screen instead: with the room there, showStart took the place of the picture
+// off the top of a 360 x 800 phone. The tool box is held down to the bottom of the screen as it is after the scroll (the
+// same --hold as src/common.js holdBelow), so what is under the box stays out of view.
+function bringIntoView() {
+  if (wrap.hidden || room.hidden) return;
+  const top = wrap.getBoundingClientRect().top, bottom = room.getBoundingClientRect().bottom;
+  const bar = document.querySelector('.run-bar'), end = Math.min(innerHeight, bar ? bar.getBoundingClientRect().top : innerHeight);
+  if (!(top < 0 || bottom > end)) return;
+  const by = top - 8, tool = wrap.closest('main > .tool');
+  if (tool) {
+    const r = tool.getBoundingClientRect(), want = Math.ceil(innerHeight + by - r.top);
+    if (want > r.height && want > (parseFloat(tool.style.getPropertyValue('--hold')) || 0)) tool.style.setProperty('--hold', want + 'px');
+  }
+  scrollBy(0, by);
+}
+function fillRoom() {
+  if (!roomPx || room.hidden) return;
+  room.classList.remove('wait');
+  const rest = roomPx - stage.getBoundingClientRect().height - 8 - (info.getBoundingClientRect().height - infoPx);
+  if (rest >= 1) room.style.height = rest + 'px'; else { room.hidden = true; roomPx = 0; }
+}
+{ const tool = wrap.closest('main > .tool') || document;
+  // let go only for a press or key on what is above the room (the buttons, the picture), which does not move: what is
+  // below it would move under the finger (the first tap on Start then missed it, 2026-12-12)
+  for (const ev of ['pointerdown', 'keydown']) tool.addEventListener(ev, (e) => { if (roomPx && !stage.hidden && e.target instanceof Node && room.compareDocumentPosition(e.target) & Node.DOCUMENT_POSITION_PRECEDING && !e.target.contains(room)) { room.hidden = true; roomPx = 0; } }, true); }
 async function sizeOf(i) {
   if (S.sizes[i]) return S.sizes[i];
   const page = await S.pdf.getPage(i + 1); const vp = page.getViewport({ scale: 1 }); // with the page's /Rotate
@@ -144,7 +189,7 @@ async function show(i) {
   await drawPage(page, SIZE, canvas);
   if (my !== drawing || st !== S) return;
   canvas.style.width = canvas.style.height = ''; // sized by the stylesheet (fits the screen, keeps the shape)
-  stage.hidden = false; sync();
+  stage.hidden = false; sync(); fillRoom(); // (after sync: the line under the page has its words)
 }
 
 // ---------- the box: dragging and keys ----------
