@@ -1,4 +1,4 @@
-import { T, el, fmt, filePicker, run, addDownload, baseName, preloadZip, importAgain, UserError, explain } from '../common.js';
+import { T, el, fmt, pickOne, picked, filePicker, run, addDownload, baseName, preloadZip, importAgain, UserError, explain } from '../common.js';
 import { readFile, plan, table, csvBlob, xlsxBlob, earliest, fileCounts, cellText, IcsError, MAX_BYTES, PER_EVENT, CSV_ROWS } from '../icalendar-read.js';
 import { LIMITS } from '../csv-excel.js';
 
@@ -26,10 +26,10 @@ function sentence(e, name) {
   return null;
 }
 const settings = () => ({
-  mode: document.getElementById('ic-rows')?.value || 'occurrences',
+  mode: picked('ic-rows', 'occurrences'),
   from: document.getElementById('ic-from')?.value || '', to: document.getElementById('ic-to')?.value || '',
   target: document.getElementById('ic-tz')?.value || here,
-  out: document.getElementById('ic-out')?.value || 'xlsx',
+  out: picked('ic-out', 'xlsx'),
   asText: !!document.getElementById('ic-text')?.checked, other: !!document.getElementById('ic-other')?.checked,
 });
 const lines = (a, total) => a.slice(0, 5).join(', ') + (total > a.length ? fmt(T.icAndMore, { n: num(total - a.length) }) : '');
@@ -72,17 +72,17 @@ function draw() {
   if (!c) { opts.replaceChildren(); return; }
   if (c.reading) { opts.replaceChildren(el('p', { class: 'hint' }, fmt(T.icReading, { file: c.files.map((f) => f.name).join(', ') }))); return; }
   if (c.error) { opts.replaceChildren(el('p', { class: 'cx-err' }, c.error)); return; }
-  const rows = el('select', { id: 'ic-rows' }, el('option', { value: 'occurrences' }, T.icRowsEach), el('option', { value: 'events' }, T.icRowsEvent));
+  const rows = pickOne('ic-rows', T.icRowsLabel, [['occurrences', T.icRowsEach], ['events', T.icRowsEvent]]); // (round buttons: a select cut its choices on a phone)
   const from = el('input', { id: 'ic-from', type: 'date', value: c.from, min: '1900-01-01', max: '9999-12-31' });
   const to = el('input', { id: 'ic-to', type: 'date', value: c.to, min: '1900-01-01', max: '9999-12-31' });
   const tz = el('select', { id: 'ic-tz' }, el('option', { value: here }, fmt(T.icTzHere, { tz: here })), el('option', { value: 'asis' }, T.icTzAsis),
     ...['UTC', ...zones.filter((z) => z !== here && z !== 'UTC')].filter((z) => z !== here).map((z) => el('option', { value: z }, z)));
-  const out = el('select', { id: 'ic-out' }, el('option', { value: 'xlsx' }, T.icOutXlsx), el('option', { value: 'csv' }, T.icOutCsv), el('option', { value: 'google' }, T.icOutGoogle));
+  const out = pickOne('ic-out', T.icOutLabel, [['xlsx', T.icOutXlsx], ['csv', T.icOutCsv], ['google', T.icOutGoogle]]);
   opts.replaceChildren(
-    el('label', { class: 'cx-wrap' }, T.icRowsLabel, ' ', rows),
+    rows,
     el('label', { class: 'cx-wrap ic-period' }, T.icFrom, ' ', from), el('label', { class: 'cx-wrap ic-period' }, T.icTo, ' ', to),
     el('label', { class: 'cx-wrap' }, T.icTzLabel, ' ', tz),
-    el('label', { class: 'cx-wrap' }, T.icOutLabel, ' ', out),
+    out,
     el('label', { class: 'cx-check' }, el('input', { id: 'ic-text', type: 'checkbox' }), el('span', {}, T.icAsText)),
     el('label', { class: 'cx-check' }, el('input', { id: 'ic-other', type: 'checkbox' }), el('span', {}, T.icOther)),
     el('div', { class: 'cx-list', id: 'ic-list', 'aria-live': 'polite' }));

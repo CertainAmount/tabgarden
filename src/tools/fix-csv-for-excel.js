@@ -1,4 +1,4 @@
-import { T, el, fmt, filePicker, run, addDownload, baseName, progress, preloadZip, importAgain, UserError, explain } from '../common.js';
+import { T, el, fmt, pickOne, picked, filePicker, run, addDownload, baseName, progress, preloadZip, importAgain, UserError, explain } from '../common.js';
 import { detect, preview, convert, CsvError, ENCODINGS, MORE_ENCODINGS, DELIMITERS } from '../csv-excel.js';
 
 // One CSV, TSV or TXT file. Choosing it reads its first 1 MiB to guess the encoding and the separator and to show
@@ -25,7 +25,7 @@ function sentence(e, f) {
 }
 const settings = () => ({
   encoding: document.getElementById('cx-enc')?.value || 'auto', delimiter: document.getElementById('cx-sep')?.value || 'auto',
-  to: document.getElementById('cx-out')?.value || 'xlsx', numbers: !!document.getElementById('cx-numbers')?.checked,
+  to: picked('cx-out', 'xlsx'), numbers: !!document.getElementById('cx-numbers')?.checked,
 });
 const kindList = (k) => [k.zero && fmt(T.cxKindZero, { n: num(k.zero) }), k.long && fmt(T.cxKindLong, { n: num(k.long) }), k.date && fmt(T.cxKindDate, { n: num(k.date) })].filter(Boolean).join('; ');
 
@@ -39,9 +39,9 @@ function draw() {
   const d = c.found;
   const enc = el('select', { id: 'cx-enc' }, el('option', { value: 'auto' }, fmt(T.cxAuto, { what: encName(d.encoding), how: T[HOW_KEY[d.how]] })), ...[...ENCODINGS, ...MORE_ENCODINGS].map((x) => el('option', { value: x }, encName(x))));
   const sep = el('select', { id: 'cx-sep' }, el('option', { value: 'auto' }, T.cxAutoSep), ...DELIMITERS.map((x) => el('option', { value: x }, T[SEP_KEY[x]])));
-  const out = el('select', { id: 'cx-out' }, ...OUT.map(([v, k]) => el('option', { value: v }, T[k])));
+  const out = pickOne('cx-out', T.cxOutLabel, OUT.map(([v, k]) => [v, T[k]])); // (round buttons: a select cut its choices on a phone)
   const numbers = el('input', { id: 'cx-numbers', type: 'checkbox' });
-  opts.replaceChildren(el('label', { class: 'cx-wrap' }, T.cxEncLabel, ' ', enc), el('label', { class: 'cx-wrap' }, T.cxSepLabel, ' ', sep), el('label', { class: 'cx-wrap' }, T.cxOutLabel, ' ', out),
+  opts.replaceChildren(el('label', { class: 'cx-wrap' }, T.cxEncLabel, ' ', enc), el('label', { class: 'cx-wrap' }, T.cxSepLabel, ' ', sep), out,
     el('label', { class: 'cx-check', id: 'cx-numbers-label' }, numbers, el('span', {}, T.cxNumbers)), el('div', { class: 'cx-list', id: 'cx-list', 'aria-live': 'polite' }));
   list();
 }

@@ -8006,5 +8006,59 @@
    "s": "A Python script that shares no code with the page (zipfile and xml.etree) read each result next to its input and checked that no merged range was left, that each covered cell holds its top-left cell's value and style or kept what it had, that every other cell, element and part is unchanged (the parts not rewritten in their compressed bytes too), and that the page's counts match its own.",
    "basis": "research/unmerge-cells-and-fill/check.py:279 (a cell outside the ranges changed; line 218 the other elements of the worksheet, lines 288 and 290 the other parts and their compressed bytes, run on every result by tests/unmerge-cells.mjs)"
   }
+ ],
+ "pdf-signature-check": [
+  {
+   "s": "Short answer from our test set (December 12, 2026): on 23 signed PDFs we made ourselves, its readings agreed with OpenSSL 3.6.2 on all 166 values OpenSSL gave, and with our own script's byte counts on 25 of 25.",
+   "basis": "research/pdf-signature-check/crosscheck.csv:2 (column source: 166 rows openssl, 25 rows script, all the same; counted by crosscheck.mjs)"
+  },
+  {
+   "s": "OpenSSL gave 166 of these values, and all 166 agreed.",
+   "basis": "research/pdf-signature-check/crosscheck.csv:2 (the 166 rows with source openssl and same yes)"
+  },
+  {
+   "s": "In our sample with one byte changed inside the signed range, the document line says *does not match* while the signature value still matches (that second answer is this page's alone: OpenSSL stops at the digest and gives none for the value): the value signs a small set of attributes that hold the digest, not the document bytes themselves.",
+   "basis": "research/pdf-signature-check/crosscheck.csv:78 (s09: OpenSSL not reached, the page match; its document answer: tests/pdf-sig.mjs samples)"
+  },
+  {
+   "s": "later signature added after this one: {bytes} added after it in {revs}, holding only signatures, signature fields and cross-reference data.",
+   "basis": "tests/pdf-sig.mjs a later signature only (over every card: nothing else saved after it; the cases: saved after the signature)"
+  },
+  {
+   "s": "other changes after this signature: {bytes} added after it in {revs}, not only later signatures (the saves are listed below).",
+   "basis": "tests/pdf-sig.mjs saved after the signature (a page, an object of no known kind, a text field, bytes with no object: other changes)"
+  },
+  {
+   "s": "not sorted by kind (reading them all would take too long): {n}",
+   "basis": "tests/pdf-sig.mjs open strings after the range (0.9 MB of open strings: the rest counted as not sorted, under 2,000 ms)"
+  },
+  {
+   "s": "This page uses no trust list and does not ask anyone whether a certificate was revoked; it reports whether revocation data (CRLs or OCSP responses) is stored inside the signature.",
+   "basis": "tests/pdf-sig-e2e.cjs offline: requests tried (a signature with a time stamp checked with the network cut, no request tried; every sample's check with no request outside the site: requests while working; the revocation line of each sample: tests/pdf-sig.mjs samples)"
+  },
+  {
+   "s": "It says *unchanged since this signature* (the digest agrees and the signed bytes reach the end of the file), *later signature added after this one* (the digest agrees, and what was saved after it is only signatures, their fields and cross-reference data), *other changes after this signature* (the digest agrees, and anything else was saved after it, or what was saved could not all be sorted), *does not match* (the digest is different), or *cannot compare*, with the reason.",
+   "basis": "tests/pdf-sig.mjs the rules over every card (unchanged only with a range as asked that reaches the end, changed after only with bytes after; each sample's answer: tests/pdf-sig-e2e.cjs pdfSigChecks)"
+  },
+  {
+   "s": "It says *matches*, *does not match*, or *cannot check*, and names the algorithm it could not check, such as a curve browsers do not offer.",
+   "basis": "tests/pdf-sig-e2e.cjs s22: the curve named in the signature line"
+  },
+  {
+   "s": "In 2 OpenSSL gave no answer to compare, and in 3 the page says it cannot check: the file with no certificate, and the secp256k1 signature and its chain.",
+   "basis": "research/pdf-signature-check/crosscheck.csv:179 (s21 no certificate; lines 183 and 188 the secp256k1 chain and signature, lines 78 and 177 the two OpenSSL gave no answer to)"
+  },
+  {
+   "s": "cannot compare: {why}.",
+   "basis": "tests/pdf-sig.mjs hostileRanges; every broken byte range gives the document answer cannot compare, with its rule named"
+  },
+  {
+   "s": "cannot check: {why}.",
+   "basis": "tests/pdf-sig.mjs s22: the curve (and s21: no certificate)"
+  },
+  {
+   "s": "Here the document line says *cannot compare* and names the 95 bytes; a check of the signature value alone would pass it.",
+   "basis": "tests/pdf-sig.mjs s17: the gap holds 95 bytes more than the value (and its signature value matches: samples/expected.json, tests/pdf-sig-e2e.cjs)"
+  }
  ]
 }

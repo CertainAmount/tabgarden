@@ -1,4 +1,4 @@
-import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, baseName, progress, preloadZip, importAgain, UserError, explain } from '../common.js';
+import { T, el, fmt, pickOne, picked, filePicker, run, addDownload, zipAndDownload, baseName, progress, preloadZip, importAgain, UserError, explain } from '../common.js';
 import { detect, preview, CsvError, ENCODINGS, MORE_ENCODINGS, DELIMITERS, LIMITS } from '../csv-excel.js';
 import { split, plan, maxPart, MAX_PARTS } from '../csv-split.js';
 
@@ -33,7 +33,7 @@ function perPart() {
   const v = /^\d{1,9}$/.test(s) ? Number(s) : NaN;
   return v >= 1 && v <= maxPart(header()) ? v : null;
 }
-const settings = () => ({ encoding: document.getElementById('cx-enc')?.value || 'auto', delimiter: document.getElementById('cx-sep')?.value || 'auto', to: document.getElementById('sc-out')?.value || 'csv' });
+const settings = () => ({ encoding: document.getElementById('cx-enc')?.value || 'auto', delimiter: document.getElementById('cx-sep')?.value || 'auto', to: picked('sc-out', 'csv') });
 async function resolved(c) {
   const s = settings();
   const encoding = s.encoding === 'auto' ? c.found.encoding : s.encoding;
@@ -52,7 +52,7 @@ function draw() {
   const d = c.found;
   const enc = el('select', { id: 'cx-enc' }, el('option', { value: 'auto' }, fmt(T.cxAuto, { what: encName(d.encoding), how: T[HOW_KEY[d.how]] })), ...[...ENCODINGS, ...MORE_ENCODINGS].map((x) => el('option', { value: x }, encName(x))));
   const sep = el('select', { id: 'cx-sep' }, el('option', { value: 'auto' }, T.cxAutoSep), ...DELIMITERS.map((x) => el('option', { value: x }, T[SEP_KEY[x]])));
-  const out = el('select', { id: 'sc-out' }, el('option', { value: 'csv' }, T.scOutCsv), el('option', { value: 'xlsx' }, T.cxOutXlsx));
+  const out = pickOne('sc-out', T.scOutLabel, [['csv', T.scOutCsv], ['xlsx', T.cxOutXlsx]]); // (round buttons: a select cut its choices on a phone)
   const head = el('input', { id: 'sc-header', type: 'checkbox' }); head.checked = true;
   // the number follows the header box (1,048,575 or 1,048,576) until it is typed in
   const per = el('input', { id: 'sc-per', type: 'text', inputmode: 'numeric', autocomplete: 'off', spellcheck: 'false', size: '9', 'aria-describedby': 'sc-per-hint', value: String(maxPart(true)) });
@@ -62,7 +62,7 @@ function draw() {
   opts.replaceChildren(el('label', { class: 'cx-wrap' }, T.cxEncLabel, ' ', enc), el('label', { class: 'cx-wrap' }, T.cxSepLabel, ' ', sep),
     el('label', { class: 'cx-check', id: 'sc-header-label' }, head, el('span', {}, T.scHeader)),
     el('label', { class: 'cx-wrap' }, T.scPerPart, ' ', per), el('p', { class: 'hint', id: 'sc-per-hint' }, T.scPerHintHead),
-    el('label', { class: 'cx-wrap' }, T.scOutLabel, ' ', out), el('div', { class: 'cx-list', id: 'cx-list', 'aria-live': 'polite' }));
+    out, el('div', { class: 'cx-list', id: 'cx-list', 'aria-live': 'polite' }));
   count();
 }
 

@@ -32,6 +32,16 @@ export function el(tag, attrs = {}, ...kids) {
   return e;
 }
 
+// One choice of two or three, as round buttons under a legend (style.css fieldset.pick-one): a select there was narrower
+// than its longer choices on a 360 px phone and cut their words (tests/e2e.cjs SELECT_CUT_OK, 2026-12-13). choices:
+// [[value, label], ...], the first checked unless `on` names another; each button's id is name-value (letters, digits, -)
+export function pickOne(name, legend, choices, on = choices[0][0]) {
+  return el('fieldset', { class: 'pick-one', id: name + '-box' }, el('legend', {}, legend),
+    ...choices.map(([value, label]) => el('label', {}, el('input', { type: 'radio', name, value, id: `${name}-${value.replace(/[^\w-]/g, '')}`, ...(value === on ? { checked: '' } : {}) }), ' ', el('span', {}, label))));
+}
+// the value of a pickOne (d when it is not on the page)
+export const picked = (name, d) => document.querySelector(`input[type=radio][name="${name}"]:checked`)?.value ?? d;
+
 // "{file} is empty" + { file: 'a.pdf' } -> "a.pdf is empty"
 export const fmt = (s, v = {}) => String(s).replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m));
 

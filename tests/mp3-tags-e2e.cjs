@@ -88,7 +88,7 @@ async function mp3TagsChecks({ browser, base, results, external, errors, axeJs }
     const [ctx, pg] = await open(); let n = 0;
     for (const [files, format, v1] of [[['g-ko-v24-1.mp3', 'g-zh-v23-2.mp3', 'g-ru-v1-1.mp3'], 'v24', 'keep'], [['g-ja-v1+v23-1.mp3', 'g-tw-v1-2.mp3'], 'v23', 'remove']]) {
       await choose(pg, files);
-      await pg.selectOption('#mt-format', format); await pg.selectOption('#mt-v1', v1);
+      await pg.check(`input[name="mt-format"][value="${format}"]`); await pg.selectOption('#mt-v1', v1); // (Write as: round buttons since 2026-12-13)
       await start(pg);
       const l = await links(pg);
       const dir = unzip(await save(pg, l[0]), path.join(tmp, 'c' + n));
@@ -195,7 +195,7 @@ async function mp3TagsChecks({ browser, base, results, external, errors, axeJs }
     await ready(pg);
     const seen = []; tabs = 0;
     while (tabs++ < 60 && !(await pg.evaluate(() => document.activeElement && /^mt-pick-/.test(document.activeElement.id)))) { await pg.keyboard.press('Tab'); seen.push(await pg.evaluate(() => document.activeElement.id)); }
-    assert.ok(['mt-all', 'mt-format', 'mt-v1'].every((x) => seen.includes(x)), 'keyboard: ' + seen.join(','));
+    assert.ok(['mt-all', 'mt-format-v23', 'mt-v1'].every((x) => seen.includes(x)), 'keyboard: ' + seen.join(','));
     // a closed list on macOS opens on arrow keys; typing a letter picks the first entry that starts with it
     await pg.keyboard.type('C');
     for (let t = Date.now(); Date.now() - t < 3000 && !(await pg.evaluate(() => /^mt-pick-/.test(document.activeElement.id) && document.activeElement.value === 'gbk')); await pg.waitForTimeout(50));

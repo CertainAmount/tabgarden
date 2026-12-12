@@ -91,7 +91,7 @@ async function unmergeChecks({ browser, base, results, external, errors, axeJs }
   { // every cell, CSV: the formulas sheet (a kept value, a formula without its result), one CSV per sheet
     const [ctx, pg] = await open();
     await choose(pg, [D('formulas.xlsx')]);
-    await pg.selectOption('#um-out', 'csv');
+    await pg.check('#um-out-csv');
     const [cls, st] = await start(pg);
     assert.ok(/\bok\b/.test(cls), st);
     const l = await links(pg);
@@ -137,8 +137,12 @@ z.close()`, D('basic.xlsx'), big], { stdio: 'ignore' });
     assert.ok(tabs < 40 && seen.some((x) => /^um-s-/.test(x)), 'keyboard: sheet boxes and the first mode: ' + seen.join(','));
     await pg.keyboard.press('ArrowDown');
     assert.equal(await pg.evaluate(() => document.querySelector('input[name="um-mode"]:checked').value), 'down', 'keyboard: arrow picks the next mode');
-    tabs = 0; while (tabs++ < 10 && !(await pg.evaluate(() => document.activeElement && document.activeElement.id === 'um-out'))) await pg.keyboard.press('Tab');
+    tabs = 0; while (tabs++ < 10 && !(await pg.evaluate(() => document.activeElement && document.activeElement.id === 'um-out-xlsx'))) await pg.keyboard.press('Tab');
     assert.ok(tabs < 10, 'keyboard: Save as not reached');
+    await pg.keyboard.press('ArrowDown');
+    assert.equal(await pg.evaluate(() => document.querySelector('input[name="um-out"]:checked').value), 'csv', 'keyboard: arrow picks CSV under Save as');
+    await pg.keyboard.press('ArrowUp');
+    assert.equal(await pg.evaluate(() => document.querySelector('input[name="um-out"]:checked').value), 'xlsx', 'keyboard: arrow picks the workbook again');
     tabs = 0; while (tabs++ < 20 && !(await pg.evaluate(() => document.activeElement && document.activeElement.id === 'run'))) await pg.keyboard.press('Tab');
     assert.ok(tabs < 20, 'keyboard: Start not reached');
     await pg.keyboard.press('Enter'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
@@ -170,6 +174,15 @@ z.close()`, D('basic.xlsx'), big], { stdio: 'ignore' });
         rows.forEach((x, k) => { if (x.scrollHeight > x.clientHeight + 1) bad.push(`row ${k + 1} cut (${x.scrollHeight} > ${x.clientHeight})`); });
         return [lg ? lg.textContent : '', rows.length, bad];
       }));
+      // no choice's words cut: every select in the box as wide as its longest choice needs (measured on a copy without the
+      // width limits: a closed select cuts its text with no scroll width to show it) and every label as wide as its words
+      // (Save as was a select whose longer choice needs 340 px, cut to 294 at 360 px; 2026-12-12)
+      const cut = await pg.evaluate(() => { const o = document.querySelector('.options[data-tool="unmerge-cells-and-fill"]'), bad = [];
+        for (const s of o.querySelectorAll('select')) { if (!s.checkVisibility()) continue; const c = s.cloneNode(true); c.removeAttribute('id'); c.style.cssText = 'position:absolute;left:0;top:0;max-width:none;min-width:0;width:auto;visibility:hidden'; o.append(c); const need = c.getBoundingClientRect().width; c.remove(); if (need > s.getBoundingClientRect().width + 0.5) bad.push(`select ${s.id} ${Math.round(s.getBoundingClientRect().width)} px for ${Math.round(need)}`); }
+        for (const l of o.querySelectorAll('label, legend')) { if (!l.checkVisibility()) continue; if (l.scrollWidth > l.clientWidth + 1 || l.getBoundingClientRect().right > o.getBoundingClientRect().right + 0.5) bad.push(`${l.tagName.toLowerCase()} "${l.textContent.trim().slice(0, 30)}" ${l.scrollWidth} > ${l.clientWidth}`); }
+        return [bad, o.querySelectorAll('input[name="um-out"]').length]; });
+      assert.deepEqual(cut[0], [], `${w} px: a choice's words cut`);
+      assert.equal(cut[1], 2, `${w} px: Save as has its two choices`);
       for (const tall of [false, true]) {
         if (tall) await pg.screenshot({ fullPage: true });
         const lay = await layOf(), at = `${w} px${tall ? ', after a whole-page screenshot' : ''}`;
@@ -185,7 +198,7 @@ z.close()`, D('basic.xlsx'), big], { stdio: 'ignore' });
       if (shots) await pg.locator('main > .tool').screenshot({ path: path.join(shots, `${ID}-${w}-result.png`) }); // the tool box only: a whole page is too long to read
       await ctx.close();
     }
-    out.push('360, 320 and 1440 px: no sideways page scroll with the sheets and the result; choices and their round buttons 48 px or more; the rows of each box of choices apart, none cut, the legend above them');
+    out.push('360, 320 and 1440 px: no sideways page scroll with the sheets and the result; choices and their round buttons 48 px or more; no choice\'s words cut (selects and labels); the rows of each box of choices apart, none cut, the legend above them');
   }
   { // axe light and dark with the sheets, the notes and a result
     const [ctx, pg] = await open();

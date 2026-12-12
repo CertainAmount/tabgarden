@@ -1,4 +1,4 @@
-import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, progress, UserError } from '../common.js';
+import { T, el, fmt, pickOne, picked, filePicker, run, addDownload, zipAndDownload, preloadZip, progress, UserError } from '../common.js';
 import { open, guessAcross, fileModel, firstPick, columnsFor, changesFor, firstTicked, writeOptions, fixFile, outNames, cut, ORDER, LIMITS } from '../mp3-tags.js';
 
 // One or more MP3 files. Choosing them reads only their tags (and the start and end of the audio), lays out for each
@@ -26,7 +26,7 @@ function refusal(f, e) {
   if (FORMAT[e.code]) return fmt(T.mtOther, { file: f.name, format: FORMAT[e.code] });
   return fmt(T[REFUSE[e.code] || 'mtInternal'], { file: f.name });
 }
-const settings = () => ({ batch: document.getElementById('mt-all')?.value || 'auto', format: document.getElementById('mt-format')?.value || 'v23', v1: document.getElementById('mt-v1')?.value || 'keep' });
+const settings = () => ({ batch: document.getElementById('mt-all')?.value || 'auto', format: picked('mt-format', 'v23'), v1: document.getElementById('mt-v1')?.value || 'keep' });
 
 // ---------- drawing ----------
 function draw() {
@@ -38,12 +38,12 @@ function draw() {
     el('option', { value: 'auto' }, c.across && c.across.confident ? fmt(T.mtAuto, { enc: encName(c.across.encoding) }) : T.mtAutoEach),
     ...ORDER.map((e) => el('option', { value: e }, encName(e))),
     el('option', { value: 'keep' }, T.mtKeepAll));
-  const format = el('select', { id: 'mt-format' }, el('option', { value: 'v23' }, T.mtV23), el('option', { value: 'v24' }, T.mtV24));
+  const format = pickOne('mt-format', T.mtFormatLabel, [['v23', T.mtV23], ['v24', T.mtV24]]); // (round buttons: a select cut its choices on a phone)
   const v1 = el('select', { id: 'mt-v1' }, el('option', { value: 'keep' }, T.mtV1Keep), el('option', { value: 'remove' }, T.mtV1Remove));
   opts.replaceChildren(
     el('p', { class: 'hint', id: 'mt-summary' }),
     el('label', { class: 'cx-wrap' }, T.mtAllLabel, ' ', all),
-    el('label', { class: 'cx-wrap' }, T.mtFormatLabel, ' ', format),
+    format,
     el('label', { class: 'cx-wrap' }, T.mtV1Label, ' ', v1),
     el('p', { class: 'hint' }, T.mtWhyV1),
     el('div', { class: 'cx-list', id: 'mt-list' }));

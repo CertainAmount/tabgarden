@@ -90,7 +90,7 @@ async function excelVcfChecks({ browser, base, results, external, errors, axeJs 
     for (const [f, o] of cases) {
       await choose(pg, path.join(DEV, f));
       if (o.sheet) { await pg.selectOption('#ev-sheet', { label: `${o.sheet} (hidden)` }); await settle(pg); }
-      if (o.version) await pg.selectOption('#ev-ver', o.version);
+      if (o.version) await pg.check(`input[name="ev-ver"][value="${o.version}"]`); // (round buttons since 2026-12-13)
       if (o.fixKr) await pg.check('#ev-kr');
       if (o.exp) await pg.selectOption('#ev-exp', o.exp);
       if (o.slash) await pg.selectOption('#ev-slash', o.slash);
@@ -187,7 +187,7 @@ async function excelVcfChecks({ browser, base, results, external, errors, axeJs 
     await ready(pg);
     const seen = []; tabs = 0;
     while (tabs++ < 60 && !(await pg.evaluate(() => document.activeElement && document.activeElement.id === 'run'))) { await pg.keyboard.press('Tab'); seen.push(await pg.evaluate(() => document.activeElement.id)); }
-    assert.ok(tabs < 60 && ['ev-head', 'ev-col-0', 'ev-col-3', 'ev-ver', 'ev-out'].every((x) => seen.includes(x)), 'keyboard: ' + seen.join(','));
+    assert.ok(tabs < 60 && ['ev-head', 'ev-col-0', 'ev-col-3', 'ev-ver-30', 'ev-out'].every((x) => seen.includes(x)), 'keyboard: ' + seen.join(','));
     await pg.keyboard.press('Enter'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
     tabs = 0; while (tabs++ < 10 && !(await pg.evaluate(() => document.activeElement && document.activeElement.matches('#output a.dl')))) await pg.keyboard.press('Tab');
     assert.ok(tabs < 10, 'keyboard: download not reached');

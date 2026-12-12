@@ -84,9 +84,9 @@ async function icsChecks({ browser, base, results, external, errors, axeJs }) {
     ];
     for (const [f, o, suffix, extra] of cases) {
       await pg.goto(URL_, { waitUntil: 'networkidle' }); await choose(pg, path.join(DEV, f));
-      if (o.rows) await pg.selectOption('#ic-rows', o.rows);
+      if (o.rows) await pg.check(`input[name="ic-rows"][value="${o.rows}"]`); // (round buttons since 2026-12-13)
       if (o.tz) await pg.selectOption('#ic-tz', o.tz);
-      if (o.out) await pg.selectOption('#ic-out', o.out);
+      if (o.out) await pg.check(`input[name="ic-out"][value="${o.out}"]`);
       if (o.from) { await pg.fill('#ic-from', o.from); await pg.fill('#ic-to', o.to); }
       if (o.text) await pg.check('#ic-text');
       if (o.other) await pg.check('#ic-other');
@@ -124,7 +124,7 @@ async function icsChecks({ browser, base, results, external, errors, axeJs }) {
     let [cls, st] = await start(pg); assert.ok(/\berr\b/.test(cls) && /Enter both dates of the period/.test(st), 'Start refuses a wrong period: ' + st);
     // a ZIP: every row has its calendar's name
     await choose(pg, path.join(DEV, 'g07-three-calendars.zip'));
-    await pg.selectOption('#ic-out', 'csv'); await changed(pg);
+    await pg.check('#ic-out-csv'); await changed(pg);
     const [f7, t7] = await period(pg);
     [cls, st] = await start(pg); assert.ok(/\bok\b/.test(cls), st);
     const cz = check(path.join(DEV, 'g07-three-calendars.zip'), await saved(pg, 'z.csv'), ['--tz', TZ, '--from', f7, '--to', t7]);
@@ -134,7 +134,7 @@ async function icsChecks({ browser, base, results, external, errors, axeJs }) {
     // two files: one table, named calendars.csv
     await choose(pg, [path.join(DEV, 'g01-kinds.ics'), path.join(DEV, 'g08-formulas.ics')]);
     assert.ok((await listText(pg)).startsWith('2 files: 2 calendars, 14 events'), 'two files in one table: ' + (await listText(pg)).slice(0, 80));
-    await pg.selectOption('#ic-out', 'csv'); await changed(pg);
+    await pg.check('#ic-out-csv'); await changed(pg);
     [cls, st] = await start(pg);
     assert.ok(/\bok\b/.test(cls) && (await pg.$$eval('#output a.dl', (l) => l.map((a) => a.getAttribute('download')))).join() === 'calendars.csv', 'calendars.csv ' + st);
     assert.ok(st.includes('cells start with =, +, - or @'), 'formula note: ' + st);
@@ -167,7 +167,7 @@ async function icsChecks({ browser, base, results, external, errors, axeJs }) {
     await ready(pg);
     const seen = []; tabs = 0;
     while (tabs++ < 40 && !(await pg.evaluate(() => document.activeElement && document.activeElement.id === 'run'))) { await pg.keyboard.press('Tab'); seen.push(await pg.evaluate(() => document.activeElement.id)); }
-    assert.ok(tabs < 40 && ['ic-rows', 'ic-from', 'ic-to', 'ic-tz', 'ic-out', 'ic-text', 'ic-other'].every((x) => seen.includes(x)), 'keyboard: ' + seen.join(','));
+    assert.ok(tabs < 40 && ['ic-rows-occurrences', 'ic-from', 'ic-to', 'ic-tz', 'ic-out-xlsx', 'ic-text', 'ic-other'].every((x) => seen.includes(x)), 'keyboard: ' + seen.join(','));
     await pg.keyboard.press('Enter'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
     tabs = 0; while (tabs++ < 10 && !(await pg.evaluate(() => document.activeElement && document.activeElement.matches('#output a.dl')))) await pg.keyboard.press('Tab');
     assert.ok(tabs < 10, 'keyboard: download not reached');

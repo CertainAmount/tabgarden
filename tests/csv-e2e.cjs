@@ -84,7 +84,7 @@ async function csvChecks({ browser, base, results, external, errors, axeJs }) {
     for (const f of ['d05-cp949.csv', 'd07-shift-jis.csv', 'd03-utf16le-bom.txt', 'd10-tab-cp949.tsv', 'd23-formula-like.csv']) {
       for (const [to, suffix] of [['csv-bom', '-utf8-bom'], ['csv', '-utf8']]) {
         await pg.goto(URL_, { waitUntil: 'networkidle' }); await choose(pg, path.join(DEV, f));
-        await pg.selectOption('#cx-out', to);
+        await pg.check(`input[name="cx-out"][value="${to}"]`); // (round buttons since 2026-12-13)
         assert.equal(await pg.$eval('#cx-numbers', (e) => e.disabled), true, 'numbers box off for CSV copies');
         const [cls, st] = await start(pg); assert.ok(/\bok\b/.test(cls), f + ' ' + st);
         const name = f.replace(/(\.[a-z]+)$/, suffix + '$1');
@@ -163,7 +163,7 @@ async function csvChecks({ browser, base, results, external, errors, axeJs }) {
     await until(pg, () => !!document.querySelector('#cx-list .cx-table'), 'keyboard preview');
     const seen = []; tabs = 0;
     while (tabs++ < 25 && !(await pg.evaluate(() => document.activeElement && document.activeElement.id === 'run'))) { await pg.keyboard.press('Tab'); seen.push(await pg.evaluate(() => document.activeElement.id)); }
-    assert.ok(tabs < 25 && ['cx-enc', 'cx-sep', 'cx-out', 'cx-numbers'].every((x) => seen.includes(x)), 'keyboard: ' + seen.join(','));
+    assert.ok(tabs < 25 && ['cx-enc', 'cx-sep', 'cx-out-xlsx', 'cx-numbers'].every((x) => seen.includes(x)), 'keyboard: ' + seen.join(','));
     await pg.keyboard.press('Enter'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
     tabs = 0; while (tabs++ < 10 && !(await pg.evaluate(() => document.activeElement && document.activeElement.matches('#output a.dl')))) await pg.keyboard.press('Tab');
     assert.ok(tabs < 10, 'keyboard: download not reached');

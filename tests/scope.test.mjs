@@ -600,6 +600,9 @@ for (const [what, list, want] of cases) {
   for (const r of deploy86) { assert.equal(sc([W + r]), 'pages', `deploy 86 path ${r}: read by nothing that is built, tested or deployed`); n++; }
   assert.equal(sc(deploy86.map((r) => W + r)), 'pages', 'the eleven together'); n++;
   for (const r of ['discovery.py', 'scorecard.py', 'gsc.py', 'traffic.py', 'research-growth/2026-12-08-reading-and-demand.md', 'demand/cache/0536d06b416c6bb9.json', 'scorecard.test.py', 'discovery.test.py']) { assert.equal(sc([W + r]), 'pages', `${r}: nothing`); n++; }
+  // 2026-12-12: prechecks of candidates live under discovery/precheck/ (they were bets/webtools/research/, an unknown kind -> deploy 99 full)
+  for (const r of ['discovery/precheck/pdf-signature-check/precheck.md', 'discovery/precheck/pdf-signature-check/precheck-data/autocomplete.py']) { assert.equal(sc([W + r]), 'pages', ); n++; }
+  assert.equal(sc([W + 'research/pdf-signature-check/precheck.md']), 'full', 'the old place stays an unknown kind: full'); n++;
   // the deploy route itself
   for (const r of ['deploy.sh', 'publish-engine.sh', 'e2e-full.sh', 'after-deploy.sh']) { assert.equal(sc([W + r]), 'full', `${r}: a deploy script, full`); n++; }
   assert.equal(sc([W + 'indexnow.mjs']), 'full', 'indexnow.mjs: after-deploy.sh runs it'); n++;

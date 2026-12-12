@@ -75,7 +75,7 @@ async function vcfChecks({ browser, base, results, external, errors, axeJs }) {
     for (const f of ['s02-v21-android-qp.vcf', 's03-v21-cp949.vcf', 's04-v21-shift-jis.vcf', 's08-formula-and-markup.vcf']) {
       for (const [to, suffix, extra] of [['csv', '.csv', []], ['outlook', '-outlook.csv', ['--layout', 'outlook']]]) {
         await pg.goto(URL_, { waitUntil: 'networkidle' }); await choose(pg, path.join(DEV, f));
-        await pg.selectOption('#vc-out', to);
+        await pg.check(`input[name="vc-out"][value="${to}"]`); // (round buttons since 2026-12-13)
         assert.equal(await pg.$eval('#vc-other', (e) => e.disabled), to === 'outlook', 'Other box off for Outlook');
         const [cls, st] = await start(pg); assert.ok(/\bok\b/.test(cls), f + ' ' + st);
         const name = f.replace(/\.vcf$/, suffix);
@@ -150,7 +150,7 @@ async function vcfChecks({ browser, base, results, external, errors, axeJs }) {
     await until(pg, () => !!document.querySelector('#vc-list .cx-table'), 'keyboard preview');
     const seen = []; tabs = 0;
     while (tabs++ < 25 && !(await pg.evaluate(() => document.activeElement && document.activeElement.id === 'run'))) { await pg.keyboard.press('Tab'); seen.push(await pg.evaluate(() => document.activeElement.id)); }
-    assert.ok(tabs < 25 && ['vc-enc', 'vc-out', 'vc-other'].every((x) => seen.includes(x)), 'keyboard: ' + seen.join(','));
+    assert.ok(tabs < 25 && ['vc-enc', 'vc-out-xlsx', 'vc-other'].every((x) => seen.includes(x)), 'keyboard: ' + seen.join(','));
     await pg.keyboard.press('Enter'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
     tabs = 0; while (tabs++ < 10 && !(await pg.evaluate(() => document.activeElement && document.activeElement.matches('#output a.dl')))) await pg.keyboard.press('Tab');
     assert.ok(tabs < 10, 'keyboard: download not reached');

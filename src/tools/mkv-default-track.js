@@ -140,7 +140,7 @@ function row(x, k, t) {
   const lang = el('input', { type: 'text', id: id('language'), class: 'mkt-lang', maxlength: '6', autocomplete: 'off', spellcheck: 'false', 'aria-label': fmt(T.mkLanguageOf, { n: num(t.number) }) });
   lang.value = u.language;
   // data-label: the column's name, shown before the field on a phone, where a row is a card (style.css)
-  const langCell = el('td', { 'data-label': T.mkColLanguage }, lang);
+  const langCell = el('td', { role: 'cell', 'data-label': T.mkColLanguage }, lang);
   let tag = null;
   if (t.bcp47 !== null) {
     tag = el('input', { type: 'text', id: id('bcp47'), class: 'mkt-lang', maxlength: '35', autocomplete: 'off', spellcheck: 'false', 'aria-label': fmt(T.mkBcp47Of, { n: num(t.number) }) });
@@ -152,7 +152,7 @@ function row(x, k, t) {
   // the box inside a label that fills its cell: a 48 px target for a finger (style.css .mkt-hit), the box itself 22 px
   const box = (f, label) => { const c = el('input', { type: 'checkbox', id: id(f), 'aria-label': fmt(label, { n: num(t.number) }) }); c.checked = u[f]; return c; };
   const def = box('default', T.mkDefaultOf), forced = box('forced', T.mkForcedOf);
-  const hit = (c) => el('td', { class: 'mkt-box' }, el('label', { class: 'mkt-hit' }, c));
+  const hit = (c) => el('td', { role: 'cell', class: 'mkt-box' }, el('label', { class: 'mkt-hit' }, c));
   lang.addEventListener('input', () => { u.language = lang.value; refresh(x); });
   if (tag) tag.addEventListener('input', () => { u.bcp47 = tag.value; refresh(x); });
   name.addEventListener('input', () => { u.name = name.value; refresh(x); });
@@ -167,7 +167,7 @@ function row(x, k, t) {
   // without scrolling the table sideways (360 and 320 px); there the codec column is folded under the kind as small
   // text (style.css .mkt-kcodec), read in the Kind cell, and its own column is hidden
   const codec = clip(t.codec || '?', 40).text;
-  return el('tr', {}, el('th', { scope: 'row' }, num(t.number)), el('td', {}, KIND(t.kind), el('span', { class: 'mkt-kcodec' }, ...codec.split('/').flatMap((x, i) => i ? ['/', el('wbr'), x] : [x]))), hit(def), hit(forced), langCell, el('td', { 'data-label': T.mkColName }, name), el('td', { class: 'mkt-codec' }, codec));
+  return el('tr', { role: 'row' }, el('th', { scope: 'row', role: 'rowheader' }, num(t.number)), el('td', { role: 'cell' }, KIND(t.kind), el('span', { class: 'mkt-kcodec' }, ...codec.split('/').flatMap((x, i) => i ? ['/', el('wbr'), x] : [x]))), hit(def), hit(forced), langCell, el('td', { role: 'cell', 'data-label': T.mkColName }, name), el('td', { role: 'cell', class: 'mkt-codec' }, codec));
 }
 const COLS = () => [T.mkColNumber, T.mkColKind, T.mkColDefault, T.mkColForced, T.mkColLanguage, T.mkColName, T.mkColCodec];
 // the file title: an input when the file has one segment information, else the reason in a sentence
@@ -178,12 +178,16 @@ function titleBox(x, k) {
   i.addEventListener('input', () => { x.title = i.value; refresh(x); });
   return el('div', { class: 'mkt-title' }, el('label', {}, T.mkTitleLabel, i), el('p', { class: 'hint', id: `mkt-${k}-title-hint` }, T.mkTitleHint));
 }
+// The roles are written out (table, rowgroup, row, columnheader, rowheader, cell): on a phone a row is a card drawn with
+// CSS grid (style.css), and a browser may drop a table's meaning from what it tells a screen reader once its rows are
+// not shown as table rows; with the roles each card stays a row, its number its row header and Default, Forced,
+// Language and Name their column headers (the last two hidden on screen, still read)
 function table(x, k) {
   const cap = `mkt-cap-${k}`;
-  return el('div', { class: 'cx-table mkt-table', role: 'region', 'aria-labelledby': cap, tabindex: '0' }, el('table', {},
+  return el('div', { class: 'cx-table mkt-table', role: 'region', 'aria-labelledby': cap, tabindex: '0' }, el('table', { role: 'table', 'aria-labelledby': cap },
     el('caption', { id: cap }, fmt(x.model.tracks.length === 1 ? T.mkTable1 : T.mkTable, { n: num(x.model.tracks.length), file: x.file.name })),
-    el('thead', {}, el('tr', {}, ...COLS().map((h, i) => el('th', { scope: 'col', ...(i === 6 ? { class: 'mkt-codec' } : {}) }, h)))),
-    el('tbody', {}, ...x.model.tracks.map((t) => row(x, k, t)))));
+    el('thead', { role: 'rowgroup' }, el('tr', { role: 'row' }, ...COLS().map((h, i) => el('th', { scope: 'col', role: 'columnheader', ...(i === 6 ? { class: 'mkt-codec' } : {}) }, h)))),
+    el('tbody', { role: 'rowgroup' }, ...x.model.tracks.map((t) => row(x, k, t)))));
 }
 // a file's section: a summary line (name, tracks, state) and, when opened, its table and notes (made when first opened:
 // a thousand files do not make a thousand tables at once)

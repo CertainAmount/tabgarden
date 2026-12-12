@@ -47,7 +47,7 @@ async function splitCsvChecks({ browser, base, results, external, errors, axeJs 
         await choose(pg, path.join(DEV, f));
         assert.ok((await listText(pg)).includes(`${f} has ${x.rows.toLocaleString('en-US')} rows`), `${f}: row count shown: ${await listText(pg)}`);
         if (!x.header) await pg.uncheck('#sc-header');
-        await pg.fill('#sc-per', '2'); await pg.selectOption('#sc-out', to);
+        await pg.fill('#sc-per', '2'); await pg.check(`input[name="sc-out"][value="${to}"]`); // (round buttons since 2026-12-13)
         const data = x.header ? x.rows - 1 : x.rows, n = Math.ceil(data / 2);
         await until(pg, () => !!document.querySelector('#cx-list .cx-table'), f + ': the table of parts');
         assert.equal(await pg.$eval('#sc-cap', (e) => e.textContent), `${n} parts, at most 2 rows of data in each`, f + ': caption');
@@ -132,7 +132,7 @@ async function splitCsvChecks({ browser, base, results, external, errors, axeJs 
       await pg.keyboard.press('Tab'); const id = await pg.evaluate(() => document.activeElement.id); seen.push(id);
       if (id === 'sc-per') { await pg.keyboard.press('ControlOrMeta+A'); await pg.keyboard.type('10'); }
     }
-    assert.ok(tabs < 25 && ['cx-enc', 'cx-sep', 'sc-header', 'sc-per', 'sc-out'].every((x) => seen.includes(x)), 'keyboard: ' + seen.join(','));
+    assert.ok(tabs < 25 && ['cx-enc', 'cx-sep', 'sc-header', 'sc-per', 'sc-out-csv'].every((x) => seen.includes(x)), 'keyboard: ' + seen.join(','));
     await pg.keyboard.press('Enter'); await pg.waitForSelector('#status.ok', { timeout: 30000 });
     assert.ok((await pg.$eval('#output .sl-result', (e) => e.textContent)).startsWith('s01-multiline.csv → 3 parts'), 'keyboard run: 10 rows a part');
     tabs = 0; while (tabs++ < 10 && !(await pg.evaluate(() => document.activeElement && document.activeElement.matches('#output a.dl')))) await pg.keyboard.press('Tab');

@@ -1,4 +1,4 @@
-import { T, el, fmt, filePicker, run, addDownload, baseName, preloadZip, importAgain, afterLoad, UserError, zipBlob } from '../common.js';
+import { T, el, fmt, pickOne, picked, filePicker, run, addDownload, baseName, preloadZip, importAgain, afterLoad, UserError, zipBlob } from '../common.js';
 import { openTable, headerRow, guess, build, width, cellText, SheetError, FIELDS, MAX_BYTES, MAX_ROWS, MAX_COLS } from '../contacts-sheet.js';
 import { card, vcfBlob, fileNames, displayName } from '../vcard-write.js';
 import { sheetLimit, overLimit } from '../sheet-limits.js';
@@ -49,7 +49,7 @@ function refusal(e, f) {
 const settings = () => {
   const v = (id, d) => document.getElementById(id)?.value ?? d;
   const on = (id) => !!document.getElementById(id)?.checked;
-  return { version: v('ev-ver', '3.0'), out: v('ev-out', 'one'), fixKr: on('ev-kr'), exp: v('ev-exp', 'drop'), slash: v('ev-slash', 'skip'), repeats: on('ev-repeats') ? 'drop' : 'keep', fillMerged: on('ev-merged') };
+  return { version: picked('ev-ver', '3.0'), out: v('ev-out', 'one'), fixKr: on('ev-kr'), exp: v('ev-exp', 'drop'), slash: v('ev-slash', 'skip'), repeats: on('ev-repeats') ? 'drop' : 'keep', fillMerged: on('ev-merged') };
 };
 const result = (c, s = settings()) => build(c.data, c.map, { head: c.head, ...s, date1904: c.table.date1904, serialDate: c.engine?.serialDate });
 
@@ -71,9 +71,9 @@ function draw() {
   kids.push(el('label', { class: 'cx-wrap' }, T.evHeadLabel, ' ', head));
   kids.push(el('div', { id: 'ev-map-box', class: 'ev-map-box' }));
   kids.push(el('div', { id: 'ev-fix', class: 'ev-fix' }));
-  const ver = el('select', { id: 'ev-ver' }, el('option', { value: '3.0' }, T.evV3), el('option', { value: '4.0' }, T.evV4));
+  const ver = pickOne('ev-ver', T.evVerLabel, [['3.0', T.evV3], ['4.0', T.evV4]]); // (round buttons: a select cut its choices on a phone)
   const out = el('select', { id: 'ev-out' }, el('option', { value: 'one' }, T.evOutOne), el('option', { value: 'zip' }, T.evOutZip));
-  kids.push(el('label', { class: 'cx-wrap' }, T.evVerLabel, ' ', ver), el('label', { class: 'cx-wrap' }, T.evOutLabel, ' ', out));
+  kids.push(ver, el('label', { class: 'cx-wrap' }, T.evOutLabel, ' ', out));
   kids.push(el('div', { class: 'cx-list', id: 'ev-list', 'aria-live': 'polite' }));
   opts.replaceChildren(...kids);
   drawMap();

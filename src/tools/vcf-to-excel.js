@@ -1,4 +1,4 @@
-import { T, el, fmt, filePicker, run, addDownload, baseName, preloadZip, importAgain, UserError, explain } from '../common.js';
+import { T, el, fmt, pickOne, picked, filePicker, run, addDownload, baseName, preloadZip, importAgain, UserError, explain } from '../common.js';
 import { ENCODINGS, MORE_ENCODINGS, CsvError } from '../csv-excel.js';
 import { open, readContacts, tableFor, xlsxBlob, csvBlob, formulaCells, VcfError } from '../vcard.js';
 
@@ -23,7 +23,7 @@ function sentence(e, f) {
   if (e instanceof CsvError && e.code === 'cell') return fmt(T.vcCell, { file: f.name, row: num(e.info.row - 1), col: e.info.col });
   return null;
 }
-const settings = () => ({ encoding: document.getElementById('vc-enc')?.value || 'auto', to: document.getElementById('vc-out')?.value || 'xlsx', other: !!document.getElementById('vc-other')?.checked });
+const settings = () => ({ encoding: document.getElementById('vc-enc')?.value || 'auto', to: picked('vc-out', 'xlsx'), other: !!document.getElementById('vc-other')?.checked });
 const encodingOf = (c, s) => (s.encoding === 'auto' ? c.found.guess.encoding : s.encoding);
 const listNames = (m) => [...m].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => `${k} (${num(v)})`).join(', ') + (m.size > 6 ? fmt(T.vcAndMore, { n: num(m.size - 6) }) : '');
 // up to 5 card or line numbers, then "and N more"
@@ -54,9 +54,9 @@ function draw() {
   if (c.error) { opts.replaceChildren(el('p', { class: 'cx-err' }, c.error)); return; }
   const g = c.found.guess;
   const enc = el('select', { id: 'vc-enc' }, el('option', { value: 'auto' }, fmt(T.cxAuto, { what: encName(g.shown || g.encoding), how: T[HOW_KEY[g.how]] || g.how })), ...[...ENCODINGS.filter((x) => !/^utf-16/.test(x)), ...MORE_ENCODINGS].map((x) => el('option', { value: x }, encName(x))));
-  const out = el('select', { id: 'vc-out' }, ...OUT.map(([v, k]) => el('option', { value: v }, T[k])));
+  const out = pickOne('vc-out', T.vcOutLabel, OUT.map(([v, k]) => [v, T[k]])); // (round buttons: a select cut its choices on a phone)
   const other = el('input', { id: 'vc-other', type: 'checkbox' });
-  opts.replaceChildren(el('label', { class: 'cx-wrap' }, T.vcEncLabel, ' ', enc), el('label', { class: 'cx-wrap' }, T.vcOutLabel, ' ', out),
+  opts.replaceChildren(el('label', { class: 'cx-wrap' }, T.vcEncLabel, ' ', enc), out,
     el('label', { class: 'cx-check', id: 'vc-other-label' }, other, el('span', {}, T.vcOther)), el('div', { class: 'cx-list', id: 'vc-list', 'aria-live': 'polite' }));
   list();
 }

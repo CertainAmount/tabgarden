@@ -104,6 +104,7 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ['src/mp3-frames.js', '/assets/mp3-frames.js'], // the frame walk shared by MP3 Volume Without Re-encoding and Join MP3 Without Re-encoding (taken out of src/mp3-gain.js)
   ['src/mp3-join.js', '/assets/mp3-join.js'], ['src/mp3-join-worker.js', '/assets/mp3-join-worker.js'], // Join MP3 Without Re-encoding: the engine and the worker that runs it
   ['src/unmerge-cells.js', '/assets/unmerge-cells.js'], ['src/unmerge-worker.js', '/assets/unmerge-worker.js'], // Unmerge Cells and Fill: the engine (merged ranges, a sheet's XML written again, the other parts copied) and its worker
+  ['src/pdf-sig.js', '/assets/pdf-sig.js'], ['src/pdf-sig-der.js', '/assets/pdf-sig-der.js'], ['src/pdf-sig-hash.js', '/assets/pdf-sig-hash.js'], ['src/pdf-sig-report.js', '/assets/pdf-sig-report.js'], ['src/pdf-sig-worker.js', '/assets/pdf-sig-worker.js'], // PDF Signature Check: the engine, its reader of CMS, X.509 and time-stamp tokens, its hashes, its limits and report, and its worker
   ['src/car-residual.js', '/assets/car-residual.js'], // Korea Car Depreciation Chart: the residual-rate table and its chart, also drawn here at build time (calcBox)
   ['src/pdf-meta.js', '/assets/pdf-meta.js'], // Remove PDF Metadata: what a PDF holds about itself and taking it out
   ['src/pdf-password.js', '/assets/pdf-password.js'], // Unlock PDF and Protect PDF: reading a PDF's encryption, the owner-password check, one file's unlock or protect
@@ -593,6 +594,15 @@ const nextOf = (t, tool, lang) => (tool.next && t.nextLabel ? { next: { label: t
   if (!x || x === tool) { console.error(`tools.mjs: ${tool.id} next names '${id}', which is not another tool`); process.exit(1); }
   return { href: langHref(lang, id), text: nameIn(lang, x) };
 }) } } : {});
+// A note a tool keeps in its options box from the first paint (tools.mjs `note`: an id and the keys of its strings for a
+// title and a list), written by the build rather than drawn by the script, so nothing under it moves when the script
+// runs (PDF Signature Check 2026-12-12: drawn by its script, its box moved the page 0.029 at 360 px); style.css hides it
+// without JavaScript, when the options box keeps no space
+const optionsNote = (tool, lang) => {
+  if (!tool.note) return '';
+  const s = tool.strings[lang] || tool.strings.en, id = tool.note.id;
+  return `<div class="${id}" id="${id}" role="note" aria-labelledby="${id}-h"><p class="${id}-h" id="${id}-h">${esc(s[tool.note.title])}</p><ul>${s[tool.note.items].map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
+};
 const jsStrings = (t, tool, lang) => tool.kind === 'calc' ? (tool.strings[lang] || tool.strings.en) : ({ ...nextOf(t, tool, lang), ...Object.fromEntries([...JS_KEYS, ...(tool.jsKeys || [])].filter((k) => lang === 'en' || k in t).map((k) => { if (!(k in UI.en)) { console.error(`tools.mjs: ${tool.id} names a string ${k} that UI.en does not have`); process.exit(1); } return [k, t[k]]; })), ...(tool.startDisabled?.[lang] ? { startDisabled: tool.startDisabled[lang] } : {}), ...(tool.runAgain?.[lang] ? { runAgain: tool.runAgain[lang] } : {}), ...(tool.strings ? tool.strings[lang] || tool.strings.en : {}) });
 // A tool page in another language than English (Korean, 2026-12-03) must not show an English sentence where the
 // English page shows one of its strings. The build stops when, for that page:
@@ -737,7 +747,7 @@ ${tool.limit?.[lang] ? `<p class="tool-limit">${esc(tool.limit[lang])}</p>\n` : 
   <p class="privacy-note">🔒 ${esc(t.privacy)}</p>
   <div id="drop" class="drop"><label class="btn picker primary">${esc(tool.multiple ? t.choose : t.chooseOne)}<input id="file" class="vh" type="file" accept="${tool.accept}" ${tool.multiple ? 'multiple' : ''}></label> <span>${esc(tool.multiple ? t.drop : t.dropOne)}</span></div>
   <ul id="filelist" class="filelist"></ul>
-  <div id="options" class="options" data-tool="${tool.id}"></div>
+  <div id="options" class="options" data-tool="${tool.id}">${optionsNote(tool, lang)}</div>
   ${RUN_BAR.has(tool.id) ? '<div class="run-bar">' : ''}<button id="run" class="btn primary" type="button" aria-disabled="true" aria-describedby="run-hint">${esc(tool.run?.[lang] || t.run)}</button>${RUN_BAR.has(tool.id) ? '</div>' : ''}
   <p id="run-hint" class="hint">${esc(tool.startDisabled?.[lang] || t.startDisabled)}</p>
   <p id="status" class="status" role="status" tabindex="-1"></p>

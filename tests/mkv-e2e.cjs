@@ -362,6 +362,25 @@ async function mkvChecks({ browser, base, results, external, errors, axeJs }) {
         await pg.evaluate(fs.readFileSync(axeJs, 'utf8'));
         const v = await pg.evaluate(() => axe.run({ include: [['.mkt-table']] }, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
         assert.deepEqual(v, [], `axe ${w} px, the table as cards: ${v.join(' | ')}`);
+        // the cards keep the table's meaning: the roles are written on the table, its row groups, rows, headers and cells
+        // (a browser may drop the meaning of rows drawn as a CSS grid), and Chromium's accessibility tree has the table,
+        // a row per track and the header row, each track's number as its row header and the shown columns' headers
+        // (Codec, hidden on a phone, is out with its cells)
+        const dom = await pg.evaluate(() => { const t = document.querySelector('.mkt-table table'), want = { TABLE: 'table', THEAD: 'rowgroup', TBODY: 'rowgroup', TR: 'row' }, bad = [];
+          for (const e of [t, ...t.querySelectorAll('thead, tbody, tr, th, td')]) { const r = want[e.tagName] || (e.tagName === 'TD' ? 'cell' : e.scope === 'row' ? 'rowheader' : 'columnheader'); if (e.getAttribute('role') !== r) bad.push(`${e.tagName.toLowerCase()} ${e.textContent.trim().slice(0, 12)}: ${e.getAttribute('role')}`); }
+          return { bad, tracks: t.tBodies[0].rows.length, cols: [...t.tHead.rows[0].cells].filter((c) => getComputedStyle(c).display !== 'none').length }; });
+        assert.deepEqual(dom.bad, [], `${w} px: the table's parts without their role`);
+        const cdp = await pg.context().newCDPSession(pg);
+        const { nodes } = await cdp.send('Accessibility.getFullAXTree'); await cdp.detach();
+        const ax = {}; for (const n of nodes) { const r = n.role && n.role.value; if (['table', 'row', 'rowheader', 'columnheader', 'cell', 'gridcell'].includes(r) && !n.ignored) ax[r] = (ax[r] || 0) + 1; }
+        assert.deepEqual(ax, { table: 1, row: dom.tracks + 1, rowheader: dom.tracks, columnheader: dom.cols, cell: dom.tracks * (dom.cols - 1) }, `${w} px: the table as cards in the accessibility tree (${dom.tracks} tracks, ${dom.cols} shown columns)`);
+        // the column's name shown before a field (td::before) is not read again in the cell's name: the hidden header cell
+        // already gives it ("Name Name of track 1" before, 2026-12-12)
+        const labels = await pg.$$eval('.mkt-table td[data-label]', (l) => [...new Set(l.map((x) => x.dataset.label))]);
+        const byId = new Map(nodes.map((n) => [n.nodeId, n])), texts = (n) => (!n ? [] : [...(n.role && n.role.value === 'StaticText' && n.name ? [n.name.value.trim()] : []), ...(n.childIds || []).flatMap((c) => texts(byId.get(c)))]);
+        const twice = nodes.filter((n) => !n.ignored && n.role && n.role.value === 'cell').flatMap((n) => texts(n).filter((t) => labels.includes(t)).map((t) => `${t} in "${n.name && n.name.value}"`));
+        assert.ok(labels.length >= 2, `${w} px: the cards' labelled cells (${labels})`);
+        assert.deepEqual(twice, [], `${w} px: the column's name shown before a field is a text of its cell, read twice with the header`);
       }
       await pg.click('#mkt-0-3-default');
       if (w < 1000) await pg.tap('#run'); else await pg.click('#run');
@@ -369,7 +388,7 @@ async function mkvChecks({ browser, base, results, external, errors, axeJs }) {
       assert.equal(await m(), 0, `${w} px after the run`);
       await ctx.close();
     }
-    out.push('360, 320 and 1280 px: no sideways page scroll with the table and after the run');
+    out.push('360, 320 and 1280 px: no sideways page scroll with the table and after the run; on a phone the cards keep the table\'s roles (written out, and in the accessibility tree), a column\'s name not read twice in its cells');
   }
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); fs.rmSync(DEV, { recursive: true, force: true }); }
   results.push(`${ID}: ` + out.join('; '));

@@ -73,7 +73,7 @@ async function readAll(c) {
 // ---------- the choices ----------
 const boxId = (d, s) => `um-s-${d}-${s}`;
 const modeOf = () => { const x = opts.querySelector('input[name="um-mode"]:checked'); return x ? x.value : 'all'; };
-const outOf = () => { const x = document.getElementById('um-out'); return x ? x.value : 'xlsx'; };
+const outOf = () => { const x = opts.querySelector('input[name="um-out"]:checked'); return x ? x.value : 'xlsx'; };
 const has = (sheet) => sheet.kind === 'worksheet' && !sheet.error && sheet.stats && sheet.stats.ranges > 0;
 function chosen(c) {
   const out = [];
@@ -147,11 +147,13 @@ function draw() {
     });
     sets.push(el('fieldset', { class: 'um-sheets' }, el('legend', {}, fmt(T.umSheetsOf, { file: doc.name })), ...rows));
   });
-  const radio = (value, label) => el('label', { class: 'um-radio' }, el('input', { type: 'radio', name: 'um-mode', value, id: `um-mode-${value}`, ...(value === 'all' ? { checked: '' } : {}) }), ' ', label);
+  const radio = (name, value, label, on) => el('label', { class: 'um-radio' }, el('input', { type: 'radio', name, value, id: `${name}-${value}`, ...(on ? { checked: '' } : {}) }), ' ', label);
+  // Save as: two round buttons in a box like the ways to fill, not a select: the select's longer choice (The same
+  // workbook, unmerged (.xlsx or .xlsm)) needs 340 px and was cut to 294 at 360 px wide (2026-12-12); a button's words wrap
   opts.replaceChildren(
     ...sets,
-    el('fieldset', { class: 'um-modes' }, el('legend', {}, T.umModeLabel), radio('all', T.umModeAll), radio('down', T.umModeDown), radio('right', T.umModeRight), radio('none', T.umModeNone)),
-    el('label', { class: 'cx-wrap' }, T.umOutLabel, ' ', el('select', { id: 'um-out' }, el('option', { value: 'xlsx' }, T.umOutXlsx), el('option', { value: 'csv' }, T.umOutCsv))),
+    el('fieldset', { class: 'um-modes' }, el('legend', {}, T.umModeLabel), radio('um-mode', 'all', T.umModeAll, true), radio('um-mode', 'down', T.umModeDown), radio('um-mode', 'right', T.umModeRight), radio('um-mode', 'none', T.umModeNone)),
+    el('fieldset', { class: 'um-modes', id: 'um-out' }, el('legend', {}, T.umOutLabel), radio('um-out', 'xlsx', T.umOutXlsx, true), radio('um-out', 'csv', T.umOutCsv)),
     el('div', { class: 'cx-list', id: 'um-list', 'aria-live': 'polite' }));
   list();
 }

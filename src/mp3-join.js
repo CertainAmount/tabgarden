@@ -9,7 +9,7 @@
 // Sources (research/join-mp3-without-re-encoding/SOURCES.md; no GPL, LGPL or AGPL code was read): the frame header and
 // the bit reservoir (mp3-tech.org frame header page; main_data_begin as the minimp3 decoder, CC0, reads it); the Xing/
 // Info header and its LAME extension (gabriel.mp3-tech.org/mp3infotag.html); ID3v2 chapters (id3.org, ID3v2 Chapter
-// Frame Addendum 1.0); what joining files of other sample rates or channels does in decoders (research/mp3-join, the
+// Frame Addendum 1.0); what joining files of other sample rates or channels does in decoders (discovery/precheck/mp3-join, the
 // check made before this page was built).
 //
 //   scanFile(blob, { piece, told })    one pass over a file's frames: its kind, frame sizes, the stretches of audio
