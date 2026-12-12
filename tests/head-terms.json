@@ -27,6 +27,7 @@
   "split-long-pdf-page": ["a4", "page", "split"],
   "split-pdf": ["split", "separate", "pdf", "pages", "extract"],
   "trello-json-to-excel": ["export", "trello", "cards", "excel", "json", "board", "list"],
+  "unmerge-cells-and-fill": ["unmerge", "cells", "fill", "excel", "merged"],
   "unlock-pdf": ["unlock", "pdf", "password", "protected", "encrypted", "unencrypted", "decrypt", "permission", "printing", "copying"],
   "vcf-to-excel": ["vcf", "vcard", "excel", "xlsx"],
   "webarchive-viewer": ["webarchive", "viewer", "open"],

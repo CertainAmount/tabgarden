@@ -541,7 +541,7 @@ for (const [what, list, want] of cases) {
   assert.equal(toolTestLinesOf("const TOOL_TESTS = {\n  'a': { x: f(1) }, y,\n};").size, 0, 'more after the entry: not a tool line'); n++;
   assert.equal(toolTestLinesOf("const TOOL_TESTS = {\n  'a': { x: '}, ' + `q` },\n};").size, 0, 'a template string: not a tool line'); n++;
   assert.deepEqual([...toolTestLinesOf("const TOOL_TESTS = {\n  'a': { x: '}, {' }, // c\n};").entries()], [[2, 'a']], 'a brace inside a string, a comment after'); n++;
-  assert.equal(sc(['bets/webtools/fixtures/public-samples/xlsx-external-links/a.xlsx']), T('find-external-links-in-excel'), 'public samples named on the tool\'s TOOL_TESTS line (indep) and read by its tests'); n++;
+  assert.equal(sc(['bets/webtools/fixtures/public-samples/xlsx-external-links/a.xlsx']), T('find-external-links-in-excel', 'unmerge-cells-and-fill'), 'public samples named on the tool\'s TOOL_TESTS line (indep) and read by its tests (Unmerge Cells and Fill reads two of them)'); n++;
   assert.equal(sc([S('tests/zpl-viewer.mjs')]), T('zpl-viewer'), 'tests/zpl-viewer.mjs (hostile-seeds/zpl-viewer.mjs on its TOOL_TESTS line)'); n++;
   // not narrowed: a read at the top outside TOOL_TESTS, a line with two entries, a line of an id that is no tool
   const zi = el.findIndex((l) => l.startsWith("  'fix-zip-file-names': {"));

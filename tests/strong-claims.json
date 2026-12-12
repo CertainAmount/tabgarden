@@ -8000,5 +8000,11 @@
    "s": "The audio frames are the files’ own bytes, one after another; nothing was decoded or encoded again.",
    "basis": "tests/mp3-join-e2e.cjs mp3JoinChecks: (the page's file = Node's bytes, check.py audio_same)"
   }
+ ],
+ "unmerge-cells-and-fill": [
+  {
+   "s": "A Python script that shares no code with the page (zipfile and xml.etree) read each result next to its input and checked that no merged range was left, that each covered cell holds its top-left cell's value and style or kept what it had, that every other cell, element and part is unchanged (the parts not rewritten in their compressed bytes too), and that the page's counts match its own.",
+   "basis": "research/unmerge-cells-and-fill/check.py:279 (a cell outside the ranges changed; line 218 the other elements of the worksheet, lines 288 and 290 the other parts and their compressed bytes, run on every result by tests/unmerge-cells.mjs)"
+  }
  ]
 }

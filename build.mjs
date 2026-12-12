@@ -103,6 +103,7 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ['src/mp3-gain.js', '/assets/mp3-gain.js'], ['src/mp3-peak.js', '/assets/mp3-peak.js'], ['src/mp3-gain-worker.js', '/assets/mp3-gain-worker.js'], ['src/mp3peak/mp3peak.wasm', '/assets/mp3peak/mp3peak.wasm'],
   ['src/mp3-frames.js', '/assets/mp3-frames.js'], // the frame walk shared by MP3 Volume Without Re-encoding and Join MP3 Without Re-encoding (taken out of src/mp3-gain.js)
   ['src/mp3-join.js', '/assets/mp3-join.js'], ['src/mp3-join-worker.js', '/assets/mp3-join-worker.js'], // Join MP3 Without Re-encoding: the engine and the worker that runs it
+  ['src/unmerge-cells.js', '/assets/unmerge-cells.js'], ['src/unmerge-worker.js', '/assets/unmerge-worker.js'], // Unmerge Cells and Fill: the engine (merged ranges, a sheet's XML written again, the other parts copied) and its worker
   ['src/car-residual.js', '/assets/car-residual.js'], // Korea Car Depreciation Chart: the residual-rate table and its chart, also drawn here at build time (calcBox)
   ['src/pdf-meta.js', '/assets/pdf-meta.js'], // Remove PDF Metadata: what a PDF holds about itself and taking it out
   ['src/pdf-password.js', '/assets/pdf-password.js'], // Unlock PDF and Protect PDF: reading a PDF's encryption, the owner-password check, one file's unlock or protect
