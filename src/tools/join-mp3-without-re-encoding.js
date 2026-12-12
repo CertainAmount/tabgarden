@@ -16,6 +16,12 @@ const num = (n) => Number(n).toLocaleString('en-US');
 const MiB = 1048576, KB = 1024, MB = 1000000;
 const QUIET = 120000;
 const opts = document.getElementById('options');
+// The line that says what will be joined is drawn again with the list; a live region made new each time is not read out,
+// so after a move (Up, Down, a drag) or a removal the same sentence also goes into this region, which stays on the page (review
+// 2026-12-12). A sentence the same as the one before gets a no-break space added or taken away, so it is read again.
+const readySaid = el('p', { class: 'vh', id: 'mj-ready-said', 'aria-live': 'polite' });
+opts.after(readySaid);
+const sayReady = (t) => { readySaid.textContent = readySaid.textContent === t ? t + '\u00a0' : t; };
 const saveData = !!(navigator.connection && navigator.connection.saveData);
 const jobs = workerJobs(import.meta.resolve('../mp3-join-worker.js'), { quiet: QUIET });
 let warmed = false;
@@ -150,7 +156,8 @@ function seamNotes(p) {
   const gaps = p.seams.filter((s) => s.gap !== null), unknown = p.seams.length - gaps.length;
   if (gaps.length) {
     const lo = Math.min(...gaps.map((s) => s.gapMs)), hi = Math.max(...gaps.map((s) => s.gapMs));
-    out.push(fmt(lo === hi || ms(lo) === ms(hi) ? T.mjGapsOne : T.mjGaps, { n: num(gaps.length), lo: ms(lo), hi: ms(hi) }));
+    // the only join: "At the join" (review 2026-12-12: "At the 1 joins"); one known among several: "At 1 of the 2 joins"
+    out.push(fmt(p.seams.length === 1 ? T.mjGapsSingle : gaps.length === 1 ? T.mjGapsOf1 : lo === hi || ms(lo) === ms(hi) ? T.mjGapsOne : T.mjGaps, { n: num(gaps.length), total: num(p.seams.length), lo: ms(lo), hi: ms(hi) }));
   }
   if (unknown) out.push(fmt(unknown === 1 ? T.mjGapsUnknown1 : T.mjGapsUnknown, { n: num(unknown) }));
   for (const s of p.seams) if (s.broken) out.push(fmt(T.mjSeam, { i: num(s.after + 1), file: p.rows[s.after].name, n: num(s.broken), ms: ms(s.brokenMs) }));
@@ -194,7 +201,9 @@ function draw() {
   const kids = [];
   if (c.stopped) kids.push(el('p', { class: 'cx-err', id: 'mj-stopped' }, T.mjReadStopped));
   const n = p.joined.length;
-  kids.push(el('p', { class: 'hint', id: 'mj-ready' }, n >= 2 ? fmt(T.mjWillJoin, { n: num(n), all: num(p.rows.length), kind: kindText(p.kind) }) : T.mjNeedTwo));
+  const ready = n >= 2 ? fmt(T.mjWillJoin, { n: num(n), all: num(p.rows.length), kind: kindText(p.kind) }) : T.mjNeedTwo;
+  kids.push(el('p', { class: 'hint', id: 'mj-ready' }, ready));
+  if (c.moved) { c.moved = false; sayReady(ready); }
   if (n >= 2) {
     kids.push(el('p', { class: 'mj-sum', id: 'mj-sum' }, fmt(T.mjSum, { time: time(lengthOf(p)), frames: num(p.frames), mb: (p.bytes / MB).toFixed(1), br: p.cbr ? fmt(T.mjCbr, { kbps: num(p.cbr / 1000) }) : T.mjVbr })));
     const seams = seamNotes(p);
@@ -217,7 +226,7 @@ async function choose(list) {
   const fresh = list.some((f) => { const e = entry(f); return !e.scan && !e.error; });
   const c = { files: list.slice(), reading: fresh, ctrl: new AbortController(), stopped: false, line: null };
   current = c;
-  if (!fresh) { c.ready = Promise.resolve(); draw(); return c.ready; }
+  if (!fresh) { c.moved = true; c.ready = Promise.resolve(); draw(); return c.ready; }
   draw();
   warm();
   c.ready = (async () => {

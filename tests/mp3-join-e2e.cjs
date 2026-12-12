@@ -117,12 +117,18 @@ async function mp3JoinChecks({ browser, base, results, external, errors, axeJs }
     await pg.keyboard.press('Enter');
     await until(pg, () => document.querySelector('#filelist li:first-child .fname bdi').textContent === 'd-cut.mp3', 'the first file moved down');
     await ready(pg);
+    // the ready line is drawn new with the list; after a move its sentence also goes into a live region that stays on the
+    // page (the same element each time), so a screen reader reads it (review 2026-12-12)
+    const said1 = await pg.$eval('#mj-ready-said', (e) => { e.dataset.kept = '1'; return { live: e.getAttribute('aria-live'), text: e.textContent, ready: document.getElementById('mj-ready').textContent, inOptions: !!e.closest('#options') }; });
+    assert.ok(said1.live === 'polite' && said1.text.trim() === said1.ready && said1.ready.startsWith('3 of 3 files will be joined') && !said1.inOptions, 'the ready sentence said in the region that stays: ' + JSON.stringify(said1));
     const order = ['d-cut.mp3', 'c13-loud.mp3', 'd-tags.mp3'];
     const p = (await expected(order, 'x', null)).plan;
     assert.equal(p.seams[0].broken, 0, 'the cut piece first: no join before it');
     await pg.focus('#filelist li:first-child button[data-action="down"]');
     await pg.keyboard.press('Enter');
     await until(pg, () => document.querySelector('#filelist li:first-child .fname bdi').textContent === 'c13-loud.mp3', 'moved back');
+    const said2 = await pg.$eval('#mj-ready-said', (e) => ({ kept: e.dataset.kept, text: e.textContent }));
+    assert.ok(said2.kept === '1' && said2.text !== said1.text && said2.text.trim() === said1.text.trim(), 'the same sentence again after the second move, in the same element, changed so it is read again: ' + JSON.stringify(said2));
     const p2 = (await expected(names, 'x', null)).plan, s = p2.seams[0];
     assert.ok(s.broken > 0, 'the cut piece takes bytes from before it');
     const seams = await text(pg, '#mj-seams');
@@ -141,17 +147,39 @@ async function mp3JoinChecks({ browser, base, results, external, errors, axeJs }
     await ctx.close();
     out.push(`Down with the keyboard moves a file and the join follows the list; the cut piece: ${s.broken} frames (${Math.round(s.brokenMs)} ms) said before and after Join; = Node's bytes`);
   }
+  { // one join: its silence said as "At the join" before Join and with the result (review 2026-12-12: "At the 1 joins")
+    const [ctx, pg] = await open();
+    await choose(pg, [D('j02-lame-v23.mp3'), D('j03-lame-vbr-v1.mp3')]);
+    const seams = await text(pg, '#mj-seams');
+    assert.ok(/^At the join you will hear a short silence of \d+ ms: the padding the encoder put at the end of the first file and the delay at the start of the second/.test(seams) && !/joins/.test(seams), 'one join said in the singular: ' + seams);
+    const [cls] = await start(pg);
+    assert.ok(/ok/.test(cls));
+    const done = await text(pg, '#mj-seams-done');
+    assert.ok(done.startsWith('At the join you will hear') && !/joins/.test(done), 'and with the result: ' + done);
+    await ctx.close();
+    out.push('one join: "At the join" before and after Join');
+    // three files, the LAME header known at one join of the two: not "At the join" (review 2026-12-12)
+    const [ctx3, pg3] = await open();
+    await choose(pg3, [D('j02-lame-v23.mp3'), D('j03-lame-vbr-v1.mp3'), D('d-cut.mp3')]);
+    const seams3 = await text(pg3, '#mj-seams');
+    assert.ok(/^At 1 of the 2 joins you will hear a short silence of \d+ ms: /.test(seams3) && seams3.includes('At 1 join a file has no LAME header') && !/At the join/.test(seams3), 'one join known of two: ' + seams3);
+    await ctx3.close();
+    out.push('one join known of two: "At 1 of the 2 joins"');
+  }
   { // files refused when read, and a file alone: each said, Join refused with its sentence
     const [ctx, pg] = await open();
-    await choose(pg, [D('r-empty.mp3'), D('r-mp2.mp3'), D('r-sync.mp3'), D('c06-mpeg2.mp3')]);
+    // r-mp1.mp3: 40 Layer I frames of silence (MPEG-1, 128 kbit/s, 44.1 kHz, 136 bytes each; ffmpeg reads them as MP1 in
+    // tests/mp3-join.mjs A10)
+    const mp1 = path.join(tmp, 'r-mp1.mp3'); { const f = Buffer.alloc(136); f.set([0xff, 0xff, 0x40, 0x00]); fs.writeFileSync(mp1, Buffer.concat(Array(40).fill(f))); }
+    await choose(pg, [D('r-empty.mp3'), D('r-mp2.mp3'), D('r-sync.mp3'), mp1, D('c06-mpeg2.mp3')]);
     const v = await text(pg, '#mj-view');
-    for (const s of ['r-empty.mp3: not joined, the file is empty (0 bytes).', 'r-mp2.mp3: not joined, it is MPEG audio Layer I or II (MP1 or MP2), not MP3.', 'r-sync.mp3: not joined, no MP3 frames were found in its first 1 MiB after its tags']) assert.ok(v.includes(s), s + ': ' + v.slice(0, 2000));
+    for (const s of ['r-empty.mp3: not joined, the file is empty (0 bytes).', 'r-mp2.mp3: not joined, it is MPEG audio Layer I or II (MP1 or MP2), not MP3.', 'r-mp1.mp3: not joined, it is MPEG audio Layer I or II (MP1 or MP2), not MP3.', 'r-sync.mp3: not joined, no MP3 frames were found in its first 1 MiB after its tags']) assert.ok(v.includes(s), s + ': ' + v.slice(0, 2000));
     assert.ok(v.includes('Add two or more MP3 files of the same sample rate, MPEG version and channels to join them.'), 'one file left');
     const [cls, st] = await start(pg);
     assert.ok(/err/.test(cls) && st.includes('Add two or more MP3 files'), 'Join refused: ' + st);
     assert.equal((await links(pg)).length, 0);
     await ctx.close();
-    out.push('empty, MP2 and no frame in 1 MiB each said; Join with one file refused');
+    out.push('empty, MP2, MP1 and no frame in 1 MiB each said; Join with one file refused');
   }
   { // axe light and dark with files read, a refusal, a result and its player
     const [ctx, pg] = await open();

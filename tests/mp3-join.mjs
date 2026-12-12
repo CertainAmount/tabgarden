@@ -48,6 +48,10 @@ const tmp = (name) => path.join(TMP, `${seq++}-${name}`);
 // ---------- helpers ----------
 // a Layer II frame (MPEG-1, 128 kbit/s: bit rate index 8 in the Layer II table, 44.1 kHz, 417 bytes)
 const layer2 = () => { const b = new Uint8Array(417); b.set([0xff, 0xfd, 0x80, 0x40]); return b; };
+// a Layer I frame (MPEG-1, 128 kbit/s: bit rate index 4 in the Layer I table, 44.1 kHz, stereo, no CRC): (12 × 128000 /
+// 44100, rounded down) × 4 = 136 bytes; after the header every bit allocation is 0, so no subband has samples (silence).
+// ffmpeg is the outside reader that says it is Layer I (A10, review 2026-12-12: the refusal of a real Layer I file)
+const layer1 = () => { const b = new Uint8Array(136); b.set([0xff, 0xff, 0x40, 0x00]); return b; };
 // an Info frame with a LAME extension holding delay and padding (MPEG-1 stereo 128 kbit/s, no CRC): the marker after
 // the 32 bytes of side information, flags 0xF, frame and byte counts, 100 bytes of table, quality, then "LAME3.100"
 // and, 21 bytes after the name, delay and padding in 12 bits each
@@ -258,6 +262,15 @@ async function partA(E, { quick = false } = {}) {
     eq(await codeOf(new Blob([m4a()])), 'other:mp4', 'A10 M4A');
     eq(await codeOf(new Blob([freeFormat()])), 'free', 'A10 free format');
     eq(await codeOf(new Blob([cat(layer2(), layer2(), layer2(), layer2())])), 'layer12', 'A10 Layer II only');
+    const l1 = cat(...Array.from({ length: 40 }, layer1));
+    eq(await codeOf(new Blob([l1])), 'layer12', 'A10 Layer I only');
+    if (FF) { // the same bytes as ffmpeg reads them: an MP1 stream of 40 frames of 384 samples that decodes with no message
+      const f = tmp('layer1.mp1'); fs.writeFileSync(f, l1);
+      const pr = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,sample_rate,channels', '-of', 'csv=p=0', f], { encoding: 'utf8' });
+      eq(pr.stdout.trim(), 'mp1,44100,2', 'A10 ffprobe reads the Layer I test file as MP1');
+      const dec = spawnSync('ffmpeg', ['-v', 'error', '-i', f, '-f', 's16le', '-'], { maxBuffer: 1 << 24 });
+      eq([dec.status, dec.stderr.length, dec.stdout.length], [0, 0, 40 * 384 * 2 * 2], 'A10 ffmpeg decodes the Layer I test file: 40 frames of 384 stereo samples, no message');
+    }
     eq(await codeOf(new Blob([id3v2(300)])), 'no-frames', 'A10 a tag only');
     if (!quick) eq(await codeOf(new Blob([cat(new Uint8Array(E.SYNC + 1), st(4))])), 'not-mp3', 'A10 no frame in the bytes searched');
     eq(await codeOf(new Blob([cat(new Uint8Array(E.SYNC - 4096), st(4))])), 'read', 'A10 frames within the bytes searched');

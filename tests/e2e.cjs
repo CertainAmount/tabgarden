@@ -3650,6 +3650,89 @@ PDFDocument.prototype.copyPages = function (...a) {
       }
       out.push('axe 0 with the preview (light, dark; 1280, 360, 320 px), no sideways scroll, options >= 48 px');
     }
+    { // Cut into a grid (src/long-page.js, its last part; the engine's own checks: tests/pdf-grid.mjs): chosen with the arrow key at 360 px,
+      // a page turned 90° and an ordinary page, the preview's cut lines and words, axe and no sideways scroll; 2 × 2 saved
+      // and read back (the boxes the preview names are the boxes in the file, the turn kept); 3 × 2 on page 1 only;
+      // 1 × 1 refused in words
+      const { degrees, StandardFonts } = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
+      const d = await PDFDocument.create({ updateMetadata: false });
+      const font = await d.embedFont(StandardFonts.Helvetica);
+      const p1 = d.addPage([400, 300]); p1.drawText('Turned page', { x: 30, y: 150, size: 30, font }); p1.setRotation(degrees(90));
+      d.addPage([595.28, 841.89]).drawText('Second page', { x: 50, y: 700, size: 20, font });
+      const gridFile = path.join(tmp, 'grid.pdf'); fs.writeFileSync(gridFile, await d.save());
+      const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, acceptDownloads: true }); const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => errors.push(`split-long-pdf-page grid: ${e}`));
+      pg.on('console', (m) => { if (m.type() === 'error') errors.push(`split-long-pdf-page grid: ${m.text()}`); });
+      // PDF.js held until the arrow key is pressed: the mode changes while the file is still being read, and the preview
+      // must still come (it never came before the fix of 2026-12-12)
+      let letGo; const gate = new Promise((ok) => { letGo = ok; }); let held = 0;
+      await ctx.route(/\/vendor\/pdfjs\/pdf\.min(\.[0-9a-f]{10}\.h)?\.mjs(\?|$)/, async (r) => { held++; await gate; await r.continue(); });
+      await pg.goto(`${base}/en/split-long-pdf-page/`, { waitUntil: 'load' });
+      assert.ok(await pg.isChecked('#lp-mode-height') && !(await pg.isVisible('#lg-cols')), 'Cut by height is the first choice');
+      await pg.setInputFiles('#file', [gridFile]);
+      await WAIT.until(pg, () => /^Reading |^Finding /.test(document.getElementById('lp-preview-note').textContent), 'the file being read', 10000);
+      await pg.focus('#lp-mode-height'); await pg.keyboard.press('ArrowDown');
+      letGo();
+      assert.ok(await pg.isChecked('#lp-mode-grid') && await pg.isVisible('#lg-cols') && !(await pg.isVisible('#lp-size')), 'the arrow key chooses Cut into a grid and shows its options');
+      await pg.waitForSelector('#lg-preview figure', { timeout: 20000 });
+      assert.ok(held > 0, 'PDF.js was held while the mode changed (the test would prove nothing)');
+      const noteNow = () => pg.$eval('#lp-preview-note', (e) => e.textContent);
+      await WAIT.until(pg, () => /^Save PDF cuts/.test(document.getElementById('lp-preview-note').textContent), 'the grid preview line', 10000);
+      assert.equal(await noteNow(), 'Save PDF cuts 2 pages into 8 pages.');
+      const figs = await pg.$$eval('#lg-preview figure', (fs) => fs.map((f) => ({ page: f.dataset.page, cells: JSON.parse(f.dataset.cells), cap: f.querySelector('figcaption').textContent, canvas: !!f.querySelector('.lp-scroll[role=region][tabindex="0"] canvas') })));
+      assert.equal(figs.length, 2, 'both pages in the preview');
+      assert.equal(figs[0].cap, 'Page 1 (105.8 × 141.1 mm) becomes 4 pieces of 52.9 × 70.6 mm, numbered left to right, then top to bottom. The page is shown turned 90° by its rotation setting: the pieces follow it as shown, and each keeps that turn.');
+      assert.ok(figs[0].canvas, 'the page is drawn with its lines');
+      // turned 90°, the shown top left is the page's own bottom left: piece 1 is x 0..200, y 0..150
+      assert.deepEqual(figs[0].cells, [[0, 0, 200, 150], [0, 150, 200, 300], [200, 0, 400, 150], [200, 150, 400, 300]], 'pieces of the turned page in reading order');
+      const axeSrc = fs.readFileSync(AXE, 'utf8');
+      await pg.evaluate(axeSrc);
+      const v = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
+      assert.deepEqual(v, [], `axe 360 px split-long-pdf-page grid preview: ${v.join(' | ')}`);
+      const m = await pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth,
+        small: [...document.querySelectorAll('.options label, .options select, .options input:not([type=checkbox])')].filter((e) => e.getClientRects().length && e.checkVisibility()).filter((e) => { const r = e.getBoundingClientRect(); return r.height < 47.5 || r.width < 47.5; }).map((e) => e.id || e.textContent.slice(0, 20)) })); // the How to cut round buttons too (48 px targets)
+      assert.deepEqual(m, { hscroll: 0, small: [] }, `split-long-pdf-page grid 360 px: ${JSON.stringify(m)}`);
+      const saveRun = async () => {
+        const dl = pg.waitForEvent('download', { timeout: 30000 }).catch(() => null);
+        await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+        const st = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent);
+        assert.ok(/\bok\b/.test(st), 'grid run: ' + st);
+        const got = await dl; const buf = got ? fs.readFileSync(await got.path()) : null;
+        return { name: got && got.suggestedFilename(), buf, summary: await pg.$eval('#output .lp-summary', (e) => e.textContent), hscroll: await pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth) };
+      };
+      const r1 = await saveRun();
+      assert.equal(r1.name, 'grid-2x2.pdf');
+      assert.equal(r1.summary, '2 pages became 8 pages, 2 across × 2 down; the new file has 8 pages. Each new page shows only its piece, but still holds everything that was on the whole page: the rest is hidden, not removed.');
+      assert.equal(r1.hscroll, 0, 'no sideways scroll with the result at 360 px');
+      const back = await PDFDocument.load(r1.buf);
+      const boxOf = (p) => { const b = p.getMediaBox(); return [b.x, b.y, b.x + b.width, b.y + b.height]; };
+      assert.deepEqual(back.getPages().slice(0, 4).map(boxOf), figs[0].cells, 'the saved pieces are the boxes the preview named, in its order');
+      assert.deepEqual(back.getPages().map((p) => p.getRotation().angle), [90, 90, 90, 90, 0, 0, 0, 0], 'the turn kept on the pieces of the turned page');
+      assert.deepEqual(back.getPages().slice(4).map((p) => p.getSize()).map((s) => `${Math.round(s.width * 100) / 100}x${Math.round(s.height * 100) / 100}`), Array(4).fill('297.64x420.95'), 'A4 in 2 × 2: pieces of 297.64 × 420.95 pt');
+      await pg.selectOption('#lg-cols', '3'); await pg.fill('#lg-pages', '1');
+      await WAIT.until(pg, () => /1 page into 6/.test(document.getElementById('lp-preview-note').textContent), 'the grid preview line after 3 across, page 1', 10000);
+      assert.equal(await noteNow(), 'Save PDF cuts 1 page into 6 pages.');
+      const r2 = await saveRun();
+      assert.equal(r2.name, 'grid-3x2.pdf');
+      assert.equal(r2.summary, 'The page became 6 pages, 3 across × 2 down; the new file has 7 pages. 1 other page was kept as it is. Each new page shows only its piece, but still holds everything that was on the whole page: the rest is hidden, not removed.');
+      const back2 = await PDFDocument.load(r2.buf);
+      // turned 90°: shown 300 wide and 400 tall; 3 across of 100, 2 down of 200: across runs along y, down along x
+      assert.deepEqual(back2.getPages().slice(0, 6).map(boxOf), [[0, 0, 200, 100], [0, 100, 200, 200], [0, 200, 200, 300], [200, 0, 400, 100], [200, 100, 400, 200], [200, 200, 400, 300]], '3 across × 2 down of the turned page');
+      // Stop, pressed as soon as its counted line is there (before the first page is cut): nothing saved, said in words,
+      // and the next run saves
+      await pg.selectOption('#lg-cols', '2'); await pg.fill('#lg-pages', '');
+      await pg.evaluate(() => { new MutationObserver((ms, o) => { const b = document.getElementById('lg-stop'); if (b) { o.disconnect(); b.click(); } }).observe(document.body, { childList: true, subtree: true }); });
+      await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+      assert.equal(await pg.$eval('#status', (e) => e.textContent), 'Stopped before the file was finished, so nothing was saved. Press Save PDF to start again.');
+      assert.equal(await pg.$$eval('#output a.dl', (a) => a.length), 0, 'no file after Stop');
+      const r3 = await saveRun();
+      assert.ok(r3.name === 'grid-2x2.pdf' && (await PDFDocument.load(r3.buf)).getPageCount() === 8, 'the run after Stop saves');
+      await pg.selectOption('#lg-cols', '1'); await pg.selectOption('#lg-rows', '1');
+      await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+      assert.equal(await pg.$eval('#status', (e) => e.textContent), 'The task did not finish. 1 piece across and 1 piece down leaves each page whole, so there is nothing to cut. Choose 2 or more in Pieces across or Pieces down.');
+      await ctx.close();
+      out.push('grid: arrow key to Cut into a grid, preview of a turned page (boxes, words), axe 0 and no sideways scroll at 360 px, 2 × 2 and 3 × 2 saved and read back, Stop then a run that saves, 1 × 1 refused');
+    }
     fs.rmSync(tmp, { recursive: true, force: true });
     results.push('split-long-pdf-page: ' + out.join('; '));
   }
@@ -4394,6 +4477,12 @@ PDFDocument.prototype.copyPages = function (...a) {
     const rlp = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'long-page.mjs')], { encoding: 'utf8', env: { ...process.env, PDF_LIB: path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js') } });
     assert.equal(rlp.status, 0, 'tests/long-page.mjs:\n' + rlp.stdout + rlp.stderr);
     results.push(rlp.stdout.trim().split('\n').pop());
+  }
+  function pdfGridNodeChecks() { // (split out of sourceChecks so each runs with its tool's sections)
+    // Split Long PDF Page, Cut into a grid: the engine in Node, read back with PDF.js and Poppler (tests/pdf-grid.mjs)
+    const rg = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'pdf-grid.mjs')], { encoding: 'utf8', env: { ...process.env, PDF_LIB: path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js') } });
+    assert.equal(rg.status, 0, 'tests/pdf-grid.mjs:\n' + rg.stdout + rg.stderr);
+    results.push(rg.stdout.trim().split('\n').pop());
   }
   function ssimNodeChecks() { // (split out of sourceChecks so each runs with its tool's sections)
     // Compress Image's look-alike measure (src/ssim.js) against scikit-image numbers
@@ -5769,6 +5858,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       { name: 'page-numbers-node', tools: ['add-page-numbers'], run: pageNumbersNodeChecks },
       { name: 'page-size-node', tools: ['organize-pdf', 'split-long-pdf-page'], run: pageSizeNodeChecks },
       { name: 'long-page-node', tools: ['split-long-pdf-page'], run: longPageNodeChecks },
+      { name: 'pdf-grid-node', tools: ['split-long-pdf-page'], run: pdfGridNodeChecks },
       { name: 'ssim-node', tools: ['compress-image'], run: ssimNodeChecks },
       { name: 'location-node', tools: ['remove-location'], run: locationNodeChecks },
       { name: 'exif-orientation-node', tools: ['images-to-pdf', 'heic-to-jpg', 'crop-image'], run: exifOrientationNodeChecks },

@@ -25,6 +25,7 @@
 // 4. Annotations go to the piece their rectangle's centre falls in, moved with it; links and bookmarks that point
 //    into the page (explicit destinations, named ones, outline items, the open action) go to the piece their
 //    position falls in.
+// The second way of cutting, into a grid of equal pieces by page boxes alone, is the last part of this file.
 //
 // Written from PDF 32000-1:2008: 7.7.3.3 page objects, 7.8.2 content streams (a /Contents array is one stream, split
 // only between tokens), 8.3.4 matrices, 8.4.4 q Q cm, 8.5.4 W n, 8.10 form XObjects (/Matrix, /Resources),
@@ -720,4 +721,236 @@ export function apply(L, doc, planned) {
   // and anything else nothing points at, are not written again
   if (done.length) dropUnreachable(L, doc);
   return done;
+}
+
+// ---------- cut into a grid ----------
+// The page's second way of cutting: each chosen page becomes cols × rows pieces of the same size, one piece per page, in
+// reading order (left to right, then top to bottom, as the page is shown). Unlike the cut by height above, a piece is
+// the same page with smaller page boxes: its MediaBox and CropBox are one cell of the visible box, and its content
+// stream and resources are the original's, shared, not rewritten. So nothing is scaled or moved, text stays text, the
+// file grows only by the new page objects, and every piece still holds the whole page's drawing instructions: what lies
+// outside its box is hidden, not taken out (said on the page; the text-once work of the cut by height is not done).
+// Checked by tests/pdf-grid.mjs.
+//
+// Written from PDF 32000-1:2008 (the copy Adobe publishes at
+// https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf):
+// - 7.7.3.3 page objects (Table 30): MediaBox, CropBox, Rotate (a multiple of 90, clockwise when shown), UserUnit;
+//   7.7.3.4 inheritance: Resources, MediaBox, CropBox and Rotate may come from the page tree, so a new page gets them
+//   written on itself (it may sit under another node of the tree).
+// - 14.11.2 page boundaries: the visible region is the crop box intersected with the media box (geometry() in
+//   page-size.js); TrimBox, BleedBox and ArtBox should lie inside the media box, so the pieces have none.
+// - 7.9.5 rectangles: [llx lly urx ury] in any corner order (put in order by geometry()).
+// - 12.5.2 annotation dictionaries: Rect in default user space, /P the page; 12.5.6.14 pop-ups and their /Parent.
+// - 12.3.2.2 explicit destinations: [page /XYZ left top zoom], /FitH top, /FitBH top, /FitV left, /FitBV left,
+//   /FitR left bottom right top; 12.3.2.3 named destinations; 12.3.3 outlines; 12.6.4.2 GoTo actions, /Next.
+
+export const GRID_MAX_SIDE = 10; // pieces across and down, each 1..10
+export const GRID_MAX_PIECES = 10000; // pages a saved file may get from the grid in all
+export const GRID_MIN_PIECE_PT = 3; // the smallest page side PDF readers are asked to handle (PDF 32000-1 Annex C.2: 3 by 3 units)
+
+export class GridError extends Error { constructor(code, info = {}) { super(code); this.name = 'GridError'; this.code = code; this.info = info; } }
+
+// n + 1 edges from a to b (a may be above b): the first is a and the last is b exactly, so neighbouring cells share
+// the same number and the cells cover a..b with no gap and no overlap
+export function gridEdges(a, b, n) {
+  const e = [a];
+  for (let k = 1; k < n; k++) e.push(a + ((b - a) * k) / n);
+  e.push(b);
+  return e;
+}
+
+// The cells of a page, in reading order as it is shown. g: geometry() (box in the page's own units, rot 0/90/180/270).
+// How the shown page maps to its own units (u to the right, v down, from the shown top left corner):
+//   rot 0: u = x - x0, v = y1 - y      rot 90: u = y - y0, v = x - x0
+//   rot 180: u = x1 - x, v = y - y0    rot 270: u = y1 - y, v = x1 - x
+// Returns [{ col, row, box: [x0 y0 x1 y1] }].
+export function gridCells(g, cols, rows) {
+  const [x0, y0, x1, y1] = g.box;
+  let across, down, uIsX;
+  switch (g.rot) {
+    case 90: across = gridEdges(y0, y1, cols); down = gridEdges(x0, x1, rows); uIsX = false; break;
+    case 180: across = gridEdges(x1, x0, cols); down = gridEdges(y0, y1, rows); uIsX = true; break;
+    case 270: across = gridEdges(y1, y0, cols); down = gridEdges(x1, x0, rows); uIsX = false; break;
+    default: across = gridEdges(x0, x1, cols); down = gridEdges(y1, y0, rows); uIsX = true;
+  }
+  const out = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const ua = across[c], ub = across[c + 1], va = down[r], vb = down[r + 1];
+      const [xa, xb, ya, yb] = uIsX ? [ua, ub, va, vb] : [va, vb, ua, ub];
+      out.push({ col: c, row: r, box: [Math.min(xa, xb), Math.min(ya, yb), Math.max(xa, xb), Math.max(ya, yb)] });
+    }
+  }
+  return out;
+}
+
+// "1-3, 5, 8-" -> page indices (from 0) within [0, n), each once, in page order. Empty text: every page.
+// Throws GridError 'range' { part } for a part that is not a page number or a range, 'rangeOut' { part, n } past the end.
+// (The same rules as the Pages field of Split PDF, Watermark PDF and Add Page Numbers.)
+export function gridPages(text, n) {
+  const t = String(text || '').trim();
+  if (!t) return [...Array(n).keys()];
+  const on = new Set();
+  for (const part of t.split(',').map((x) => x.trim()).filter(Boolean)) {
+    const m = part.match(/^(\d*)\s*-\s*(\d*)$/);
+    let a, b;
+    if (m) { a = m[1] ? +m[1] : 1; b = m[2] ? +m[2] : n; } else if (/^\d+$/.test(part)) { a = b = +part; } else throw new GridError('range', { part });
+    if (a < 1 || a > b) throw new GridError('range', { part });
+    if (b > n) throw new GridError('rangeOut', { part, n });
+    for (let i = a; i <= b; i++) on.add(i - 1);
+  }
+  return [...on].sort((x, y) => x - y);
+}
+
+// The plan: for each chosen page { index, g, cells, w, h } with w × h the size of one piece as shown, in points.
+// opts: { cols, rows, pages: [indices] }. Throws GridError before anything changes:
+//   'one'    cols and rows are both 1 (nothing to cut)
+//   'side'   cols or rows outside 1..GRID_MAX_SIDE
+//   'none'   no page chosen
+//   'pieces' { got, limit } more than GRID_MAX_PIECES pieces in all
+//   'small'  { page, w, h } a piece would be under GRID_MIN_PIECE_PT points on a side
+export function gridPlan(L, doc, { cols, rows, pages }) {
+  if (!(Number.isInteger(cols) && Number.isInteger(rows)) || cols < 1 || rows < 1 || cols > GRID_MAX_SIDE || rows > GRID_MAX_SIDE) throw new GridError('side', { cols, rows });
+  if (cols === 1 && rows === 1) throw new GridError('one');
+  if (!pages || !pages.length) throw new GridError('none');
+  const got = pages.length * cols * rows;
+  if (got > GRID_MAX_PIECES) throw new GridError('pieces', { got, limit: GRID_MAX_PIECES });
+  const all = doc.getPages();
+  return pages.map((index) => {
+    const g = geometry(L, all[index]);
+    const bw = (g.box[2] - g.box[0]) * g.uu, bh = (g.box[3] - g.box[1]) * g.uu;
+    const [sw, sh] = g.rot % 180 ? [bh, bw] : [bw, bh];
+    const w = sw / cols, h = sh / rows;
+    if (!(w >= GRID_MIN_PIECE_PT && h >= GRID_MIN_PIECE_PT)) throw new GridError('small', { page: index + 1, w, h });
+    return { index, g, cells: gridCells(g, cols, rows), w, h };
+  });
+}
+
+// a page attribute, also when it is inherited from the page tree (7.7.3.4)
+function inheritedOf(L, node, key) {
+  const { PDFDict, PDFName } = L;
+  for (let d = node, i = 0; d instanceof PDFDict && i < 100; d = d.lookup(PDFName.of('Parent')), i++) { const v = d.get(PDFName.of(key)); if (v !== undefined) return v; }
+  return undefined;
+}
+const inBox = (b, x, y) => (x === null || (x >= b[0] && x <= b[2])) && (y === null || (y >= b[1] && y <= b[3]));
+// the first piece, in reading order, whose box holds the point (null: any value); none: the first piece
+const pieceAt = (list, x, y) => { for (let j = 0; j < list.length; j++) if (inBox(list[j].box, x, y)) return j; return 0; };
+
+// Cuts the pages of a plan in doc (pdf-lib), last page first so the earlier indices stay valid. Piece 1 of each page is
+// the original page object (links to it, its tags and its place in the page tree stay); pieces 2.. are new page
+// objects right after it. pace(step): called once per page (src/heavy.js pacer: gives the thread back, Stop).
+// Returns { pages, pieces, annotations } (annotations: how many were given to a piece other than the first).
+export async function applyGrid(L, doc, planned, pace = async () => {}) {
+  const { PDFDict, PDFName, PDFNumber, PDFArray, PDFRef, PDFPage } = L;
+  const N = (s) => PDFName.of(s), ctx = doc.context;
+  const moved = new Map(); // original page ref -> [{ ref, box }] in reading order, for the destinations
+  let pieces = 0, annotations = 0, step = 0;
+  // the pages as they were, read once: doc.getPage() after insertPage() reads the whole page tree again each time
+  const all = doc.getPages();
+  for (let k = planned.length - 1; k >= 0; k--) {
+    await pace(++step);
+    const p = planned[k];
+    const page = all[p.index], node = page.node;
+    const res = inheritedOf(L, node, 'Resources'), rot = ctx.lookup(inheritedOf(L, node, 'Rotate'));
+    const resRef = res instanceof PDFDict ? ctx.register(res) : res; // shared by every piece (a direct one is made indirect)
+    if (resRef !== undefined) node.set(N('Resources'), resRef);
+    const list = [{ ref: page.ref, node, box: p.cells[0].box }];
+    for (let j = 1; j < p.cells.length; j++) {
+      const c = node.clone(ctx);
+      // what belongs to the first piece only: its place in the tree, annotations (given out below), the thumbnail of
+      // the whole page, article beads and its key into the structure tree
+      for (const key of ['Parent', 'Annots', 'Thumb', 'B', 'StructParents']) c.delete(N(key));
+      if (rot instanceof PDFNumber) c.set(N('Rotate'), rot);
+      const ref = ctx.register(c);
+      doc.insertPage(p.index + j, PDFPage.of(c, ref, doc));
+      list.push({ ref, node: c, box: p.cells[j].box });
+    }
+    for (const it of list) {
+      it.node.set(N('MediaBox'), ctx.obj(it.box));
+      it.node.set(N('CropBox'), ctx.obj(it.box));
+      for (const key of ['TrimBox', 'BleedBox', 'ArtBox']) it.node.delete(N(key));
+    }
+    // annotations: each to the piece its rectangle's centre falls in (outside the visible box: the first piece, where it
+    // was not shown either); a pop-up goes with its parent. Coordinates stay: the pieces keep the page's own units.
+    const an = node.lookup(N('Annots'));
+    if (an instanceof PDFArray) {
+      const items = [];
+      for (let i = 0; i < an.size(); i++) items.push([an.get(i), an.lookup(i)]);
+      const rect = (a) => { const r = a.lookup(N('Rect')); if (!(r instanceof PDFArray) || r.size() !== 4) return null; const v = [0, 1, 2, 3].map((i) => r.lookup(i)); return v.every((x) => x instanceof PDFNumber) ? v.map((x) => x.asNumber()) : null; };
+      const at = (a) => { const r = rect(a); if (!r) return 0; const x = (r[0] + r[2]) / 2, y = (r[1] + r[3]) / 2; for (let j = 0; j < list.length; j++) if (inBox(list[j].box, x, y)) return j; return 0; };
+      const where = new Map();
+      const isPopup = (a) => a instanceof PDFDict && a.lookup(N('Subtype')) === N('Popup');
+      for (const [, a] of items) if (a instanceof PDFDict && !isPopup(a)) where.set(a, at(a));
+      for (const [, a] of items) if (isPopup(a)) { const par = a.lookup(N('Parent')); where.set(a, where.has(par) ? where.get(par) : at(a)); }
+      const lists = list.map(() => []);
+      for (const [ref, a] of items) {
+        const j = where.has(a) ? where.get(a) : 0;
+        lists[j].push(ref);
+        if (j > 0) { annotations++; if (a.has(N('P'))) a.set(N('P'), list[j].ref); }
+      }
+      list.forEach((it, j) => { if (lists[j].length) it.node.set(N('Annots'), ctx.obj(lists[j])); else it.node.delete(N('Annots')); });
+    }
+    moved.set(page.ref.toString(), list);
+    pieces += list.length;
+  }
+  if (moved.size) moveGridDestinations(L, doc, moved);
+  return { pages: planned.length, pieces, annotations };
+}
+
+// Destinations into a cut page go to the piece that holds the place they name; a place left open (null, or /Fit) goes
+// to the first piece in reading order that matches the rest. The numbers stay (same units on every piece).
+function moveGridDestinations(L, doc, moved) {
+  const { PDFArray, PDFDict, PDFName, PDFNumber, PDFRef } = L;
+  const N = (s) => PDFName.of(s);
+  const done = new Set(), seen = new Set();
+  const dest = (d) => {
+    if (!(d instanceof PDFArray) || done.has(d) || d.size() < 2) return;
+    done.add(d);
+    const pg = d.get(0);
+    const list = pg instanceof PDFRef ? moved.get(pg.toString()) : null;
+    if (!list) return;
+    const kind = d.lookup(1);
+    const v = (i) => { const x = d.lookup(i); return x instanceof PDFNumber ? x.asNumber() : null; };
+    let x = null, y = null;
+    if (kind === N('XYZ')) { x = v(2); y = v(3); } else if (kind === N('FitH') || kind === N('FitBH')) y = v(2);
+    else if (kind === N('FitV') || kind === N('FitBV')) x = v(2);
+    else if (kind === N('FitR')) { x = v(2); y = v(5); }
+    d.set(0, list[pieceAt(list, x, y)].ref);
+  };
+  const action = (act, depth = 0) => {
+    if (!(act instanceof PDFDict) || depth > 20) return;
+    if (act.lookup(N('S')) === N('GoTo')) dest(act.lookup(N('D')));
+    const next = act.lookup(N('Next'));
+    if (next instanceof PDFDict) action(next, depth + 1);
+    else if (next instanceof PDFArray) for (let i = 0; i < next.size(); i++) action(next.lookup(i), depth + 1);
+  };
+  const destOrDict = (val) => { if (val instanceof PDFDict) dest(val.lookup(N('D'))); else dest(val); };
+  for (const page of doc.getPages()) {
+    const an = page.node.lookup(N('Annots'));
+    if (an instanceof PDFArray) for (let i = 0; i < an.size(); i++) { const a = an.lookup(i); if (a instanceof PDFDict) { dest(a.lookup(N('Dest'))); action(a.lookup(N('A'))); } }
+  }
+  const cat = doc.catalog;
+  const old = cat.lookup(N('Dests'));
+  if (old instanceof PDFDict) for (const [, val] of old.entries()) destOrDict(old.context.lookup(val));
+  const tree = (node) => {
+    if (!(node instanceof PDFDict) || seen.has(node) || seen.size > 100000) return;
+    seen.add(node);
+    const ns = node.lookup(N('Names'));
+    if (ns instanceof PDFArray) for (let i = 1; i < ns.size(); i += 2) destOrDict(ns.lookup(i));
+    const kids = node.lookup(N('Kids'));
+    if (kids instanceof PDFArray) for (let i = 0; i < kids.size(); i++) tree(kids.lookup(i));
+  };
+  const names = cat.lookup(N('Names'));
+  if (names instanceof PDFDict) tree(names.lookup(N('Dests')));
+  const walk = (item) => {
+    for (let it = item; it instanceof PDFDict && !seen.has(it) && seen.size < 200000; it = it.lookup(N('Next'))) {
+      seen.add(it);
+      dest(it.lookup(N('Dest'))); action(it.lookup(N('A')));
+      walk(it.lookup(N('First')));
+    }
+  };
+  const outl = cat.lookup(N('Outlines'));
+  if (outl instanceof PDFDict) walk(outl.lookup(N('First')));
+  const oa = cat.lookup(N('OpenAction'));
+  if (oa instanceof PDFArray) dest(oa); else action(oa);
 }

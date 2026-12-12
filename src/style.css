@@ -303,7 +303,7 @@ main:focus { outline: none; }
 [data-tool=split-pdf] { --o: 94px; }
 [data-tool=compress-pdf] { --o: 240px; }
 [data-tool=watermark-pdf] { --o: 225px; }
-[data-tool=split-long-pdf-page] { --o: 56px; }
+[data-tool=split-long-pdf-page] { --o: 130.4px; }
 [data-tool=compress-image] { --o: 150px; }
 [data-tool=resize-image] { --o: 98px; }
 [data-tool=repair-wav] { --o: 48px; }
@@ -334,7 +334,7 @@ main:focus { outline: none; }
 @media (max-width: 314px) { [data-tool=compress-pdf] { --o: 537px; } }
 @media (max-width: 701px) { [data-tool=compress-image] { --o: 173px; } }
 @media (max-width: 695px) { [data-tool=watermark-pdf] { --o: 277px; } }
-@media (max-width: 659px) { [data-tool=split-long-pdf-page] { --o: 108px; } }
+@media (max-width: 659px) { [data-tool=split-long-pdf-page] { --o: 182.4px; } }
 @media (max-width: 531px) { [data-tool=resize-image] { --o: 150px; } }
 @media (max-width: 501px) { [data-tool=compress-image] { --o: 225px; } }
 @media (max-width: 471px) { [data-tool=watermark-pdf] { --o: 374px; } }
@@ -562,8 +562,9 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 @media (min-width: 543px) and (max-width: 786px) { [data-tool=shift-photo-dates] { --o: 302px; } }
 @media (min-width: 787px) and (max-width: 977px) { [data-tool=shift-photo-dates] { --o: 280px; } }
 @media (min-width: 978px) { [data-tool=shift-photo-dates] { --o: 228px; } }
-@media (min-width: 501px) and (max-width: 670px) { [data-tool=split-long-pdf-page] { --o: 108px; } }
-@media (min-width: 671px) { [data-tool=split-long-pdf-page] { --o: 56px; } }
+@media (min-width: 501px) and (max-width: 670px) { [data-tool=split-long-pdf-page] { --o: 182.4px; } } /* with the How to cut row (2026-12-12) */
+@media (min-width: 671px) { [data-tool=split-long-pdf-page] { --o: 130.4px; } }
+@media (max-width: 330px) { [data-tool=split-long-pdf-page] { --o: 230.4px; } } /* How to cut: its title on a line, the 48 px round buttons under it (measured 2026-12-12) */
 @media (min-width: 501px) and (max-width: 681px) { [data-tool=split-pdf] { --o: 299px; } } /* with the split by size row (2026-12-10) */
 @media (min-width: 682px) and (max-width: 724px) { [data-tool=split-pdf] { --o: 277px; } }
 @media (min-width: 725px) and (max-width: 785px) { [data-tool=split-pdf] { --o: 225px; } }
@@ -973,6 +974,11 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .options .me-toc input[type=radio] { -webkit-appearance: none; appearance: none; width: 48px; height: 48px; min-width: 48px; flex: none; margin: 0 -8px 0 -12px; border-radius: 50%; background: radial-gradient(circle, var(--bg) 0 9px, var(--control) 9.5px 11px, transparent 11.5px); } /* the round button is a 48 px target on a phone (the shared touch-target check counts its own box); the ring is drawn 22 px wide inside it */
 .options .me-toc input[type=radio]:checked { background: radial-gradient(circle, var(--accent) 0 5.5px, var(--bg) 6px 9px, var(--accent) 9.5px 11px, transparent 11.5px); }
 @media (forced-colors: active) { .options .me-toc input[type=radio] { -webkit-appearance: auto; appearance: auto; background: none; } }
+.options[data-tool=split-long-pdf-page] fieldset.lp-mode { flex-basis: 100%; min-width: 0; margin: 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: 0 18px; } /* How to cut: the title above, the two choices under it */
+.options[data-tool=split-long-pdf-page] fieldset.lp-mode legend { padding: 0; }
+.options[data-tool=split-long-pdf-page] .lp-mode input[type=radio] { -webkit-appearance: none; appearance: none; width: 48px; height: 48px; min-width: 48px; flex: none; margin: 0 -8px 0 -12px; border-radius: 50%; background: radial-gradient(circle, var(--bg) 0 9px, var(--control) 9.5px 11px, transparent 11.5px); } /* How to cut: each round button a 48 px target on a phone, as Merge EPUB's */
+.options[data-tool=split-long-pdf-page] .lp-mode input[type=radio]:checked { background: radial-gradient(circle, var(--accent) 0 5.5px, var(--bg) 6px 9px, var(--accent) 9.5px 11px, transparent 11.5px); }
+@media (forced-colors: active) { .options[data-tool=split-long-pdf-page] .lp-mode input[type=radio] { -webkit-appearance: auto; appearance: auto; background: none; } }
 .me-preview { flex-basis: 100%; min-width: 0; margin: 8px 0 0; } .me-preview h2 { font-size: 1em; margin: 0 0 4px; }
 .me-treebox { max-height: 360px; overflow: auto; border: 1px solid var(--line); padding: 6px 8px; }
 .me-tree, .me-tree ol { margin: 0; padding-left: 1.2em; } .me-tree li { overflow-wrap: anywhere; } .me-tree .me-booknode > span { font-weight: 600; }

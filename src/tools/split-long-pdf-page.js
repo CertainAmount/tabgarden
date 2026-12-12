@@ -1,5 +1,6 @@
 import { T, el, fmt, filePicker, run, addDownload, importAgain, afterLoad, baseName, withFile, readPdf, makeCanvas, freeCanvas, UserError } from '../common.js';
 import * as LP from '../long-page.js';
+import { pacer, progressLine, StopError } from '../heavy.js';
 import * as PL from '../../vendor/pdf-lib.esm.min.js';
 const { PDFDocument, PDFDict, PDFName, PDFNumber } = PL;
 
@@ -7,6 +8,8 @@ const { PDFDocument, PDFDict, PDFName, PDFNumber } = PL;
 // that paper, at gaps between lines of text (src/long-page.js). PDF.js draws each long page once, in strips, at about
 // 1.5 pixels per point, only to find the gaps and to show where the cuts go; the saved file is made by pdf-lib from
 // the page's own content, which is not drawn again. Nothing is uploaded.
+// Second way, "Cut into a grid" (src/long-page.js, its last part): each chosen page becomes pieces across × pieces down of the same
+// size, by giving each piece smaller page boxes over the same content; PDF.js only draws a small preview with the lines.
 
 // ---------- PDF.js (same loading scheme as organize-pdf.js) ----------
 const WORKER_WAIT_MS = 30000;
@@ -45,7 +48,29 @@ const noEnlarge = el('input', { id: 'lp-noenlarge', type: 'checkbox', checked: '
 const enlargeRow = el('label', { class: 'check' }, noEnlarge, ' ' + T.lpNoEnlarge);
 const preview = el('div', { id: 'lp-preview', class: 'lp-preview' });
 const previewNote = el('p', { id: 'lp-preview-note', class: 'hint', 'aria-live': 'polite' });
-opts.append(el('label', {}, T.pageSize + ' ', size), heightRow, heightHint, enlargeRow, previewNote, preview);
+// the way of cutting: by height (the first way, the default) or into a grid; radio buttons, so the arrow keys change it
+const modeHeight = el('input', { id: 'lp-mode-height', type: 'radio', name: 'lp-mode', value: 'height', checked: '' });
+const modeGrid = el('input', { id: 'lp-mode-grid', type: 'radio', name: 'lp-mode', value: 'grid' });
+// a group with its title on a line of its own, then the two choices (review 2026-12-12: the title sat beside or under them)
+const modeBox = el('fieldset', { class: 'lp-mode' }, el('legend', {}, T.lgMode),
+  el('label', { class: 'check' }, modeHeight, ' ' + T.lgModeHeight), el('label', { class: 'check' }, modeGrid, ' ' + T.lgModeGrid));
+const sizeRow = el('label', {}, T.pageSize + ' ', size);
+const count = (id) => el('select', { id }, ...Array.from({ length: LP.GRID_MAX_SIDE }, (_, k) => el('option', { value: String(k + 1) }, String(k + 1))));
+const cols = count('lg-cols'), rows = count('lg-rows');
+cols.value = '2'; rows.value = '2';
+const gPages = el('input', { id: 'lg-pages', type: 'text', size: '10', autocomplete: 'off', 'aria-describedby': 'lg-pages-hint' });
+const gridRows = [el('label', { hidden: '' }, T.lgCols + ' ', cols), el('label', { hidden: '' }, T.lgRows + ' ', rows), el('label', { hidden: '' }, T.pages + ' ', gPages),
+  el('p', { id: 'lg-pages-hint', class: 'hint', hidden: '' }, T.lgPagesHint)];
+const gridPreview = el('div', { id: 'lg-preview', class: 'lp-preview', hidden: '' });
+opts.append(modeBox, sizeRow, heightRow, heightHint, enlargeRow, ...gridRows, previewNote, preview, gridPreview);
+const gridMode = () => modeGrid.checked;
+function showMode() {
+  const g = gridMode();
+  sizeRow.hidden = preview.hidden = g;
+  heightRow.hidden = heightHint.hidden = g || size.value !== 'custom';
+  enlargeRow.hidden = g || size.value === 'custom';
+  for (const e of [...gridRows, gridPreview]) e.hidden = !g;
+}
 
 const MIN_MM = 50, MAX_MM = 5000;
 // the options as long-page.js takes them; throws UserError for a height it cannot use
@@ -111,7 +136,7 @@ async function open(file) {
   if (state) { state.rasters.forEach((r) => freeCanvas(r.thumb)); state.pdf && state.pdf.destroy(); }
   state = null; preview.replaceChildren(); previewNote.textContent = '';
   if (!file) return null;
-  previewNote.textContent = fmt(T.lpFinding, { file: file.name });
+  previewNote.textContent = fmt(gridMode() ? T.lgReading : T.lpFinding, { file: file.name });
   const bytes = new Uint8Array(await file.arrayBuffer());
   const doc = await readPdf(PDFDocument, file, { updateMetadata: false });
   const { pdfjs, worker } = await loadPdfjs();
@@ -163,30 +188,136 @@ function drawPreview(st, o, list) {
   if (turned.length) lines.push(fmt(T.lpRotated, { pages: turned.map((p) => p.index + 1).join(', ') }));
   previewNote.textContent = lines.join(' ');
 }
-// redone when the file or an option changes; a newer request wins
-let showing = 0;
+// redone when the file or an option changes; a newer request wins. An option changed while the file is still being read
+// waits for that read (it was the newer request, so the read's own refresh stops): before, the preview never came
+// (e2e 2026-12-12, Cut into a grid chosen right after the file)
+let showing = 0, opening = null;
 async function refresh(file) {
   const my = ++showing;
   try {
-    const st = file === undefined ? state : await open(file);
+    const st = file !== undefined ? await (opening = open(file)) : state || (opening && await opening);
     if (!st || my !== showing) return;
+    if (gridMode()) { await drawGrid(st, () => my === showing && st === state); return; }
     let o;
     try { o = chosen(); } catch (e) { previewNote.textContent = e.message; preview.replaceChildren(); return; }
     const list = await planFor(st, o);
     if (my === showing && st === state) drawPreview(st, o, list);
   } catch (e) {
     if (my !== showing) return;
-    preview.replaceChildren();
+    preview.replaceChildren(); gridPreview.replaceChildren();
     previewNote.textContent = (e instanceof UserError ? e : new UserError(String((e && e.message) || e))).message;
     console.warn(e);
   } finally { const box = document.getElementById('progress'); if (box && my === showing) box.hidden = true; }
 }
 
 const picker = filePicker({ accept: 'application/pdf', multiple: false, reorder: false, onChange: (files) => { planned = null; refresh(files[0] || null); } });
-size.addEventListener('change', () => { heightRow.hidden = heightHint.hidden = size.value !== 'custom'; enlargeRow.hidden = size.value === 'custom'; refresh(); });
+size.addEventListener('change', () => { showMode(); refresh(); });
 noEnlarge.addEventListener('change', () => refresh());
 let typing = 0;
 height.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => refresh(), 400); });
+for (const r of [modeHeight, modeGrid]) r.addEventListener('change', () => { showMode(); previewNote.textContent = ''; refresh(); });
+cols.addEventListener('change', () => refresh());
+rows.addEventListener('change', () => refresh());
+gPages.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => refresh(), 400); });
+
+// ---------- cut into a grid ----------
+const mm1g = (pt) => (Math.round(LP.ptToMm(pt) * 10) / 10).toLocaleString('en-US', { maximumFractionDigits: 1 });
+const nf = (n) => n.toLocaleString('en-US');
+// the grid's settings and its plan for this file, in the page's words when they cannot be used
+function gridPlanFor(doc, name) {
+  const c = Number(cols.value), r = Number(rows.value), n = doc.getPageCount();
+  if (!n) throw new UserError(fmt(T.errNoPagesInPdf, { file: name }));
+  try {
+    const pages = LP.gridPages(gPages.value, n);
+    return { c, r, pages, list: LP.gridPlan(PL, doc, { cols: c, rows: r, pages }) };
+  } catch (e) {
+    if (!(e instanceof LP.GridError)) throw e;
+    const i = e.info;
+    if (e.code === 'range') throw new UserError(fmt(T.errRange, { part: i.part }));
+    if (e.code === 'rangeOut') throw new UserError(fmt(T.errRangeOut, { part: i.part, n: i.n }));
+    if (e.code === 'one') throw new UserError(T.lgOne);
+    if (e.code === 'pieces') throw new UserError(fmt(T.lgTooMany, { pages: nf(i.got / (c * r)), cols: c, rows: r, got: nf(i.got), limit: nf(i.limit) }));
+    if (e.code === 'small') throw new UserError(fmt(T.lgSmall, { page: i.page, cols: c, rows: r, w: mm1g(i.w), h: mm1g(i.h), min: mm1g(LP.GRID_MIN_PIECE_PT) }));
+    throw new UserError(fmt(T.errNoPagesInPdf, { file: name })); // 'none' (a file without pages: readPdf refuses it first)
+  }
+}
+// The preview: the first chosen pages drawn small by PDF.js (as shown, turned by their rotation setting), with the cut
+// lines and each piece's number in the order Save PDF writes them
+const GRID_THUMB = 180, GRID_SHOWN = 4;
+async function drawGrid(st, current) {
+  let g;
+  try { g = gridPlanFor(st.doc, st.file.name); } catch (e) { gridPreview.replaceChildren(); previewNote.textContent = e.message; return; }
+  const figs = [];
+  for (const p of g.list.slice(0, GRID_SHOWN)) {
+    if (!current()) return; // a newer preview owns the note line (review 2026-12-12)
+    previewNote.textContent = fmt(T.lgDrawing, { page: p.index + 1, file: st.file.name });
+    const page = await st.pdf.getPage(p.index + 1);
+    if (!current()) return;
+    const vp1 = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: GRID_THUMB / Math.max(vp1.width, vp1.height) });
+    const [c, ctx] = makeCanvas(Math.max(8, Math.round(vp.width)), Math.max(8, Math.round(vp.height)));
+    try {
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvasContext: ctx, viewport: vp, annotationMode: 0, background: '#fff' }).promise;
+    } finally { page.cleanup(); }
+    if (!current()) { freeCanvas(c); return; }
+    ctx.strokeStyle = '#d00'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let k = 1; k < g.c; k++) { const x = Math.round((k * c.width) / g.c) + 0.5; ctx.moveTo(x, 0); ctx.lineTo(x, c.height); }
+    for (let k = 1; k < g.r; k++) { const y = Math.round((k * c.height) / g.r) + 0.5; ctx.moveTo(0, y); ctx.lineTo(c.width, y); }
+    ctx.stroke();
+    const fs = Math.max(9, Math.min(16, Math.floor(Math.min(c.width / g.c, c.height / g.r) / 2)));
+    ctx.font = `bold ${fs}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.fillStyle = '#d00';
+    for (let k = 0; k < g.c * g.r; k++) { const x = ((k % g.c) + 0.5) * (c.width / g.c), y = (Math.floor(k / g.c) + 0.5) * (c.height / g.r); ctx.strokeText(String(k + 1), x, y); ctx.fillText(String(k + 1), x, y); }
+    c.setAttribute('aria-hidden', 'true');
+    const [sw, sh] = [p.w * g.c, p.h * g.r];
+    const caption = [fmt(T.lgPlan, { page: p.index + 1, w: mm1g(sw), h: mm1g(sh), n: g.c * g.r, pw: mm1g(p.w), ph: mm1g(p.h) })];
+    if (p.g.rot) caption.push(fmt(T.lgTurned, { deg: p.g.rot }));
+    // the exact boxes, in the page's own units and in the order of the pieces, for tests
+    figs.push(el('figure', { class: 'lp-page', 'data-page': String(p.index), 'data-cells': JSON.stringify(p.cells.map((x) => x.box)) },
+      el('div', { class: 'lp-scroll', tabindex: '0', role: 'region', 'aria-label': fmt(T.lpPreviewLabel, { page: p.index + 1 }) }, c),
+      el('figcaption', {}, caption.join(' '))));
+  }
+  if (!current()) return;
+  gridPreview.replaceChildren(...figs);
+  const more = g.list.length - figs.length;
+  previewNote.textContent = [fmt(g.list.length === 1 ? T.lgSumOne : T.lgSum, { pages: nf(g.list.length), n: nf(g.list.length * g.c * g.r) }), more > 0 ? fmt(T.lgMorePages, { n: nf(more) }) : ''].filter(Boolean).join(' ');
+}
+
+let gridStop = null; // the AbortController of the grid run going on
+async function saveGrid(note, file) {
+  ++showing;
+  const st = state && state.file === file ? state : await open(file);
+  if (!st) throw new UserError(T.needFile);
+  gridPlanFor(st.doc, file.name); // the settings' refusals before anything is read again
+  const doc = await withFile(file, 'pdfRead', () => PDFDocument.load(st.bytes, { updateMetadata: false }));
+  const g = gridPlanFor(doc, file.name);
+  const ctrl = (gridStop = new AbortController());
+  const line = progressLine({ id: 'lg-progress', stopId: 'lg-stop', stopLabel: T.lgStop, onStop: () => ctrl.abort() });
+  document.getElementById('output').append(line.box);
+  const total = g.list.length;
+  let bytes, stopped = false;
+  try {
+    line.say(fmt(T.lgWorking, { done: 0, total: nf(total) }), true);
+    const pace = pacer(ctrl.signal, (k) => line.say(fmt(T.lgWorking, { done: nf(k), total: nf(total) })));
+    const done = await withFile(file, 'pdfRead', () => LP.applyGrid(PL, doc, g.list, pace).catch((x) => { if (x instanceof StopError) stopped = true; throw x; }));
+    line.say(fmt(T.lgWriting, { n: nf(doc.getPageCount()) }), true);
+    if (ctrl.signal.aborted) throw new StopError();
+    bytes = await doc.save({ updateFieldAppearances: false, addDefaultPage: false, objectsPerTick: 200 });
+    if (ctrl.signal.aborted) throw new StopError(); // Stop pressed while the file was written: it is not kept
+    const others = doc.getPageCount() - done.pieces;
+    const summary = [fmt(done.pages === 1 ? T.lgDoneOne : T.lgDone, { pages: nf(done.pages), n: nf(done.pieces), cols: g.c, rows: g.r, total: nf(doc.getPageCount()) })];
+    if (others) summary.push(fmt(others === 1 ? T.lpOthersOne : T.lpOthers, { n: nf(others) }));
+    summary.push(T.lgHidden);
+    if (signed(doc)) note(fmt(T.lpSigned, { file: file.name }));
+    document.getElementById('output').append(el('p', { class: 'lp-summary' }, summary.join(' ')));
+    addDownload(new Blob([bytes], { type: 'application/pdf' }), `${baseName(file.name)}-${g.c}x${g.r}.pdf`);
+  } catch (e) {
+    if (stopped || e instanceof StopError) return { say: T.lgStopped, kind: 'ok' };
+    throw e;
+  } finally { line.end(); if (gridStop === ctrl) gridStop = null; }
+  return undefined;
+}
 
 // A digital signature covers the bytes of the file; splitting a page changes them
 function signed(doc) {
@@ -198,11 +329,12 @@ function signed(doc) {
 }
 
 // a run that stops with an error leaves no "Finding the gaps…" line behind (review 2026-11-30)
-const clearFinding = () => { if (!preview.children.length) previewNote.textContent = ''; };
-document.getElementById('run').addEventListener('click', () => run(async (note) => { try { await save(note); } catch (e) { clearFinding(); throw e; } }));
+const clearFinding = () => { if (!(gridMode() ? gridPreview : preview).children.length) previewNote.textContent = ''; };
+document.getElementById('run').addEventListener('click', () => run(async (note) => { try { return await save(note); } catch (e) { clearFinding(); throw e; } }));
 async function save(note) {
   const [file] = picker.files;
   if (!file) throw new UserError(T.needFile);
+  if (gridMode()) return saveGrid(note, file);
   const o = chosen();
   ++showing; // a preview still being made for an older choice does not draw over this run's
   const st = state && state.file === file ? state : await open(file);

@@ -256,11 +256,27 @@ export const TOOLS = [
     title: { en: 'Split a Long PDF Page into A4 or Letter Pages, No Upload' },
     description: { en: 'Cut a web page saved as one long PDF page into A4 or US Letter pages, in the gaps between lines where there is one. Text stays text. No upload.' },
     guides: ['pdf-page-size-and-dpi', 'online-file-converters-and-privacy'],
-    uses: ['src/pdf-pages.js', 'src/page-size.js', 'src/long-page.js'], // objects nothing points at any more are not saved again; the page geometry it reads; where cuts go and what each new page holds (imported through src/long-page.js)
+    uses: ['src/pdf-pages.js', 'src/page-size.js', 'src/long-page.js', 'src/heavy.js'], // objects nothing points at any more are not saved again; the page geometry it reads; where cuts go and what each new page holds, and the grid's pieces (imported through src/long-page.js); the grid run's counted line and Stop
     jsKeys: ['unlockLink', 'lpCustom', 'lpCustomName', 'lpHeight', 'lpHeightHint', 'lpNoEnlarge', 'lpFinding', 'lpFindingPct', 'lpCutsMore', 'lpPictureNote', 'lpPlan', 'lpPlanOne', 'lpCuts', 'lpPicture', 'lpForced', 'lpForcedNote', 'lpNoLong', 'lpMorePages', 'lpRotated', 'lpOnlyRotated',
       'lpPreviewLabel', 'lpDone', 'lpDoneOne', 'lpOthers', 'lpOthersOne', 'lpSigned', 'errLpHeight', 'errLpTooWide', 'errLpTooLong', 'errLpEngine'], // strings only this page's script reads
     measured: 'toolMeasuredLongPage', // measured on a local copy before it was published (the other tools: live site)
     run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
+    strings: { en: { // Cut into a grid (src/long-page.js)
+      lgMode: 'How to cut', lgModeHeight: 'Cut by height', lgModeGrid: 'Cut into a grid',
+      lgCols: 'Pieces across', lgRows: 'Pieces down', lgPagesHint: 'Leave Pages empty to cut every page.',
+      lgReading: 'Reading {file}…', lgDrawing: 'Drawing page {page} of {file}…',
+      lgPlan: 'Page {page} ({w} × {h} mm) becomes {n} pieces of {pw} × {ph} mm, numbered left to right, then top to bottom.',
+      lgTurned: 'The page is shown turned {deg}° by its rotation setting: the pieces follow it as shown, and each keeps that turn.',
+      lgSum: 'Save PDF cuts {pages} pages into {n} pages.', lgSumOne: 'Save PDF cuts 1 page into {n} pages.',
+      lgMorePages: '{n} more pages are cut the same way (not shown).',
+      lgOne: '1 piece across and 1 piece down leaves each page whole, so there is nothing to cut. Choose 2 or more in Pieces across or Pieces down.',
+      lgTooMany: 'Cutting {pages} pages into {cols} × {rows} pieces would make {got} pages, more than the {limit} this tool makes in one file. Choose fewer pages in Pages, or fewer pieces. Nothing was saved.',
+      lgSmall: 'Page {page} is too small to cut into {cols} × {rows} pieces: each would be {w} × {h} mm, and a PDF page should be at least {min} mm on each side. Choose fewer pieces. Nothing was saved.',
+      lgWorking: 'Cutting pages: {done} of {total} done…', lgWriting: 'Writing the new file of {n} pages…', lgStop: 'Stop',
+      lgStopped: 'Stopped before the file was finished, so nothing was saved. Press Save PDF to start again.',
+      lgDone: '{pages} pages became {n} pages, {cols} across × {rows} down; the new file has {total} pages.', lgDoneOne: 'The page became {n} pages, {cols} across × {rows} down; the new file has {total} pages.',
+      lgHidden: 'Each new page shows only its piece, but still holds everything that was on the whole page: the rest is hidden, not removed.',
+    } },
   },
   {
     id: 'crop-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,
@@ -3356,6 +3372,8 @@ export const TOOLS = [
       mjSum: 'The joined file: {time}, {frames} frames, {mb} MB of audio, {br}.',
       mjGaps: 'At the {n} joins you will hear a short silence of {lo} to {hi} ms: the padding the encoder put at the end of one file and the delay at the start of the next, read from each file’s LAME header. They stay because the sound is not decoded again.',
       mjGapsOne: 'At the {n} joins you will hear a short silence of {lo} ms: the padding the encoder put at the end of one file and the delay at the start of the next, read from each file’s LAME header. They stay because the sound is not decoded again.',
+      mjGapsSingle: 'At the join you will hear a short silence of {lo} ms: the padding the encoder put at the end of the first file and the delay at the start of the second, read from each file’s LAME header. It stays because the sound is not decoded again.',
+      mjGapsOf1: 'At 1 of the {total} joins you will hear a short silence of {lo} ms: the padding the encoder put at the end of one file and the delay at the start of the next, read from each file’s LAME header. It stays because the sound is not decoded again.',
       mjGapsUnknown: 'At {n} joins a file has no LAME header, so how much silence its encoder added there is not known.',
       mjGapsUnknown1: 'At 1 join a file has no LAME header, so how much silence its encoder added there is not known.',
       mjSeam: 'File {i}, {file}, starts with frames that take bytes from the end of the file it was cut from (the MP3 bit reservoir): the first {n} frames after the join to it (about {ms} ms) can sound wrong, such as a click. Files encoded from their start do not do this.',

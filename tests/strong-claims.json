@@ -1227,6 +1227,58 @@
   {
    "s": "The scripts, the test files' description and every number: {{RESEARCH:split-long-pdf-page}}.",
    "basis": "old sentence, basis not checked"
+  },
+  {
+   "s": "Type page numbers such as 1-3, 5 in Pages to cut only those pages; left empty, every page is cut, and pages you leave out stay as they were.",
+   "basis": "tests/pdf-grid.mjs empty list: every page; pages 1 and 3 keep their boxes"
+  },
+  {
+   "s": "When a page has a crop box, only the part inside it is cut.",
+   "basis": "tests/pdf-grid.mjs crop box, turned 90"
+  },
+  {
+   "s": "This way of cutting draws nothing again and moves nothing.",
+   "basis": "tests/pdf-grid.mjs the four pieces share one content stream; pictures put back with Poppler"
+  },
+  {
+   "s": "Each piece is the original page with a smaller page box, so all pieces share the page's drawing instructions, fonts and pictures, and the file grows only by a short description of each new page: a page that is one 800 × 600 pixel picture went from 1,441,250 to 1,441,330 bytes when cut into four, and 500 A4 pages of text cut into 2,000 went from 285,034 to 331,112 bytes.",
+   "basis": "research/split-long-pdf-page/grid-results.csv:7 (one picture page, g03) and line 8 (500 pages, g04)"
+  },
+  {
+   "s": "The other side of this is that each new page still holds everything that was on the whole page.",
+   "basis": "tests/pdf-grid.mjs the four pieces share one content stream"
+  },
+  {
+   "s": "In our test, Poppler 26.11.0 (pdftotext) and the text extraction of PDF.js 4.10.38 read only the words inside each piece, and a word lying across a cut line was read in parts, \"ACR\" on one piece and \"ROSS\" on the other; we did not test other programs.",
+   "basis": "research/split-long-pdf-page/grid-results.csv:2 (pieces 1 to 4: lines 2 to 5)"
+  },
+  {
+   "s": "A file may get at most 10,000 pages from the grid in one go, and a piece must be at least 3 points (about 1.1 mm) on each side; past either, the tool says so and saves nothing.",
+   "basis": "tests/pdf-grid.mjs over 10,000 pieces is refused before anything; a piece under 3 pt is refused"
+  },
+  {
+   "s": "While it cuts, a line under the button counts the pages done, and Stop beside it ends the run without saving anything.",
+   "basis": "tests/e2e.cjs no file after Stop"
+  },
+  {
+   "s": "Leave Pages empty to cut every page.",
+   "basis": "tests/pdf-grid.mjs empty list: every page"
+  },
+  {
+   "s": "1 piece across and 1 piece down leaves each page whole, so there is nothing to cut.",
+   "basis": "tests/pdf-grid.mjs 1 × 1 is refused"
+  },
+  {
+   "s": "Nothing was saved.",
+   "basis": "tests/pdf-grid.mjs over 10,000 pieces is refused before anything"
+  },
+  {
+   "s": "Stopped before the file was finished, so nothing was saved.",
+   "basis": "tests/e2e.cjs no file after Stop"
+  },
+  {
+   "s": "Each new page shows only its piece, but still holds everything that was on the whole page: the rest is hidden, not removed.",
+   "basis": "tests/pdf-grid.mjs the four pieces share one content stream"
   }
  ],
  "crop-pdf": [
