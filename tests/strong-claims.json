@@ -8064,5 +8064,55 @@
    "s": "Here the document line says *cannot compare* and names the 95 bytes; a check of the signature value alone would pass it.",
    "basis": "tests/pdf-sig.mjs s17: the gap holds 95 bytes more than the value (and its signature value matches: samples/expected.json, tests/pdf-sig-e2e.cjs)"
   }
+ ],
+ "export-excel-comments": [
+  {
+   "s": "The first 50 rows show as soon as the files are read; Export comments saves the whole table as an Excel workbook or a CSV file.",
+   "basis": "tests/export-excel-comments-e2e.cjs all 24 rows in the preview (the page's ROWS = 50), then check.py out on the saved table"
+  },
+  {
+   "s": "The workbook has a Comments sheet and a Summary sheet: the totals, a row for each sheet and for each author, and every sentence the page said about the files, so a copy sent on keeps them.",
+   "basis": "tests/export-excel-comments.mjs every sentence the page gives about the files is on the Summary sheet (the page's notesFor; check.py out: the Summary counts)"
+  },
+  {
+   "s": "That note's text starts with [Threaded comment] and \"Your version of Excel allows you to read this threaded comment; however, any edits to it will get removed if the file is opened in a newer version of Excel\", then the comment and its replies.",
+   "basis": "research/export-excel-comments/make_samples.py:30 (the text as it is in the workbook saved by Excel, closedxml-ThreadedComment.xlsx in public-samples/xlsx-comments)"
+  },
+  {
+   "s": "The page leaves such a note out only when one of those ids is the id of a thread on the same sheet, and a sentence under the table says how many were left out.",
+   "basis": "tests/export-excel-comments.mjs Excel’s placeholder note left out, thread and reply kept (and odd.xlsx C3: a placeholder note with no matching thread kept, flag placeholder-alone, check.py read)"
+  },
+  {
+   "s": "The page takes that line off the text only when it is exactly the note's stored author followed by a colon and a line break, so the name is not in both Author and Comment; any other first line stays.",
+   "basis": "tests/export-excel-comments.mjs name lines taken off the notes saved by Excel (odd.xlsx C5: another person's name line kept; check.py read)"
+  },
+  {
+   "s": "For one sheet of notes in a workbook you already have open, such a macro is quick and needs nothing else.",
+   "basis": "research/export-excel-comments/excel-route.csv:2 (P1, P5, P6: a macro over the active sheet, nothing else installed)"
+  },
+  {
+   "s": "A part read in one piece (a sheet's comments, the list of people, the workbook or a list of links) may unpack to 64 MiB, and all comment parts together to 256 MiB; both are checked from the sizes the file states before anything is unpacked.",
+   "basis": "research/export-excel-comments/limits.csv:3 (and line 4: both from the sizes the ZIP states, before unpacking)"
+  },
+  {
+   "s": "Excel cells hold 32,767 characters, so a longer comment is cut in the .xlsx, said under the table and in Notes, and kept whole in the CSV.",
+   "basis": "tests/export-excel-comments.mjs the comment cut in the .xlsx is said (check.py out: Notes says it was cut, the CSV holds the 40,000 characters)"
+  },
+  {
+   "s": "In the .xlsx every text cell is stored as text, so a comment starting with = stays text.",
+   "basis": "tests/export-excel-comments.mjs check.py out reports a formula cell in the .xlsx (every saved .xlsx judged with no formula cell and each text cell inline text)"
+  },
+  {
+   "s": "Nine are workbooks the page reads: notes only, threads with replies and resolved marks, notes beside threads with the placeholder notes Excel adds, a macro workbook and a template, formatted runs, and a file of odd cases: a writer missing from the list of people, a reply whose comment is gone, replies pointing at each other in a loop or at themselves, two threads with one id, one thread id used on two sheets, a date that is not a date, a reference that is not a cell, hidden and very hidden sheets, a chart sheet, a missing part, markup and an emoji in a comment, a 40,000-character note.",
+   "basis": "research/export-excel-comments/make_samples.py:310 (odd: the unusual cases; notes_only, threads_only, mixed, across, rich, kinds and refusals above and below it)"
+  },
+  {
+   "s": "It, the page's reader and the written-down rows agree on every field of all 71 rows.",
+   "basis": "research/export-excel-comments/SOURCES.md:57 (tests/export-excel-comments.mjs, check.py read)"
+  },
+  {
+   "s": "Both readers agree on all 25 rows: the placeholder note is left out, the thread and its reply kept, and the name line taken off 20 notes.",
+   "basis": "research/export-excel-comments/SOURCES.md:59 (tests/export-excel-comments.mjs, check.py vs)"
+  }
  ]
 }

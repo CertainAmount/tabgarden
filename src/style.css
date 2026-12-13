@@ -1127,6 +1127,13 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 @media (forced-colors: active) { .options fieldset.pick-one input[type=radio] { -webkit-appearance: auto; appearance: auto; background: none; } }
 .options[data-tool=unmerge-cells-and-fill] #um-list { flex-basis: 100%; min-width: 0; } .options[data-tool=unmerge-cells-and-fill] #um-list p { overflow-wrap: anywhere; }
 .output .um-preview { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0 0; } .output .um-preview .cx-table { flex: 1 1 18em; min-width: 0; } .output .um-preview .hint { flex-basis: 100%; margin: 0; }
+/* Export Excel Comments: a box of the sheets with comments for each workbook (rows one under the other, each its own
+   height, as Unmerge Cells and Fill's), the list under the choices across the whole width, and the error sentences */
+.options[data-tool=export-excel-comments] fieldset.ec-sheets { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; margin: 0; padding: 4px 12px 8px; border: 1px solid var(--control); border-radius: var(--r-sm); }
+.options[data-tool=export-excel-comments] fieldset.ec-sheets legend { padding: 0 4px; overflow-wrap: anywhere; }
+.options[data-tool=export-excel-comments] fieldset.ec-sheets > * { flex: none; } .options[data-tool=export-excel-comments] fieldset.ec-sheets label { min-width: 0; max-width: 100%; } .options[data-tool=export-excel-comments] fieldset.ec-sheets label > span { min-width: 0; overflow-wrap: anywhere; }
+.options[data-tool=export-excel-comments] #ec-list, .options[data-tool=export-excel-comments] #ec-error { flex-basis: 100%; min-width: 0; } .options[data-tool=export-excel-comments] #ec-list p, .options[data-tool=export-excel-comments] #ec-error p { overflow-wrap: anywhere; }
+.options[data-tool=export-excel-comments] #ec-list td { white-space: pre-wrap; max-width: 24em; vertical-align: top; }
 /* PDF Signature Check: the box of what is not checked (always in the options), one card per signature with its two
    answers kept apart (document, signature value) and the facts under them; long names and hexadecimal wrap inside */
 .options[data-tool=pdf-signature-check] { display: block; }

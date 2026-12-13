@@ -28,6 +28,7 @@
   "split-pdf": ["split", "separate", "pdf", "pages", "extract"],
   "trello-json-to-excel": ["export", "trello", "cards", "excel", "json", "board", "list"],
   "unmerge-cells-and-fill": ["unmerge", "cells", "fill", "excel", "merged"],
+  "export-excel-comments": ["export", "excel", "comments", "notes", "threaded"],
   "pdf-signature-check": ["verify", "check", "pdf", "signature", "signed", "digital", "certificate", "modified"],
   "unlock-pdf": ["unlock", "pdf", "password", "protected", "encrypted", "unencrypted", "decrypt", "permission", "printing", "copying"],
   "vcf-to-excel": ["vcf", "vcard", "excel", "xlsx"],
