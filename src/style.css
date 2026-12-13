@@ -1134,6 +1134,15 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .options[data-tool=export-excel-comments] fieldset.ec-sheets > * { flex: none; } .options[data-tool=export-excel-comments] fieldset.ec-sheets label { min-width: 0; max-width: 100%; } .options[data-tool=export-excel-comments] fieldset.ec-sheets label > span { min-width: 0; overflow-wrap: anywhere; }
 .options[data-tool=export-excel-comments] #ec-list, .options[data-tool=export-excel-comments] #ec-error { flex-basis: 100%; min-width: 0; } .options[data-tool=export-excel-comments] #ec-list p, .options[data-tool=export-excel-comments] #ec-error p { overflow-wrap: anywhere; }
 .options[data-tool=export-excel-comments] #ec-list td { white-space: pre-wrap; max-width: 24em; vertical-align: top; }
+/* Break Links in Excel: the list by kind and the choices (full width, long names wrap), the line that answers first
+   after Break links, the tables of what was done and what is left */
+.options[data-tool=break-links-in-excel] .bl-view, .options[data-tool=break-links-in-excel] #bl-error, .options[data-tool=break-links-in-excel] .bl-warn { flex-basis: 100%; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.options[data-tool=break-links-in-excel] .bl-view p { overflow-wrap: anywhere; } .bl-table { margin: 8px 0 0; } .bl-table td { max-width: 24em; overflow-wrap: anywhere; vertical-align: top; }
+.options[data-tool=break-links-in-excel] fieldset.bl-choices { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; margin: 0; padding: 4px 12px 8px; border: 1px solid var(--control); border-radius: var(--r-sm); }
+.options[data-tool=break-links-in-excel] fieldset.bl-choices > * { flex: none; } .options[data-tool=break-links-in-excel] fieldset.bl-choices label > span { min-width: 0; overflow-wrap: anywhere; }
+.bl-places, .bl-more { margin: 8px 0 0; }
+.bl-table.bl-kinds table, .bl-table.bl-done table { width: 100%; } .bl-table.bl-kinds th, .bl-table.bl-kinds td, .bl-table.bl-done th, .bl-table.bl-done td { max-width: none; white-space: normal; overflow-wrap: normal; word-break: normal; } /* the two short tables fit the screen, lines broken between words only, never inside one (review 2026-12-13, 360 px: In the copy and Count were cut, then Pla/ces and Sparkli/ne); the table of places left still scrolls in its box */
+.output .bl-left-line { margin: 12px 0 0; font-weight: 600; overflow-wrap: anywhere; } .output .bl-report { margin: 8px 0 0; } .output .bl-report p { margin: 4px 0 0; }
 /* PDF Signature Check: the box of what is not checked (always in the options), one card per signature with its two
    answers kept apart (document, signature value) and the facts under them; long names and hexadecimal wrap inside */
 .options[data-tool=pdf-signature-check] { display: block; }

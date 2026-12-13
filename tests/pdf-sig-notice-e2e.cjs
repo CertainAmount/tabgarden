@@ -4,7 +4,7 @@
 // none once its look is done; at 360 px the line is inside the tool box, under the file list and over the status line,
 // overlaps neither Start nor the list, cuts no words, its link is at least 48 px tall and 24 px wide, no sideways scroll,
 // and nothing under the tool box moves in view when it appears. On Merge PDF also: two signed files named in one line, and the
-// line follows when one is taken out; the link opens PDF Signature Check; axe light and dark at 360 px with the line.
+// line follows when one is taken out, at once even while another file's look is held; the link opens PDF Signature Check; axe light and dark at 360 px with the line.
 // Another page (Sign PDF, which adds its items after the original bytes) has no line.
 // Called from e2e.cjs (section pdf-sig-notice), or alone on a built site: node tests/pdf-sig-notice-e2e.cjs [dist] [tool,...]
 require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
@@ -125,6 +125,41 @@ async function sigNoticeChecks({ browser, base, results, external, errors, axeJs
     assert.equal(await pg.$eval('h1', (h) => h.textContent), 'PDF Signature Check', 'the link opens PDF Signature Check');
     await ctx.close();
     out.push('merge-pdf: two signed files of three in one line, the line follows two removals, axe light/dark 0 at 360 px, the link opens PDF Signature Check');
+    // a file taken out while another is still being looked at: the line follows at once, from the looks already done.
+    // The reads of the file added are held (window.__hold, the same hold as above on Blob.prototype.arrayBuffer), so its
+    // look cannot end; a line already shown is not hidden on the way (the times the box was hidden are counted)
+    const [c3, p3] = await open('merge-pdf');
+    await p3.addInitScript(() => {
+      window.__hold = false; window.__held = 0; const waiting = [];
+      window.__release = () => { window.__hold = false; for (const f of waiting.splice(0)) f(); };
+      const ab = Blob.prototype.arrayBuffer;
+      Blob.prototype.arrayBuffer = function () { if (!window.__hold) return ab.call(this); window.__held++; return new Promise((ok, no) => waiting.push(() => ab.call(this).then(ok, no))); };
+      window.__hid = 0;
+      new MutationObserver((ms) => { for (const m of ms) if (m.target.id === 'sig-notice' && m.target.hidden) window.__hid++; }).observe(document, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    });
+    await p3.goto(`${base}/en/merge-pdf/`, { waitUntil: 'networkidle' });
+    await p3.setInputFiles('#file', [s01, s11]);
+    await looked(p3, 2);
+    const both = `${fmt(T.sgnOne, { file: 's01-rsa-sha256.pdf' })} ${fmt(T.sgnMany, { file: 's11-two-signatures.pdf', n: 2 })} ${after}`;
+    assert.equal((await line(p3)).text, both, 'merge-pdf: s01 and s11 in one line before the held look');
+    await p3.evaluate(() => { window.__hold = true; window.__hid = 0; });
+    await p3.setInputFiles('#file', plain);
+    await p3.waitForSelector('#filelist li:nth-child(3)');
+    await p3.click('#filelist li:nth-child(2) [data-action="remove"]'); // s11 out, the unsigned file's look still held
+    const one = `${fmt(T.sgnOne, { file: 's01-rsa-sha256.pdf' })} ${after}`;
+    const held1 = await WAIT.settled(p3, () => { const b = document.getElementById('sig-notice'); return [b.hidden ? null : b.querySelector('p').textContent, b.dataset.looked, document.querySelectorAll('#filelist li').length]; });
+    assert.deepStrictEqual(held1, [one, '', 2], 'merge-pdf: s11 taken out while the unsigned file is being looked at, the line names s01 only at once');
+    await p3.click('#filelist li:nth-child(1) [data-action="remove"]'); // s01 out too: nothing signed left that was looked at
+    const held2 = await WAIT.settled(p3, () => { const b = document.getElementById('sig-notice'); return [b.hidden ? null : b.querySelector('p').textContent, b.dataset.looked, document.querySelectorAll('#filelist li').length]; });
+    assert.deepStrictEqual(held2, [null, '', 1], 'merge-pdf: s01 taken out too while the unsigned file is being looked at, no line names a file taken out');
+    const [hid, held] = await p3.evaluate(() => [window.__hid, window.__held]);
+    assert.ok(held > 0, 'merge-pdf: no read of the unsigned file was held, the test proves nothing');
+    assert.equal(hid, 1, `merge-pdf: the box was hidden ${hid} times, want once (when no signed file was left), not on the way`);
+    await p3.evaluate(() => window.__release());
+    await looked(p3, 1);
+    assert.equal(await line(p3), null, 'merge-pdf: the unsigned file\'s look done, no line');
+    await c3.close();
+    out.push('merge-pdf: with the look of a third file held, taking out s11 then s01 changes the line at once (s01 only, then none), the box hidden once');
   }
   if (runsTool('sign-pdf')) { // a tool that keeps the original bytes: no line
     const [ctx, pg] = await open('sign-pdf');

@@ -1,0 +1,224 @@
+// Browser checks for Break Links in Excel, on the made-up workbooks of research/break-links-in-excel/make_samples.py
+// (made into a temporary folder) and one workbook saved by Excel in bets/webtools/fixtures/public-samples/xlsx-break-links.
+// The copy the page gives and the report it saves are read back here and judged by research/break-links-in-excel/check.py
+// (Python, nothing shared with the page) against the original and the answers written down with the samples. Called
+// from e2e.cjs (sections break-links-in-excel and break-links-in-excel-node), or alone on a built site:
+// node tests/xlsx-break-e2e.cjs [dist folder]
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
+const WAIT = require('./wait.cjs'); // the shared waits of the browser tests
+const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
+const { spawnSync } = require('child_process');
+const ROOT = path.join(__dirname, '..');
+const RES = path.join(ROOT, 'research/break-links-in-excel');
+const PUB = path.join(ROOT, '..', 'fixtures/public-samples/xlsx-break-links');
+const ID = 'break-links-in-excel';
+const AB = require('./ad-block.cjs'); // (every context and the browser started alone: no ad or statistics request leaves it)
+const { samples } = require('./xlsx-break-samples.cjs');
+
+function breakLinksNodeChecks({ results }) {
+  const r = spawnSync(process.execPath, [path.join(__dirname, 'xlsx-break.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 900000 });
+  assert.equal(r.status, 0, 'tests/xlsx-break.mjs:\n' + r.stdout + r.stderr);
+  results.push(`${ID} (Node): ` + r.stdout.trim().split('\n').join('; '));
+}
+
+// the place types of the report back to the reader's kinds (src/xlsx-links-sheet.js KIND)
+const KIND = { 'Cell formula': 'cell', 'Defined name': 'name', 'Data validation': 'validation', 'Conditional format': 'format', Sparkline: 'sparkline', Chart: 'chart', 'Shape or text box': 'shape',
+  'Form control': 'control', 'Linked object': 'object', 'Table column': 'table', PivotTable: 'pivot', 'Data connection': 'connection', 'Query table': 'query', Hyperlink: 'hyperlink', 'Other formula': 'other' };
+function parseCsv(text) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; continue; }
+    if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; } else if (c === '\r' && text[i + 1] === '\n') { row.push(f); rows.push(row); row = []; f = ''; i++; } else f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows;
+}
+// the page's report as check.py's report.json entry: { variant, out, changed, removed, left }
+function reportOf(text, variant, out) {
+  const [head, ...rows] = parseCsv(text.replace(/^﻿/, ''));
+  const col = (n) => head.indexOf(n), rep = { variant, out, changed: [], removed: [], left: {} };
+  for (const r of rows) {
+    const a = r[col('Action')];
+    if (a === 'Part written again') rep.changed.push(r[col('Place')]);
+    else if (a === 'Part taken out') rep.removed.push(r[col('Place')]);
+    else if (a === 'Left' && KIND[r[col('Place type')]]) { const k = KIND[r[col('Place type')]]; rep.left[k] = (rep.left[k] || 0) + 1; }
+  }
+  return rep;
+}
+
+async function breakLinksChecks({ browser, base, results, external, errors, axeJs }) {
+  const DEV = samples(false);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-bl-out-'));
+  const URL_ = `${base}/en/${ID}/`;
+  const out = [];
+  const D = (f) => path.join(DEV, f);
+  const open = async (opts = {}) => { const ctx = await browser.newContext({ acceptDownloads: true, ...opts }); await AB.blockAds(ctx); const pg = await ctx.newPage();
+    pg.on('pageerror', (e) => errors.push(`${ID}: ${e}`)); pg.on('console', (m) => { if (m.type() === 'error') errors.push(`${ID}: ${m.text()}`); });
+    pg.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', ''].includes(u.hostname) && !/^(blob|data):/.test(r.url())) external.push(r.url()); });
+    pg.on('dialog', (d) => { errors.push(`${ID}: a dialog opened: ` + d.message()); d.dismiss(); });
+    await pg.goto(URL_, { waitUntil: 'networkidle' }); return [ctx, pg]; };
+  const blobOf = (pg, href) => pg.evaluate(async (h) => { const buf = new Uint8Array(await (await fetch(h)).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s); }, href).then((b) => Buffer.from(b, 'base64'));
+  const until = WAIT.untilFor(`${ID}: `, 120000, { rounds: true }); // tests/wait.cjs
+  const choose = async (pg, file) => { await pg.goto(URL_, { waitUntil: 'networkidle' }); await pg.setInputFiles('#file', file); await until(pg, () => !!document.querySelector('#bl-ready, #bl-error, #bl-none'), 'the list'); };
+  const start = async (pg) => { await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 300000 }); return pg.$eval('#status', (e) => [e.className, e.textContent]); };
+  const links = (pg) => pg.$$eval('#output a.dl', (l) => l.map((a) => [a.getAttribute('download'), a.href]));
+  const text = (pg, sel) => pg.$eval(sel, (e) => e.textContent);
+  const filled = (t, what) => assert.ok(!/\{\w+\}| ,| \.(\s|$)|“”|: \.|undefined|NaN|\[object/.test(t), `${what}: an empty fill: ` + t.slice(0, 2500));
+  // one file broken on the page under the choices given; the copy and the report judged by check.py
+  const judged = [];
+  async function breakOne(file, variant, set = {}) {
+    const [ctx, pg] = await open(); const reqs = []; pg.on('request', (r) => reqs.push(r.url()));
+    await choose(pg, file); // (choose opens the page again: the requests counted are those after the list is shown)
+    reqs.length = 0;
+    for (const [id, on] of Object.entries(set)) await pg.setChecked(id, on);
+    const [cls, st] = await start(pg);
+    assert.ok(/\bok\b/.test(cls), `${path.basename(file)}: ${st}`);
+    const l = await links(pg);
+    assert.equal(l.length, 1, 'one download (the copy) before the report is asked for');
+    const copyName = l[0][0];
+    const leftLine = await text(pg, '#bl-left-line');
+    filled(await text(pg, '#output'), path.basename(file) + ' output');
+    // the report, saved when asked
+    await pg.click('#bl-report');
+    await until(pg, () => document.querySelectorAll('#output a.dl').length === 2, 'the report link');
+    const l2 = await links(pg);
+    const csv = (await blobOf(pg, l2[1][1])).toString('utf8');
+    assert.ok(/-break-links-report\.csv$/.test(l2[1][0]), 'the report’s name: ' + l2[1][0]);
+    const dir = path.join(tmp, `${variant}-${judged.length}`); fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, copyName), await blobOf(pg, l[0][1]));
+    judged.push({ dir, file, variant, rep: reportOf(csv, variant, copyName) });
+    assert.deepEqual(reqs.filter((u) => /^https?:/.test(u) && !/\/assets\/|\/vendor\//.test(u)), [], 'requests while working: ' + reqs.filter((u) => /^https?:/.test(u)).join(' '));
+    await ctx.close();
+    return { copyName, leftLine, csv, st };
+  }
+
+  try {
+  { // the list when a file is chosen: kinds, what the copy will get, the choices and the warning
+    const [ctx, pg] = await open();
+    await choose(pg, D('b05-reported.xlsx'));
+    const t = await text(pg, '#options');
+    filled(t, 'the list');
+    for (const must of ['Places that point at another file: 7.', 'What the copy will get, by kind of place', 'Turned into the result saved with it, when the file has one', 'Left as it is (listed)',
+      'Defined names that point at another workbook, when nothing in this workbook uses them', 'the copy no longer updates from that workbook', 'Your file is not changed.'])
+      assert.ok(t.includes(must), 'the list: missing ' + must + ' in ' + t.slice(0, 3000));
+    assert.deepEqual(await pg.$$eval('#bl-names, #bl-validation, #bl-formats', (l) => l.map((x) => x.checked)), [true, false, false], 'names on, rules off');
+    assert.equal(await pg.$eval('#bl-places', (e) => e.open), false, 'the places folded');
+    await ctx.close();
+    out.push('the list on choosing: places by kind with what the copy gets, names on and rules off, the warning before Break links');
+  }
+  { // a workbook whose links all go under the default choices: no link left, the name says so (0 left when the engine runs it in Node)
+    const r = await breakOne(D('b07-all.xlsx'), 'default');
+    assert.ok(/-no-links\.xlsx$/.test(r.copyName), r.copyName);
+    assert.ok(r.leftLine.startsWith('Links left in the copy: 0.'), r.leftLine);
+    out.push('b07: Links left in the copy: 0, ' + r.copyName);
+  }
+  { // cell links, one formula saved without a result: that one is left with its reason (expected.json: cell 1, hyperlink 1, which is counted apart)
+    const r = await breakOne(D('b01-cells.xlsx'), 'default');
+    assert.ok(/-some-links-left\.xlsx$/.test(r.copyName), r.copyName);
+    assert.ok(r.leftLine.startsWith('Links left in the copy: 1.'), r.leftLine);
+    assert.ok(r.csv.includes('no saved result for this formula'), 'b01: the reason in the report');
+    out.push('b01: Links left in the copy: 1 (a formula without a saved result), ' + r.copyName);
+  }
+  { // what stays: the reasons and the Excel routes on the page, the name says some are left
+    const [ctx, pg] = await open();
+    await choose(pg, D('b05-reported.xlsx'));
+    const [cls, st] = await start(pg);
+    assert.ok(/\bok\b/.test(cls), st);
+    const l = await links(pg);
+    assert.ok(/-some-links-left\.xlsx$/.test(l[0][0]), l[0][0]);
+    assert.ok((await text(pg, '#bl-left-line')).startsWith('Links left in the copy: 6.'), await text(pg, '#bl-left-line'));
+    const rows = await pg.$$eval('.bl-left tbody tr', (r) => r.map((x) => [...x.querySelectorAll('td')].map((e) => e.textContent)));
+    assert.equal(rows.length, 6, 'six places left in the table');
+    assert.ok(rows.every((r) => r[4] && r[5]), 'each with a reason and an Excel route');
+    // the order: the line that answers, then the copy, then what was done, then what is left
+    const order = await pg.$$eval('#output > *', (l) => l.map((e) => e.id || e.className));
+    assert.ok(order.indexOf('bl-left-line') < order.findIndex((x) => /dl-row/.test(x)) && order.findIndex((x) => /bl-done/.test(x)) < order.findIndex((x) => /(^|\s)bl-left(\s|$)/.test(x)), 'order: ' + order.join(' '));
+    await ctx.close();
+    out.push('b05: 6 links left, each with its reason and Excel route; ' + l[0][0]);
+  }
+  await breakOne(D('b03-names.xlsx'), 'default');
+  await breakOne(D('b04-rules.xlsx'), 'rules-on', { '#bl-validation': true, '#bl-formats': true });
+  await breakOne(D('b02-shared.xlsx'), 'default');
+  await breakOne(D('b03-names.xlsx'), 'names-off', { '#bl-names': false });
+  { // a workbook saved by Excel
+    const f = fs.readdirSync(PUB).filter((x) => /\.xlsx$/.test(x)).sort()[0];
+    const r = await breakOne(path.join(PUB, f), 'default');
+    out.push(`a workbook saved by Excel (${f}): ${r.leftLine.split('.')[0]}`);
+  }
+  { // the copies and reports of the page, judged by check.py
+    for (const g of judged) {
+      const orig = path.dirname(g.file), rp = path.join(g.dir, 'report.json');
+      fs.writeFileSync(rp, JSON.stringify({ [path.basename(g.file)]: g.rep }));
+      const args = ['-I', path.join(RES, 'check.py'), orig, g.dir, '--report', rp];
+      if (orig === DEV) args.push('--expected', path.join(DEV, 'expected.json'));
+      const j = spawnSync('python3', args, { encoding: 'utf8', timeout: 600000 });
+      assert.equal(j.status, 0, `check.py on the page’s copy of ${path.basename(g.file)} (${g.variant}):\n` + j.stdout + j.stderr);
+    }
+    out.push(`${judged.length} copies saved by the page and their reports: check.py (structure, values, untouched parts, answers, places left) 0 problems`);
+  }
+  { // refusals in words; the next file still opens
+    const [ctx, pg] = await open();
+    const bad = path.join(tmp, 'old.xls'); fs.writeFileSync(bad, Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, ...new Array(504).fill(0)]));
+    await choose(pg, bad);
+    assert.ok(/old\.xls is (not|an|damaged)/.test(await text(pg, '#options')), await text(pg, '#options'));
+    const empty = path.join(tmp, 'empty.xlsx'); fs.writeFileSync(empty, '');
+    await choose(pg, empty);
+    assert.ok((await text(pg, '#bl-error')).includes('empty.xlsx is empty (0 bytes).'), 'empty');
+    await choose(pg, D('b09-none.xlsx'));
+    assert.ok((await text(pg, '#bl-none')).includes('No link to another workbook was found in b09-none.xlsx'), 'no links');
+    const [cls, st] = await start(pg);
+    assert.ok(/\berr\b/.test(cls) && st.includes('nothing to break'), st);
+    await ctx.close();
+    out.push('refusals in words (compound file, empty), a workbook without links says so and Break links gives no copy');
+  }
+  { // 360, 320 and 1440 px: nothing wider than the screen but the tables, which scroll; no sideways page scroll; each
+    // box of a choice 48 px high at least (BL_SHOTS=<folder>: screenshots after choosing and after Break links)
+    const shots = process.env.BL_SHOTS || null;
+    for (const [w, h] of [[360, 740], [320, 640], [1440, 900]]) {
+      const [ctx, pg] = await open(w < 1000 ? { viewport: { width: w, height: h }, isMobile: true, hasTouch: true } : { viewport: { width: w, height: h } });
+      await choose(pg, D('b05-reported.xlsx'));
+      const small = await pg.$$eval('#options label:has(input[type=checkbox])', (l) => l.filter((x) => x.checkVisibility()).map((x) => [x.textContent.slice(0, 30), Math.round(x.getBoundingClientRect().height)]).filter((x) => x[1] < 48));
+      assert.deepEqual(small, [], `${w} px: choices under 48 px high`);
+      const fits = () => pg.$$eval('.bl-kinds, .bl-done', (l) => l.map((b) => [b.className, b.scrollWidth - b.clientWidth]).filter((x) => x[1] > 1));
+      // no word broken inside it: each cell of the short tables breaks lines between words only, and no word sticks out
+      const cutWords = () => pg.$$eval('.bl-kinds th, .bl-kinds td, .bl-done th, .bl-done td', (l) => l.map((c) => { const st = getComputedStyle(c); return [c.textContent.slice(0, 20), st.overflowWrap, st.wordBreak, c.scrollWidth - c.clientWidth]; }).filter((x) => x[1] !== 'normal' || x[2] !== 'normal' || x[3] > 1));
+      assert.deepEqual(await fits(), [], `${w} px: the table by kind wider than its box`);
+      assert.deepEqual(await cutWords(), [], `${w} px: a word broken inside a cell of the table by kind`);
+      if (shots) { fs.mkdirSync(shots, { recursive: true }); await pg.locator('main > .tool').screenshot({ path: path.join(shots, `${ID}-${w}-list.png`) }); }
+      await start(pg);
+      const wide = await pg.evaluate(() => [...document.querySelectorAll('#options *, #output *')].filter((e) => !e.closest('.cx-table') && e.getBoundingClientRect().right > innerWidth + 1).map((e) => e.tagName + '.' + e.className).slice(0, 5));
+      assert.deepEqual(wide, [], `${w} px: wider than the screen`);
+      assert.deepEqual(await fits(), [], `${w} px: the short tables after Break links wider than their box`);
+      assert.deepEqual(await cutWords(), [], `${w} px: a word broken inside a cell of the short tables after Break links`);
+      assert.equal(await pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth), 0, `${w} px: sideways page scroll`);
+      if (shots) await pg.locator('main > .tool').screenshot({ path: path.join(shots, `${ID}-${w}-done.png`) });
+      await ctx.close();
+    }
+    out.push('360, 320 and 1440 px: nothing wider than the screen outside the scrolling tables, no sideways page scroll, choices 48 px high');
+  }
+  results.push(`${ID}: ` + out.join('; '));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+module.exports = { breakLinksChecks, breakLinksNodeChecks };
+
+if (require.main === module) { // alone: node tests/xlsx-break-e2e.cjs [dist]
+  const { chromium } = require(require('./paths.cjs').pwCore);
+  const { serve } = require('./serve.cjs');
+  (async () => {
+    const dist = process.argv[2] || path.join(__dirname, '..', 'dist');
+    const server = await serve(dist, 0, { keepAlive: false });
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const browser = await chromium.launch({ executablePath: require('./paths.cjs').chromeBin, args: ['--no-sandbox', ...AB.launchArgs()] });
+    const results = [], external = [], errors = [];
+    try {
+      await breakLinksChecks({ browser, base, results, external, errors, axeJs: require('./paths.cjs').axeJs });
+      assert.deepEqual(external, [], 'external requests: ' + external.join(', '));
+      assert.deepEqual(errors, [], 'page errors: ' + errors.join(' | '));
+      console.log(results.join('\n'));
+    } finally { await browser.close(); server.close(); }
+  })().catch((e) => { console.error(e); process.exit(1); });
+}

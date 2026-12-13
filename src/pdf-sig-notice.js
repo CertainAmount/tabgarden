@@ -9,7 +9,7 @@
 // The look is src/pdf-sig-find.js countSignatures: the file read in slices for the name /ByteRange and the object around
 // each place, no hashing and no certificate. Its module is fetched when the page is idle, so the line works offline
 // after that; a file whose look fails, or that is encrypted in a way that hides the name, gets no line. Each file is
-// looked at once and one after another; a file taken out of the list stops its look.
+// looked at once and one after another; a file taken out of the list stops its look and leaves the line at once.
 //   watchSignatures(picker): picker from common.js filePicker; the tool is the one of the page's address (/<lang>/<id>/)
 import { T, fmt, el, importAgain, afterLoad } from './common.js';
 
@@ -25,38 +25,53 @@ export function watchSignatures(picker) {
   afterLoad(() => load().catch(() => {}));
   const box = el('div', { class: 'sig-notice', id: 'sig-notice', 'aria-live': 'polite', hidden: '' });
   status.before(box);
-  const looks = new Map(); // File -> { p: Promise<{ n, maybe } | null>, ctl }
+  const looks = new Map(); // File -> { p: Promise<{ n, maybe } | null>, ctl, done, r }
   const look = (f) => {
     let l = looks.get(f);
     if (!l) {
       const ctl = new AbortController();
-      l = { ctl, p: load().then((m) => m.countSignatures(f, { signal: ctl.signal })).catch(() => null) };
+      l = { ctl, done: false, r: null };
+      l.p = load().then((m) => m.countSignatures(f, { signal: ctl.signal })).catch(() => null).then((r) => { l.done = true; l.r = r; return r; });
       looks.set(f, l);
     }
     return l.p;
   };
+  let shown = '';
   const show = (lines) => {
+    const key = lines.join(' ');
+    if (key === shown) return; // the same words: not drawn again (no flash, nothing said again)
+    shown = key;
     if (!lines.length) { box.hidden = true; box.replaceChildren(); return; }
-    box.replaceChildren(el('p', {}, `${lines.join(' ')} ${T.sgnAfter}`), el('a', { href: CHECK_PAGE }, T.sgnLink));
+    box.replaceChildren(el('p', {}, `${key} ${T.sgnAfter}`), el('a', { href: CHECK_PAGE }, T.sgnLink));
     box.hidden = false;
+  };
+  // the line from the looks already done, in the list's order; a file still being looked at is left out until its look
+  // ends, so a file taken out goes from the line at once and a line already shown stays
+  const draw = (files) => {
+    const said = [];
+    let more = 0;
+    for (const f of files) {
+      const l = looks.get(f), r = l && l.done ? l.r : null;
+      if (!r || !(r.n || r.maybe)) continue;
+      if (said.length >= SHOWN) { more++; continue; }
+      said.push(r.n ? fmt(r.n === 1 ? T.sgnOne : T.sgnMany, { file: f.name, n: r.n }) : fmt(T.sgnMaybe, { file: f.name }));
+    }
+    if (more) said.push(fmt(more === 1 ? T.sgnMoreOne : T.sgnMore, { n: more }));
+    show(said);
   };
   let turn = 0;
   const update = async () => {
     const my = ++turn, files = [...new Set(picker.files)];
     for (const [f, l] of looks) if (!files.includes(f)) { l.ctl.abort(); looks.delete(f); }
     box.dataset.looked = '';
-    const said = [];
-    let more = 0;
+    draw(files);
     for (const f of files) {
-      const r = await look(f);
+      const l = looks.get(f);
+      if (l && l.done) continue;
+      await look(f);
       if (my !== turn) return;
-      if (!r || !(r.n || r.maybe)) continue;
-      if (said.length >= SHOWN) { more++; continue; }
-      said.push(r.n ? fmt(r.n === 1 ? T.sgnOne : T.sgnMany, { file: f.name, n: r.n }) : fmt(T.sgnMaybe, { file: f.name }));
-      show(said); // a file found is said at once; the files after it are still being looked at
+      draw(files); // a file found is said at once; the files after it are still being looked at
     }
-    if (more) said.push(fmt(more === 1 ? T.sgnMoreOne : T.sgnMore, { n: more }));
-    show(said);
     box.dataset.looked = String(files.length); // (for the tests: every file of this choice was looked at)
   };
   // the list's rows change with every choice, removal and move (common.js filePicker)

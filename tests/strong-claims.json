@@ -8114,5 +8114,135 @@
    "s": "Both readers agree on all 25 rows: the placeholder note is left out, the thread and its reply kept, and the name line taken off 20 notes.",
    "basis": "research/export-excel-comments/SOURCES.md:59 (tests/export-excel-comments.mjs, check.py vs)"
   }
+ ],
+ "break-links-in-excel": [
+  {
+   "s": "Drop an Excel workbook (.xlsx or .xlsm) on this page to break links to other workbooks (external links) in a copy of it: each cell formula that reads another workbook becomes the result saved with it, a defined name that points at one is removed when nothing else uses it, and the entries of the workbook's list of linked files that nothing uses any more are taken out.",
+   "basis": "tests/xlsx-break-e2e.cjs check.py on the page’s copy of each file; Links left in the copy: 0 on b07, 1 on b01"
+  },
+  {
+   "s": "Defined names is ticked: a name is removed only when no formula, rule, chart or other name in the workbook uses it.",
+   "basis": "tests/xlsx-break.mjs names removed; check.py: a name some formula, rule, chart or name uses is kept (research/break-links-in-excel/mutation.csv used-name-removed caught)"
+  },
+  {
+   "s": "The copy is named budget-no-links.xlsx when none is left and budget-some-links-left.xlsx when some are.",
+   "basis": "tests/xlsx-break-e2e.cjs a workbook whose links all go; -no-links.xlsx for b07 and -some-links-left.xlsx for b01 and b05"
+  },
+  {
+   "s": "Save the report (CSV) writes every change and every link left, one row each.",
+   "basis": "tests/xlsx-break.mjs one report row for each place left; the browser test reads the report back for check.py"
+  },
+  {
+   "s": "Microsoft writes the same of Excel's own Break Link: \"all formulas that use the value in the source workbook are converted to their current values\".",
+   "basis": "research/break-links-in-excel/SOURCES.md:28 (Microsoft Support, Break a link to an external reference in Excel, read December 13, 2026)"
+  },
+  {
+   "s": "Removes it when nothing in the workbook uses it; otherwise it stays, with the reason (used, Excel's own print area or filter name, or the workbook has macros, which may use it)",
+   "basis": "tests/xlsx-break.mjs every name left has a reason in words (NAME_WHY: used, builtin, macros, off, unsure)"
+  },
+  {
+   "s": "Lists it; removes the rule only when you tick the box",
+   "basis": "research/break-links-in-excel/mutation.csv:15 (a rule removed without the box is caught)"
+  },
+  {
+   "s": "An entry of the list of linked files that nothing uses",
+   "basis": "tests/xlsx-break.mjs b06: a cell without a result and an entry before a used one (the entry left, listed)"
+  },
+  {
+   "s": "Microsoft's article on the Document Inspector (The Document Inspector found external links) says it \"can't remove these external links for you\".",
+   "basis": "research/break-links-in-excel/SOURCES.md:31 (Microsoft Support, The Document Inspector found external links)"
+  },
+  {
+   "s": "Microsoft writes that in Excel for Windows \"this action cannot be undone\", and in the web app it can be.",
+   "basis": "research/break-links-in-excel/SOURCES.md:29 (Microsoft Support, Break a link to an external reference in Excel)"
+  },
+  {
+   "s": "This page is for the file where the update prompt stays after Break Links, for seeing the links before you change anything, or for a copy made without opening the workbook in Excel.",
+   "basis": "research/break-links-in-excel/SOURCES.md:28 (what Excel’s own command covers); the kinds this page leaves: tests/xlsx-break.mjs b05"
+  },
+  {
+   "s": "To list a workbook's links without changing anything, use Find External Links in Excel.",
+   "basis": "tests/xlsx-break.mjs b05: the kinds left (Find External Links in Excel reads only)"
+  },
+  {
+   "s": "The copy writes again only the parts it changes: the sheets with a changed cell or rule, the workbook part (its names and its list of linked files), the workbook's relationships and [Content_Types].xml.",
+   "basis": "research/break-links-in-excel/SOURCES.md:56 (check.py: every part the page did not name as changed the same bytes, compressed and unpacked, with the same CRC-32)"
+  },
+  {
+   "s": "Every other part (styles, shared text, pictures, the other sheets, the macros of an .xlsm) is copied byte for byte as it was compressed in your file.",
+   "basis": "research/break-links-in-excel/SOURCES.md:56 (check.py: untouched parts the same bytes, compressed and unpacked; crosscheck.csv parts_copied)"
+  },
+  {
+   "s": "A formula shared by several cells is changed in all of them, or left in all of them when one has no saved result.",
+   "basis": "research/break-links-in-excel/mutation.csv:10 (a shared formula changed in one cell only is caught)"
+  },
+  {
+   "s": "The ISO standard says a workbook may hold none and an application can build it when it loads the file.",
+   "basis": "research/break-links-in-excel/SOURCES.md:22 (Microsoft Learn quoting ISO/IEC 29500 on the calculation chain)"
+  },
+  {
+   "s": "A checker of our own in Python, written from the file format and not from the page's code, judged every copy against its original: well-formed parts, content types and relationships that agree with the parts in the file, every [n] within the list, each value kept, each cell that kept its formula unchanged, every part the page did not change the same bytes, and the links left counted by kind against the page's count.",
+   "basis": "research/break-links-in-excel/SOURCES.md:56 (the checks of check.py; crosscheck.csv: 0 problems on 61 copies)"
+  },
+  {
+   "s": "At most 2,000 MB per file, 20,000 parts in its ZIP, 2,048 MiB in one sheet, 64 MiB in any other part, 4 MiB of XML in one cell, 64 MiB in one block of rules, 64 KiB in one XML tag, and 256 levels of XML elements inside one another.",
+   "basis": "tests/hostile.mjs over; every key of src/xlsx-break.js LIMITS has a case in tests/hostile-seeds/break-links-in-excel.mjs, said with its value"
+  },
+  {
+   "s": "The report lists the first 200,000 cells turned into values and counts the rest; it shortens formulas and values longer than 255 characters (the cells in the copy keep them whole) and says how many.",
+   "basis": "tests/hostile.mjs over; the cut cases LIMITS.rows and LIMITS.text of tests/hostile-seeds/break-links-in-excel.mjs (overLine, cutLine)"
+  },
+  {
+   "s": "Links in validation rules, conditional formats, charts, PivotTable sources, shared and array formulas, and names other than Excel's own were tested with made-up workbooks only, as the public test files we found hold none.",
+   "basis": "research/break-links-in-excel/SOURCES.md:84 (Not checked: seen with links only in the made-up workbooks)"
+  },
+  {
+   "s": "Remove external links from an .xlsx copy: formulas become their saved values, unused names and chosen rules go, and every link left is listed.",
+   "basis": "research/break-links-in-excel/SOURCES.md:71 (crosscheck.csv: every copy judged, places left counted by kind)"
+  },
+  {
+   "s": "No link to another workbook was found in {file}, in the places Find External Links in Excel looks at, so there is nothing to break.",
+   "basis": "tests/xlsx-break-e2e.cjs no links: a workbook without links says so and Break links gives no copy"
+  },
+  {
+   "s": "Taken out of the list when nothing uses it and no used entry comes after it",
+   "basis": "tests/xlsx-break.mjs b06: a cell without a result and an entry before a used one"
+  },
+  {
+   "s": "Defined names that point at another workbook, when nothing in this workbook uses them",
+   "basis": "tests/xlsx-break-e2e.cjs names on and rules off by default (the three boxes)"
+  },
+  {
+   "s": "of them, shared formulas changed with all their cells",
+   "basis": "research/break-links-in-excel/mutation.csv:10 (a shared formula changed in one cell only is caught)"
+  },
+  {
+   "s": "Links left in the copy: all {n}",
+   "basis": "tests/xlsx-break-e2e.cjs six places left in the table"
+  },
+  {
+   "s": "The report has all of them.",
+   "basis": "tests/xlsx-break.mjs one report row for each place left"
+  },
+  {
+   "s": "The cells in the copy keep them whole.",
+   "basis": "tests/hostile.mjs over; the cut case LIMITS.text of tests/hostile-seeds/break-links-in-excel.mjs; the values in the copy judged by check.py"
+  },
+  {
+   "s": "Entries of the list of linked files that nothing uses but stay, because an entry after them is still used and taking them out would change its number: {n}.",
+   "basis": "tests/xlsx-break.mjs b06: a cell without a result and an entry before a used one (left because one after it is used)"
+  },
+  {
+   "s": "The count includes entries of the list of linked files that nothing uses but that stay because a used entry comes after them.",
+   "basis": "tests/xlsx-break.mjs b06: a cell without a result and an entry before a used one (the entry left, counted among the places left)"
+  },
+  {
+   "s": "We then gave it 20 versions of the engine that are wrong on purpose (a value lost with its formula, a used name removed, the list's numbers moved, a part left behind, a shared formula changed in one cell only, a sheet's name taken for the workbook's of the same text and so on): it caught 20 of the 20.",
+   "basis": "research/break-links-in-excel/mutation.csv:21 (the last of 20 rows, all caught)"
+  },
+  {
+   "s": "The count includes {n} entries of the list of linked files that nothing uses but that stay because a used entry comes after them.",
+   "basis": "tests/xlsx-break.mjs b06: a cell without a result and an entry before a used one (the entry left, counted among the places left)"
+  }
  ]
 }

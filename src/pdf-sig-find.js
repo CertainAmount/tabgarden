@@ -7,7 +7,7 @@
 // object around it is read to see that the name is a key of a dictionary (not words inside a page's text or a string).
 //
 //   countSignatures(blob, { signal, onProgress }) -> { n, maybe, over, read } (read: false when the file was not looked
-//   at: empty, not a PDF, over LIMITS.file); n: dictionaries found; maybe: places that look like one (a byte range of
+//   at: empty, not a PDF, over LIMITS.file); n: dictionaries found (not those inside a stream's data); maybe: places that look like one (a byte range of
 //   four whole numbers) whose object could not be read; over: more past LIMITS.signatures or LIMITS.places
 import { Parser } from './pdf-append/parse.js';
 import { LIMITS } from './pdf-sig-report.js';
@@ -28,6 +28,7 @@ export function findAll(buf, pat, from, to, cb) {
   }
 }
 export const BYTERANGE = enc.encode('/ByteRange');
+const STREAM = enc.encode('stream'), PDFHEAD = enc.encode('%PDF-'), ENDSTREAM = enc.encode('endstream'), LENGTH = enc.encode('/Length');
 export const read = async (blob, a, b) => new Uint8Array(await blob.slice(a, b).arrayBuffer());
 // the places of /ByteRange (followed by a delimiter) in one slice: buf holds the slice from file offset p, `own` bytes
 // of it and 16 of the next, so a name that starts in it is seen whole, with the byte after it
@@ -110,13 +111,78 @@ export async function countSignatures(blob, { signal = null, onProgress = () => 
   if (stopped()) return null;
   if (size === 0 || size > LIMITS.file) return none;
   if (latin1(await read(blob, 0, Math.min(size, 1024))).indexOf('%PDF-') < 0) return none;
+  // A place inside the data of a stream (a file attached in the PDF that is itself signed, written without
+  // compression: the attachment's signature, not this file's) is not counted, only when the stream's bounds are sure:
+  // the keyword "stream" right after a dictionary's ">>" (and spaces) and before an end of line, a direct "/Length N"
+  // in the 1 KiB before it (the last one; not /Length1..3, not "N G R"), and "endstream" right at the end of those N
+  // bytes (after at most 4 spaces or ends of line), and data that starts with "%PDF-" (an attached PDF; a signature
+  // dictionary written in other data is counted, as PDF Signature Check reads it). Then the N bytes are passed over.
+  // Anything else (a length that is a reference or does not end where it says, words like ">> stream" in a string or
+  // a comment, data of another kind) leaves the places
+  // counted: a warning too many rather than one missed. The bytes are those of the slices already read (each read
+  // 1 KiB earlier), and 5 or 13 more read where a stream's data starts or ends past its slice.
+  // PDF Signature Check (src/pdf-sig.js) reads every place as before.
   const places = [];
-  let over = 0;
+  let over = 0, skip = -1; // skip: the end of the data of the last sure stream (places before it are in it)
+  const ws = (c) => c === 0x20 || c === 0x0a || c === 0x0d || c === 0x09 || c === 0x0c || c === 0;
+  // the end of the data of the stream whose keyword is at all[i] (all: the file from offset q), or -1 when not sure
+  const sureEnd = async (all, q, i) => {
+    let k = i - 1;
+    while (k >= 0 && ws(all[k])) k--;
+    if (!(k >= 1 && all[k] === 0x3e && all[k - 1] === 0x3e)) return -1;
+    let len = -1;
+    findAll(all, LENGTH, Math.max(0, i - 1024), i, (j) => {
+      let e = j + 7;
+      if (!isDelim(all[e])) return; // /Length1, /Length2, /Length3 of a font
+      while (e < i && ws(all[e])) e++;
+      let v = 0, d = 0;
+      while (e < i && isDigit(all[e]) && d < 16) { v = v * 10 + all[e] - 48; e++; d++; }
+      if (!d || !isDelim(all[e])) { len = -1; return; }
+      let f = e; while (f < i && ws(all[f])) f++;
+      let g = f; while (g < i && isDigit(all[g])) g++;
+      if (g > f) { let r = g; while (r < i && ws(all[r])) r++; if (r > g && all[r] === 0x52 && isDelim(all[r + 1])) { len = -1; return; } } // N G R
+      len = v;
+    });
+    if (len < 0) return -1;
+    let s = i + 6;
+    if (all[s] === 0x0d && all[s + 1] === 0x0a) s += 2; else s += 1;
+    // only an attached PDF: the data starts with "%PDF-"
+    const head = s + 5 <= all.length ? all.subarray(s, s + 5) : await read(blob, q + s, Math.min(size, q + s + 5));
+    for (let x = 0; x < 5; x++) if (head[x] !== PDFHEAD[x]) return -1;
+    const end = q + s + len;
+    if (!Number.isSafeInteger(end) || end + 9 > size) return -1;
+    const tail = end + 13 <= q + all.length ? all.subarray(end - q, end - q + 13) : await read(blob, end, Math.min(size, end + 13));
+    let t = 0;
+    while (t < 4 && ws(tail[t])) t++;
+    for (let x = 0; x < 9; x++) if (tail[t + x] !== ENDSTREAM[x]) return -1;
+    return end;
+  };
   for (let p = 0; p < size; p += CHUNK) {
     if (stopped()) return null;
-    const own = Math.min(size, p + CHUNK) - p;
-    const buf = await read(blob, p, Math.min(size, p + CHUNK + 16));
-    byteRangePlaces(buf, p, own, size, (at) => { if (places.length < LIMITS.places) places.push(at); else over++; });
+    const own = Math.min(size, p + CHUNK) - p, q = Math.max(0, p - 1024), back = p - q;
+    const all = await read(blob, q, Math.min(size, p + CHUNK + 16)), buf = all.subarray(back);
+    const keys = []; // offsets in all of "stream" (not "endstream") followed by an end of line
+    findAll(all, STREAM, back, all.length, (i) => {
+      if (i - back >= own) return;
+      if (i >= 3 && all[i - 3] === 0x65 && all[i - 2] === 0x6e && all[i - 1] === 0x64) return; // "end"
+      if (all[i + 6] === 0x0a || all[i + 6] === 0x0d) keys.push(i);
+    });
+    const found = [];
+    byteRangePlaces(buf, p, own, size, (at) => found.push(at));
+    let m = 0;
+    const keysBefore = async (to) => {
+      for (; m < keys.length && q + keys[m] < to; m++) {
+        if (q + keys[m] < skip) continue; // a keyword inside a sure stream's data
+        const e = await sureEnd(all, q, keys[m]);
+        if (e > 0) skip = e;
+      }
+    };
+    for (const at of found) {
+      await keysBefore(at);
+      if (at < skip) continue;
+      if (places.length < LIMITS.places) places.push(at); else over++;
+    }
+    await keysBefore(Infinity);
     onProgress({ done: p + own, total: size });
   }
   // the dictionaries PDF Signature Check makes cards of (src/pdf-sig.js checkPdf: the same reading, and a dictionary

@@ -163,8 +163,8 @@ for (const [what, list, want] of cases) {
     const scx = (over) => scopeOf([{ path: 'bets/webtools/improve/data/zq-seed-data/a.bin' }], ctx(over)).scope;
     // (2026-12-10: tests/zpl-viewer.mjs and tests/mail-view.mjs import the helper itself, to run the page's own sentence
     // code with pageCode, so a folder it reads is in their scope too; before that no test outside the folder did: 'pages';
-    // 2026-12-13: tests/export-excel-comments.mjs too)
-    const outsideUsers = ['email-file-viewer', 'zpl-viewer', 'export-excel-comments'];
+    // 2026-12-13: tests/export-excel-comments.mjs too, and tests/xlsx-break.mjs)
+    const outsideUsers = ['email-file-viewer', 'zpl-viewer', 'export-excel-comments', 'break-links-in-excel'];
     assert.equal(scx(withRead()), T(...outsideUsers), 'a folder a seed helper reads: the seeds run in every scope, and the tests outside the folder that import the helper'); n++;
     assert.equal(scx(withRead({ 'tests/crop.mjs': read('tests/crop.mjs') + "\nimport './hostile-seeds/crop-image.mjs';\n" })), T('crop-image', ...outsideUsers), 'and a test outside the folder imports a seed that imports the helper: that test\'s scope'); n++;
     assert.equal(scx(withRead({ 'build.mjs': read('build.mjs') + "\nimport './tests/hostile-seeds/crop-image.mjs';\n" })), 'full', 'a seed reaching the helper named by build.mjs: full'); n++;
@@ -546,7 +546,7 @@ for (const [what, list, want] of cases) {
   assert.equal(toolTestLinesOf("const TOOL_TESTS = {\n  'a': { x: f(1) }, y,\n};").size, 0, 'more after the entry: not a tool line'); n++;
   assert.equal(toolTestLinesOf("const TOOL_TESTS = {\n  'a': { x: '}, ' + `q` },\n};").size, 0, 'a template string: not a tool line'); n++;
   assert.deepEqual([...toolTestLinesOf("const TOOL_TESTS = {\n  'a': { x: '}, {' }, // c\n};").entries()], [[2, 'a']], 'a brace inside a string, a comment after'); n++;
-  assert.equal(sc(['bets/webtools/fixtures/public-samples/xlsx-external-links/a.xlsx']), T('find-external-links-in-excel', 'unmerge-cells-and-fill'), 'public samples named on the tool\'s TOOL_TESTS line (indep) and read by its tests (Unmerge Cells and Fill reads two of them)'); n++;
+  assert.equal(sc(['bets/webtools/fixtures/public-samples/xlsx-external-links/a.xlsx']), T('find-external-links-in-excel', 'unmerge-cells-and-fill', 'break-links-in-excel'), 'public samples named on the tool\'s TOOL_TESTS line (indep) and read by its tests (Unmerge Cells and Fill reads two of them; Break Links in Excel all of them, research/break-links-in-excel/run-all.mjs)'); n++;
   assert.equal(sc([S('tests/zpl-viewer.mjs')]), T('zpl-viewer'), 'tests/zpl-viewer.mjs (hostile-seeds/zpl-viewer.mjs on its TOOL_TESTS line)'); n++;
   // not narrowed: a read at the top outside TOOL_TESTS, a line with two entries, a line of an id that is no tool
   const zi = el.findIndex((l) => l.startsWith("  'fix-zip-file-names': {"));
