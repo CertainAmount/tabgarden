@@ -1,4 +1,5 @@
 import { T, el, fmt, filePicker, run, addDownload, importAgain, baseName, withFile, readPdf, progress, UserError } from '../common.js';
+import { watchSignatures } from '../pdf-sig-notice.js';
 import { addWatermark, unsupported, normalizeText, charName } from '../pdf-stamp.js';
 import * as PL from '../../vendor/pdf-lib.esm.min.js';
 const { PDFDocument, StandardFonts, PDFDict, PDFName, PDFNumber } = PL;
@@ -112,6 +113,7 @@ const picker = filePicker({ accept: 'application/pdf', multiple: false, reorder:
   if (!files.length) { src = null; return; }
   pvSay(fmt(T.wmPreviewWait, { page: 1 })); schedule(0);
 } });
+watchSignatures(picker); // a line before Start when a chosen file holds digital signatures
 
 // "1-3, 5, 8-" -> zero-based page indices within [0, n) (the same rules and sentences as Split PDF)
 export function parseRanges(s, n) {

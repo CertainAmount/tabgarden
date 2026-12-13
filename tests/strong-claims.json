@@ -7611,6 +7611,10 @@
   {
    "s": "All of it runs in your browser; nothing is uploaded.",
    "basis": "old sentence, basis not checked"
+  },
+  {
+   "s": "When this tool saves a new copy, the copy still carries the signatures, but they no longer match it, so they cannot be checked there.",
+   "basis": "tests/pdf-sig-notice.mjs resave.csv: in each measured copy of the 11 tools the signature objects are kept and no signature in it has the document answer same or added"
   }
  ],
  "xml-to-excel": [

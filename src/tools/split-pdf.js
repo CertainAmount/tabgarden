@@ -1,4 +1,5 @@
 import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, importAgain, baseName, withFile, readPdf, progress, UserError, unlockLink } from '../common.js';
+import { watchSignatures } from '../pdf-sig-notice.js';
 import { copyPagesClean, dropUnreachable } from '../pdf-pages.js';
 import { workerJobs, progressLine } from '../heavy.js';
 import { parseSize } from '../pdf-size-split.js';
@@ -285,6 +286,7 @@ each.addEventListener('change', showPlan);
 // Choosing another file while it works stops it.
 const szJobs = workerJobs(import.meta.resolve('../pdf-size-split-worker.js'), { quiet: 120000 });
 const picker = filePicker({ accept: 'application/pdf', multiple: false, reorder: false, onChange: (files) => { if (szJobs.busy) szJobs.stop(); if (files[0] && files[0] !== gridFile) openGrid(files[0]); else if (!files[0]) clearGrid(); } });
+watchSignatures(picker); // a line before Start when a chosen file holds digital signatures
 const szOn = () => szInput.value.trim() !== '';
 function szSync() {
   const on = szOn();

@@ -1,4 +1,5 @@
 import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, baseName, readPdf, progress, setStatus, humanSize, UserError } from '../common.js';
+import { watchSignatures } from '../pdf-sig-notice.js';
 import * as PL from '../../vendor/pdf-lib.esm.min.js';
 import { readMeta, stripMeta, saveOptions, loadOptions } from '../pdf-meta.js';
 preloadZip(); // the ZIP writer, fetched when idle after load and used only for "Download all"
@@ -60,6 +61,7 @@ function table(name, m, { boxes, caption }) {
 
 let shown = 0;
 const picker = filePicker({ accept: 'application/pdf', multiple: true, reorder: false, onChange: (fl) => { queueMicrotask(() => draw(fl)); } });
+watchSignatures(picker); // a line before Start when a chosen file holds digital signatures
 async function draw(fl) {
   const my = ++shown;
   preview.hidden = !fl.length;

@@ -1,4 +1,5 @@
 import { T, el, fmt, filePicker, run, addDownload, baseName, withFile, readPdf, progress, setStatus, humanSize, UserError, importAgain, afterLoad } from '../common.js';
+import { watchSignatures } from '../pdf-sig-notice.js';
 import { dropUnreachable } from '../pdf-pages.js';
 import * as PL from '../../vendor/pdf-lib.esm.min.js';
 const { PDFDocument, PDFName, PDFDict, PDFArray, PDFRef, PDFRawStream, PDFNumber, PDFStream } = PL;
@@ -79,6 +80,7 @@ tgt.addEventListener('input', syncLimit);
 opts.append(el('label', {}, T.cpTarget + ' ', tgt, ' ', unitSel), el('p', { id: 'cp-target-help', class: 'hint' }, T.cpTargetHelp)); // its numbers: LIMIT_STEPS and LIMIT_TRIES in src/compress-core.js (the e2e test compares them)
 
 const picker = filePicker({ accept: 'application/pdf', multiple: false, reorder: false, onChange: () => {} });
+watchSignatures(picker); // a line before Start when a chosen file holds digital signatures
 
 // Pictures are worked on off the page's thread (decoded, resampled, encoded, read back and checked): module workers running src/compress-core.js,
 // started once the page is idle after loading (so they are ready before a file is chosen and a task makes no request, also offline). If they do

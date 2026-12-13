@@ -63,9 +63,9 @@ export const TOOLS = [
     title: { en: 'Merge PDF Files in Your Browser, No Upload Needed' },
     description: { en: 'Combine several PDF files into one, page by page, in the order you set by dragging or with Up and Down. Joined in your browser, never uploaded.' },
     guides: ['what-merging-pdfs-keeps-and-loses', 'extract-pages-from-pdf', 'online-file-converters-and-privacy'],
-    uses: ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js'], // what is copied with the pages and what is left out; the first-page pictures; dragging
+    uses: ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // what is copied with the pages and what is left out; the first-page pictures; dragging; the line before Start about digital signatures and the look it takes
     measured: 'toolMeasuredMerge', // live site: round6-live; the file pictures (2026-11-30): improve/data/2026-11-30-evening-live
-    jsKeys: ['unlockLink', 'mgPages', 'mgPagesOne', 'mgEncrypted', 'mgNoPreview', 'mgOffline', 'mgNoEngine', 'fileMoved', 'mgTouchHint'], // strings only this page's script reads
+    jsKeys: ['sgnOne', 'sgnMany', 'sgnMaybe', 'sgnMore', 'sgnMoreOne', 'sgnAfter', 'sgnLink', 'unlockLink', 'mgPages', 'mgPagesOne', 'mgEncrypted', 'mgNoPreview', 'mgOffline', 'mgNoEngine', 'fileMoved', 'mgTouchHint'], // strings only this page's script reads
   },
   {
     id: 'split-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,
@@ -74,10 +74,10 @@ export const TOOLS = [
     title: { en: 'Split PDF: Separate Pages or Ranges Into Files, No Upload' },
     description: { en: 'Separate PDF pages into files, one per page or one per range (such as 1-3; 4-10), or extract chosen pages into one PDF. All in your browser, no upload.' },
     guides: ['extract-pages-from-pdf', 'what-merging-pdfs-keeps-and-loses', 'online-file-converters-and-privacy'],
-    uses: ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/result-preview.js', 'src/heavy.js', 'src/pdf-size-split.js', 'src/pdf-size-split-worker.js'], // what is copied with the pages and what is left out; the page pictures to split by and the result preview; split by size in a worker
+    uses: ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/result-preview.js', 'src/heavy.js', 'src/pdf-size-split.js', 'src/pdf-size-split-worker.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // what is copied with the pages and what is left out; the page pictures to split by and the result preview; split by size in a worker; the line before Start about digital signatures and the look it takes
     measured: 'toolMeasuredSplit', // live site November 28 (round6-live); the page pictures (2026-12-01) only on a local copy so far
     next: ['compress-pdf', 'merge-pdf', 'organize-pdf'], // "Next:" under its results (src/common.js run option next; test R5 2026-12-10)
-    jsKeys: ['unlockLink', 'spOverlap', 'spPerRange', 'spErrRange', 'spCutHelp', 'spCut', 'spPlanOne', 'spPlan', 'spPlanEach', 'spFile', 'spFiles', 'spOut', 'spGrid', 'spPlanPage', 'spCutOff', 'spCutNone', 'pagesLoading', // strings only this page's script reads
+    jsKeys: ['sgnOne', 'sgnMany', 'sgnMaybe', 'sgnMore', 'sgnMoreOne', 'sgnAfter', 'sgnLink', 'unlockLink', 'spOverlap', 'spPerRange', 'spErrRange', 'spCutHelp', 'spCut', 'spPlanOne', 'spPlan', 'spPlanEach', 'spFile', 'spFiles', 'spOut', 'spGrid', 'spPlanPage', 'spCutOff', 'spCutNone', 'pagesLoading', // strings only this page's script reads
       'rpTitle', 'rpSome', 'rpFirst', 'rpMore', 'rpPx', 'rpOf', 'rpPageOf', 'rpPlay', 'rpStop', 'rpLength', 'rpNoScript', 'mgPages', 'mgPagesOne', 'mgNoPreview', 'mgOffline', 'mgNoEngine'], // the page pictures and the result preview (src/result-preview.js)
     // a radio button or check box whose chosen button was on a page left out of a saved file (src/pdf-pages.js copied.cleared)
     strings: { en: { formClearedOne: 'In the form field {fields}, the option that was chosen is on a page that a saved file leaves out, so that file has no option chosen there.', formCleared: 'In {n} form fields ({fields}), the option that was chosen is on a page that a saved file leaves out, so that file has no option chosen there.',
@@ -110,11 +110,11 @@ export const TOOLS = [
     title: { en: 'Organize PDF Pages: Rotate, Delete and Reorder, No Upload' },
     description: { en: 'See a preview of every PDF page, then rotate, remove or drag pages into a new order and save a new PDF. The previews are drawn on your device.' },
     guides: ['what-merging-pdfs-keeps-and-loses', 'extract-pages-from-pdf', 'online-file-converters-and-privacy'],
-    uses: ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/page-size.js'], // what is copied with the pages and what is left out; previews; dragging; how pages are resized
+    uses: ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/page-size.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // what is copied with the pages and what is left out; previews; dragging; how pages are resized; the line before Start about digital signatures and the look it takes
     measured: 'toolMeasuredOrganize', // measured on the live site with the other six tools; its line adds the preview font note
     // this tool's main button saves the arranged PDF, so it says so (other tools: Start)
     run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
-    jsKeys: ['unlockLink'], // the link under an encrypted-file message
+    jsKeys: ['sgnOne', 'sgnMany', 'sgnMaybe', 'sgnMore', 'sgnMoreOne', 'sgnAfter', 'sgnLink', 'unlockLink'], // the link under an encrypted-file message
     // a radio button or check box whose chosen button was on a page you removed (src/pdf-pages.js copied.cleared)
     strings: { en: { formClearedOne: 'In the form field {fields}, the option that was chosen is on a page you removed, so the saved file has no option chosen there.', formCleared: 'In {n} form fields ({fields}), the option that was chosen is on a page you removed, so the saved file has no option chosen there.' } },
   },
@@ -126,8 +126,8 @@ export const TOOLS = [
     description: { en: 'Shrink a PDF by saving its scans and photos again as JPEG at up to 133, 165 or 300 dpi, or to fit a size limit such as 4 MB. Text stays selectable.' },
     guides: ['pdf-page-size-and-dpi', 'image-quality-vs-file-size', 'scan-documents-to-pdf-with-phone-photos'],
     measured: 'toolMeasuredCompress', // improve/data/round8-compress-pdf, then the live site (VERDICT.md, improve/data/2026-11-30-compress-pdf-verdict)
-    uses: ['src/pdf-pages.js', 'src/compress-core.js'], // objects nothing points at any more are not saved again; how pictures and pages are checked
-    jsKeys: ['unlockLink', 'notChanged', 'notChangedAgain', 'notChangedNotes', 'notChangedNotesAgain', 'cpHintKeep', 'cpHintGentler', 'cpGentler', 'cpKeptWhy', 'cpKeptWhyOnly', // strings only this page's script reads
+    uses: ['src/pdf-pages.js', 'src/compress-core.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // objects nothing points at any more are not saved again; how pictures and pages are checked; the line before Start about digital signatures and the look it takes
+    jsKeys: ['sgnOne', 'sgnMany', 'sgnMaybe', 'sgnMore', 'sgnMoreOne', 'sgnAfter', 'sgnLink', 'unlockLink', 'notChanged', 'notChangedAgain', 'notChangedNotes', 'notChangedNotesAgain', 'cpHintKeep', 'cpHintGentler', 'cpGentler', 'cpKeptWhy', 'cpKeptWhyOnly', // strings only this page's script reads
       'cpTarget', 'cpTargetUnit', 'cpTargetHelp', 'cpErrTarget', 'cpLimitBytes', 'cpLimitAlready', 'cpLimitTrying', 'cpLimitFloor', 'cpLimitLossy', 'cpLimitMissed', 'cpLimitHow', 'cpLimitMissedWhy', 'cpLimitMissedKept', 'cpLimitSummary', 'cpLimitSummaryOver', 'cpLimitSummaryAlready', 'cpLimitStep', 'cpLimitLossyOver', 'cpHintLimit'],
   },
   {
@@ -137,8 +137,8 @@ export const TOOLS = [
     title: { en: 'Add a Text Watermark to a PDF in Your Browser, No Upload' },
     description: { en: 'Put DRAFT, CONFIDENTIAL or your own words on all or some pages of a PDF, diagonal or level, once or repeated. Written as text. Nothing is uploaded.' },
     guides: ['online-file-converters-and-privacy', 'what-merging-pdfs-keeps-and-loses', 'extract-pages-from-pdf'],
-    uses: ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/pdf-stamp.js', 'src/result-preview.js'], // the page copied for the preview; drawing it; how the watermark is written into the file
-    jsKeys: ['unlockLink', 'wmText', 'wmTextHint', 'wmBadChars', 'wmSize', 'sizeSmall', 'sizeMedium', 'sizeLarge', 'wmOpacity', 'wmAngle', 'angleDiagonal', 'angleLevel', 'wmLayout', 'layoutCenter', 'layoutTile', 'wmColor', 'colorGray', 'colorRed', 'colorBlue', 'colorBlack', 'wmPagesHint', 'wmPreview', 'wmPreviewOf', 'wmPreviewWait', 'wmPreviewText', 'rpTitle', 'rpSome', 'rpFirst', 'rpMore', 'rpPx', 'rpOf', 'rpPageOf', 'rpPlay', 'rpStop', 'rpLength', 'rpNoScript', 'mgPages', 'mgPagesOne', 'mgNoPreview', 'mgOffline', 'mgNoEngine', 'errWmText', 'errWmChars', 'errWmNoPages', 'warnSigned'], // strings only this page's script reads
+    uses: ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/pdf-stamp.js', 'src/result-preview.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // the page copied for the preview; drawing it; how the watermark is written into the file; the line before Start about digital signatures and the look it takes
+    jsKeys: ['sgnOne', 'sgnMany', 'sgnMaybe', 'sgnMore', 'sgnMoreOne', 'sgnAfter', 'sgnLink', 'unlockLink', 'wmText', 'wmTextHint', 'wmBadChars', 'wmSize', 'sizeSmall', 'sizeMedium', 'sizeLarge', 'wmOpacity', 'wmAngle', 'angleDiagonal', 'angleLevel', 'wmLayout', 'layoutCenter', 'layoutTile', 'wmColor', 'colorGray', 'colorRed', 'colorBlue', 'colorBlack', 'wmPagesHint', 'wmPreview', 'wmPreviewOf', 'wmPreviewWait', 'wmPreviewText', 'rpTitle', 'rpSome', 'rpFirst', 'rpMore', 'rpPx', 'rpOf', 'rpPageOf', 'rpPlay', 'rpStop', 'rpLength', 'rpNoScript', 'mgPages', 'mgPagesOne', 'mgNoPreview', 'mgOffline', 'mgNoEngine', 'errWmText', 'errWmChars', 'errWmNoPages', 'warnSigned'], // strings only this page's script reads
     measured: 'toolMeasuredWatermark', // local copy before it was published, then the live site (improve/data/2026-11-30-watermark-live)
     run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
   },
@@ -217,8 +217,8 @@ export const TOOLS = [
     title: { en: 'Add Page Numbers to a PDF in Your Browser, No Upload' },
     description: { en: 'Number PDF pages at the top or bottom, left, middle or right, from any start number, skipping a cover page. See the first page before saving. No upload.' },
     guides: ['online-file-converters-and-privacy', 'extract-pages-from-pdf'],
-    uses: ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/result-preview.js', 'src/pdf-stamp.js', 'src/page-numbers.js'], // the page copied for the preview; drawing it (src/result-preview.js, as Watermark PDF); the page geometry and font checks it shares with Watermark PDF; where each number goes and how it is written
-    jsKeys: ['unlockLink', 'colorBlack', 'colorGray'], // strings only this page's script reads (shared with Watermark PDF)
+    uses: ['src/pdf-pages.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/result-preview.js', 'src/pdf-stamp.js', 'src/page-numbers.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // the page copied for the preview; drawing it (src/result-preview.js, as Watermark PDF); the page geometry and font checks it shares with Watermark PDF; where each number goes and how it is written; the line before Start about digital signatures and the look it takes
+    jsKeys: ['sgnOne', 'sgnMany', 'sgnMaybe', 'sgnMore', 'sgnMoreOne', 'sgnAfter', 'sgnLink', 'unlockLink', 'colorBlack', 'colorGray'], // strings only this page's script reads (shared with Watermark PDF)
     measured: 'toolMeasuredPageNumbers', // measured on a local copy before it was published (research/add-page-numbers)
     run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
     strings: { en: {
@@ -256,8 +256,8 @@ export const TOOLS = [
     title: { en: 'Split a Long PDF Page into A4 or Letter Pages, No Upload' },
     description: { en: 'Cut a web page saved as one long PDF page into A4 or US Letter pages, in the gaps between lines where there is one. Text stays text. No upload.' },
     guides: ['pdf-page-size-and-dpi', 'online-file-converters-and-privacy'],
-    uses: ['src/pdf-pages.js', 'src/page-size.js', 'src/long-page.js', 'src/heavy.js'], // objects nothing points at any more are not saved again; the page geometry it reads; where cuts go and what each new page holds, and the grid's pieces (imported through src/long-page.js); the grid run's counted line and Stop
-    jsKeys: ['unlockLink', 'lpCustom', 'lpCustomName', 'lpHeight', 'lpHeightHint', 'lpNoEnlarge', 'lpFinding', 'lpFindingPct', 'lpCutsMore', 'lpPictureNote', 'lpPlan', 'lpPlanOne', 'lpCuts', 'lpPicture', 'lpForced', 'lpForcedNote', 'lpNoLong', 'lpMorePages', 'lpRotated', 'lpOnlyRotated',
+    uses: ['src/pdf-pages.js', 'src/page-size.js', 'src/long-page.js', 'src/heavy.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // objects nothing points at any more are not saved again; the page geometry it reads; where cuts go and what each new page holds, and the grid's pieces (imported through src/long-page.js); the grid run's counted line and Stop; the line before Start about digital signatures and the look it takes
+    jsKeys: ['sgnOne', 'sgnMany', 'sgnMaybe', 'sgnMore', 'sgnMoreOne', 'sgnAfter', 'sgnLink', 'unlockLink', 'lpCustom', 'lpCustomName', 'lpHeight', 'lpHeightHint', 'lpNoEnlarge', 'lpFinding', 'lpFindingPct', 'lpCutsMore', 'lpPictureNote', 'lpPlan', 'lpPlanOne', 'lpCuts', 'lpPicture', 'lpForced', 'lpForcedNote', 'lpNoLong', 'lpMorePages', 'lpRotated', 'lpOnlyRotated',
       'lpPreviewLabel', 'lpDone', 'lpDoneOne', 'lpOthers', 'lpOthersOne', 'lpSigned', 'errLpHeight', 'errLpTooWide', 'errLpTooLong', 'errLpEngine'], // strings only this page's script reads
     measured: 'toolMeasuredLongPage', // measured on a local copy before it was published (the other tools: live site)
     run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
@@ -285,9 +285,9 @@ export const TOOLS = [
     title: { en: 'Crop PDF Pages: Drag a Box or Type the Margins, No Upload' },
     description: { en: 'Crop PDF pages by dragging a box on the page or typing margins in mm, inches or points, on one page, some or all. Can find white margins. No upload.' },
     guides: ['pdf-page-size-and-dpi', 'online-file-converters-and-privacy', 'extract-pages-from-pdf'],
-    uses: ['src/pdf-preview.js', 'src/reorder.js', 'src/result-preview.js', 'src/page-size.js', 'src/pdf-crop.js'], // the page pictures; the result preview under the link (with the lazy drawing it uses); the page geometry it reads and the page list; how the crop box is written and how white margins are found
+    uses: ['src/pdf-preview.js', 'src/reorder.js', 'src/result-preview.js', 'src/page-size.js', 'src/pdf-crop.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // the page pictures; the result preview under the link (with the lazy drawing it uses); the page geometry it reads and the page list; how the crop box is written and how white margins are found; the line before Start about digital signatures and the look it takes
     limit: { en: 'Cropping hides what is outside the box but does not delete it: it stays in the file, and text extraction can still read it.' }, // one line above the tool
-    jsKeys: ['unlockLink', 'rpTitle', 'rpSome', 'rpFirst', 'rpMore', 'rpPx', 'rpOf', 'rpPageOf', 'rpNoScript', 'mgPages', 'mgPagesOne', 'mgNoPreview', 'mgOffline', 'mgNoEngine'], // the link under an encrypted-file message; the result preview (src/result-preview.js)
+    jsKeys: ['sgnOne', 'sgnMany', 'sgnMaybe', 'sgnMore', 'sgnMoreOne', 'sgnAfter', 'sgnLink', 'unlockLink', 'rpTitle', 'rpSome', 'rpFirst', 'rpMore', 'rpPx', 'rpOf', 'rpPageOf', 'rpNoScript', 'mgPages', 'mgPagesOne', 'mgNoPreview', 'mgOffline', 'mgNoEngine'], // the link under an encrypted-file message; the result preview (src/result-preview.js)
     measured: 'toolMeasuredCropPdf', // measured on a local copy before it was published (research/crop-pdf)
     run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
     strings: { en: {
@@ -320,10 +320,10 @@ export const TOOLS = [
     title: { en: 'Unlock PDF: Remove a Password You Know, Without Uploading' },
     description: { en: 'Save a PDF without its open password when you know it. Print, copy and edit locks are removed only with the permissions password. Free, no sign-up.' },
     guides: ['online-file-converters-and-privacy', 'extract-pages-from-pdf'], // the second has a question on password-protected PDFs
-    uses: ['src/pdf-password.js'], // which encryption is read, how each password is checked, what the copy keeps
+    uses: ['src/pdf-password.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // which encryption is read, how each password is checked, what the copy keeps; the line before Start about digital signatures and the look it takes
     limit: { en: 'It does not guess or recover passwords: a password you have forgotten cannot be removed here.' }, // one line above the tool
     run: { en: 'Unlock', ko: '풀기' }, runAgain: { en: 'Unlock again', ko: '다시 풀기' }, startDisabled: { en: 'Unlock is available once you have chosen a file.', ko: '파일을 고르면 풀기 버튼을 누를 수 있습니다.' },
-    jsKeys: ['ulPassword', 'ulPasswordHint', 'ulStatePlain', 'ulStateOpen', 'ulStateOpenLocked', 'ulStateOpenLocked256', 'ulStateNothing', 'ulStateOwner', 'ulStateOwner256', 'ulNotEncrypted', 'ulCertificate', 'ulHandler', 'ulUnsupported', 'ulNeedPassword', 'ulWrong', 'ulOwnerNeeded', 'ulNotOwner', 'ulAes256Restricted', 'ulTampered', 'ulFullBoth',
+    jsKeys: ['sgnOne', 'sgnMany', 'sgnMaybe', 'sgnMore', 'sgnMoreOne', 'sgnAfter', 'sgnLink', 'ulPassword', 'ulPasswordHint', 'ulStatePlain', 'ulStateOpen', 'ulStateOpenLocked', 'ulStateOpenLocked256', 'ulStateNothing', 'ulStateOwner', 'ulStateOwner256', 'ulNotEncrypted', 'ulCertificate', 'ulHandler', 'ulUnsupported', 'ulNeedPassword', 'ulWrong', 'ulOwnerNeeded', 'ulNotOwner', 'ulAes256Restricted', 'ulTampered', 'ulFullBoth',
       'ulFull', 'ulNoRestrictions', 'ulKept', 'ulKept256', 'ulR_print', 'ulR_printHigh', 'ulR_modify', 'ulR_copy', 'ulR_annotate', 'ulR_forms', 'ulR_accessibility', 'ulR_assemble'], // strings only this page's script reads
     measured: 'toolMeasuredUnlock', // measured on a local copy before it was published (research/unlock-pdf)
   },
@@ -334,10 +334,10 @@ export const TOOLS = [
     title: { en: 'Protect PDF: Add a Password with AES-256, Without Uploading' },
     description: { en: 'Lock a PDF with a password to open it, encrypted with AES-256, plus an optional permissions password that limits printing and copying. Free, no sign-up.' },
     guides: ['online-file-converters-and-privacy', 'extract-pages-from-pdf'], // the second has a question on password-protected PDFs
-    uses: ['src/pdf-password.js'], // how the copy is encrypted and read back before it is offered
+    uses: ['src/pdf-password.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // how the copy is encrypted and read back before it is offered; the line before Start about digital signatures and the look it takes
     limit: { en: 'Keep the password: a PDF protected here cannot be opened without it, and this site keeps no copy of it.' }, // one line above the tool
     run: { en: 'Protect', ko: '잠그기' }, runAgain: { en: 'Protect again', ko: '다시 잠그기' }, startDisabled: { en: 'Protect is available once you have chosen a file.', ko: '파일을 고르면 잠그기 버튼을 누를 수 있습니다.' },
-    jsKeys: ['ptOpen', 'ptOpenHint', 'ptAgain', 'ptPerms', 'ptOwner', 'ptOwnerHint', 'ptAllowPrint', 'ptAllowCopy', 'ptAllowEdit', 'ptShort', 'ptErrEmpty', 'ptErrAgain', 'ptErrLong', 'ptErrOwner', 'ptErrSame', 'ptEncrypted', 'ptSigned', 'ptKeep', 'ptKeepBoth', 'unlockLink'], // strings only this page's script reads
+    jsKeys: ['sgnOne', 'sgnMany', 'sgnMaybe', 'sgnMore', 'sgnMoreOne', 'sgnAfter', 'sgnLink', 'ptOpen', 'ptOpenHint', 'ptAgain', 'ptPerms', 'ptOwner', 'ptOwnerHint', 'ptAllowPrint', 'ptAllowCopy', 'ptAllowEdit', 'ptShort', 'ptErrEmpty', 'ptErrAgain', 'ptErrLong', 'ptErrOwner', 'ptErrSame', 'ptEncrypted', 'ptSigned', 'ptKeep', 'ptKeepBoth', 'unlockLink'], // strings only this page's script reads
     measured: 'toolMeasuredProtect', // measured on a local copy before it was published (research/unlock-pdf)
   },
   {
@@ -421,10 +421,10 @@ export const TOOLS = [
     title: { en: 'Remove PDF Metadata: See and Delete Author, Title and Dates' },
     description: { en: 'See the author, title, creating program, dates and XMP a PDF holds, tick what to delete, and save a clean copy read back to check it. No upload, free.' },
     guides: ['online-file-converters-and-privacy', 'what-merging-pdfs-keeps-and-loses'],
-    uses: ['src/pdf-pages.js', 'src/pdf-meta.js'], // objects nothing points at any more are not saved again; what is read and removed, and what is left
+    uses: ['src/pdf-pages.js', 'src/pdf-meta.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // objects nothing points at any more are not saved again; what is read and removed, and what is left; the line before Start about digital signatures and the look it takes
     limit: { en: 'It removes the fields in the table, not names written on the pages, inside pictures or in attached files.' }, // one line above the tool
     run: { en: 'Remove metadata' }, runAgain: { en: 'Remove again' }, startDisabled: { en: 'Remove metadata is available once you have chosen a file.' },
-    jsKeys: ['unlockLink'], // the link under an encrypted-file message
+    jsKeys: ['sgnOne', 'sgnMany', 'sgnMaybe', 'sgnMore', 'sgnMoreOne', 'sgnAfter', 'sgnLink', 'unlockLink'], // the link under an encrypted-file message
     measured: 'toolMeasuredMeta', // measured on a local copy before it was published (research/remove-pdf-metadata)
     strings: { en: {
       pmNotRemoved: 'Not removed: what is written on the pages, Exif data inside JPEG pictures, attached files, form fields, signatures, layers and content cut off at the page edge, font names, bookmark titles, text of accessibility tags, named destinations, JavaScript, output intent descriptions, the text of comments and links, and link addresses.',
@@ -3505,7 +3505,7 @@ export const TOOLS = [
     // the engine (signature dictionaries, the byte range rules, one pass of hashing, the checks of each value), its
     // reader of CMS, X.509 and time-stamp tokens, its hashes, its limits and report, its worker, and the PDF object reader
     // of the pdf-append engine for the signature dictionary
-    uses: ['src/pdf-sig.js', 'src/pdf-sig-der.js', 'src/pdf-sig-hash.js', 'src/pdf-sig-report.js', 'src/pdf-sig-worker.js', 'src/pdf-append/parse.js', 'src/heavy.js', 'src/safe-out.js', 'src/csv-excel.js'],
+    uses: ['src/pdf-sig.js', 'src/pdf-sig-find.js', 'src/pdf-sig-der.js', 'src/pdf-sig-hash.js', 'src/pdf-sig-report.js', 'src/pdf-sig-worker.js', 'src/pdf-append/parse.js', 'src/heavy.js', 'src/safe-out.js', 'src/csv-excel.js'],
     note: { id: 'psc-not', title: 'psNotTitle', items: 'psNotItems' },
     limit: { en: 'This page reads the signatures inside the file and checks their numbers. It does not say whether you should trust the signer, whether a certificate was revoked, or what a signature means in law.' },
     run: { en: 'Check signatures' }, runAgain: { en: 'Check signatures again' }, startDisabled: { en: 'Choose a signed PDF first; the check starts when it is chosen.' },
@@ -4301,6 +4301,13 @@ export const UI = {
     errCropNarrow: 'The selection is too small to keep only its inside in {file}: make it reach past the next {gw} × {gh} px grid line, or choose Keep a little more.',
     // Unlock PDF and Protect PDF (src/tools/unlock-pdf.js, protect-pdf.js)
     unlockLink: 'Unlock PDF, for a file whose password you know',
+    // the line before Start on the PDF tools that save a new file, when a chosen file holds digital signatures
+    // (src/pdf-sig-notice.js; what a copy does with them: research/pdf-signature-check/resave.csv)
+    sgnOne: '{file} has a digital signature.', sgnMany: '{file} has {n} digital signatures.',
+    sgnMaybe: '{file} may have a digital signature: part of it looks like one but could not be read.',
+    sgnMore: '{n} more of the chosen files have signatures too.', sgnMoreOne: 'One more of the chosen files has a signature too.',
+    sgnAfter: 'When this tool saves a new copy, the copy still carries the signatures, but they no longer match it, so they cannot be checked there. Keep the original.',
+    sgnLink: 'Check the signatures first',
     ulPassword: 'Password',
     ulPasswordHint: 'The password that opens the file, or its permissions (owner) password, which also removes locks on printing, copying and editing. Leave it empty for a file that opens without a password. This tool does not guess passwords.',
     ulStatePlain: '{file}: no password and no restrictions; there is nothing to remove.',

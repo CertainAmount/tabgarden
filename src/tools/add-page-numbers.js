@@ -1,4 +1,5 @@
 import { T, el, fmt, filePicker, run, addDownload, importAgain, baseName, withFile, readPdf, progress, explain, UserError } from '../common.js';
+import { watchSignatures } from '../pdf-sig-notice.js';
 import { POSITIONS, UNITS, LIMITS, numberItems, addPageNumbers, label } from '../page-numbers.js';
 import { unsupported, normalizeText, charName } from '../pdf-stamp.js';
 import * as PL from '../../vendor/pdf-lib.esm.min.js';
@@ -214,6 +215,7 @@ const picker = filePicker({ accept: 'application/pdf', multiple: false, reorder:
   if (!files.length) { src = null; return; }
   pvSay(fmt(T.pnPreviewWait, { page: 1 })); schedule(0);
 } });
+watchSignatures(picker); // a line before Start when a chosen file holds digital signatures
 
 // A digital signature covers the bytes of the file; any change, this one too, makes it fail to verify
 function signed(doc) {

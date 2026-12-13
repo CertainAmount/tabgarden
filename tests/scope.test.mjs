@@ -1,10 +1,14 @@
 // Unit tests of tests/scope.mjs: changed files -> E2E_SCOPE. Reads this checkout's tools.mjs and tests/e2e.cjs (the
 // line rules are checked against their real layout). Run: node tests/scope.test.mjs (exit 0 = all cases hold)
+import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end (the part-run record cases)
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { SITE, scopeOf, sectionsOf, functionsOf, toolBlocksOf, hunksOf, lastDeployCommit, escalate, nextState, fromGit, parseScope, picks, researchRuleOf, toolsPartsOf, NEW_TOOL_SECTIONS, COMING_SECTIONS, insertedRuns, runsNameNew, newCssSelectors, selectorNames, affectedLine, fullRunAge, versionsChanged, passedFullLog, weightsOf, weightsScope, toolTestLinesOf, cssChangedRules, selectorDataTools } from './scope.mjs';
+import { parsePartScope, partPicks, partPlan, partOkLine, gateScope, PART_PREP } from './scope.mjs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
 
 const { TOOLS } = await import(path.join(SITE, 'tools.mjs'));
 const read = (p) => { try { return fs.readFileSync(path.join(SITE, p), 'utf8'); } catch { return null; } };
@@ -704,5 +708,55 @@ for (const [what, list, want] of cases) {
   // deploy 86's pair (when this clone has it): vcf-to-excel.mjs no longer full
   const has = (x) => { try { execFileSync('git', ['cat-file', '-e', x + '^{commit}'], { cwd: SITE }); return true; } catch { return false; } };
   if (has('6d37645') && has('57d64dae')) { const r = await fromGit('6d37645', '57d64dae'), got = scopeOf(r.changes, r.ctx); assert.notEqual(got.scope, 'full', `deploy 86 pair: ${got.scope} ${JSON.stringify(got.why.filter(([, x]) => x === 'full'))}`); n++; }
+}
+{ // 2026-12-13: a part run on a branch (E2E_SCOPE=only:…), never a gate
+  const secs = sectionsOf(E2E), ids = TOOLS.map((t) => t.id);
+  // accepted forms
+  assert.deepEqual(parsePartScope('only:source,scope-rules,site'), { part: true, sections: ['source', 'scope-rules', 'site'], tools: [] }); n++;
+  assert.deepEqual(parsePartScope('only:unmerge-cells-and-fill;tools:unmerge-cells-and-fill'), { part: true, sections: ['unmerge-cells-and-fill'], tools: ['unmerge-cells-and-fill'] }); n++;
+  // refused forms (and the gate forms are not part runs)
+  for (const x of ['only:', 'only', 'only:a;sections:b', 'only:A', 'only:a;tools:', 'only:a,', 'tools:a;only:b', 'full;only:x', 'only:a;tools:b;tools:c', ' only:a', 'full', 'pages', 'tools:a', 'tools:a;sections:b']) { assert.equal(parsePartScope(x), null, 'not a part run: ' + x); n++; }
+  // the gate reader does not read a part run: record, decide and the deploy pattern see no scope there
+  for (const x of ['only:source', 'only:site;tools:crop-image']) { assert.equal(parseScope(x), null, 'parseScope reads ' + x); n++; }
+  assert.throws(() => gateScope('only:source'), /not a gate scope/); assert.throws(() => gateScope('only:site;tools:crop-image'), /not a gate scope/); assert.throws(() => gateScope('nonsense'), /not a gate scope/); n += 3;
+  for (const x of ['full', 'pages', 'tools:crop-image', 'tools:crop-image;sections:site']) { assert.equal(gateScope(x), x); n++; }
+  // the deploy script's own pattern (deploy.sh stage c) does not match a part run either
+  const dre = /\[\[ "\$E2E_RUN" =~ (\^\(full.*?\$) \]\]/.exec(fs.readFileSync(path.join(SITE, '..', 'deploy.sh'), 'utf8'));
+  assert.ok(dre, 'deploy.sh: the E2E_RUN pattern line'); n++;
+  const deployRe = new RegExp(dre[1].replace(/\\;/g, ';'));
+  assert.ok(deployRe.test('tools:crop-image;sections:site') && deployRe.test('full') && !deployRe.test('only:source') && !deployRe.test('only:site;tools:crop-image'), 'deploy.sh pattern: ' + dre[1]); n++;
+  // picks: names in table order, unknown names, ;tools: ids, and the state one section reads from another
+  const pp = partPicks(secs, parsePartScope('only:site,source,scope-rules'), ids);
+  assert.deepEqual(pp, { picked: ['source', 'site', 'scope-rules'], prep: [], unknown: [], badTools: [] }); n++;
+  const pc = partPicks(secs, parsePartScope('only:page-checklist'), ids);
+  assert.deepEqual([pc.picked, pc.prep], [['site-builds', 'page-checklist'], ['site-builds']], 'page-checklist brings site-builds first'); n++;
+  const bad = partPlan('only:sorce,site', secs, ids);
+  assert.ok(bad.error && /not sections: sorce;/.test(bad.error) && bad.error.includes('\nsections: source ') && bad.error.includes(' scope-rules'), 'unknown section refused with the known list: ' + bad.error); n++;
+  assert.ok(/not tools of tools\.mjs: no-such-tool;/.test(partPlan('only:site;tools:no-such-tool', secs, ids).error || ''), 'unknown tool refused'); n++;
+  assert.ok(/use only:/.test(partPlan('only:Site', secs, ids).error || ''), 'malformed refused'); n++;
+  const ok = partPlan('only:unmerge-cells-and-fill;tools:unmerge-cells-and-fill', secs, ids);
+  assert.ok(!ok.error && ok.picked.join() === 'unmerge-cells-and-fill', JSON.stringify(ok)); n++;
+  // PART_PREP and the parallel runner's TOGETHER say the same (each group's earlier members are prep of the later)
+  const { TOGETHER } = createRequire(import.meta.url)('./e2e-jobs.cjs');
+  const fromTogether = {}; for (const g of TOGETHER) g.forEach((x, k) => { if (k) fromTogether[x] = g.slice(0, k); });
+  assert.deepEqual(PART_PREP, fromTogether, 'scope.mjs PART_PREP = e2e-jobs.cjs TOGETHER'); n++;
+  for (const [a, bs] of Object.entries(PART_PREP)) for (const b of bs) { assert.ok(secs.findIndex((s) => s.name === b) < secs.findIndex((s) => s.name === a), `${b} before ${a} in SECTIONS`); n++; }
+  // the last line of a part run is not "E2E OK", and a part log is not a passed full run
+  const line = partOkLine({ ...parsePartScope('only:page-checklist'), ...pc });
+  assert.ok(line !== 'E2E OK' && /^E2E PART OK \(only: page-checklist \+ site-builds before them\) — not a gate$/.test(line), line); n++;
+  assert.ok(!passedFullLog(`x\n${line}\nE2E SCOPE only:page-checklist · ran 2: site-builds page-checklist · skipped 1: x · total 3.0 min\n`), 'a part log is not a full run'); n++;
+  // record refuses a part run and leaves the state file as it was (exit not 0, file bytes the same)
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-scope-part-')), st = path.join(dir, 'state.json');
+  const before = JSON.stringify({ fullAt: '2026-12-13T00:00:00.000Z', fullCommit: 'a'.repeat(40), scopedSince: 1 }) + '\n';
+  fs.writeFileSync(st, before);
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: SITE, encoding: 'utf8' }).trim();
+  for (const x of ['only:source,scope-rules', 'only:site;tools:crop-image']) {
+    let code = 0, err = '';
+    try { execFileSync(process.execPath, [path.join(SITE, 'tests/scope.mjs'), 'record', '--state', st, '--scope', x, '--commit', head], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { code = e.status; err = String(e.stderr); }
+    assert.ok(code !== 0 && /is a part run \(only:\), not a gate; nothing recorded/.test(err), `record --scope ${x}: exit ${code} ${err}`); n++;
+    assert.equal(fs.readFileSync(st, 'utf8'), before, `record --scope ${x} changed the state file`); n++;
+    assert.ok(!fs.existsSync(st + '.part'), 'no half-written state'); n++;
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
 }
 console.log(`scope rules: ${n} cases ok`);

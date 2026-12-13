@@ -1,4 +1,5 @@
 import { T, el, fmt, filePicker, run, addDownload, importAgain, afterLoad, baseName, withFile, readPdf, makeCanvas, freeCanvas, UserError } from '../common.js';
+import { watchSignatures } from '../pdf-sig-notice.js';
 import * as LP from '../long-page.js';
 import { pacer, progressLine, StopError } from '../heavy.js';
 import * as PL from '../../vendor/pdf-lib.esm.min.js';
@@ -211,6 +212,7 @@ async function refresh(file) {
 }
 
 const picker = filePicker({ accept: 'application/pdf', multiple: false, reorder: false, onChange: (files) => { planned = null; refresh(files[0] || null); } });
+watchSignatures(picker); // a line before Start when a chosen file holds digital signatures
 size.addEventListener('change', () => { showMode(); refresh(); });
 noEnlarge.addEventListener('change', () => refresh());
 let typing = 0;

@@ -1,4 +1,5 @@
 import { T, el, fmt, filePicker, run, addDownload, afterLoad, importAgain, baseName, withFile, readPdf, explain, makeCanvas, freeCanvas, UserError } from '../common.js';
+import { watchSignatures } from '../pdf-sig-notice.js';
 import { loadPdfjs, docOptions, drawPage, hasEncrypt } from '../pdf-preview.js';
 import { parsePageList, PageListError } from '../page-size.js';
 import { UNITS, MIN_SIDE, ZERO, SIDES, isZero, cropPages, inkBox, marginsOf, union } from '../pdf-crop.js';
@@ -274,6 +275,7 @@ let rp = null, rpTries = 0, rpLoading = null;
 const loadPreview = () => (rp ? Promise.resolve(rp) : navigator.onLine === false ? Promise.resolve(null)
   : (rpLoading ||= importAgain('../result-preview.js', import.meta, rpTries++).then((m) => (rp = m), (e) => { console.warn(e); return null; }).finally(() => { rpLoading = null; })));
 const picker = filePicker({ accept: 'application/pdf', multiple: false, reorder: false, onChange: (files) => { wrap.hidden = !files[0]; if (files[0]) loadPreview(); if (!S || S.file !== files[0]) open(files[0] || null); } });
+watchSignatures(picker); // a line before Start when a chosen file holds digital signatures
 
 // A digital signature covers the bytes of the file; any change, this one too, makes it fail to verify
 function signed(doc) {

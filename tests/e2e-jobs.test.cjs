@@ -20,7 +20,7 @@ function x() {}
 const job = require(${JSON.stringify(JOBS)}).child();
 const { spawnSync } = require('child_process');
 (async () => {
-  job.hello(${JSON.stringify(NAMES)});
+  job.hello(process.env.FAKE_PICKED ? process.env.FAKE_PICKED.split(',') : ${JSON.stringify(NAMES)}); // (a part run picks fewer)
   for (let u = await job.next(); u; u = await job.next()) for (const name of u) {
     const mode = process.env.FAKE;
     if (mode === 'fail' && name === 'c') { await job.end({ ok: false, section: 'c', message: 'section c: made-up failure' }); process.exit(1); }
@@ -55,6 +55,17 @@ let n = 0;
       assert.deepEqual([...jobsSeen], ['1'], l.join('\n')); assert.equal(fs.readdirSync(path.join(dir, 'slots')).filter((f) => f.startsWith('slot-')).length, 0, 'slots given back'); n++; }
     { const r = run({ FAKE: 'fail' });
       assert.equal(r.status, 1); assert.ok(/^E2E FAIL: section c: made-up failure$/m.test(r.stderr), r.stderr); assert.ok(/^failed section: c \(job \d/m.test(r.stderr)); assert.ok(!/^E2E OK$/m.test(r.stdout)); n++; }
+    { // a part run (E2E_SCOPE=only:…, 2026-12-13): only those sections, its own last line (never "E2E OK"), exit 0
+      const r = run({ FAKE: 'ok', E2E_SCOPE: 'only:d,b', FAKE_PICKED: 'b,d' }); const l = lines(r.stdout);
+      assert.equal(r.status, 0, r.stdout + r.stderr); assert.ok(l.includes('E2E PART OK (only: d,b) — not a gate') && !l.includes('E2E OK'), r.stdout);
+      assert.ok(/^E2E SCOPE only:d,b · ran 2: b d · skipped 4: a c e f · jobs 3 · total /.test(l.at(-1)), l.at(-1)); n++;
+      // an unknown name: refused before the test files and any job, with the known sections
+      const u = run({ FAKE: 'ok', E2E_SCOPE: 'only:b,zz' });
+      assert.equal(u.status, 1); assert.ok(/^E2E FAIL: E2E_SCOPE=only:b,zz: not sections: zz; nothing run$/m.test(u.stderr) && /^sections: a b c d e f$/m.test(u.stderr), u.stderr);
+      assert.ok(!/setup \(test files\)|^section /m.test(u.stdout), u.stdout); n++;
+      // every picked section cut by ;tools: is not a pass
+      const c = run({ FAKE: 'cut', E2E_SCOPE: 'only:b', FAKE_PICKED: 'b' });
+      assert.equal(c.status, 1, c.stdout); assert.ok(/nothing ran/.test(c.stderr) && !/^E2E (PART )?OK/m.test(c.stdout), c.stderr); n++; }
     { const r = run({ FAKE: 'cut' }); const l = lines(r.stdout);
       assert.equal(r.status, 0, r.stderr); assert.ok(/ · ran 5: a c d e f · skipped 1: b · /.test(l.at(-1)), l.at(-1)); assert.ok(/^section b: skipped by the scope/m.test(r.stdout)); n++; }
     for (const [how, sig] of [['SIGTERM to the parent', 'SIGTERM'], ['the parent killed (SIGKILL)', 'SIGKILL']]) {

@@ -1,4 +1,5 @@
 import { T, el, fmt, filePicker, run, addDownload, baseName, withFile, readPdf, progress, UserError } from '../common.js';
+import { watchSignatures } from '../pdf-sig-notice.js';
 import { copyPagesClean, dropUnreachable } from '../pdf-pages.js';
 import { loadPdfjs, unloadPdfjs, pdfjsLoaded, openByRanges, drawPage } from '../pdf-preview.js';
 import { dragFiles, lazyDraw } from '../reorder.js';
@@ -81,6 +82,7 @@ function forget(files) {
 const touchHint = el('p', { class: 'hint touch-only', id: 'filelist-touch', hidden: '' }, T.mgTouchHint);
 document.getElementById('filelist').after(touchHint);
 const picker = filePicker({ accept: 'application/pdf', multiple: true, reorder: true, decorate: (f) => entry(f), onChange: (files) => { touchHint.hidden = files.length < 2; forget(files); } });
+watchSignatures(picker); // a line before Start when a chosen file holds digital signatures
 dragFiles(picker);
 
 document.getElementById('run').addEventListener('click', () => run(async () => {

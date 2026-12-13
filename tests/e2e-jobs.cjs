@@ -15,7 +15,7 @@ const SLOTS = require('./machine-slots.cjs'); // a machine slot per job, shared 
 // one unit = these sections, in this order, in one job
 //   site-builds -> page-checklist: page-checklist item 13 reads what site-builds' ad-mode build found (adModeDeadEnds in e2e.cjs)
 const TOGETHER = [['site-builds', 'page-checklist']];
-const WEIGHTS = { site: 200, 'site-builds': 100, cls: 153, organize: 132, crop: 117, 'compress-pdf': 110, 'options-offline': 107, 'tiff-node': 93, 'isolation-assets': 82, 'page-numbers': 73, 'dates-node': 68, 'result-preview': 63, a11y: 62, hwp: 54, 'research-guides': 49, 'ics-node': 47, 'split-csv-node': 44, bookmarks: 43, 'pdf-password': 36, csv: 35, png: 35, 'errors-and-lists': 33, 'compress-image-target': 31, dates: 30, ics: 29, wav: 28, 'zip-names': 28, 'page-numbers-node': 27, 'location-node': 27, sign: 24, 'page-size-node': 24, 'watermark-node': 20, 'wav-node': 20, 'more-runs': 20, vcf: 19, 'pdf-meta': 18, 'split-csv': 17, 'bookmarks-node': 16, 'car-csv': 74, 'car-csv-node': 33, 'merge-list': 16, 'long-page': 13, 'early-pick': 13, location: 13, 'csv-node': 13, heic: 11, watermark: 11, 'crop-pdf': 8, 'pdf-password-node': 8, 'basic-runs': 8, 'vcf-node': 7, tiff: 5, 'zip-names-node': 4, 'scope-rules': 4, 'pdf-pages-node': 4, 'notices-node': 3, 'wide-layout': 2, 'long-page-node': 2, calc: 1, 'tool-harness': 100, 'webarchive-viewer': 60, 'webarchive-viewer-node': 70, 'merge-split-ics': 120, 'pdf-comments-to-excel': 90, 'pdf-comments-to-excel-node': 20, 'xls-xlsx': 60, 'xls-xlsx-node': 30, 'photo-date': 120, 'photo-date-node': 40, 'pdf-form-data-to-excel': 90, 'pdf-form-data-to-excel-node': 30, 'trello-json-to-excel': 80, 'trello-json-to-excel-node': 15, 'rename-photos': 90, 'rename-photos-node': 30, 'word-tracked-changes-to-excel': 80, 'word-tracked-changes-to-excel-node': 20, 'sms-backup-xml-to-excel': 90, 'sms-backup-xml-to-excel-node': 20, 'xlsx-to-csv': 80, 'xlsx-to-csv-node': 20, 'search-multiple-pdfs': 90, 'search-multiple-pdfs-node': 20, 'pdf-to-text': 90, 'pdf-to-text-node': 20, 'find-external-links-in-excel': 60, 'find-external-links-in-excel-node': 20, 'zpl-viewer': 60, 'zpl-viewer-node': 20, 'merge-epub': 90, 'merge-epub-node': 30, 'edit-epub-metadata': 90, 'edit-epub-metadata-node': 30, 'vcs-to-ics': 90, 'vcs-to-ics-node': 40, 'xml-to-excel': 90, 'xml-to-excel-node': 60, 'split-pdf-size': 60, 'split-pdf-size-node': 30, 'mkv-default-track': 90, 'mkv-default-track-node': 60, 'mp3-volume-without-re-encoding': 90, 'mp3-volume-without-re-encoding-node': 120, 'join-mp3-without-re-encoding': 90, 'join-mp3-without-re-encoding-node': 120, 'pdf-grid-node': 10, 'unmerge-cells-and-fill': 60, 'unmerge-cells-and-fill-node': 20 };
+const WEIGHTS = { site: 200, 'site-builds': 100, cls: 153, organize: 132, crop: 117, 'compress-pdf': 110, 'options-offline': 107, 'tiff-node': 93, 'isolation-assets': 82, 'page-numbers': 73, 'dates-node': 68, 'result-preview': 63, a11y: 62, hwp: 54, 'research-guides': 49, 'ics-node': 47, 'split-csv-node': 44, bookmarks: 43, 'pdf-password': 36, csv: 35, png: 35, 'errors-and-lists': 33, 'compress-image-target': 31, dates: 30, ics: 29, wav: 28, 'zip-names': 28, 'page-numbers-node': 27, 'location-node': 27, sign: 24, 'page-size-node': 24, 'watermark-node': 20, 'wav-node': 20, 'more-runs': 20, vcf: 19, 'pdf-meta': 18, 'split-csv': 17, 'bookmarks-node': 16, 'car-csv': 74, 'car-csv-node': 33, 'merge-list': 16, 'long-page': 13, 'early-pick': 13, location: 13, 'csv-node': 13, heic: 11, watermark: 11, 'crop-pdf': 8, 'pdf-password-node': 8, 'basic-runs': 8, 'vcf-node': 7, tiff: 5, 'zip-names-node': 4, 'scope-rules': 4, 'pdf-pages-node': 4, 'notices-node': 3, 'wide-layout': 2, 'long-page-node': 2, calc: 1, 'tool-harness': 100, 'webarchive-viewer': 60, 'webarchive-viewer-node': 70, 'merge-split-ics': 120, 'pdf-comments-to-excel': 90, 'pdf-comments-to-excel-node': 20, 'xls-xlsx': 60, 'xls-xlsx-node': 30, 'photo-date': 120, 'photo-date-node': 40, 'pdf-form-data-to-excel': 90, 'pdf-form-data-to-excel-node': 30, 'trello-json-to-excel': 80, 'trello-json-to-excel-node': 15, 'rename-photos': 90, 'rename-photos-node': 30, 'word-tracked-changes-to-excel': 80, 'word-tracked-changes-to-excel-node': 20, 'sms-backup-xml-to-excel': 90, 'sms-backup-xml-to-excel-node': 20, 'xlsx-to-csv': 80, 'xlsx-to-csv-node': 20, 'search-multiple-pdfs': 90, 'search-multiple-pdfs-node': 20, 'pdf-to-text': 90, 'pdf-to-text-node': 20, 'find-external-links-in-excel': 60, 'find-external-links-in-excel-node': 20, 'zpl-viewer': 60, 'zpl-viewer-node': 20, 'merge-epub': 90, 'merge-epub-node': 30, 'edit-epub-metadata': 90, 'edit-epub-metadata-node': 30, 'vcs-to-ics': 90, 'vcs-to-ics-node': 40, 'xml-to-excel': 90, 'xml-to-excel-node': 60, 'split-pdf-size': 60, 'split-pdf-size-node': 30, 'mkv-default-track': 90, 'mkv-default-track-node': 60, 'mp3-volume-without-re-encoding': 90, 'mp3-volume-without-re-encoding-node': 120, 'join-mp3-without-re-encoding': 90, 'join-mp3-without-re-encoding-node': 120, 'pdf-grid-node': 10, 'unmerge-cells-and-fill': 60, 'unmerge-cells-and-fill-node': 20, 'pdf-sig-notice': 90, 'pdf-sig-notice-node': 15 };
 const NEW_SECTION_WEIGHT = 60; // a section not in WEIGHTS yet goes out early rather than last
 
 // E2E_JOBS: unset -> 4; otherwise a whole number from 1 to MAX_JOBS, or the run does not start (an empty value too:
@@ -39,11 +39,15 @@ function unitsOf(picked) {
 
 async function main({ file, fixtures, chromium, chromeBin, ROOT }) {
   const jobs = jobsAsked();
-  const { sectionsOf, parseScope, picks } = await import(path.join(__dirname, 'scope.mjs'));
+  const { sectionsOf, parseScope, picks, partPlan, partOkLine } = await import(path.join(__dirname, 'scope.mjs'));
   const scope = process.env.E2E_SCOPE || 'full';
   const all = sectionsOf(fs.readFileSync(file, 'utf8')).map((s) => s.name);
   const sc = parseScope(scope);
-  const picked = sc ? sectionsOf(fs.readFileSync(file, 'utf8')).filter((s) => picks(s, sc)).map((s) => s.name) : [];
+  // a part run (only:…, scope.mjs partPlan): refused before a slot, the test files or a job when a name is unknown
+  const part = /^only:/.test(scope) ? partPlan(scope, sectionsOf(fs.readFileSync(file, 'utf8')), (await import(path.join(ROOT, 'tools.mjs'))).TOOLS.map((t) => t.id)) : null;
+  if (part && part.error) { console.error('E2E FAIL:', part.error); process.exitCode = 1; return; }
+  if (part && part.prep.length) console.log(`part run: ${part.prep.join(', ')} also run, before the sections that read what they leave (scope.mjs PART_PREP)`);
+  const picked = part ? part.picked : sc ? sectionsOf(fs.readFileSync(file, 'utf8')).filter((s) => picks(s, sc)).map((s) => s.name) : [];
   const skipped = all.filter((n) => !picked.includes(n));
   const first = await SLOTS.takeOrExit({ kind: 'e2e-job' }, 'E2E FAIL: '); // the first job's, also for the test files below
   const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-e2e-jobs-'));
@@ -61,7 +65,7 @@ async function main({ file, fixtures, chromium, chromeBin, ROOT }) {
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { killAll(); setTimeout(() => process.exit(128 + os.constants.signals[sig]), 5000).unref(); });
   try {
     // a scope e2e.cjs refuses: let one job say why (the same sentence as one process)
-    const units = sc ? unitsOf(picked) : [picked.length ? picked : [all[0]]];
+    const units = sc || part ? unitsOf(picked) : [picked.length ? picked : [all[0]]];
     const n = Math.max(1, Math.min(jobs, units.length));
     { // the test files every job reads, made once here (fixtures() in e2e.cjs)
       const browser = await chromium.launch({ executablePath: chromeBin, args: ['--no-sandbox'] });
@@ -78,7 +82,7 @@ async function main({ file, fixtures, chromium, chromeBin, ROOT }) {
       c.on('message', (m) => {
         if (m.t === 'hello') {
           // the job's own pick must be the parent's (one rule in two places would drift unseen)
-          if (sc && m.picked.join(' ') !== picked.join(' ')) { fails.push({ job, section: null, message: `job ${job} picks other sections than the parent for E2E_SCOPE=${scope}: ${m.picked.join(' ')} / ${picked.join(' ')}`, log }); halt(); }
+          if ((sc || part) && m.picked.join(' ') !== picked.join(' ')) { fails.push({ job, section: null, message: `job ${job} picks other sections than the parent for E2E_SCOPE=${scope}: ${m.picked.join(' ')} / ${picked.join(' ')}`, log }); halt(); }
         } else if (m.t === 'next') {
           const u = !stop && queue.length ? queue.shift() : null; current = u; c.send({ t: 'unit', unit: u });
         } else if (m.t === 'section') {
@@ -107,15 +111,20 @@ async function main({ file, fixtures, chromium, chromeBin, ROOT }) {
     const runs = {}; let watched = 0;
     for (const e of ends) { watched += e.copyPagesWatched; for (const [k, v] of Object.entries(e.copyPagesRuns)) runs[k] = (runs[k] || 0) + v; }
     const want = sc && !sc.full ? sc.tools : null;
+    if (part) { // a part run: some section must have run; the copyPages watch is over whole scopes
+      if (!picked.some((n) => !done.get(n).cut)) throw new Error(`E2E_SCOPE=${scope}: every picked section was skipped by ;tools: (nothing ran)`);
+      console.log(`copyPages at run time: ${watched} calls in checked runs (${Object.entries(runs).map(([k, v]) => `${k} ${v}`).join(', ')}); not checked per tool in a part run`);
+    } else {
     for (const id of ['merge-pdf', 'split-pdf', 'organize-pdf']) if (!want || want.includes(id)) if (!(runs[id] > 0)) throw new Error(`copyPages watch: no checked run of ${id}`);
     console.log(`copyPages at run time: ${watched} calls in checked runs (${Object.entries(runs).map(([k, v]) => `${k} ${v}`).join(', ')}), each merge/split/organize run with at least one, all from src/pdf-pages.js`);
+    }
     console.log('external requests: 0 · page errors: 0');
     const { TOOLS, RESULTS } = await import(path.join(ROOT, 'tools.mjs'));
     const noPreview = TOOLS.filter((x) => RESULTS[x.id].preview === 'none').map((x) => x.id);
     console.log(`no result preview (결과 미리보기 없음): ${noPreview.length}${noPreview.length ? ' — ' + noPreview.join(', ') : ''}`);
     const debts = ends.find((e) => e.pageDebts);
     if (debts) console.log(`page checklist debts (빚): ${debts.pageDebts.length}${debts.pageDebts.length ? ' — ' + debts.pageDebts.join(' | ') : ''}`);
-    console.log('E2E OK');
+    console.log(part ? partOkLine(part) : 'E2E OK');
     fs.rmSync(logDir, { recursive: true, force: true });
   } catch (e) {
     process.exitCode = 1;

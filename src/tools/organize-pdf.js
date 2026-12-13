@@ -1,4 +1,5 @@
 import { T, el, fmt, filePicker, run, addDownload, afterLoad, baseName, withFile, readPdf, explain, setStatus, UserError } from '../common.js';
+import { watchSignatures } from '../pdf-sig-notice.js';
 import { loadPdfjs, onFontMissing, docOptions, drawPage, hasEncrypt } from '../pdf-preview.js';
 import { dragOrder, lazyDraw } from '../reorder.js';
 import { copyPagesClean, dropUnreachable, copyInfo } from '../pdf-pages.js';
@@ -291,6 +292,7 @@ async function open(file) {
 const OPEN_WAIT_MS = 10000;
 let opening = null;
 const picker = filePicker({ accept: 'application/pdf', multiple: false, reorder: false, onChange: (files) => { psRow.hidden = !files[0]; if (files[0] && files[0] !== docFile) opening = open(files[0]); else if (!files[0]) { opening = null; clearGrid(); } } });
+watchSignatures(picker); // a line before Start when a chosen file holds digital signatures
 
 // The page size settings, checked against the file (its page count goes into every sentence about a field).
 // Returns null when the sizes are kept as they are.

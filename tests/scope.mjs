@@ -2,6 +2,8 @@
 // Which e2e sections a change needs, worked out from the changed files (never from someone's judgement).
 // Output: an E2E_SCOPE value for tests/e2e.cjs: full | pages | tools:<id>,<id>, either of the last two optionally
 // followed by ;sections:<name>,<name> (sections run by name besides; see SECTIONS in e2e.cjs)
+// (A builder's part run, E2E_SCOPE=only:<section>,…[;tools:<id>,…], is read by parsePartScope below; this script never
+// prints it and `record` refuses it.)
 //
 //   node tests/scope.mjs [--base <ref>] [--head <ref>] [--json]
 //       base defaults to the merge base with master; without --head the working tree (with untracked files) is compared
@@ -843,6 +845,49 @@ export function picks(section, sc) {
   return sc.full || section.tools.includes('@pages') || sc.sections.includes(section.name)
     || (sc.tools.length > 0 && section.tools.some((t) => t === '@smoke' || t === '@all' || sc.tools.includes(t)));
 }
+// ---------- a part run (2026-12-13): a builder on a branch runs one section or a few, never a gate ----------
+//   E2E_SCOPE=only:<section>,<section>[;tools:<id>,<id>]
+// runs just those sections (in table order), plus the sections they read state from (PART_PREP). Without ;tools: the
+// per-tool loops inside them run every tool, as in full; with it, only those tools. parseScope() does not read this form,
+// so `record` refuses it, `decide` cannot print it (its output is checked with parseScope) and deploy.sh's pattern
+// (stage c) does not match it; e2e.cjs ends such a run with "E2E PART OK (only: …) — not a gate", never "E2E OK".
+// a section -> the sections that must run before it in the same process (what they leave behind, read by it). Keep in
+// step with tests/e2e-jobs.cjs TOGETHER (scope.test.mjs compares them)
+export const PART_PREP = { 'page-checklist': ['site-builds'] };
+export function parsePartScope(scope) {
+  const m = /^only:([a-z0-9-]+(?:,[a-z0-9-]+)*)(?:;tools:([a-z0-9-]+(?:,[a-z0-9-]+)*))?$/.exec(scope || '');
+  if (!m) return null;
+  return { part: true, sections: m[1].split(','), tools: m[2] ? m[2].split(',') : [] };
+}
+// the sections a part run takes from the table ([{ name }] in order): { picked: names in table order, prep: names added
+// for PART_PREP, unknown: asked names not in the table, badTools: ;tools: ids not in `ids` (when given) }
+export function partPicks(table, ps, ids = null) {
+  const names = table.map((s) => s.name), want = new Set(ps.sections), prep = [];
+  const unknown = ps.sections.filter((n) => !names.includes(n));
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const n of [...want]) for (const p of PART_PREP[n] || []) if (!want.has(p)) { want.add(p); prep.push(p); grew = true; }
+  }
+  return { picked: names.filter((n) => want.has(n)), prep, unknown, badTools: ids ? ps.tools.filter((t) => !ids.includes(t)) : [] };
+}
+// what decide may print: a scope of the gate forms (full | pages | tools:…[;sections:…]), never a part run (only:)
+export function gateScope(scope) {
+  if (parsePartScope(scope) || !parseScope(scope)) throw new Error(`decide: ${scope} is not a gate scope`);
+  return scope;
+}
+// a part run's plan, or why it cannot start (unknown names; the known sections listed): e2e.cjs and e2e-jobs.cjs check it
+// before the server, the browser and the test files
+export function partPlan(scope, table, ids) {
+  const ps = parsePartScope(scope), known = `\nsections: ${table.map((s) => s.name).join(' ')}`;
+  if (!ps) return { error: `E2E_SCOPE=${scope}: use only:<section>,<section> with names from SECTIONS, optionally ;tools:<id>,<id> with ids from tools.mjs${known}` };
+  const pp = partPicks(table, ps, ids);
+  if (pp.unknown.length || pp.badTools.length) return { error: `E2E_SCOPE=${scope}:${pp.unknown.length ? ` not sections: ${pp.unknown.join(', ')};` : ''}${pp.badTools.length ? ` not tools of tools.mjs: ${pp.badTools.join(', ')};` : ''} nothing run${known}` };
+  return { ...ps, ...pp };
+}
+// the last line of a passed part run (never "E2E OK": deploy.sh and passedFullLog look for that line)
+export function partOkLine(plan) {
+  return `E2E PART OK (only: ${plan.sections.join(',')}${plan.prep.length ? ` + ${plan.prep.join(',')} before them` : ''}${plan.tools.length ? `; tools: ${plan.tools.join(',')}` : ''}) — not a gate`;
+}
 
 function sectionInfo(text) {
   if (!text) return { sections: [], fns: [], lines: [], toolTests: new Map() };
@@ -1270,6 +1315,7 @@ async function main(argv) {
   if (argv[0] === 'record') {
     const file = opt('--state'), scope = opt('--scope'), commit = opt('--commit'), log = opt('--log');
     if (!file || !scope || !commit) throw new Error('record needs --state, --scope and --commit (and --log for a full run)');
+    if (parsePartScope(scope)) throw new Error(`record: --scope ${scope} is a part run (only:), not a gate; nothing recorded`);
     if (!parseScope(scope)) throw new Error(`record: --scope ${scope} is not a scope (full | pages | tools:<id>,… [;sections:…])`);
     if (scope === 'full') {
       if (!log) throw new Error('record: a full run needs --log <its e2e log>');
@@ -1287,7 +1333,7 @@ async function main(argv) {
   if (argv[0] === 'decide') {
     const head = opt('--head'), state = readState(opt('--state') || '/nonexistent');
     if (!head) throw new Error('decide needs --head');
-    const say = (scope, why) => console.log(`${scope}\t${why}`);
+    const say = (scope, why) => console.log(`${gateScope(scope)}\t${why}`);
     if (opt('--force') === 'full') return say('full', 'E2E_SCOPE=full asked');
     const { commit: base, why } = lastDeployCommit(fs.readFileSync(opt('--deploy-txt'), 'utf8'));
     if (!base) return say('full', why);

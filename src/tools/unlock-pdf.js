@@ -1,4 +1,5 @@
 import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, baseName, withFile, UserError } from '../common.js';
+import { watchSignatures } from '../pdf-sig-notice.js';
 import * as PL from '../../vendor/cantoo-pdf-lib.esm.min.js';
 import { inspect, unlock } from '../pdf-password.js';
 
@@ -38,6 +39,7 @@ const picker = filePicker({ accept: 'application/pdf', multiple: true, reorder: 
     files.append(el('li', {}, line));
   }
 } });
+watchSignatures(picker); // a line before Start when a chosen file holds digital signatures
 
 document.getElementById('run').addEventListener('click', () => run(async (note) => {
   const fl = picker.files;

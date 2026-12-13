@@ -14,28 +14,15 @@ import { Parser, get } from './pdf-append/parse.js';
 import { readDer, DerError, signedData, tstInfo, attr, OIDS, DIGESTS, SIGS, algName, pssParams, ecdsaRaw, nameText, nameGet, sameBytes, hex, revocationArchival, certificate, time, octets, raw, DER_LIMITS } from './pdf-sig-der.js';
 import { newHash, hashOf, HASHES } from './pdf-sig-hash.js';
 import { LIMITS, report, leftOut } from './pdf-sig-report.js';
+// finding the signature dictionaries (also the short look of the PDF tools that save a new file, src/pdf-sig-notice.js)
+import { CHUNK, latin1, isDigit, findAll, read, byteRangePlaces, OBJ, dictAt } from './pdf-sig-find.js';
 
-const MiB = 1048576;
 export { LIMITS, report, leftOut };
-const CHUNK = 8 * MiB;
 const WEB_HASH = new Set(HASHES);
 const enc = new TextEncoder();
-const latin1 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return s; };
-const isDelim = (c) => c === undefined || c <= 32 || c === 0x2f || c === 0x5b || c === 0x5d || c === 0x3c || c === 0x3e || c === 0x28 || c === 0x29 || c === 0x7b || c === 0x7d || c === 0x25;
-const isDigit = (c) => c >= 48 && c <= 57;
-// every place of pat in buf from `from`; TypedArray indexOf finds the first byte
-function findAll(buf, pat, from, to, cb) {
-  const first = pat[0], n = pat.length, last = Math.min(to, buf.length) - n;
-  for (let i = buf.indexOf(first, from); i !== -1 && i <= last; i = buf.indexOf(first, i + 1)) {
-    let ok = true;
-    for (let k = 1; k < n; k++) if (buf[i + k] !== pat[k]) { ok = false; break; }
-    if (ok) cb(i);
-  }
-}
-const BYTERANGE = enc.encode('/ByteRange'), EOF = enc.encode('%%EOF');
+const EOF = enc.encode('%%EOF');
 
 export class SigError extends Error { constructor(code, detail = '') { super(code); this.code = code; this.detail = detail; } }
-const read = async (blob, a, b) => new Uint8Array(await blob.slice(a, b).arrayBuffer());
 
 // ---------- PDF strings ----------
 // PDFDocEncoding (ISO 32000-1 Annex D) where it is not Latin-1: 0x18–0x1F and 0x80–0xA0
@@ -81,75 +68,14 @@ async function scan(blob, onProgress) {
     const own = Math.min(size, p + CHUNK) - p;
     const buf = await read(blob, p, Math.min(size, p + CHUNK + 16));
     sha.update(buf.subarray(0, own));
-    findAll(buf, BYTERANGE, 0, buf.length, (i) => {
-      if (i >= own) return;
-      if (i + 10 < buf.length ? !isDelim(buf[i + 10]) : p + i + 10 < size) return;
-      if (places.length < LIMITS.places) places.push(p + i); else morePlaces++;
-    });
+    byteRangePlaces(buf, p, own, size, (at) => { if (places.length < LIMITS.places) places.push(at); else morePlaces++; });
     findAll(buf, EOF, 0, buf.length, (i) => { if (i >= own) return; if (eofs.length < LIMITS.eofs) eofs.push(p + i); else moreEofs++; });
     onProgress({ what: 'scan', done: p + own, total: size });
   }
   return { places, eofs, morePlaces, moreEofs, sha256: hex(sha.digest()) };
 }
 
-// ---------- one signature dictionary ----------
-const OBJ = /(\d{1,10})[\0\t\n\f\r ]+(\d{1,5})[\0\t\n\f\r ]+obj(?=[\0\t\n\f\r ()<>[\]{}/%]|$)/g;
-// the dictionary holding the /ByteRange name at h: { dict, base (file offset of the window), objNum } or { skip: why }
-async function dictAt(blob, h, size) {
-  const head = await read(blob, h, Math.min(size, h + 4096));
-  let arr;
-  try { arr = new Parser(head, 10).parseValue(); } catch { return { skip: 'not-array' }; }
-  if (arr.t !== 'arr') return { skip: 'not-array' };
-  const nums = arr.v.map((x) => (x.t === 'num' ? x.v : NaN));
-  // the object that holds this name: the nearest "N G obj" before it; only when there is none in the 64 KiB before it,
-  // before the signature value the range names (a dictionary that puts a large /Contents first). The range is not
-  // trusted for more: a copy of a dictionary elsewhere in the file names the original's value.
-  const near = async (low) => {
-    const from = Math.max(0, low - 65536);
-    const back = await read(blob, from, low);
-    const text = latin1(back);
-    OBJ.lastIndex = 0;
-    let m, at = -1, num = 0;
-    while ((m = OBJ.exec(text))) { if (m.index === 0 || !isDigit(back[m.index - 1])) { at = m.index; num = Number(m[1]); } }
-    return at < 0 ? null : { from, at, num, text };
-  };
-  let o = await near(h);
-  if (!o && nums.length >= 2 && Number.isSafeInteger(nums[0] + nums[1])) { const g = nums[0] + nums[1]; if (g >= 0 && g < h && h - g <= LIMITS.contents + 65536) o = await near(g); }
-  if (!o) return { skip: 'no-object' };
-  const { from, at, num, text } = o;
-  const start = from + at;
-  let end = Math.min(size, h + 65536);
-  if (nums.length === 4 && nums.every(Number.isSafeInteger)) { const ge = nums[2]; if (ge > h && ge <= size && ge - h <= LIMITS.contents + 65536) end = Math.min(size, ge + 65536); }
-  if (end - start > LIMITS.contents + 3 * 65536) return { skip: 'too-large' };
-  const win = await read(blob, start, end);
-  const p = new Parser(win, m0len(text, at));
-  let top;
-  try { top = p.parseValue(); } catch (e) {
-    if (e && e.code === 'too-large') return { skip: 'too-large' };
-    // a /Contents string still open where the bytes read end: a value longer than this page reads
-    if (end < size) { const wt = latin1(win), ci = wt.lastIndexOf('/Contents'); if (ci >= 0) { const lt = wt.slice(ci + 9).search(/\S/); if (lt >= 0 && wt[ci + 9 + lt] === '<' && wt.indexOf('>', ci + 10 + lt) < 0) return { skip: 'too-large' }; } }
-    return { skip: 'syntax', near: start };
-  }
-  const rel = h - start;
-  const found = findDict(top, rel, 0);
-  // not found at this place: when the object read reaches past it, a dictionary there names /ByteRange twice (the
-  // parser keeps one of the keys); otherwise the name is not inside the object read
-  if (!found) { const any = p.pos > rel ? findDict(top, -1, 0, true) : null; return { skip: 'not-in-dict', dup: any ? start + any.s : -1 }; }
-  return { dict: found, base: start, objNum: num, arr };
-}
-const m0len = (text, at) => { OBJ.lastIndex = at; const m = OBJ.exec(text); return m ? m[0].length : 0; };
-// the dictionary whose /ByteRange key is at rel (any: the first dictionary with /ByteRange and /Contents)
-function findDict(o, rel, depth, any = false) {
-  if (!o || depth > 8) return null;
-  if (o.t === 'dict') {
-    if (o.v.has('ByteRange')) {
-      const k = o.keys.find((x) => x.v === 'ByteRange');
-      if (any ? o.v.has('Contents') : k && k.s === rel) return o;
-    }
-    for (const v of o.v.values()) { const f = findDict(v, rel, depth + 1, any); if (f) return f; }
-  } else if (o.t === 'arr') for (const v of o.v) { const f = findDict(v, rel, depth + 1, any); if (f) return f; }
-  return null;
-}
+// ---------- one signature dictionary: src/pdf-sig-find.js dictAt ----------
 
 // the byte range against the rules of 12.8.1 and Table 252: four whole numbers, from byte 0, in order, not past the
 // end, and the bytes left out exactly the /Contents string (with its < and >)
