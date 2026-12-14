@@ -4245,10 +4245,6 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "Date (as stored) is text, as the file has it; Date (UTC), when the file has one, is an Excel date-and-time cell; No., Paragraph and Pieces are numbers; every other cell is text; a second sheet counts the changes by type, author and file.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "Date (as stored) is the date text the file holds, unchanged: this page does not move it to any time zone.",
    "basis": "old sentence, basis not checked"
   },
@@ -4263,6 +4259,18 @@
   {
    "s": "The reader of this page could not be started, so nothing was read.",
    "basis": "old sentence, basis not checked"
+  },
+  {
+   "s": "The cell is filled only when the count equals the number of pages Word stored in the file; otherwise it is empty, and the reason is given above the preview and on the Summary sheet.",
+   "basis": "tests/word-changes.mjs page count and state; Summary: why Page is empty; no page without a count to check"
+  },
+  {
+   "s": "Date (as stored) is text, as the file has it; Date (UTC), when the file has one, is an Excel date-and-time cell; No., Page, Paragraph and Pieces are numbers; every other cell is text; a second sheet counts the changes by type, author and file and says for each file whether Page is filled.",
+   "basis": "tests/word-changes.mjs xlsx: no links, no formulas, every cell text, number or date (check.py compares each cell with its kind); Summary: the page state of each file"
+  },
+  {
+   "s": "Page is an estimate: the page a change was on when Word last saved the file, counted from the page marks Word left, and filled only when that count matches the page count stored in the file.",
+   "basis": "tests/word-changes.mjs page count and state; no page without a count to check"
   }
  ],
  "pdf-comments-to-excel": [

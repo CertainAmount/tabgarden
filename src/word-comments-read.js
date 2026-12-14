@@ -12,6 +12,7 @@
 // open(bytes) never throws: a damaged or hostile file ends in { error: { code, ... } }.
 import { openZip, DocxError } from './docx/zip.js';
 import { parseXml, resolveAlternates, kid, kids, attr } from './docx/xml.js';
+import { pageCounter, hasMark, PAGE_SHOWN, storedPages, pageMode as modeOf } from './word-pages.js';
 
 export const LIMITS = {
   file: 256 << 20, // the file itself
@@ -202,10 +203,8 @@ async function read(bytes) {
   const rels = await relsOf(zip, main);
   const relPart = (type) => (rels.find((r) => r.type === type) || {}).part;
   // Pages Word stored when it last saved (22.2.2.18)
-  let stored = null;
   const appRel = pkg.find((r) => r.type === 'extended-properties');
-  const app = appRel ? await partXml(zip, appRel.part).catch(() => null) : null;
-  if (app) { const p = kid(app, 'ep:Pages'); const t = p ? p.k.join('').trim() : ''; if (/^\d{1,7}$/.test(t)) stored = Number(t); }
+  const stored = storedPages(appRel ? await partXml(zip, appRel.part).catch(() => null) : null);
 
   // comments part and the [MS-DOCX] parts
   const cRoot = await partXml(zip, relPart('comments'));
@@ -240,11 +239,9 @@ async function read(bytes) {
   const orphan = new Set(); // ids marked in the document with no comment of that id
   const seenStart = new Set();
   let order = 0;
-  // page estimate (body only): as research/word-comments-to-excel/pages.py
-  const pg = { page: 1, content: false, afterHard: false, marks: 0 };
-  const mark = () => { pg.marks++; if (pg.content && !pg.afterHard) { pg.page++; pg.content = false; } };
-  const hard = () => { if (pg.content) pg.page++; pg.content = false; pg.afterHard = true; };
-  const shown = () => { pg.content = true; pg.afterHard = false; };
+  // page estimate (body only): as research/word-comments-to-excel/pages.py (src/word-pages.js)
+  const pg = pageCounter();
+  const mark = pg.mark, hard = pg.hard, shown = pg.shown;
   let para = 0; const heads = [];
   const lastSect = kid(kid(doc, 'w:body'), 'w:sectPr');
 
@@ -288,8 +285,6 @@ async function read(bytes) {
     }
     pieces = []; starts = []; pos = 0; done.length = 0;
   };
-  const PAGE_SHOWN = new Set(['w:drawing', 'w:pict', 'w:sym', 'w:object', 'w:tab']);
-  const hasMark = (x) => { for (const y of x.k) if (typeof y !== 'string' && y.n !== 'w:txbxContent' && (y.n === 'w:lastRenderedPageBreak' || hasMark(y))) return true; return false; };
   const walk = (x, ctx) => {
     for (const c of x.k) {
       if (typeof c === 'string') { if (x.n === 'w:t' || x.n === 'w:delText') { add(c, x.n === 'w:delText' ? { del: true } : ctx); if (ctx.pages && x.n === 'w:t' && c.trim()) shown(); } continue; }
@@ -347,12 +342,8 @@ async function read(bytes) {
 
   // ---------- pages ----------
   const counted = pg.page;
-  // Page is given only when the count can be checked against Word's: page marks and the count they give = the count
-  // Word stored, or a stored count of 1 and a count of 1 (with or without marks). Otherwise the column stays empty and
-  // the reason is said: 'mismatch' (the count differs from Word's), 'no-count' (marks, but no stored count to check
-  // them against), 'no-marks' (no marks, and Word stored no count or more than one page).
-  const pageMode = (pg.marks > 0 && stored != null && counted === stored) || (stored === 1 && counted === 1) ? 'estimated'
-    : stored != null && counted !== stored && (pg.marks > 0 || stored === 1) ? 'mismatch' : pg.marks > 0 ? 'no-count' : 'no-marks';
+  // Page is given only when the count can be checked against Word's (src/word-pages.js pageMode)
+  const pageMode = modeOf(pg.marks, stored, counted);
 
   // ---------- replies (paraIdParent), depth, resolved ----------
   const byKey = new Map();

@@ -9,7 +9,11 @@
 //  5. a file saved by Word (fixtures/public-samples/docx-tracked-changes, Apache-2.0): its counts per kind by both
 //     readers and its copies; the files Word for Mac ships with (when /Applications/Microsoft Word.app is there, or WT_WORD_APP names it): each
 //     is read without an error and holds no tracked change, by both readers;
-//  6. reading time and the main thread's table and CSV grow linearly (tests/timing.mjs).
+//  6. reading time and the main thread's table and CSV grow linearly (tests/timing.mjs);
+//  7. Page (as last saved, estimated): the documents of make_samples.py --pages put each kind of change on a known page
+//     (expected.json there, from the generator's description); the page reader, check.py and the copies give those
+//     pages, the page count is the one of Word Comments to Excel's reader and of research/word-comments-to-excel/pages.py,
+//     and a file whose count cannot be checked gets no page.
 import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import fs from 'fs';
 import os from 'os';
@@ -24,6 +28,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ENGINE = path.join(ROOT, '../engines/docx/src');
 const RES = path.join(ROOT, 'research/word-tracked-changes-to-excel');
 const R = await import(path.join(ROOT, 'src/word-changes-read.js'));
+const WC = await import(path.join(ROOT, 'src/word-comments-read.js'));
 const S = await import(path.join(ROOT, 'src/word-changes-sheet.js'));
 const fflate = await import(path.join(ROOT, 'node_modules/fflate/esm/index.mjs'));
 let n = 0;
@@ -176,6 +181,60 @@ async function judge(srcs, s) {
   lines.push('cells by hand: context, heading path, paragraph, a change over two paragraphs, a move pair, UTC column, notes, file notes, where');
 }
 
+// ---------- 7: Page (as last saved, estimated) ----------
+{
+  const PG = path.join(tmp, 'pg');
+  execFileSync('python3', ['-I', path.join(RES, 'make_samples.py'), PG, '--pages'], { stdio: 'ignore' });
+  const PDIR = path.join(PG, 'pages'), PEXP = JSON.parse(fs.readFileSync(path.join(PDIR, 'expected.json'), 'utf8'));
+  const report = py(['--marks', PDIR]);
+  const pagesPy = new Map(execFileSync('python3', ['-I', path.join(ROOT, 'research/word-comments-to-excel/pages.py'), PDIR], { encoding: 'utf8' }).trim().split('\n').slice(1).map((l) => l.split(',')).map((x) => [x[0], x]));
+  let right = 0, all = 0, kinds = new Set();
+  for (const [f, x] of Object.entries(PEXP)) {
+    const src = path.join(PDIR, f), b = new Uint8Array(fs.readFileSync(src));
+    const r = await R.open(b);
+    ok(!r.error, f + ': read');
+    eq(r.marks.length, x.marks.length, f + ': marks');
+    x.marks.forEach((e, i) => { const g = r.marks[i]; eq([g.kind, g.text, g.where, g.page], [e.kind, e.text, e.where, e.page], `${f} mark ${i + 1} (${e.kind} "${e.text}") page`); right++; all++; kinds.add(e.kind); });
+    eq(r.pages, x.pages, f + ': page count and state');
+    // the same count as Word Comments to Excel's reader (one shared part, src/word-pages.js) and pages.py
+    const c = await WC.open(b);
+    eq(c.pages, r.pages, f + ': page count = Word Comments to Excel\'s');
+    const w = pagesPy.get(f);
+    eq([String(r.pages.counted), String(r.pages.marks), r.pages.mode], [w[7], w[4], w[11]], f + ': page count = pages.py');
+    ok(report[f] && report[f].same, f + ': check.py reads the same pages: ' + JSON.stringify(report[f] && report[f].diffs));
+    for (const s of SETTINGS) await judge([src], s);
+  }
+  { const several = Object.keys(PEXP).map((f) => path.join(PDIR, f)); for (const s of SETTINGS) await judge(several, s); }
+  // the made-up documents of 1-3 (no page marks, no stored count): the same count by both readers, Page empty
+  for (const [f, x] of Object.entries(EXP)) {
+    if (x.refuse) continue;
+    const b = new Uint8Array(fs.readFileSync(path.join(DEV, f)));
+    const r = await R.open(b), c = await WC.open(b);
+    eq(c.pages, r.pages, f + ': page count = Word Comments to Excel\'s');
+    ok(r.marks.every((m) => m.page === null), f + ': no page without a count to check');
+  }
+  // cells by hand: where the column is, what it holds, what the Summary sheet says
+  const docs = [{ name: 'p01-pages.docx', read: await readFile(path.join(PDIR, 'p01-pages.docx')) }];
+  const t = await S.table(docs, {});
+  eq(t.header.slice(0, 3), ['No.', 'Page (as last saved, estimated)', 'Type'], 'Page after No.');
+  const col = t.header.indexOf('Page (as last saved, estimated)');
+  eq(t.rows.map((x) => x[col]), [1, 1, 2, 2, 2, 3, 4, 5, 5, 6, 7, 7, 7, 7, 7, 8, '', 8, 8, '', '', ''], 'p01: Page of each row (body by page; text box, footnote, header, style empty)');
+  const sumLines = S.summaryRows(t, S.summary(docs));
+  eq(sumLines.slice(-2), [['File', 'Page column'], ['p01-pages.docx', 'Page estimated from the page marks; the count agrees with the 8 pages Word stored']], 'Summary: the page state of each file');
+  const mis = S.summary([{ name: 'p02.docx', read: await readFile(path.join(PDIR, 'p02-mismatch.docx')) }, { name: 'p03.docx', read: await readFile(path.join(PDIR, 'p03-no-count.docx')) }, { name: 't06.docx', read: await readFile(path.join(DEV, 't06-none.docx')) }, { name: 't01.docx', read: await readFile(path.join(DEV, 't01-body.docx')) }]);
+  eq(mis.pages, [['p02.docx', 'Page left empty: the page marks give 8 pages, Word stored 9; the estimate cannot be trusted'], ['p03.docx', 'Page left empty: the file does not say how many pages Word counted, so the page marks (8 pages) cannot be checked'], ['t06.docx', 'No tracked changes'], ['t01.docx', 'Page left empty: the file holds no page marks from Word\'s last layout']], 'Summary: why Page is empty');
+  // the judge reports a wrong page
+  let caught = 0;
+  for (const [what, brk] of [['a page one off', (x) => { x.rows[2][col] = 3; }], ['a page left out', (x) => { x.rows[0][col] = ''; }], ['a page where there is none', (x) => { x.rows[16][col] = 8; }]]) {
+    for (const kind of ['xlsx', 'csv']) {
+      const b = { ...t, rows: t.rows.map((x) => x.slice()) }; brk(b);
+      const p = await save(b, S.summary(docs), kind, 'broken-page');
+      ok(!check([path.join(PDIR, 'p01-pages.docx')], p).same, `judge must report: ${what} (${kind})`); caught++;
+    }
+  }
+  lines.push(`pages: ${Object.keys(PEXP).length} documents (page marks and Word's count; marks without a count or with a count that differs; 1 page; explicit page starts only), ${all} changes of ${kinds.size} kinds, page reader ${right}/${all} on the page the generator put them (empty where the count cannot be checked or the change is outside the body), check.py the same; page counts = Word Comments to Excel's reader and pages.py; judge reported ${caught}/6 broken pages`);
+}
+
 // ---------- 5a: a file saved by Word (public test file of Apache POI, Apache-2.0: fixtures/public-samples/docx-tracked-changes) ----------
 // the counts per kind were made by research/word-tracked-changes-to-excel/check.py and the page's reader apart, and agree
 {
@@ -190,6 +249,10 @@ async function judge(srcs, s) {
   const pyc = JSON.parse(execFileSync('python3', ['-I', '-B', '-c', 'import sys,json,collections; sys.path.insert(0, sys.argv[1]); import check; d = check.read_doc(sys.argv[2]); print(json.dumps([dict(collections.Counter(m["kind"] for m in d["marks"])), len({m["group"] for m in d["marks"]})]))', RES, f], { encoding: 'utf8' }));
   eq(pyc, [WANT, 45], 'delins.docx: check.py reads the same counts');
   for (const s of [SETTINGS[0], SETTINGS[1], SETTINGS[2]]) await judge([f], s);
+  // Word stored 1 page and the body holds no page marks: every change in it is on page 1, by both readers
+  eq([r.pages.mode, r.pages.stored, r.pages.counted], ['estimated', 1, 1], 'delins.docx: Page given (Word stored 1 page)');
+  ok(r.marks.every((m) => m.page === 1), 'delins.docx: every change on page 1');
+  eq((await WC.open(new Uint8Array(fs.readFileSync(f)))).pages, r.pages, 'delins.docx: page count = Word Comments to Excel\'s');
   lines.push('a file saved by Word (fixtures/public-samples/docx-tracked-changes/delins.docx): ' + Object.entries(WANT).map(([k, v]) => `${k} ${v}`).join(', ') + ', 45 changes, by both readers; 3 copies the same as check.py');
 }
 
@@ -201,7 +264,12 @@ async function judge(srcs, s) {
     const walk = (d) => { let list = []; try { list = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const e of list) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (/\.(docx|dotx|docm|dotm)$/i.test(e.name)) found.push(p); } };
     walk(path.join(app, 'Contents/Resources'));
     let read = 0, marks = 0;
-    for (const p of found) { const r = await readFile(p); ok(!r.error, p + ': read ' + JSON.stringify(r.error)); read++; marks += r.error ? 0 : r.marks.length; }
+    const modes = {};
+    for (const p of found) {
+      const b = new Uint8Array(fs.readFileSync(p)), r = await R.open(b); ok(!r.error, p + ': read ' + JSON.stringify(r.error)); read++; marks += r.error ? 0 : r.marks.length;
+      // the page count of these files written by Word = Word Comments to Excel's (the shared src/word-pages.js)
+      const c = await WC.open(b); if (!r.error && !c.error) { eq(r.pages, c.pages, p + ': page count = Word Comments to Excel\'s'); modes[r.pages.mode] = (modes[r.pages.mode] || 0) + 1; }
+    }
     eq(marks, 0, 'files Word ships with: no tracked changes found');
     // check.py on the same files (a separate reader): 0 too
     const chunk = 60; let pyMarks = 0;
@@ -210,7 +278,7 @@ async function judge(srcs, s) {
       pyMarks += JSON.parse(out).reduce((a, b) => a + b, 0);
     }
     eq(pyMarks, 0, 'files Word ships with: check.py finds none either');
-    lines.push(`files Word for Mac ships with (${path.basename(app)}): ${read} read without an error, 0 tracked changes by both readers`);
+    lines.push(`files Word for Mac ships with (${path.basename(app)}): ${read} read without an error, 0 tracked changes by both readers; page count the same as Word Comments to Excel's on every one (${Object.entries(modes).map(([k, v]) => `${k} ${v}`).join(', ')})`);
   } else lines.push('files Word for Mac ships with: not on this computer, not checked');
 }
 

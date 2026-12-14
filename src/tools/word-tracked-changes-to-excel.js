@@ -1,7 +1,7 @@
 import { T, el, fmt, filePicker, run, addDownload, afterLoad, preloadZip, importAgain, UserError } from '../common.js';
 import { workerJobs, pacer, StopError, progressLine, begun, clip, tally } from '../heavy.js';
 import { fileStem } from '../safe-out.js';
-import { table, summary, csvBlob, xlsxBlob, fileNotes, FLAG_TEXT } from '../word-changes-sheet.js';
+import { table, summary, csvBlob, xlsxBlob, fileNotes, FLAG_TEXT, PAGE_HEAD } from '../word-changes-sheet.js';
 import { LIMITS } from '../csv-excel.js';
 
 // Word Tracked Changes to Excel. The person picks one or more Word documents; a worker (src/word-changes-worker.js, with
@@ -77,14 +77,18 @@ const settings = () => ({
 });
 
 // What is said about the files: first what the copy leaves out or cuts, then what is good to know. Every count of the
-// reader has its sentence here (counts: FILE_NOTES through fileNotes; flags of the marks: FLAG_TEXT counted below).
+// reader has its sentence here (counts: FILE_NOTES through fileNotes; flags of the marks: FLAG_TEXT counted below), and
+// why Page is empty for a file with changes in the body whose page count could not be checked.
 const FIRST = ['text-cut', 'objects'];
+const PAGE_SAY = { 'no-marks': 'wtPagesNone', 'no-count': 'wtPagesUnchecked', mismatch: 'wtPagesOff' };
 function notesFor(c, t, s) {
   const first = [], rest = [];
   const read = c.docs.filter((d) => d.read), several = c.docs.length > 1;
   for (const d of c.docs) if (!d.read) first.push(fmt(T.wtLeftOut, { why: d.why }));
   for (const d of read) {
     const at = several ? fmt(T.wtIn, { file: d.name }) : '';
+    const pg = d.read.pages, say = pg && PAGE_SAY[pg.mode];
+    if (say && d.read.marks.some((m) => m.where === 'body' || m.where === 'body-table')) rest.push(at + fmt(T[say], { counted: num(pg.counted), stored: num(pg.stored) }));
     for (const x of fileNotes(d.read)) (x.startsWith('no tracked changes') ? rest : first).push(at + x.charAt(0).toUpperCase() + x.slice(1) + '.');
   }
   const flagCount = new Map();
@@ -226,5 +230,6 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   for (const x of [...first, ...rest]) note(x);
   if (formulas) note(fmt(T.cxFormula, { n: num(formulas) }));
   note(T.wtDatesSaid);
+  if (t.rows.some((r) => r[t.header.indexOf(PAGE_HEAD)] !== '')) note(T.wtPagesSaid);
   note(s.rows === 'joined' ? T.wtRowsSaid : T.wtMarksSaid);
 }));

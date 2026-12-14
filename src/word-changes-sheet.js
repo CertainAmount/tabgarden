@@ -9,6 +9,9 @@ import { sheetName, LIMITS } from './csv-excel.js';
 import { noPace } from './heavy.js';
 import { xlsxText, xlsxAttr, csvFormula } from './safe-out.js';
 import { KINDS } from './word-changes-read.js';
+import { PAGE_HEAD, pageText } from './word-pages.js';
+
+export { PAGE_HEAD };
 
 // what each kind of mark is called in the Type column (and on the Summary sheet), in the order of KINDS
 export const TYPE = {
@@ -90,7 +93,7 @@ export async function table(docs, { rows = 'joined', only = 'all', pace = noPace
   const read = docs.filter((d) => d.read), several = docs.length > 1;
   let utc = false;
   for (const d of read) for (const m of d.read.marks) if (m.dateUtc) { utc = true; break; }
-  const header = [...(several ? ['File'] : []), 'No.', 'Type', 'Author', 'Date (as stored)', ...(utc ? ['Date (UTC)'] : []), 'Changed text', 'Formatting before', 'Formatting now', 'Context before', 'Context after', 'Where', 'Paragraph', 'Heading path', 'Move name', 'Paired with (No.)', 'Pieces', 'Notes'];
+  const header = [...(several ? ['File'] : []), 'No.', PAGE_HEAD, 'Type', 'Author', 'Date (as stored)', ...(utc ? ['Date (UTC)'] : []), 'Changed text', 'Formatting before', 'Formatting now', 'Context before', 'Context after', 'Where', 'Paragraph', 'Heading path', 'Move name', 'Paired with (No.)', 'Pieces', 'Notes'];
   const out = [];
   let k = 0, cut = 0;
   // a text cell longer than an Excel cell holds is cut there in both forms (the Changed text's cut is in its Notes; the
@@ -99,7 +102,7 @@ export async function table(docs, { rows = 'joined', only = 'all', pace = noPace
   for (const d of read) {
     for (const r of rowsOf(d.read, { rows, only })) {
       if (++k % 500 === 0) await pace({ what: 'table', done: k });
-      out.push([...(several ? [d.name] : []), r.no, TYPE[r.kind], r.author, r.dateRaw, ...(utc ? [r.dateUtc ? { date: r.dateUtc.serial, text: r.dateUtc.text, time: r.dateUtc.time } : ''] : []), r.text, r.before, r.now, r.ctxBefore, r.ctxAfter, whereText(r.where), r.para == null ? '' : r.para, r.heading, r.name ?? '', r.paired, r.pieces, notesText(r.flags)].map(short));
+      out.push([...(several ? [d.name] : []), r.no, r.page == null ? '' : r.page, TYPE[r.kind], r.author, r.dateRaw, ...(utc ? [r.dateUtc ? { date: r.dateUtc.serial, text: r.dateUtc.text, time: r.dateUtc.time } : ''] : []), r.text, r.before, r.now, r.ctxBefore, r.ctxAfter, whereText(r.where), r.para == null ? '' : r.para, r.heading, r.name ?? '', r.paired, r.pieces, notesText(r.flags)].map(short));
     }
   }
   return { header, rows: out, length: out.length, utc, cut, dateCols: utc ? [header.indexOf('Date (UTC)')] : [] };
@@ -110,7 +113,7 @@ export const cellText = (c) => (typeof c === 'string' ? c : typeof c === 'number
 export function summary(docs, { rows = 'joined' } = {}) {
   const fams = ['inserted', 'deleted', 'moved', 'formatting', 'other'];
   const byKind = Object.fromEntries(KINDS.map((k) => [k, 0]));
-  const byAuthor = new Map(), perFile = [];
+  const byAuthor = new Map(), perFile = [], pages = [];
   let changes = 0, marks = 0, read = 0;
   const fam = Object.fromEntries(fams.map((f) => [f, 0]));
   for (const d of docs) {
@@ -125,9 +128,10 @@ export function summary(docs, { rows = 'joined' } = {}) {
       const x = byAuthor.get(a); x.total++; x[familyOf(r.kind)]++;
     }
     perFile.push([d.name, list.length, d.read.marks.length, d.read.trackOn ? 'on' : 'off', fileNotes(d.read).join('; ')]);
+    pages.push([d.name, !d.read.marks.length ? 'No tracked changes' : d.read.pages ? pageText(d.read.pages) : '']);
   }
   const authors = [...byAuthor].sort((a, b) => b[1].total - a[1].total || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-  return { files: docs.length, read, changes, marks, byKind, fam, authors, perFile };
+  return { files: docs.length, read, changes, marks, byKind, fam, authors, perFile, pages };
 }
 
 // ---------- CSV: UTF-8 (byte order mark optional), CRLF after each row; formulas: cells a spreadsheet may take as
@@ -164,7 +168,7 @@ const cell = (ref, v, head, wrap) => {
   const s = String(v);
   return `<c r="${ref}" t="inlineStr" s="${head ? 3 : wrap || s.includes('\n') ? 2 : 1}"><is><t${/^\s|\s$/.test(s) ? ' xml:space="preserve"' : ''}>${xlsxText(fit(s))}</t></is></c>`;
 };
-const WIDE = { File: 24, Type: 22, Author: 18, 'Date (as stored)': 22, 'Date (UTC)': 19, 'Changed text': 50, 'Formatting before': 28, 'Formatting now': 28, 'Context before': 30, 'Context after': 30, Where: 14, 'Heading path': 28, Notes: 40 };
+const WIDE = { [PAGE_HEAD]: 12, File: 24, Type: 22, Author: 18, 'Date (as stored)': 22, 'Date (UTC)': 19, 'Changed text': 50, 'Formatting before': 28, 'Formatting now': 28, 'Context before': 30, 'Context after': 30, Where: 14, 'Heading path': 28, Notes: 40 };
 const WRAP = new Set(['Changed text']);
 
 async function workbook(sheets, { fflate, pace }) {
@@ -213,6 +217,7 @@ export function summaryRows(t, sum, { rows = 'joined', only = 'all' } = {}) {
   lines.push([''], ['Author', 'Changes', 'Inserted', 'Deleted', 'Moved', 'Formatting', 'Other']);
   for (const [a, x] of sum.authors) lines.push([a, x.total, x.inserted, x.deleted, x.moved, x.formatting, x.other]);
   lines.push([''], ['File', 'Changes', 'Revision marks', 'Track Changes', 'Notes'], ...sum.perFile);
+  lines.push([''], ['File', 'Page column'], ...sum.pages); // (files read: whether Page is filled, and why not)
   return lines;
 }
 export async function xlsxBlob(t, sum, { fflate, name = '', rows = 'joined', only = 'all', pace = noPace } = {}) {

@@ -75,7 +75,7 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ...fs.readdirSync(path.join(ROOT, 'src/sheet-read')).filter((f) => f.endsWith('.js')).sort().map((f) => [`src/sheet-read/${f}`, `/assets/sheet-read/${f}`]),
   // the bookmarks reader: a copy of bets/webtools/engines/bookmarks/src, file names and contents unchanged (tests/bookmarks.mjs compares them)
   ['src/bookmarks/index.js', '/assets/bookmarks/index.js'], ['src/bookmarks/guess.js', '/assets/bookmarks/guess.js'], ['src/bookmarks/entities.js', '/assets/bookmarks/entities.js'],
-  ['src/word-comments-read.js', '/assets/word-comments-read.js'], ['src/word-comments-worker.js', '/assets/word-comments-worker.js'], ['src/word-comments-sheet.js', '/assets/word-comments-sheet.js'], // Word Comments to Excel: the reader, its worker, the table and its .xlsx and CSV
+  ['src/word-comments-read.js', '/assets/word-comments-read.js'], ['src/word-comments-worker.js', '/assets/word-comments-worker.js'], ['src/word-comments-sheet.js', '/assets/word-comments-sheet.js'], ['src/word-pages.js', '/assets/word-pages.js'], // Word Comments to Excel: the reader, its worker, the table and its .xlsx and CSV; the page estimate, shared with Word Tracked Changes to Excel
   // Word Comments to Excel: the docx engine's ZIP and XML readers, a copy of bets/webtools/engines/docx/src/zip.js and xml.js, unchanged (tests/word-comments.mjs compares them)
   ['src/docx/zip.js', '/assets/docx/zip.js'], ['src/docx/xml.js', '/assets/docx/xml.js'],
   ['src/pdf-comments-read.js', '/assets/pdf-comments-read.js'], ['src/pdf-comments-sheet.js', '/assets/pdf-comments-sheet.js'], // PDF Comments to Excel: the reader (comments, the text under marks) and the table with its .xlsx

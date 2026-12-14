@@ -21,7 +21,7 @@ function wordChangesNodeChecks({ results }) {
 }
 
 async function wordChangesChecks({ browser, base, results, external, errors, axeJs }) {
-  const DEV = samples(false, ['--big', '20000']), EXP = JSON.parse(fs.readFileSync(path.join(DEV, 'expected.json'), 'utf8'));
+  const DEV = samples(false, ['--big', '20000', '--pages']), EXP = JSON.parse(fs.readFileSync(path.join(DEV, 'expected.json'), 'utf8'));
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-wt-out-'));
   const URL_ = `${base}/en/${ID}/`;
   const out = [];
@@ -64,6 +64,31 @@ async function wordChangesChecks({ browser, base, results, external, errors, axe
     for (const must of ['Date (as stored) is the date text the file holds, unchanged', 'Word may count the changes otherwise']) assert.ok(said.includes(must), 'after saving: ' + must + ' in ' + said.slice(0, 900));
     await ctx.close();
     out.push(`${names.length} made-up files at once (${refused.length} not read, each said): one .xlsx of ${c.rows_copy} rows, every cell the same as check.py (Changes and Summary), 0 links, 0 formulas; no request but the page's own files`);
+  }
+  { // Page (as last saved, estimated): a file with page marks and Word's count shows each change's page in the preview and
+    // the copy (= check.py, which counts pages apart); a file whose count cannot be checked leaves Page empty and says why
+    const P = (f) => path.join(DEV, 'pages', f), PEXP = JSON.parse(fs.readFileSync(P('expected.json'), 'utf8'));
+    const [ctx, pg] = await open();
+    await pg.setInputFiles('#file', P('p01-pages.docx')); await ready(pg);
+    const pv = await preview(pg);
+    assert.equal(pv.head[1], 'Page (as last saved, estimated)', 'Page after No. in the preview');
+    const cells = await pg.$$eval('#wt-list .cx-table tbody tr', (l) => l.map((tr) => tr.children[1].textContent));
+    assert.deepEqual(cells, PEXP['p01-pages.docx'].marks.map((m) => (m.page == null ? '' : String(m.page))), 'p01: the page of each change in the preview, as the generator put it');
+    assert.ok(!/Page is empty/.test(await listText(pg)), 'p01: no line about an empty Page');
+    const [cls, st] = await start(pg);
+    assert.ok(/\bok\b/.test(cls), st);
+    const c = check([P('p01-pages.docx')], await saved(pg, 'p01.xlsx'));
+    assert.ok(c.same, 'p01 copy = check.py: ' + JSON.stringify(c).slice(0, 1500));
+    const said = st + ' ' + await pg.$eval('#output', (e) => e.textContent);
+    assert.ok(said.includes('Page is an estimate: the page a change was on when Word last saved the file'), 'after saving: what Page is: ' + said.slice(0, 900));
+    for (const [f, words] of [['p02-mismatch.docx', 'counting the page marks and breaks gives 8 pages, but the file says Word counted 9'], ['p03-no-count.docx', 'the page marks give 8 pages, but the file does not say how many pages Word counted'], ['p05-breaks-only.docx', 'the file has no page marks from Word\'s last layout of it']]) {
+      await choose(pg, [P(f)]);
+      const t = await listText(pg);
+      assert.ok(t.includes('Page is empty: ' + words), `${f}: why Page is empty: ` + t.slice(0, 800));
+      assert.ok((await pg.$$eval('#wt-list .cx-table tbody tr', (l) => l.map((tr) => tr.children[1].textContent))).every((x) => x === ''), f + ': Page empty in the preview');
+    }
+    await ctx.close();
+    out.push('Page: p01 preview and copy give each change the page the generator put it on (copy = check.py), and the sentence after saving; p02, p03, p05 leave Page empty with their reason above the table');
   }
   { // other choices: CSV with and without BOM, one row per mark, only text changes; one file's name
     const [ctx, pg] = await open(); let k = 0;
@@ -177,7 +202,7 @@ async function wordChangesChecks({ browser, base, results, external, errors, axe
       await choose(pg, [D('t01-body.docx'), D('t04-odd.docx')]);
       const m = () => pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth);
       assert.equal(await m(), 0, `${w} px with the preview`);
-      assert.ok(await pg.$eval('#wt-scroll', (e) => !e.hidden && /scroll it sideways to see all 18 columns/.test(e.textContent)), `${w} px: the sideways-scroll line is shown`);
+      assert.ok(await pg.$eval('#wt-scroll', (e) => !e.hidden && /scroll it sideways to see all 19 columns/.test(e.textContent)), `${w} px: the sideways-scroll line is shown`); // 19 = File, No., Page (2026-12-14), ..., Date (UTC), ..., Notes
       assert.equal(await pg.$eval('#wt-scroll', (e) => !e.hidden), await pg.$eval('#wt-list .cx-table', (e) => e.scrollWidth > e.clientWidth + 1), `${w} px: the line is shown exactly when the table is wider than its box`);
       const cut = await pg.$$eval('#options select', (l) => { const c = document.createElement('canvas').getContext('2d'); const out = []; for (const s of l) { const cs = getComputedStyle(s); c.font = cs.font; for (const o of s.options) { const need = c.measureText(o.text).width + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + 20; if (need > s.clientWidth) out.push(`${s.id}: ${o.text} (${Math.round(need)} > ${s.clientWidth})`); } } return out; });
       assert.deepEqual(cut, [], `${w} px: selects shown whole: ${cut.join('; ')}`);

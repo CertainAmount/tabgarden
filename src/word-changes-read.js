@@ -12,8 +12,14 @@
 // same kind, author, date (and move name, or formatting) with no other text between them form one group, which the
 // sheet shows as one row unless the person asks for one row per mark. open(bytes) never throws: a damaged or hostile
 // file ends in { error: { code, ... } }.
+//
+// Page: the page estimate of Word Comments to Excel (src/word-pages.js), counted over the body as that tool counts it;
+// each change takes the page where its first character is (a property, row or cell change: where its paragraph, table,
+// row or cell starts; a paragraph mark: where its paragraph ends). Given only for changes in the body (text boxes left out)
+// and only when the file's count agrees with the one Word stored (pages.mode 'estimated').
 import { openZip, DocxError } from './docx/zip.js';
 import { parseXml, resolveAlternates, kid, kids, attr } from './docx/xml.js';
+import { pageCounter, hasMark, storedPages, pageMode, runPageEvents } from './word-pages.js';
 
 export const LIMITS = {
   file: 256 << 20, // the file itself
@@ -214,6 +220,7 @@ async function read(bytes, onProgress) {
     return { error: { code: 'not-word' } };
   }
   const main = mainRel.part;
+  const appRel = pkg.find((r) => r.type === 'extended-properties');
   const rels = await relsOf(zip, main);
   const relPart = (type) => (rels.find((r) => r.type === type) || {}).part;
   // the parts read, in this order: the document, footnotes, endnotes, headers, footers, comments, styles, settings,
@@ -249,6 +256,11 @@ async function read(bytes, onProgress) {
 
   const doc = await partXml(main);
   if (!doc || doc.n !== 'w:document') return { error: { code: 'not-word' } };
+  // Pages Word stored when it last saved (22.2.2.18); the page count of the body (src/word-pages.js)
+  const stored = storedPages(appRel && zip.get(appRel.part) ? await partXml(appRel.part).catch(() => null) : null);
+  const pg = pageCounter();
+  const lastSect = kid(kid(doc, 'w:body'), 'w:sectPr');
+  const PAGE_EV = { m: pg.mark, h: pg.hard, s: pg.shown };
 
   let para = 0; const heads = [];
   const newMark = (m) => {
@@ -285,7 +297,7 @@ async function read(bytes, onProgress) {
     let pserial = 0; // paragraphs of this story, all of them
     const closeAll = () => open.clear();
     const keyOf = (kind, w, extra = '') => `${kind}\u0000${w.author}\u0000${w.dateRaw}\u0000${extra}`;
-    const place = (ctx) => ({ where: storyName === 'body' ? (ctx.box ? 'body-box' : ctx.cell ? 'body-table' : 'body') : storyName + (ctx.box ? '-box' : ctx.cell ? '-table' : ''), para: storyName === 'body' && !ctx.box ? para : null, heading: storyName === 'body' ? heads.filter((h) => h != null).join(' > ') : '' });
+    const place = (ctx) => ({ where: storyName === 'body' ? (ctx.box ? 'body-box' : ctx.cell ? 'body-table' : 'body') : storyName + (ctx.box ? '-box' : ctx.cell ? '-table' : ''), para: storyName === 'body' && !ctx.box ? para : null, page: ctx.pages ? pg.page : null, heading: storyName === 'body' ? heads.filter((h) => h != null).join(' > ') : '' });
     // a mark that takes text: started (or continued) by the chain of revision elements around a piece of text
     // chain: [{ el, kind, who, name, extra, mark? }]
     const touch = (chain, ctx, piece, isMark) => {
@@ -363,10 +375,13 @@ async function read(bytes, onProgress) {
       return { text: s, obj };
     };
     const boxes = (x, ctx) => { // text boxes inside a run: walked after the run, as text box content
-      for (const c of x.k) if (typeof c !== 'string') { if (c.n === 'w:txbxContent') walk(c, { ...ctx, box: true }); else if (c.n !== 'w:rPr') boxes(c, ctx); }
+      for (const c of x.k) if (typeof c !== 'string') { if (c.n === 'w:txbxContent') walk(c, { ...ctx, box: true, pages: false }); else if (c.n !== 'w:rPr') boxes(c, ctx); }
     };
     const deletedNow = () => chain.some((c) => c.kind === 'del' || c.kind === 'moveFrom');
     const run = (r, ctx) => {
+      // page events of the run: those before its first character now, the rest after it
+      let after = null;
+      if (ctx.pages) { const ev = runPageEvents(r, ctx.rowDone); const c = ev.indexOf('c'); for (const e of c < 0 ? ev : ev.slice(0, c)) PAGE_EV[e](); if (c >= 0) after = ev.slice(c + 1); }
       const rpr = kid(r, 'w:rPr');
       const nc = rpr && kid(rpr, 'w:numberingChange');
       if (nc) single('numbering', nc, ctx, { before: attr(nc, 'w:original') ?? '', now: '' });
@@ -378,6 +393,7 @@ async function read(bytes, onProgress) {
         if (!deletedNow()) put(t.text);
         for (const w of chain) if (w.mark) w.mark.to = pos;
       } else fmtRun(r, '', ctx);
+      if (after) for (const e of after) if (e !== 'c') PAGE_EV[e]();
       boxes(r, ctx);
     };
     const enterMoveRange = (c, side) => { (side === 'from' ? moves.from : moves.to).push({ id: attr(c, 'w:id'), name: attr(c, 'w:name') }); };
@@ -416,7 +432,7 @@ async function read(bytes, onProgress) {
         if (n === 'w:tcPr' || n === 'w:trPr' || n === 'w:tblPr' || n === 'w:tblGrid' || n === 'w:tblPrEx') continue;
         if (n === 'w:sectPr') { props(c, ctx, null); continue; }
         if (n === 'w:pPr' || n === 'w:rPr' || n === 'w:sdtPr' || n === 'w:sdtEndPr') continue;
-        if (n === 'w:txbxContent') { walk(c, { ...ctx, box: true }); continue; }
+        if (n === 'w:txbxContent') { walk(c, { ...ctx, box: true, pages: false }); continue; }
         walk(c, ctx);
       }
     };
@@ -432,6 +448,7 @@ async function read(bytes, onProgress) {
           if (t) { heads.length = Math.min(heads.length, lv); while (heads.length < lv) heads.push(null); heads.push(t.length > LIMITS.heading ? t.slice(0, LIMITS.heading) + '…' : t); }
         }
       }
+      if (ctx.pages && kid(ppr, 'w:pageBreakBefore') && !OFF.has(String(attr(kid(ppr, 'w:pageBreakBefore'), 'w:val') ?? 'true').toLowerCase())) pg.hard();
       if (ppr) {
         props(ppr, ctx, p);
         const nc = kid(kid(ppr, 'w:numPr'), 'w:numberingChange') || kid(ppr, 'w:numberingChange');
@@ -455,6 +472,8 @@ async function read(bytes, onProgress) {
       fmtOpen = null;
       for (const w of markChain) w.mark.to = pos; // (the context after a paragraph mark is empty: the paragraph ends there)
       if (!markChain.some((w) => w.kind === 'del' || w.kind === 'moveFrom')) put('\n'); // a deleted mark joins the paragraphs
+      const sp = ctx.pages && kid(ppr, 'w:sectPr'); // a section that starts on a new page ends this one
+      if (sp && sp !== lastSect) { const t = attr(kid(sp, 'w:type'), 'w:val'); if (t == null || t === 'nextPage' || t === 'oddPage' || t === 'evenPage') pg.hard(); }
     };
     const table = (tbl, ctx) => {
       closeAll(); fmtOpen = null;
@@ -471,6 +490,8 @@ async function read(bytes, onProgress) {
       closeAll(); fmtOpen = null;
     };
     const row = (tr, ctx) => {
+      // a row not inside another table's cell counts its page marks once, at its start
+      if (ctx.pages && !ctx.tc && !ctx.rowDone) { if (hasMark(tr)) pg.mark(); ctx = { ...ctx, rowDone: true }; }
       const c2 = { ...ctx, cell: true };
       const trpr = kid(tr, 'w:trPr'), ex = kid(tr, 'w:tblPrEx');
       if (trpr) {
@@ -491,11 +512,11 @@ async function read(bytes, onProgress) {
         for (const x of tcpr.k) if (typeof x !== 'string' && CELL[x.n]) { const t = textAll(tc, LIMITS.structText); single(CELL[x.n], x, c2, { text: t.text, textCut: t.cut, before: x.n === 'w:cellMerge' ? [attr(x, 'w:vMerge') && 'vMerge=' + attr(x, 'w:vMerge'), attr(x, 'w:vMergeOrig') && 'vMergeOrig=' + attr(x, 'w:vMergeOrig')].filter(Boolean).join(', ') : '' }); }
         props(tcpr, c2, tc);
       }
-      walk(tc, c2);
+      walk(tc, { ...c2, tc: true });
       closeAll(); fmtOpen = null;
     };
 
-    walk(root, { box: false, cell: false });
+    walk(root, { box: false, cell: false, pages: storyName === 'body' });
     // context: up to LIMITS.context characters of the final text before and after, within the paragraph
     for (const m of mine) {
       if (m.kind === 'pPr' || m.kind === 'sectPr' || m.kind === 'tblPr' || m.kind === 'tblPrEx' || m.kind === 'trPr' || m.kind === 'tcPr' || m.kind === 'tblGrid' || m.kind === 'rowIns' || m.kind === 'rowDel' || m.kind === 'cellIns' || m.kind === 'cellDel' || m.kind === 'cellMerge' || (m.kind === 'numbering' && m.len)) { m.ctxBefore = ''; m.ctxAfter = ''; continue; }
@@ -543,6 +564,7 @@ async function read(bytes, onProgress) {
   }
 
   // ---------- each mark as given ----------
+  const counted = pg.page, mode = pageMode(pg.marks, stored, counted);
   const out = marks.map((m) => {
     let text = m.text.join('');
     let kind = m.kind;
@@ -550,11 +572,11 @@ async function read(bytes, onProgress) {
     if (m.objects) m.flags.push('objects');
     if (m.nested) m.flags.push('nested');
     if (text.length > 32767) { text = text.slice(0, 32767); if (/[\ud800-\udbff]$/.test(text)) text = text.slice(0, -1); m.flags.push('text-cut'); }
-    return { kind, author: m.author, dateRaw: m.dateRaw, dateUtc: m.dateUtc, utcRaw: m.utcRaw, id: m.id, text, before: m.before, now: m.now, ctxBefore: m.ctxBefore ?? '', ctxAfter: m.ctxAfter ?? '', where: m.where, para: m.para, heading: m.heading, name: m.name, group: m.group, flags: m.flags };
+    return { kind, author: m.author, dateRaw: m.dateRaw, dateUtc: m.dateUtc, utcRaw: m.utcRaw, id: m.id, text, before: m.before, now: m.now, ctxBefore: m.ctxBefore ?? '', ctxAfter: m.ctxAfter ?? '', where: m.where, para: m.para, page: mode === 'estimated' && m.page != null ? m.page : null, heading: m.heading, name: m.name, group: m.group, flags: m.flags };
   });
   // moves: pairs by name (a name on one side only: unpaired)
   const sides = new Map();
   for (const m of out) if (m.kind.startsWith('move') && m.name != null) { const s = sides.get(m.name) || { from: 0, to: 0 }; if (m.kind.startsWith('moveFrom')) s.from++; else s.to++; sides.set(m.name, s); }
   for (const m of out) if (m.kind.startsWith('move') && m.name != null) { const s = sides.get(m.name); if (!s.from || !s.to) m.flags.push('move-unpaired'); }
-  return { marks: out, trackOn, counts, parts: total, chars }; // chars: the characters of text and context kept (the page's totals)
+  return { marks: out, trackOn, counts, parts: total, chars, pages: { mode, stored, counted, marks: pg.marks } }; // chars: the characters of text and context kept (the page's totals)
 }

@@ -5,8 +5,9 @@
 // Excel date-and-time numbers of the time as the file states it; nothing becomes a link or a formula.
 // SpreadsheetML as in src/bookmarks-sheet.js (ECMA-376 Part 1, 18; inline strings, _xHHHH_ escapes).
 import { sheetName, formulaLike, LIMITS } from './csv-excel.js';
+import { PAGE_HEAD, PAGE_TEXT, pageText } from './word-pages.js';
 
-export const PAGE_HEAD = 'Page (as last saved, estimated)';
+export { PAGE_HEAD, PAGE_TEXT, pageText }; // (the page estimate's words are shared with Word Tracked Changes to Excel)
 export const MARKS = 10; // ↳ marks before a reply in the view with replies under their comment, at most
 const WHERE = { body: 'Body', table: 'Table', box: 'Text box', header: 'Header', footer: 'Footer', footnote: 'Footnote', endnote: 'Endnote' };
 export const FLAG_TEXT = {
@@ -25,14 +26,6 @@ export const FLAG_TEXT = {
   'comment-objects': 'Pictures or objects in the comment are shown as [picture] or [object]',
   'comment-symbols': 'Symbol characters in the comment are left out',
 };
-// what each file's page state says in Notes and on the Summary sheet ({counted}, {stored}: the file's page counts)
-export const PAGE_TEXT = {
-  estimated: 'Page estimated from the page marks; the count agrees with the {stored} pages Word stored',
-  mismatch: 'Page left empty: the page marks give {counted} pages, Word stored {stored}; the estimate cannot be trusted',
-  'no-count': 'Page left empty: the file does not say how many pages Word counted, so the page marks ({counted} pages) cannot be checked',
-  'no-marks': 'Page left empty: the file holds no page marks from Word\'s last layout',
-};
-export const pageText = (pages) => PAGE_TEXT[pages.mode].replace('{counted}', pages.counted).replace('{stored}', pages.stored);
 const flagText = (k, c, f) => (k.startsWith('page-') ? pageText(f.read.pages) : FLAG_TEXT[k] + (k === 'date-unread' ? `: ${c.dateRaw}` : ''));
 
 // Rows in the order shown: 'flat' = reading order (No.), 'thread' = each comment followed by its replies (by No.)

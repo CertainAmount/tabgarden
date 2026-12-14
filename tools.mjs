@@ -1230,7 +1230,7 @@ export const TOOLS = [
     description: { en: 'Extract the comments of a .docx into Excel or CSV: author, date, comment, the text it is on, heading, replies and resolved state. No macro, no upload.' },
     guides: ['online-file-converters-and-privacy'],
     // the reader, its worker and the docx engine's ZIP and XML readers (engines/docx/src copied unchanged); the table, .xlsx and CSV; Excel's limits, the sheet name and the formula count (Fix CSV's engine, not changed)
-    uses: ['src/csv-excel.js', 'src/word-comments-sheet.js', 'src/word-comments-worker.js', 'src/word-comments-read.js', 'src/docx/zip.js', 'src/docx/xml.js'],
+    uses: ['src/csv-excel.js', 'src/word-comments-sheet.js', 'src/word-comments-worker.js', 'src/word-comments-read.js', 'src/word-pages.js', 'src/docx/zip.js', 'src/docx/xml.js'],
     limit: { en: 'It reads .docx files (and .docm, .dotx, .dotm), not the older .doc. Page numbers are an estimate from what Word saved, and only when the file holds it.' }, // one line above the tool
     jsKeys: ['cxFormula', 'cxNoEngine'], // shared with Fix CSV for Excel
     measured: 'toolMeasuredWordComments', // measured on a local copy before it was published (research/word-comments-to-excel)
@@ -1299,7 +1299,7 @@ export const TOOLS = [
     description: { en: 'List the tracked changes of a .docx in Excel or CSV: type, author, date, changed text, the words around it, and the formatting before and now.' },
     guides: ['online-file-converters-and-privacy'],
     // the reader, its worker and the docx engine's ZIP and XML readers (engines/docx/src copied unchanged); the table, .xlsx and CSV; Excel's limits and the sheet name (Fix CSV's engine); the shared heavy-file parts; text written into the copies
-    uses: ['src/word-changes-read.js', 'src/word-changes-worker.js', 'src/word-changes-sheet.js', 'src/docx/zip.js', 'src/docx/xml.js', 'src/csv-excel.js', 'src/heavy.js', 'src/safe-out.js'],
+    uses: ['src/word-changes-read.js', 'src/word-changes-worker.js', 'src/word-changes-sheet.js', 'src/word-pages.js', 'src/docx/zip.js', 'src/docx/xml.js', 'src/csv-excel.js', 'src/heavy.js', 'src/safe-out.js'],
     limit: { en: 'Reads .docx files (and .docm, .dotx, .dotm), not the older .doc. A formatting change shows the earlier formatting the file keeps beside the formatting now.' },
     jsKeys: ['cxFormula', 'cxNoEngine'],
     strings: { en: {
@@ -1328,9 +1328,13 @@ export const TOOLS = [
       wtSaveStopped: 'Saving stopped; nothing was saved.',
       wtRows: '{rows} rows are more than an Excel sheet holds ({limit}). Save as CSV.',
       wtDone: '{out}: {n} rows, {cols} columns.', wtDoneOne: '{out}: 1 row, {cols} columns.',
-      wtDoneXlsx: 'Date (as stored) is text, as the file has it; Date (UTC), when the file has one, is an Excel date-and-time cell; No., Paragraph and Pieces are numbers; every other cell is text; a second sheet counts the changes by type, author and file.',
+      wtDoneXlsx: 'Date (as stored) is text, as the file has it; Date (UTC), when the file has one, is an Excel date-and-time cell; No., Page, Paragraph and Pieces are numbers; every other cell is text; a second sheet counts the changes by type, author and file and says for each file whether Page is filled.',
       wtDoneCsvBom: 'UTF-8 with a byte order mark.', wtDoneCsv: 'UTF-8 without a byte order mark.',
       wtDatesSaid: 'Date (as stored) is the date text the file holds, unchanged: this page does not move it to any time zone.',
+      wtPagesNone: 'Page is empty: the file has no page marks from Word\'s last layout of it to estimate a page from.',
+      wtPagesOff: 'Page is empty: counting the page marks and breaks gives {counted} pages, but the file says Word counted {stored}, so the estimate is not trusted and is not used.',
+      wtPagesUnchecked: 'Page is empty: the page marks give {counted} pages, but the file does not say how many pages Word counted, so there is no count to check them against and they are not used.',
+      wtPagesSaid: 'Page is an estimate: the page a change was on when Word last saved the file, counted from the page marks Word left, and filled only when that count matches the page count stored in the file. After later edits, or on another computer, the page can differ.',
       wtRowsSaid: 'Pieces of one change that sit next to each other (the same type, author and date, nothing between them) are one row, and Pieces says how many marks it joins; Word may count the changes otherwise.',
       wtMarksSaid: 'Each revision mark of the file is a row of its own, so one change written in several pieces takes several rows; Word may count the changes otherwise.',
       wtEmpty: '{file} is empty (0 bytes).',
