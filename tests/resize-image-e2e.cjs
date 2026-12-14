@@ -1,0 +1,174 @@
+// Browser checks for Resize Image's size line (2026-12-14): each chosen picture's row says its size and the size Start
+// will make of it ("800 × 600 → 300 × 225 px"), before Start, again at once when a setting changes. What is checked:
+//   (1) on every sample and under six settings, the size each row said before Start = the size of the file Start saved
+//       for it (the saved file decoded by the browser), so the line and the run cannot drift apart. The samples: the
+//       e2e fixtures (JPEG, PNG, WebP, BMP, GIF, a JPEG turned by Exif 6, broken Exif, a JPEG cut in half) and, made
+//       here from them, a JPEG with 130 KB of other segments before its frame header (read in a second step) and Exif 6,
+//       a PNG with eXIf 6 before its data, one with eXIf 6 after its data, a WebP with an Exif chunk of orientation 6
+//   (2) a line changes as soon as a setting does (read right after the field is filled, no wait, no Start)
+//   (3) an empty file and a file that is not a picture: their lines say why, and the next file still gets its size
+//   (4) 300 files chosen at once: every line filled, the page draws frames meanwhile (longest gap under GAP_MS of
+//       tests/heavy-e2e.cjs)
+//   (5) at 320, 360 and 1440 px with files chosen: no sideways scroll, each size line one line high (so a row does not
+//       grow when its size arrives after "Reading the size…"), axe without violations; pictures saved when
+//       RESIZE_SHOTS names a folder
+// Called from e2e.cjs (section resize-image).
+require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
+const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert'), zlib = require('zlib');
+const { GAP_MS } = require('./heavy-e2e.cjs');
+const { until } = require('./wait.cjs');
+
+const READING = 'Reading the size…';
+// the Exif block of orientation 6 (big-endian TIFF, one IFD entry)
+const TIFF6 = Buffer.concat([Buffer.from('MM\x00\x2a', 'latin1'), Buffer.from([0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0])]);
+const pngChunk = (type, data) => { const t = Buffer.from(type, 'latin1'), len = Buffer.alloc(4), crc = Buffer.alloc(4); len.writeUInt32BE(data.length); crc.writeUInt32BE(zlib.crc32(Buffer.concat([t, data])) >>> 0); return Buffer.concat([len, t, data, crc]); };
+// a PNG with an eXIf chunk put right after IHDR (before the data) or right before IEND (after it)
+function pngExif(png, late) {
+  const ihdrEnd = 8 + 8 + 13 + 4, iend = png.length - 12;
+  assert.equal(png.toString('latin1', iend + 4, iend + 8), 'IEND', 'PNG sample ends with IEND');
+  return late ? Buffer.concat([png.subarray(0, iend), pngChunk('eXIf', TIFF6), png.subarray(iend)]) : Buffer.concat([png.subarray(0, ihdrEnd), pngChunk('eXIf', TIFF6), png.subarray(ihdrEnd)]);
+}
+// a WebP with an EXIF chunk of orientation 6 and the Exif flag in its VP8X chunk (made when the file has none)
+function webpExif(webp, w, h) {
+  let body = webp.subarray(12);
+  if (body.toString('latin1', 0, 4) !== 'VP8X') {
+    const x = Buffer.alloc(18); x.write('VP8X', 0, 'latin1'); x.writeUInt32LE(10, 4); x.writeUIntLE(w - 1, 12, 3); x.writeUIntLE(h - 1, 15, 3);
+    body = Buffer.concat([x, body]);
+  } else body = Buffer.from(body);
+  body[8] |= 0x08;
+  const ex = Buffer.alloc(8 + TIFF6.length + (TIFF6.length & 1)); ex.write('EXIF', 0, 'latin1'); ex.writeUInt32LE(TIFF6.length, 4); TIFF6.copy(ex, 8);
+  body = Buffer.concat([body, ex]);
+  const head = Buffer.alloc(12); head.write('RIFF', 0, 'latin1'); head.writeUInt32LE(body.length + 4, 4); head.write('WEBP', 8, 'latin1');
+  return Buffer.concat([head, body]);
+}
+// a JPEG with Exif 6 and three 65,000-byte APP2 segments before the rest (its frame header past the first 64 KB)
+function jpegLongHead(jpg) {
+  const app1 = Buffer.concat([Buffer.from('Exif\x00\x00', 'latin1'), TIFF6]), l1 = Buffer.alloc(2); l1.writeUInt16BE(app1.length + 2);
+  const app2 = Buffer.alloc(65000, 0x41), l2 = Buffer.alloc(2); l2.writeUInt16BE(app2.length + 2);
+  const seg2 = Buffer.concat([Buffer.from([0xff, 0xe2]), l2, app2]);
+  return Buffer.concat([jpg.subarray(0, 2), Buffer.from([0xff, 0xe1]), l1, app1, seg2, seg2, seg2, jpg.subarray(2)]);
+}
+
+async function resizeChecks({ browser, base, results, external, errors, fix, axeJs }) {
+  const F = (n) => fs.readFileSync(path.join(fix, n));
+  const types = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', bmp: 'image/bmp', gif: 'image/gif' };
+  const file = (name, buffer) => ({ name, mimeType: types[name.split('.').pop()], buffer });
+  const samples = [
+    ...['a.jpg', 'b.png', 'c.webp', 'rot6.jpg', 'bad-exif.jpg', 'trunc.jpg', 'pic.bmp', 'tiny.gif', 'anim.gif'].map((n) => file(n, F(n))),
+    file('long-head-o6.jpg', jpegLongHead(F('a.jpg'))),
+    file('exif6-early.png', pngExif(F('b.png'), false)),
+    file('exif6-late.png', pngExif(F('b.png'), true)),
+    file('exif6.webp', webpExif(F('c.webp'), 640, 480)),
+  ];
+  const open = async (viewport) => {
+    const ctx = await browser.newContext({ acceptDownloads: true, ...(viewport ? { viewport } : {}) }); const pg = await ctx.newPage();
+    pg.on('pageerror', (e) => errors.push(`resize-image: ${e}`)); pg.on('console', (m) => { if (m.type() === 'error') errors.push(`resize-image: ${m.text()}`); });
+    pg.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', ''].includes(u.hostname) && !/^(blob|data):/.test(r.url())) external.push(r.url()); });
+    await pg.goto(`${base}/en/resize-image/`, { waitUntil: 'networkidle' });
+    return [ctx, pg];
+  };
+  const lines = (pg) => pg.$$eval('#filelist li', (l) => l.map((li) => { const d = li.querySelector('.rsz-dims'); return d ? d.textContent : null; }));
+  // every row's size line, once all n rows have one that is not "Reading the size…"
+  const settled = (pg, n) => until(pg, ([n, reading]) => { const l = [...document.querySelectorAll('#filelist li')].map((li) => { const d = li.querySelector('.rsz-dims'); return d ? d.textContent : null; }); return l.length === n && l.every((x) => x && x !== reading) ? l : null; }, `resize-image: ${n} size lines filled`, 30000, [n, READING]);
+  // the size a line says Start will make: "W × H → TW × TH px" or "W × H px, kept: not enlarged"
+  const said = (line) => { let m = /→ (\d+) × (\d+) px$/.exec(line); if (m) return [+m[1], +m[2]]; m = /^(\d+) × (\d+) px, kept: not enlarged$/.exec(line); if (m) return [+m[1], +m[2]]; return null; };
+  const out = [];
+
+  { // (1) and (2): the line before Start = the saved file, under six settings
+    const [ctx, pg] = await open();
+    await pg.setInputFiles('#file', samples);
+    const first = await settled(pg, samples.length);
+    const settings = [
+      ['default (1200 px, do not enlarge)', async () => {}],
+      ['width 300', async () => { await pg.fill('#width', '300'); }],
+      ['300 × 100, ratio off', async () => { await pg.fill('#height', '100'); await pg.uncheck('#keep'); }],
+      ['percent 37', async () => { await pg.selectOption('#mode', 'pct'); await pg.fill('#pct', '37'); }],
+      ['percent 250, enlarging', async () => { await pg.fill('#pct', '250'); await pg.uncheck('#noup'); }],
+      ['width 1000, enlarging, ratio on', async () => { await pg.selectOption('#mode', 'px'); await pg.fill('#height', ''); await pg.check('#keep'); await pg.fill('#width', '1000'); }],
+    ];
+    let compared = 0, before = first;
+    for (const [label, set] of settings) {
+      await set();
+      const now = await lines(pg); // (2): read at once, no wait
+      if (label !== settings[0][0]) assert.notDeepEqual(now, before, `${label}: the lines did not change with the setting`);
+      before = now;
+      const want = now.map(said);
+      want.forEach((v, i) => assert.ok(v, `${label}: ${samples[i].name}: line "${now[i]}" gives no size`));
+      await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 120000 });
+      const st = await pg.$eval('#status', (e) => e.className + ' ' + e.textContent);
+      assert.ok(/\bok\b/.test(st), `${label}: ${st}`);
+      const got = await pg.$$eval('#output a.dl:not([data-all])', (l) => Promise.all(l.map(async (a) => { const bm = await createImageBitmap(await (await fetch(a.href)).blob()); const r = [bm.width, bm.height]; bm.close(); return [a.getAttribute('download'), r]; })));
+      assert.equal(got.length, samples.length, `${label}: one saved file per sample`);
+      got.forEach(([name, size], i) => { assert.deepEqual(size, want[i], `${label}: ${samples[i].name}: the line said ${want[i].join(' × ')}, ${name} is ${size.join(' × ')}`); compared++; });
+    }
+    const s0 = first.map(said);
+    const at = (n) => s0[samples.findIndex((s) => s.name === n)];
+    // the turned ones are shown turned (600 × 800 kept at 1200 px), the late eXIf and the plain PNG alike
+    assert.deepEqual([at('rot6.jpg'), at('long-head-o6.jpg'), at('a.jpg')], [[600, 800], [600, 800], [800, 600]], 'Exif 6 in a JPEG: the line gives the turned size');
+    // a PNG's eXIf after its image data: shownSize does not look for it (it stops at IDAT) and says 400 × 900 unturned;
+    // the saved file above (the browser's own reading) is 400 × 900 too, so Chromium does not turn by it. If a browser
+    // started to, this line and the comparison above fail, and shownSize must send such a PNG to the browser (null)
+    assert.deepEqual(at('exif6-late.png'), [400, 900], 'PNG with eXIf after IDAT: read unturned, as the browser draws it');
+    out.push(`size line = saved file: ${compared} comparisons (${samples.length} samples × ${settings.length} settings), each line changed with its setting before Start`);
+    await ctx.close();
+  }
+  { // (3) files that cannot be read: their lines say why, the next one goes on
+    const [ctx, pg] = await open();
+    await pg.setInputFiles('#file', [file('zero.jpg', Buffer.alloc(0)), file('text.jpg', Buffer.from('this is not a picture, only some words in a file named .jpg')), file('a.jpg', F('a.jpg'))]);
+    const l = await settled(pg, 3);
+    assert.deepEqual(l, ['Empty file (0 bytes)', 'Size not read: not a picture this browser opens', '800 × 600 px, kept: not enlarged'], 'unreadable files: ' + JSON.stringify(l));
+    out.push('empty file and text named .jpg said in their lines, the next file read');
+    await ctx.close();
+  }
+  { // (4) 300 files at once: every line, frames drawn meanwhile
+    const [ctx, pg] = await open();
+    // the files from a folder on disk (by path the browser opens them itself; handed over as bytes, Playwright's own
+    // script in the page took 1.2 s of the page's thread to make them, measured 2026-12-14 with a CPU profile)
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-resize-many-')), a = path.join(fix, 'a.jpg');
+    const many = Array.from({ length: 300 }, (_, i) => { const p = path.join(dir, `p-${String(i).padStart(3, '0')}.jpg`); fs.copyFileSync(a, p); return p; });
+    // frames counted from the choice on (from the input's change event, whose time stamp starts the count: the files are in the page then), so the time the
+    // test takes to hand 300 files to the browser is not counted; the gap before that is reported beside it
+    await pg.evaluate(() => { window.__gap = 0; window.__before = 0; let last = null, on = false; const tick = (t) => { if (last !== null) { if (on) window.__gap = Math.max(window.__gap, t - last); else window.__before = Math.max(window.__before, t - last); } last = t; window.__raf = requestAnimationFrame(tick); }; window.__raf = requestAnimationFrame(tick);
+      document.addEventListener('change', (e) => { on = true; last = e.timeStamp; }, { capture: true, once: true }); }); // (frame times as requestAnimationFrame gives them)
+    await pg.setInputFiles('#file', many);
+    const l = await settled(pg, 300);
+    const [gap, before] = (await pg.evaluate(() => { cancelAnimationFrame(window.__raf); return [window.__gap, window.__before]; })).map(Math.round);
+    assert.ok(l.every((x) => x === '800 × 600 px, kept: not enlarged'), '300 files: ' + [...new Set(l)].join(' | '));
+    assert.ok(gap < GAP_MS, `300 files: no frame for ${gap} ms while the sizes were read (limit ${GAP_MS})`);
+    await pg.fill('#width', '100');
+    const l2 = await pg.$$eval('#filelist .rsz-dims', (d) => d.map((x) => x.textContent));
+    assert.ok(l2.length === 300 && l2.slice(0, 300).every((x) => x === '800 × 600 → 100 × 75 px'), '300 files after a new width: ' + [...new Set(l2)].join(' | '));
+    fs.rmSync(dir, { recursive: true, force: true });
+    out.push(`300 files: every line filled, longest frame gap ${gap} ms from the choice on (${before} ms while the test handed the files over), all lines changed with the width`);
+    await ctx.close();
+  }
+  { // (5) widths, line heights, axe, pictures
+    const shots = process.env.RESIZE_SHOTS;
+    if (shots) fs.mkdirSync(shots, { recursive: true });
+    const axeSrc = fs.readFileSync(axeJs, 'utf8');
+    for (const width of [320, 360, 1440]) {
+      const [ctx, pg] = await open({ width, height: 900 });
+      await pg.setInputFiles('#file', [file('a-photo-with-a-rather-long-file-name-from-a-phone-20231203_101010.jpg', F('a.jpg')), file('rot6.jpg', F('rot6.jpg')), file('b.png', F('b.png'))]);
+      await settled(pg, 3);
+      for (const [w, pct] of [['40000', null], ['65535', null], [null, '400']]) { // the longest lines a size gives
+        if (w) { await pg.uncheck('#noup'); await pg.fill('#width', w); } else { await pg.selectOption('#mode', 'pct'); await pg.fill('#pct', pct); }
+        const m = await pg.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth, hs: [...document.querySelectorAll('.rsz-dims')].map((d) => [d.textContent, d.getBoundingClientRect().height, parseFloat(getComputedStyle(d).lineHeight)]) }));
+        assert.ok(m.sw <= m.iw, `${width} px: page ${m.sw} px wide`);
+        if (w === '40000') assert.deepEqual(m.hs.map((x) => x[0]), ['800 × 600 → too large to draw', '600 × 800 → too large to draw', '400 × 900 → too large to draw'], `${width} px: a size past the browser's canvas`);
+        for (const [t, hgt, lh] of m.hs) assert.ok(hgt <= lh + 0.5, `${width} px: "${t}" takes ${hgt} px (one line is ${lh})`);
+      }
+      await pg.selectOption('#mode', 'px'); await pg.check('#noup'); await pg.fill('#width', '300');
+      const reading = await pg.evaluate((t) => { const d = document.querySelector('.rsz-dims'), was = d.textContent; d.textContent = t; const h = d.getBoundingClientRect().height; d.textContent = was; return [h, parseFloat(getComputedStyle(d).lineHeight)]; }, READING);
+      assert.ok(reading[0] <= reading[1] + 0.5, `${width} px: "${READING}" takes ${reading[0]} px`);
+      if (shots) await pg.screenshot({ path: path.join(shots, `resize-image-${width}.png`), fullPage: false });
+      await pg.evaluate(axeSrc);
+      const v = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
+      assert.deepEqual(v, [], `axe resize-image at ${width} px with files chosen: ${v.join(' | ')}`);
+      await ctx.close();
+    }
+    out.push('320, 360, 1440 px: no sideways scroll, every size line one line high (also "Reading the size…" and 65535-pixel sizes), axe 0');
+  }
+  results.push('resize-image: ' + out.join('; '));
+}
+
+module.exports = { resizeChecks };

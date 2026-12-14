@@ -24,6 +24,7 @@ import { openBook, resolveHref, exactEntries, LIMITS as BOOK_LIMITS, OBFUSCATION
 import { ZipOut, deflate, dataStart, PACKED, hrefOf, validLanguage, LIMITS as MERGE_LIMITS } from './epub-merge.js';
 import { tally } from './heavy.js';
 import { xmlText, xmlAttr, xmlCanHold } from './safe-out.js';
+import { pictureInfo } from './exif-orientation.js';
 
 // The limits of one book: those of Merge EPUB for one book and for one file unpacked (research/edit-epub-metadata/
 // limits.csv). bytes: the file; entries: ZIP entries; part: an XML part read whole (container, package document,
@@ -107,38 +108,9 @@ export const PICTURE_TYPES = ['image/jpeg', 'image/png'];
 const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp' };
 
 // ---------- pictures ----------
-const be16 = (b, o) => (b[o] << 8) | b[o + 1], be32 = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
-const le16 = (b, o) => b[o] | (b[o + 1] << 8), le24 = (b, o) => b[o] | (b[o + 1] << 8) | (b[o + 2] << 16);
-const ascii = (b, o, n) => String.fromCharCode(...b.subarray(o, o + n));
-// the type and size in pixels a picture's header gives (PNG IHDR; JPEG: the first SOFn frame header; GIF logical screen;
-// WebP VP8, VP8L or VP8X); null when the bytes are none of these or the header is cut off
-export function pictureInfo(b) {
-  if (!b || b.length < 12) return null;
-  const ok = (type, width, height) => (width > 0 && height > 0 ? { type, width, height } : null);
-  if (b[0] === 0x89 && ascii(b, 1, 3) === 'PNG' && b.length >= 24 && ascii(b, 12, 4) === 'IHDR') return ok('image/png', be32(b, 16), be32(b, 20));
-  if (b[0] === 0xff && b[1] === 0xd8) {
-    for (let p = 2; p + 4 <= b.length;) {
-      if (b[p] !== 0xff) return null;
-      const m = b[p + 1];
-      if (m === 0xff) { p++; continue; }
-      if (m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { p += 2; continue; }
-      if (m === 0xd9 || m === 0xda) return null;
-      const len = be16(b, p + 2);
-      if (len < 2) return null;
-      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return p + 9 <= b.length ? ok('image/jpeg', be16(b, p + 7), be16(b, p + 5)) : null;
-      p += 2 + len;
-    }
-    return null;
-  }
-  if (ascii(b, 0, 6) === 'GIF87a' || ascii(b, 0, 6) === 'GIF89a') return ok('image/gif', le16(b, 6), le16(b, 8));
-  if (ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 4) === 'WEBP' && b.length >= 30) {
-    const c = ascii(b, 12, 4);
-    if (c === 'VP8 ' && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a) return ok('image/webp', le16(b, 26) & 0x3fff, le16(b, 28) & 0x3fff);
-    if (c === 'VP8L' && b[20] === 0x2f) { const v = b[21] | (b[22] << 8) | (b[23] << 16) | (b[24] << 24); return ok('image/webp', (v & 0x3fff) + 1, ((v >>> 14) & 0x3fff) + 1); }
-    if (c === 'VP8X') return ok('image/webp', le24(b, 24) + 1, le24(b, 27) + 1);
-  }
-  return null;
-}
+// pictureInfo (the size a picture's header gives) lives in src/exif-orientation.js with the other header reading of
+// pictures (moved there 2026-12-14 so Resize Image reads sizes without loading this file); exported here as before
+export { pictureInfo };
 
 // ---------- text of a part: the encoding it came in, and back ----------
 // UTF-8 (with or without its byte order mark) or UTF-16 with its byte order mark (EPUB 3.3: XML parts are UTF-8 or

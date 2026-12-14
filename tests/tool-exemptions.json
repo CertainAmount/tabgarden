@@ -33,8 +33,7 @@
    "protect-pdf": "no reader of its own (pdf-lib or PDF.js reads the file)",
    "remove-pdf-metadata": "pdf-lib reads the file",
    "heic-to-jpg": "its HEIF reader loads the page module src/common.js (needs a document); not loadable in Node",
-   "compress-image": "its PNG reader runs as WebAssembly in a worker",
-   "resize-image": "no reader of its own (the browser decodes the image)"
+   "compress-image": "its PNG reader runs as WebAssembly in a worker"
   },
   "indep": {
    "images-to-pdf": "no reader of its own (the browser decodes the image)",

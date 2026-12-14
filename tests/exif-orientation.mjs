@@ -96,5 +96,75 @@ assert.equal(X.jpegOrientation(j6.subarray(0, 40)), 1, 'APP1 longer than the fil
 const noNul = j6.slice(); noNul[20 + 8] = 0x41; assert.equal(X.jpegOrientation(noNul), 1, '"Exif" not followed by two NULs'); checks++;
 const fill = Uint8Array.from([0xff, 0xd8, 0xff, ...j6.subarray(2)]); assert.equal(X.jpegOrientation(fill), 6, 'fill byte before APP0'); checks++;
 assert.equal(X.jpegOrientation(j6.subarray(2)), 1, 'no SOI'); checks++;
+
+// shownSize (Resize Image's list): the size from the first bytes, sides swapped for orientation 5 to 8 in a JPEG; "more"
+// when a JPEG's frame header lies past the bytes given; null where the browser must say (PNG or WebP with Exif, GIF,
+// BMP, not a picture). The page checks the same against the files it saves (tests/resize-image-e2e.cjs).
+const sof = (w, h) => [0xff, 0xc0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1];
+const seg = (m, n) => { const len = n + 2; return [0xff, m, len >> 8, len & 255, ...new Array(n).fill(0x41)]; };
+const jpg = (pre, w, h) => Uint8Array.from([0xff, 0xd8, ...pre, ...sof(w, h), 0xff, 0xda, 0, 2, 0xff, 0xd9]);
+const app1 = (t) => { const len = 2 + 6 + t.length; return [0xff, 0xe1, len >> 8, len & 255, 0x45, 0x78, 0x69, 0x66, 0, 0, ...t]; };
+const shown = [];
+for (let k = 1; k <= 8; k++) for (const le of [true, false]) shown.push([`JPEG ${le ? 'II' : 'MM'} orientation ${k}`, jpg(app1(block(le, [[OR, 3, 1, k]])), 400, 300), k >= 5 ? { width: 300, height: 400 } : { width: 400, height: 300 }]);
+shown.push(['JPEG orientation as LONG (not read)', jpg(app1(block(true, [[OR, 4, 1, 6]])), 400, 300), { width: 400, height: 300 }]);
+shown.push(['JPEG without Exif', jpg([], 65535, 1), { width: 65535, height: 1 }]);
+const longApp = [...seg(0xe2, 65000), ...seg(0xe2, 65000)];
+const bigHead = jpg([...app1(block(true, [[OR, 3, 1, 8]])), ...longApp], 1200, 800);
+shown.push(['JPEG, frame header after 130 KB, first 64 KB', bigHead.subarray(0, 1 << 16), { more: true }]);
+shown.push(['JPEG, frame header after 130 KB, whole', bigHead, { width: 800, height: 1200 }]);
+shown.push(['JPEG cut inside its frame header', jpg([], 400, 300).subarray(0, 8), null]); // (12 bytes needed at least)
+const cutSof = jpg(seg(0xe0, 4), 400, 300); shown.push(['JPEG cut inside its frame header (after APP0)', cutSof.subarray(0, 14), { more: true }]);
+shown.push(['JPEG: scan before any frame header', Uint8Array.from([0xff, 0xd8, 0xff, 0xda, 0, 2, 0, 0, 0, 0, 0, 0, 0xff, 0xd9]), null]);
+shown.push(['JPEG: height 0 (set by DNL)', jpg([], 400, 0), null]);
+const be32b = (n) => [n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255];
+const chunk = (type, data) => [...be32b(data.length), ...[...type].map((c) => c.charCodeAt(0)), ...data, 0, 0, 0, 0];
+const PNGSIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const ihdr = (w, h) => chunk('IHDR', [...be32b(w), ...be32b(h), 8, 2, 0, 0, 0]);
+const tiff6 = [...block(false, [[OR, 3, 1, 6]])];
+shown.push(['PNG', Uint8Array.from([...PNGSIG, ...ihdr(500, 200), ...chunk('IDAT', [1, 2, 3]), ...chunk('IEND', [])]), { width: 500, height: 200 }]);
+shown.push(['PNG with eXIf before its data', Uint8Array.from([...PNGSIG, ...ihdr(500, 200), ...chunk('eXIf', tiff6), ...chunk('IDAT', [1]), ...chunk('IEND', [])]), null]);
+shown.push(['PNG with text before its data', Uint8Array.from([...PNGSIG, ...ihdr(500, 200), ...chunk('tEXt', [...'Comment\0hi'].map((c) => c.charCodeAt(0))), ...chunk('IDAT', [1])]), { width: 500, height: 200 }]);
+shown.push(['PNG whose chunks run past the bytes before IDAT', Uint8Array.from([...PNGSIG, ...ihdr(500, 200), ...be32b(100000), 0x7a, 0x54, 0x58, 0x74, 1, 2]), null]);
+const le24b = (n) => [n & 255, (n >> 8) & 255, (n >> 16) & 255];
+const riff = (body) => Uint8Array.from([0x52, 0x49, 0x46, 0x46, ...le24b(body.length + 4), 0, 0x57, 0x45, 0x42, 0x50, ...body]);
+const vp8x = (flags, w, h) => [0x56, 0x50, 0x38, 0x58, 10, 0, 0, 0, flags, 0, 0, 0, ...le24b(w - 1), ...le24b(h - 1)];
+shown.push(['WebP VP8X without Exif', riff([...vp8x(0x10, 640, 480), ...new Array(8).fill(0)]), { width: 640, height: 480 }]);
+shown.push(['WebP VP8X with Exif', riff([...vp8x(0x08, 640, 480), ...new Array(8).fill(0)]), null]);
+const vp8l = (w, h) => { const v = ((w - 1) | ((h - 1) << 14)) >>> 0; return [0x56, 0x50, 0x38, 0x4c, 5, 0, 0, 0, 0x2f, v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255, 0, 0, 0, 0, 0]; };
+shown.push(['WebP VP8L', riff(vp8l(300, 7)), { width: 300, height: 7 }]);
+shown.push(['GIF', Uint8Array.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 10, 0, 20, 0, 0, 0, 0, 0x3b]), null]);
+shown.push(['BMP', Uint8Array.from([0x42, 0x4d, ...new Array(52).fill(0)]), null]);
+shown.push(['not a picture', new TextEncoder().encode('hello, this is text'), null]);
+shown.push(['8 bytes', Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0, 0]), null]);
+shown.push(['PNG with eXIf after its data (not looked for: Chromium does not turn by it)', Uint8Array.from([...PNGSIG, ...ihdr(500, 200), ...chunk('IDAT', [1]), ...chunk('eXIf', tiff6), ...chunk('IEND', [])]), { width: 500, height: 200 }]);
+{ // the first SHOWN_HEAD bytes: a frame header just inside them is read, one just past them is said ({ error: 'head' })
+  const fill = (n) => { const out = []; while (n > 0) { const k = Math.min(n, 65533); out.push(seg(0xe2, k - 4)); n -= k; } return out.flat(); };
+  const H = X.SHOWN_HEAD, inside = jpg(fill(H - 2 - 200), 640, 480), past = jpg(fill(H + 1000), 640, 480);
+  shown.push(['JPEG, frame header inside the first SHOWN_HEAD bytes', inside, { width: 640, height: 480 }]);
+  shown.push(['JPEG, frame header past the first SHOWN_HEAD bytes', past, { error: 'head' }]);
+  shown.push(['the same, given only its first SHOWN_HEAD - 1 bytes', past.subarray(0, H - 1), { more: true }]);
+}
+for (const [name, b, want] of shown) { assert.deepEqual(X.shownSize(b), want, `shownSize: ${name}`); checks++; }
+// naturalSize: what the browser says of an Image, and an end when it says nothing (a clock of its own: no waiting here)
+{
+  const fakeEnv = (behave) => {
+    const env = { timers: [], revoked: 0, cleared: 0, made: [] };
+    env.URL = { createObjectURL: () => 'blob:x', revokeObjectURL: () => { env.revoked++; } };
+    env.setTimeout = (fn, ms) => { env.timers.push({ fn, ms }); return env.timers.length; };
+    env.clearTimeout = () => { env.cleared++; };
+    env.Image = class { constructor() { env.made.push(this); } set src(v) { this._src = v; if (v && behave !== 'never') queueMicrotask(() => (behave === 'load' ? (this.naturalWidth = 1200, this.naturalHeight = 900, this.onload && this.onload()) : this.onerror && this.onerror())); } get src() { return this._src; } };
+    return env;
+  };
+  const e1 = fakeEnv('load'); assert.deepEqual(await X.naturalSize({}, e1), { w: 1200, h: 900 }, 'naturalSize: load'); assert.equal(e1.revoked, 1); assert.equal(e1.cleared, 1);
+  const e2 = fakeEnv('error'); assert.deepEqual(await X.naturalSize({}, e2), { err: 'bad' }, 'naturalSize: error'); assert.equal(e2.revoked, 1);
+  const e3 = fakeEnv('never'); const p3 = X.naturalSize({}, e3); await null;
+  assert.equal(e3.timers.length, 1, 'naturalSize: one timer'); assert.equal(e3.timers[0].ms, X.NATURAL_WAIT_MS, 'naturalSize: waits NATURAL_WAIT_MS');
+  e3.timers[0].fn(); assert.deepEqual(await p3, { err: 'slow' }, 'naturalSize: no answer -> slow'); assert.equal(e3.revoked, 1); assert.equal(e3.made[0].src, '', 'naturalSize: the Image let go');
+  e3.made[0].onload?.(); // a late answer changes nothing (handlers taken away)
+  checks += 11;
+}
+// pictureInfo moved here from src/epub-edit.js (2026-12-14): the page of Edit EPUB Metadata still gets the same function
+const E = await import(pathToFileURL(path.join(SRC, 'epub-edit.js')).href);
+assert.equal(E.pictureInfo, X.pictureInfo, 'epub-edit.js exports the pictureInfo of exif-orientation.js'); checks++;
 console.log(lines.join('\n'));
-console.log(`exif orientation: ${cases.length} blocks, src/exif-orientation.js = src/crop-engine.js on each, ${changed} read differently from before 2026-12-03; ${checks} checks passed`);
+console.log(`exif orientation: ${cases.length} blocks, ${shown.length} headers read by shownSize, src/exif-orientation.js = src/crop-engine.js on each, ${changed} read differently from before 2026-12-03; ${checks} checks passed`);

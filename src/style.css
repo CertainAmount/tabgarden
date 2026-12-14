@@ -133,6 +133,9 @@ main > p.meta, main > p.measured, main > .measured > p { max-width: var(--measur
 .filelist li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .filelist .fname { flex: 1; overflow-wrap: anywhere; }
 .filelist .btn.small { min-width: 48px; padding: 6px 12px; font-size: 14px; }
+/* Resize Image: each chosen picture's size and the size Start makes of it, on a line of its own under the name (one line
+   from the moment the row is made, "Reading the size…" first, so the row does not grow when the size arrives) */
+.filelist .rsz-dims { flex-basis: 100%; font-size: 13px; line-height: 1.5; color: var(--muted); font-variant-numeric: tabular-nums; }
 .btn.small { padding: 10px 18px; font-weight: 400; } /* as before: Split PDF's One file per range sits in the options, whose height --o holds */
 /* file list with pictures (Merge PDF): sizes fixed from the start so rows do not move; a finger drags by the picture only */
 .filelist.thumbs li { display: grid; grid-template-columns: 60px minmax(0, 1fr) auto; grid-template-areas: "t n b"; gap: 4px 10px; padding: 6px 0; user-select: none; -webkit-user-select: none; cursor: grab; }

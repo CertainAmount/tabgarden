@@ -526,6 +526,15 @@ export const TOOLS = [
     title: { en: 'Resize Images by Pixels or Percent, Without Uploading' },
     description: { en: 'Reduce or change the pixel size of JPG, PNG, WebP, GIF, BMP and AVIF images by pixels or percent, keeping the aspect ratio if you want. No upload.' },
     guides: ['resize-images-without-losing-quality', 'shrink-photos-for-upload-limits', 'phone-photos-sideways-exif-orientation'],
+    uses: ['src/exif-orientation.js'], // the size of each chosen picture from its first bytes (shownSize), shown before Start
+    strings: { // the size line of each chosen picture, before Start (src/tools/resize-image.js lineText)
+      en: { rsReading: 'Reading the size…', rsSize: '{w} × {h} → {tw} × {th} px', rsKept: '{w} × {h} px, kept: not enlarged', rsTooBig: '{w} × {h} → too large to draw',
+        rsNoWidth: '{w} × {h} px → enter a width', rsNoPct: '{w} × {h} px → enter a percent', rsEmpty: 'Empty file (0 bytes)', rsBad: 'Size not read: not a picture this browser opens',
+        rsHead: 'Size not read in the first {mib} MiB', rsSlow: 'Size not read: no answer in {s} s' },
+      ko: { rsReading: '크기 읽는 중…', rsSize: '{w} × {h} → {tw} × {th} px', rsKept: '{w} × {h} px, 그대로(키우지 않음)', rsTooBig: '{w} × {h} → 너무 커서 못 그림',
+        rsNoWidth: '{w} × {h} px → 가로를 넣으세요', rsNoPct: '{w} × {h} px → 퍼센트를 넣으세요', rsEmpty: '빈 파일(0바이트)', rsBad: '크기를 못 읽음: 이 브라우저가 여는 그림이 아님',
+        rsHead: '앞 {mib} MiB 안에서 크기를 못 읽음', rsSlow: '크기를 못 읽음: {s}초 동안 답이 없음' },
+    },
   },
   {
     id: 'crop-image', group: 'image', accept: 'image/jpeg,image/png,image/webp', multiple: false,
@@ -3026,7 +3035,7 @@ export const TOOLS = [
     description: { en: 'Change an EPUB’s title, authors, language, description, subjects, series and cover in your browser, see what changed, and save a new EPUB.' },
     guides: ['online-file-converters-and-privacy', 'why-zip-file-names-break'], // the second: an EPUB is a ZIP of files, read and written as one here
     // the editing (package document changed in place, cover, the six checks read back) and its worker; the reader of one book and its XML reader (Merge EPUB's); the ZIP writer of Merge EPUB; the shared ZIP reader (a copy of bets/webtools/engines/sheet-read/src); the shared heavy-file parts; text written into the package
-    uses: ['src/epub-edit.js', 'src/epub-edit-worker.js', 'src/epub-read.js', 'src/epub-xml.js', 'src/epub-merge.js', 'src/sheet-read/zip.js', 'src/heavy.js', 'src/safe-out.js', 'src/csv-excel.js'],
+    uses: ['src/epub-edit.js', 'src/epub-edit-worker.js', 'src/epub-read.js', 'src/epub-xml.js', 'src/epub-merge.js', 'src/sheet-read/zip.js', 'src/heavy.js', 'src/safe-out.js', 'src/csv-excel.js', 'src/exif-orientation.js'],
     limit: { en: 'Books with DRM are not opened. Only the package document, and the cover picture, its cover page and the NCX when those change, are written anew; the other files keep their compressed bytes. The saved file was not opened in a reading app by these tests.' },
     run: { en: 'Save EPUB' }, runAgain: { en: 'Save again' }, startDisabled: { en: 'Choose an EPUB file first, then press Save EPUB.' },
     strings: { en: {
