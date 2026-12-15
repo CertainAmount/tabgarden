@@ -175,11 +175,20 @@ async function breakLinksChecks({ browser, base, results, external, errors, axeJ
   { // 360, 320 and 1440 px: nothing wider than the screen but the tables, which scroll; no sideways page scroll; each
     // box of a choice 48 px high at least (BL_SHOTS=<folder>: screenshots after choosing and after Break links)
     const shots = process.env.BL_SHOTS || null;
-    for (const [w, h] of [[360, 740], [320, 640], [1440, 900]]) {
-      const [ctx, pg] = await open(w < 1000 ? { viewport: { width: w, height: h }, isMobile: true, hasTouch: true } : { viewport: { width: w, height: h } });
+    // (2026-12-15, operator: "버튼 크기가 좀 너무 크고 좀 올드": with a mouse on a wide screen, the query of style.css read
+    // back from the page, a choice is 40 px high; 48 with touch, also at 1440 px)
+    const MQ = '(hover: hover) and (pointer: fine) and (min-width: 768px) and (not (any-pointer: coarse))';
+    for (const [w, h, touch] of [[360, 740, true], [320, 640, true], [1440, 900, false], [1440, 900, true]]) {
+      const [ctx, pg] = await open(w < 1000 ? { viewport: { width: w, height: h }, isMobile: true, hasTouch: true } : { viewport: { width: w, height: h }, hasTouch: touch });
       await choose(pg, D('b05-reported.xlsx'));
-      const small = await pg.$$eval('#options label:has(input[type=checkbox])', (l) => l.filter((x) => x.checkVisibility()).map((x) => [x.textContent.slice(0, 30), Math.round(x.getBoundingClientRect().height)]).filter((x) => x[1] < 48));
-      assert.deepEqual(small, [], `${w} px: choices under 48 px high`);
+      const at0 = `${w} px${touch && w >= 1000 ? ' touch' : ''}`;
+      const q = await pg.evaluate((MQ) => ({ fine: matchMedia(MQ).matches, sheetMq: [...new Set([...document.styleSheets].flatMap((s) => [...s.cssRules]).filter((r) => r instanceof CSSMediaRule && /pointer: fine/.test(r.conditionText)).map((r) => r.conditionText))] }), MQ);
+      assert.deepEqual(q.sheetMq, [MQ], `${at0}: style.css has its mouse-and-wide-screen rules under the query tried here`);
+      assert.equal(q.fine, w >= 1000 && !touch, `${at0}: the mouse-and-wide-screen query ${w >= 1000 && !touch ? 'matches' : 'does not match'} (so both limits are tried)`);
+      const lim = q.fine ? 40 : 48;
+      const small = await pg.$$eval('#options label:has(input[type=checkbox])', (l, lim) => l.filter((x) => x.checkVisibility()).map((x) => [x.textContent.slice(0, 30), Math.round(x.getBoundingClientRect().height)]).filter((x) => x[1] < lim), lim);
+      assert.deepEqual(small, [], `${at0}: choices under ${lim} px high`);
+      if (touch && w >= 1000) { await ctx.close(); continue; } // (the 1440 touch context: sizes only)
       const fits = () => pg.$$eval('.bl-kinds, .bl-done', (l) => l.map((b) => [b.className, b.scrollWidth - b.clientWidth]).filter((x) => x[1] > 1));
       // no word broken inside it: each cell of the short tables breaks lines between words only, and no word sticks out
       const cutWords = () => pg.$$eval('.bl-kinds th, .bl-kinds td, .bl-done th, .bl-done td', (l) => l.map((c) => { const st = getComputedStyle(c); return [c.textContent.slice(0, 20), st.overflowWrap, st.wordBreak, c.scrollWidth - c.clientWidth]; }).filter((x) => x[1] !== 'normal' || x[2] !== 'normal' || x[3] > 1));
@@ -195,7 +204,7 @@ async function breakLinksChecks({ browser, base, results, external, errors, axeJ
       if (shots) await pg.locator('main > .tool').screenshot({ path: path.join(shots, `${ID}-${w}-done.png`) });
       await ctx.close();
     }
-    out.push('360, 320 and 1440 px: nothing wider than the screen outside the scrolling tables, no sideways page scroll, choices 48 px high');
+    out.push('360, 320 and 1440 px: nothing wider than the screen outside the scrolling tables, no sideways page scroll, choices 48 px high (40 px with a mouse at 1440 px, 48 at 1440 px with touch)');
   }
   results.push(`${ID}: ` + out.join('; '));
   } finally {

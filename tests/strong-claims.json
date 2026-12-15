@@ -5723,22 +5723,6 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "A Python script wrote 10 workbooks part by part with Python's own zipfile, using no spreadsheet library and none of this site's code, and listed the text each cell must give, from the values it put in: dates from Python's datetime in each date system, numbers from Python's shortest decimal.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "They cover dates in both systems, number formats, formulas with and without results, the seven error values, merged ranges, hidden rows, columns and sheets, quotes, line breaks, delimiters inside cells, Korean text and emoji, sheet names a file name cannot hold, ranges that overlap, rows out of order (one sheet listed backwards) and a sheet of 20,000 rows.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The page's code wrote four CSVs from each of their 22 worksheets, 88 in all: comma with a byte order mark, semicolon without one, tab with one, and comma with hidden rows and columns left out.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A second script read each with Python's csv module: all 322,456 fields matched the generator's text, and so did the page's counts of rows, columns, hidden rows and columns, merged ranges, formulas, error values, dates written as numbers and text that starts like a formula.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "Not tested: workbooks saved by Excel itself or by other spreadsheet programs (the test files were written from the file format's specification); the As formatted (US English) choice against Excel, since it was compared only with the reader's own number formats; and .xls files through this page's CSV checks (the shared reader has its own tests for them against a second reader written separately).",
    "basis": "old sentence, basis not checked"
   },
@@ -5785,6 +5769,62 @@
   {
    "s": "{file}: a sheet lists its rows out of order and holds more than {limit} cells with values or {limitChars} characters of text, more than this page gathers in memory to put rows in order; nothing was saved.",
    "basis": "old sentence, basis not checked"
+  },
+  {
+   "s": "With Value in the top-left cell only (the default), the value stays in the top-left cell of its range and the other cells of the range are empty.",
+   "basis": "tests/xlsx-csv.mjs CHOICES; check.py judges the default on each sheet with merged ranges"
+  },
+  {
+   "s": "The value is the top-left cell's value as saved, written by the Values choice like any other cell, so a date stays a date and a formula gives its saved result.",
+   "basis": "research/xlsx-to-csv/make_samples.py:600 (the date block and the formula below it, judged by check.py --fill)"
+  },
+  {
+   "s": "One sheet may have up to 4,000,000 cells filled; a sheet over that gets a sentence with its number before saving, and Start saves nothing while it is ticked.",
+   "basis": "tests/xlsx-csv-e2e.cjs overSaid"
+  },
+  {
+   "s": "A Python script wrote 12 workbooks part by part with Python's own zipfile, using no spreadsheet library and none of this site's code, and listed the text each cell must give, from the values it put in: dates from Python's datetime in each date system, numbers from Python's shortest decimal.",
+   "basis": "research/xlsx-to-csv/make_samples.py:1"
+  },
+  {
+   "s": "They cover dates in both systems, number formats, formulas with and without results, the seven error values, merged ranges, hidden rows, columns and sheets, quotes, line breaks, delimiters inside cells, Korean text and emoji, sheet names a file name cannot hold, ranges that overlap, two sheets with the same merged ranges and other values, a range that a way of filling leaves alone with a value of its own inside it, rows out of order (one sheet listed backwards) and a sheet of 20,000 rows.",
+   "basis": "research/xlsx-to-csv/SOURCES.md:69 (the list of test workbooks, w12 here)"
+  },
+  {
+   "s": "The page's code wrote four CSVs from each of their 27 worksheets, 108 in all: comma with a byte order mark, semicolon without one, tab with one, and comma with hidden rows and columns left out.",
+   "basis": "research/xlsx-to-csv/results.csv:109 (108 lines after the header)"
+  },
+  {
+   "s": "A second script read each with Python's csv module: all 324,576 fields matched the generator's text, and so did the page's counts of rows, columns, hidden rows and columns, merged ranges, formulas, error values, dates written as numbers and text that starts like a formula.",
+   "basis": "research/xlsx-to-csv/results.csv:109 (fields_checked summed, same yes on every line)"
+  },
+  {
+   "s": "The page wrote each with hidden rows and columns kept and left out, 36 CSVs: all 4,426 fields matched, the counts of cells filled and values kept matched, and Unmerge Cells and Fill's CSVs of the same sheets had the same bytes.",
+   "basis": "research/xlsx-to-csv/fill-results.csv:37 (36 lines; fields_checked summed; same and same_as_unmerge_cells_and_fill yes on every line)"
+  },
+  {
+   "s": "Ranges that would fill 4,000,003 cells, a whole sheet, or 1,001 copies of one range were each refused before a line was written.",
+   "basis": "research/xlsx-to-csv/fill-measure.csv:3 (and the two lines after it)"
+  },
+  {
+   "s": "{where}: {n}; the value of each range’s top-left cell is written into every cell of the range.",
+   "basis": "tests/xlsx-csv-e2e.cjs fill-all.zip"
+  },
+  {
+   "s": ", merged ranges filled in every cell",
+   "basis": "tests/xlsx-csv-e2e.cjs fill-all.zip"
+  },
+  {
+   "s": "{where}: filling its merged ranges would write {n}, more than the {limit} this page fills in one sheet, so it cannot be saved this way.",
+   "basis": "tests/xlsx-csv-e2e.cjs overSaid"
+  },
+  {
+   "s": "Choose “Value in the top-left cell only” under Merged cells, or untick it to save the other sheets.",
+   "basis": "tests/xlsx-csv-e2e.cjs overSaid"
+  },
+  {
+   "s": "{file}: filling the merged ranges of a sheet would write more than {limit} cells, more than this page fills in one sheet; nothing was saved.",
+   "basis": "tests/xlsx-csv.mjs fill-over"
   }
  ],
  "atproto-car-to-csv": [
@@ -8379,6 +8419,156 @@
   {
    "s": "Putting the frames of all tracks in file order: {done} of {total} frames",
    "basis": "tests/mkv-mp4.mjs order: progress (every 65,536 frames)"
+  }
+ ],
+ "raw-pcm-to-wav": [
+  {
+   "s": "The WAV is a header followed by your file's audio bytes; nothing is encoded again.",
+   "basis": "tests/raw-pcm.mjs B: (check.py compares the audio bytes of 51 WAV files with the raw files'; tests/raw-pcm.mjs F change: the bytes swapped or flipped only)"
+  },
+  {
+   "s": "Before you press anything, it ranks the ways the bytes could be read and sets the best one, marked as an estimate.",
+   "basis": "tests/raw-pcm-e2e.cjs rawPcmChecks: (the first estimate is in the boxes for each of the 24 made-up files) and research/raw-pcm-to-wav/estimates-made.csv:2"
+  },
+  {
+   "s": "The rate buttons 8,000 phone, 16,000 voice, 22,050, 32,000, 44,100 CD and 48,000 video set the most common rates; type any other rate in the box.",
+   "basis": "tests/raw-pcm-e2e.cjs rawPcmChecks: (the 16,000 and 8,000 buttons pressed, aria-pressed) and src/tools/raw-pcm-to-wav.js T.pcmPresetList"
+  },
+  {
+   "s": "The picture under Play is the whole file drawn with the reading in use, with a counted line such as Drawing the whole file: 12 of 60 MB while it is drawn.",
+   "basis": "tests/raw-pcm-heavy.cjs heavyCase: (counted: Drawing the whole file: n of 60 MB, the 60,000,000-byte file)"
+  },
+  {
+   "s": "A raw file holds sample values one after another and nothing else, so the program that opens it has to be told four things.",
+   "basis": "research/raw-pcm-to-wav/SOURCES.md:8 (the WAVEFORMATEX fields a WAV header carries: format, channels, rate, bits)"
+  },
+  {
+   "s": "The rate does not change the bytes, only how fast they are played; the other three change which bytes make which sample.",
+   "basis": "tests/raw-pcm.mjs rankReadings: (the readings are ranked without a rate; smoothness takes none), and research/raw-pcm-to-wav/wrong-readings.csv:2"
+  },
+  {
+   "s": "Every other sample goes to each channel: half as long, an octave higher",
+   "basis": "research/raw-pcm-to-wav/wrong-readings.csv:2 (twice the channels; frames halve at the same rate)"
+  },
+  {
+   "s": "Twice the channels scores lowest of the wrong ones, as each channel then still holds the sound, only every other sample of it.",
+   "basis": "research/raw-pcm-to-wav/wrong-readings.csv:2 (median 0.188 against 0.488 to 2.002 for the other wrong readings, wrong.mjs)"
+  },
+  {
+   "s": "When you choose a file, the page reads 16 pieces of 64 KiB spread from its start to its end (a smaller file whole) and reads them in each way it knows: 12 sample types times 1 to 8 channels.",
+   "basis": "tests/raw-pcm.mjs A: (lookAt on the made-up files; piecePlaces 16 x 64 KiB) and tests/hostile-seeds/raw-pcm-to-wav.mjs LIMITS.wav (a stand-in that throws when read past 16 MiB)"
+  },
+  {
+   "s": "Two refinements: when two channels hold the same sound, reading them as one gives every sample twice, which would look smoother than it is, so the score looks at even and odd steps apart; and a wide reading that hides two smooth narrow ones (16-bit stereo read as 32-bit mono) is not ranked above them.",
+   "basis": "tests/raw-pcm.mjs A: (FIRST_AT_LEAST 24: s16be stereo music is first only with the rule) and research/raw-pcm-to-wav/estimates-real-a.csv:2"
+  },
+  {
+   "s": "A WAV holds little-endian samples only and 8-bit samples unsigned only, so for big-endian samples the bytes of each sample are put in the opposite order, and for 8-bit signed samples the top bit of each byte is flipped; either way the sample values are the same.",
+   "basis": "research/raw-pcm-to-wav/SOURCES.md:12 (Kabal: little-endian byte order; 1-8 bits offset binary) and tests/raw-pcm.mjs F change"
+  },
+  {
+   "s": "When the file does not end on a whole frame, the last bytes are left out and the page says how many.",
+   "basis": "tests/raw-pcm-e2e.cjs rawPcmChecks: (7 bytes skipped: the last byte left out and said) and tests/raw-pcm.mjs B (cut variants)"
+  },
+  {
+   "s": "With more than 18 channels it names none.",
+   "basis": "tests/raw-pcm.mjs B: (the 20-channel WAV: mask 0, check.py) and research/raw-pcm-to-wav/SOURCES.md:7 (18 speaker flags)"
+  },
+  {
+   "s": "A WAV's sizes are 32-bit numbers, so everything after its first 8 bytes must fit in 4,294,967,295 bytes (4 GiB less 1 byte); when yours would be larger, Save WAV gives both sizes instead of saving, and you can skip bytes at the start or cut the file first.",
+   "basis": "tests/raw-pcm.mjs D: (the largest audio that fits, one frame more refused with both sizes) and tests/hostile-seeds/raw-pcm-to-wav.mjs LIMITS.wav"
+  },
+  {
+   "s": "The page does not load the file into memory whole.",
+   "basis": "tests/raw-pcm-heavy.cjs heavyCase: (the 60,000,000-byte file drawn and saved in counted pieces), and tests/hostile-seeds/raw-pcm-to-wav.mjs LIMITS.wav (a 4 GiB stand-in that throws when more than 16 MiB is read at once)"
+  },
+  {
+   "s": "Choosing it reads 1 MiB in pieces for the estimates; the picture reads the file about 4 MiB at a time in a background worker, with a counted line and Stop; Play reads only the part it plays.",
+   "basis": "tests/raw-pcm-heavy.cjs heavyCase: (counted lines for drawing and writing, Stop) and research/raw-pcm-to-wav/limits.csv:7"
+  },
+  {
+   "s": "Every made-up file, read its right way, was saved as a WAV twice in our Node.js tests (once as it is, once with 7 bytes skipped and the last frame cut), plus an 8-bit file of odd length and the 6-channel file read as 12 and as 20 channels: 51 WAV files.",
+   "basis": "tests/raw-pcm.mjs B: (51 WAVs)"
+  },
+  {
+   "s": "a second reader in Python, written from the format descriptions, which walks the chunks, checks every header field and compares the audio bytes with the raw file's; Python's own wave module for the plain PCM ones: 51 of 51 without a problem;",
+   "basis": "tests/raw-pcm.mjs B: (check.py and Python's wave module find no problem in 51)"
+  },
+  {
+   "s": "The page's mu-law and A-law decoding gives the same value as Python's audioop for all 256 bytes of each.",
+   "basis": "tests/raw-pcm.mjs C: (256 of 256 bytes each equal to audioop)"
+  },
+  {
+   "s": "This page is for files with no header at all.",
+   "basis": "tests/raw-pcm-e2e.cjs rawPcmChecks: (a .wav is skipped in words)"
+  },
+  {
+   "s": "The scripts that made the test files, the scorers and every row: {{RESEARCH:raw-pcm-to-wav}}.",
+   "basis": "research/raw-pcm-to-wav/SOURCES.md:34 (the files of this folder)"
+  },
+  {
+   "s": "The bytes do not show the sample rate, and the file name holds none: {rate} Hz to start with.",
+   "basis": "tests/raw-pcm-e2e.cjs rawPcmChecks: (the rate line for each made-up file: from the name, G.711 or none)"
+  },
+  {
+   "s": "The last {n} bytes do not make a whole frame of {frame} bytes and are left out.",
+   "basis": "tests/raw-pcm-e2e.cjs rawPcmChecks: (7 bytes skipped) and tests/raw-pcm.mjs B"
+  },
+  {
+   "s": "The last byte does not make a whole frame of {frame} bytes and is left out.",
+   "basis": "tests/raw-pcm-e2e.cjs rawPcmChecks: (7 bytes skipped from 16-bit stereo: the last byte)"
+  },
+  {
+   "s": "Play mixes the channels into one; the WAV keeps every channel apart.",
+   "basis": "tests/raw-pcm-e2e.cjs rawPcmChecks: (6 channels saved: the extensible header said) and tests/raw-pcm.mjs B (the 6-channel WAV keeps 6 channels, ffprobe)"
+  },
+  {
+   "s": "The file may start with a header (try skipping bytes), hold compressed audio, hold mostly high-pitched sound, or not be audio at all.",
+   "basis": "research/raw-pcm-to-wav/estimates-real-b.csv:2 (Crickets: the right reading 72nd) and research/raw-pcm-to-wav/wrong-readings.csv:2"
+  },
+  {
+   "s": "The pieces read are silent or not numbers in any reading, so there is no estimate.",
+   "basis": "tests/raw-pcm.mjs A: (smoothness gives no score to silent pieces and to float readings with more than 0.1% bad values)"
+  },
+  {
+   "s": "The whole file drawn as a waveform with the reading in use; the shaded part is the part Play plays.",
+   "basis": "tests/raw-pcm-heavy.cjs heavyCase: (the picture of the 60,000,000-byte file is drawn) and tests/raw-pcm-e2e.cjs rawPcmChecks (the picture as wide as its box)"
+  },
+  {
+   "s": "Drawing the whole file: {done} of {total} MB",
+   "basis": "tests/raw-pcm-heavy.cjs heavyCase: (counted)"
+  },
+  {
+   "s": "The bytes of each {n}-byte sample were put in the opposite order, as a WAV holds little-endian samples only; the sample values are the same.",
+   "basis": "tests/raw-pcm-e2e.cjs rawPcmChecks: (big-endian files: the sentence, and check.py on the saved WAV)"
+  },
+  {
+   "s": "The sample rate must be at least {min} Hz, in whole hertz.",
+   "basis": "tests/raw-pcm-e2e.cjs rawPcmChecks: (999 Hz typed) and tests/hostile-seeds/raw-pcm-to-wav.mjs LIMITS.rateMin"
+  },
+  {
+   "s": "Channels must be a whole number from 1 to {max}.",
+   "basis": "tests/raw-pcm.mjs D: channels over LIMITS.channels refused, and tests/hostile-seeds/raw-pcm-to-wav.mjs LIMITS.channels"
+  },
+  {
+   "s": "The size a WAV file gives for itself (all but its first 8 bytes) is a 32-bit number, at most {limit} bytes (4 GiB less 1 byte), and here it would be {size}.",
+   "basis": "tests/raw-pcm.mjs D: the 4 GiB of a RIFF WAV (e.info.size), and tests/hostile-seeds/raw-pcm-to-wav.mjs LIMITS.wav"
+  },
+  {
+   "s": "The page plays up to 30 seconds from the place under Play from (fewer with many channels or a high rate: at most 6,000,000 samples, counting every channel).",
+   "basis": "research/raw-pcm-to-wav/limits.csv:6 (SIZES.listenSeconds and listenSamples; listenSeconds() divides by every channel)"
+  },
+  {
+   "s": "The scores come from our 24 made-up test files (below): lower means smoother, and samples that do not follow one another at all (white noise) score 2 on average.",
+   "basis": "research/raw-pcm-to-wav/wrong-readings.csv:2 (the scores of the made-up files; for independent samples the mean square difference of neighbours is twice the variance)"
+  },
+  {
+   "s": "Skip bytes at the start must be a whole number, 0 or more.",
+   "basis": "tests/raw-pcm-e2e.cjs rawPcmChecks: (a negative skip: its own sentence)"
+  },
+  {
+   "s": "Integer samples of more than 16 bits (24- and 32-bit), and any sample type with more than two channels, get the extensible header (WAVE_FORMAT_EXTENSIBLE), which Microsoft documents for those cases; 32-bit float with one or two channels keeps format code 3 without it.",
+   "basis": "tests/raw-pcm.mjs B WAV: (check.py checks the format code and extensible header of 51 WAVs against src/raw-pcm.js wavFormat) and research/raw-pcm-to-wav/SOURCES.md:24 (the table)"
   }
  ]
 }

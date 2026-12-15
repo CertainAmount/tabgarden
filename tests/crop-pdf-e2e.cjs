@@ -11,8 +11,8 @@ const MM = 72 / 25.4;
 async function cropPdfChecks({ browser, base, results, external, errors, axeJs, fix }) {
   const URL_ = `${base}/en/crop-pdf/`, tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-crop-e2e-'));
   const said = [];
-  const open = async (file, viewport = { width: 1280, height: 800 }) => {
-    const ctx = await browser.newContext({ acceptDownloads: true, viewport }); const pg = await ctx.newPage();
+  const open = async (file, viewport = { width: 1280, height: 800 }, more = {}) => {
+    const ctx = await browser.newContext({ acceptDownloads: true, viewport, ...more }); const pg = await ctx.newPage();
     pg.on('pageerror', (e) => errors.push(`crop-pdf: ${e}`)); pg.on('console', (m) => { if (m.type() === 'error') errors.push(`crop-pdf: ${m.text()}`); });
     pg.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', ''].includes(u.hostname) && !/^(blob|data):/.test(r.url())) external.push(r.url()); });
     await pg.goto(URL_, { waitUntil: 'networkidle' });
@@ -144,14 +144,23 @@ async function cropPdfChecks({ browser, base, results, external, errors, axeJs, 
     said.push('all margins 0, encrypted (on choosing and on Save, with the Unlock PDF link), not a PDF, no pages: said; signature note');
     await ctx.close();
   }
-  { // 360 and 1280 px: no sideways scroll, every field and select at least 48 px; axe light and dark with a page drawn
+  { // 360 and 1280 px: no sideways scroll, every field and select at least 48 px (40 px with a mouse on a wide screen,
+    // 2026-12-15, operator: "버튼 크기가 좀 너무 크고 좀 올드": the query of style.css, read back from the page, so the
+    // query tried here is the one the page uses; 1280 px with a touch screen too, which keeps 48 px); axe light and dark
+    // with a page drawn
     const axeSrc = fs.readFileSync(axeJs, 'utf8');
-    for (const [w, h] of [[360, 740], [1280, 800]]) {
-      const [ctx, pg] = await open('three.pdf', { width: w, height: h });
+    const MQ = '(hover: hover) and (pointer: fine) and (min-width: 768px) and (not (any-pointer: coarse))';
+    for (const [w, h, touch] of [[360, 740, false], [1280, 800, false], [1280, 800, true]]) {
+      const [ctx, pg] = await open('three.pdf', { width: w, height: h }, { hasTouch: touch });
       await setFields(pg, [10, 10, 10, 10]);
-      const m = await pg.evaluate(() => ({ hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth,
-        small: [...document.querySelectorAll('.options label, .options select, .options input')].filter((e) => e.getClientRects().length && e.checkVisibility()).map((e) => [e.id || e.textContent.trim().slice(0, 20), e.getBoundingClientRect()]).filter(([, r]) => r.height < 47.5 || r.width < 47.5).map(([n, r]) => `${n} ${Math.round(r.width)}x${Math.round(r.height)}`) }));
-      assert.deepEqual(m, { hscroll: 0, small: [] }, `crop-pdf ${w} px: ${JSON.stringify(m)}`);
+      const m = await pg.evaluate((MQ) => { const fine = matchMedia(MQ).matches, lim = fine ? 39.5 : 47.5; return { hscroll: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, fine,
+        sheetMq: [...new Set([...document.styleSheets].flatMap((s) => [...s.cssRules]).filter((r) => r instanceof CSSMediaRule && /pointer: fine/.test(r.conditionText)).map((r) => r.conditionText))],
+        small: [...document.querySelectorAll('.options label, .options select, .options input')].filter((e) => e.getClientRects().length && e.checkVisibility()).map((e) => [e.id || e.textContent.trim().slice(0, 20), e.getBoundingClientRect()]).filter(([, r]) => r.height < lim || r.width < 47.5).map(([n, r]) => `${n} ${Math.round(r.width)}x${Math.round(r.height)} (want ${lim} tall)`) }; }, MQ);
+      const at = `crop-pdf ${w} px${touch ? ' touch' : ''}`;
+      assert.deepEqual(m.sheetMq, [MQ], `${at}: style.css has its mouse-and-wide-screen rules under the query tried here`);
+      assert.equal(m.fine, w >= 768 && !touch, `${at}: the mouse-and-wide-screen query ${w >= 768 && !touch ? 'matches' : 'does not match'} (so both limits are tried)`);
+      assert.deepEqual({ hscroll: m.hscroll, small: m.small }, { hscroll: 0, small: [] }, `${at}: ${JSON.stringify(m)}`);
+      if (touch) { await ctx.close(); continue; } // (the touch context: sizes only)
       for (const scheme of ['light', 'dark']) {
         await pg.emulateMedia({ colorScheme: scheme }); await pg.evaluate(axeSrc);
         const v = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
@@ -159,7 +168,7 @@ async function cropPdfChecks({ browser, base, results, external, errors, axeJs, 
       }
       await ctx.close();
     }
-    said.push('360 and 1280 px: no sideways scroll, controls >= 48 px, axe 0 light/dark');
+    said.push('360 and 1280 px: no sideways scroll, controls >= 48 px (>= 40 px with a mouse at 1280 px, 48 px at 1280 px with touch), axe 0 light/dark');
   }
   fs.rmSync(tmp, { recursive: true, force: true });
   results.push('crop-pdf: ' + said.join('; '));

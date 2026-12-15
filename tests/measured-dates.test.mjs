@@ -14,10 +14,23 @@ import { fileURLToPath } from 'node:url';
 const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { TOOLS, UI } = await import(path.join(SITE, 'tools.mjs'));
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const DATE = new RegExp(`\\b(${MONTHS.join('|')}) (\\d{1,2}), (\\d{4})\\b`, 'g');
+// three forms: "November 30, 2026"; "November 30" without a year (it takes the year of the last date before it in the same
+// line, and is a problem when no date before it gives one); and ISO 8601 "2026-11-30" (2026-12-15: the year-less form
+// was not seen, so "added November 30" passed unread)
+const DATE = new RegExp(`\\b(?:(${MONTHS.join('|')}) (\\d{1,2})(?:, (\\d{4}))?|(\\d{4})-(\\d{2})-(\\d{2}))\\b`, 'g');
 const DAY = 86400000;
 
-const datesIn = (s) => [...String(s || '').matchAll(DATE)].map((m) => ({ text: m[0], t: Date.UTC(+m[3], MONTHS.indexOf(m[1]), +m[2]) }));
+// [{ text, t }] in the order of the line; t is NaN for a date without a year that no earlier date gives one
+export function datesIn(s) {
+  const out = [];
+  let year = NaN;
+  for (const m of String(s || '').matchAll(DATE)) {
+    if (m[4]) { year = +m[4]; out.push({ text: m[0], t: Date.UTC(year, +m[5] - 1, +m[6]) }); continue; }
+    if (m[3]) year = +m[3];
+    out.push({ text: m[0], t: Number.isFinite(year) ? Date.UTC(year, MONTHS.indexOf(m[1]), +m[2]) : NaN, noYear: !m[3] });
+  }
+  return out;
+}
 // the day each tool's page was first committed (git, the earliest commit that added the file)
 function firstDays(ids) {
   const out = {};
@@ -40,7 +53,10 @@ export function check(tools, en, first) {
     if (!(key in en)) { p.push(`${t.id}: its line ${key} is not in UI.en`); continue; }
     const f = first[t.id];
     if (!Number.isFinite(f)) { p.push(`${t.id}: the first commit of content/en/${t.id}.md was not found (git)`); continue; }
-    for (const d of datesIn(en[key])) if (d.t < f - DAY) p.push(`${t.id}: its line ${key} says it was tested on ${d.text}, before the tool's page first came in (${new Date(f).toISOString().slice(0, 10)})`);
+    for (const d of datesIn(en[key])) {
+      if (!Number.isFinite(d.t)) p.push(`${t.id}: its line ${key} gives ${d.text} without a year, and no date before it in the line gives one`);
+      else if (d.t < f - DAY) p.push(`${t.id}: its line ${key} says it was tested on ${d.text}, before the tool's page first came in (${new Date(f).toISOString().slice(0, 10)})`);
+    }
   }
   return p;
 }
@@ -56,7 +72,18 @@ const cases = [
   ['a new tool given the old live-site line of November 28', () => check(TOOLS.map((t) => (t.id === late.at(-1).id ? { ...t, measured: liveKey } : t)), UI.en, first)],
   ['the shared line given back its date', () => check(TOOLS, { ...UI.en, toolMeasured: UI.en[liveKey] }, first)],
   ['a tool whose page was never committed', () => check(TOOLS, UI.en, { ...first, [late[0].id]: NaN })],
+  // the other forms of a date, each given to the newest tool's own line (2026-12-15)
+  ...[['a date without a year, its year from a date before it', 'Tested on November 28, 2026; pictures added November 20.'],
+    ['an ISO 8601 date', 'Measured on 2026-11-20 on a local copy.'],
+    ['a date without a year and none before it', 'Measured November 30 on a local copy.'],
+    ['an ISO date giving the year to a date without one', 'Copied 2026-11-01; checked again November 2.']].map(([name, line]) => [name, () => {
+    const t = late.at(-1);
+    return check(TOOLS.map((x) => (x.id === t.id ? { ...x, measured: 'mdTestLine' } : x)), { ...UI.en, mdTestLine: line }, first);
+  }]),
 ];
+// the forms are read as dates: a line whose only date has no year and no year before it, and the year carried over
+const read = datesIn('A (November 28, 2026) B (added November 30) C 2026-12-01 D December 2');
+if (read.map((d) => new Date(d.t).toISOString().slice(0, 10)).join(' ') !== '2026-11-28 2026-11-30 2026-12-01 2026-12-02') { console.log('measured-dates: the date forms were not read as 2026-11-28 2026-11-30 2026-12-01 2026-12-02: ' + JSON.stringify(read)); process.exit(1); }
 let missed = 0;
 for (const [name, run] of cases) { if (!run().length) { missed++; console.log('mutation not caught: ' + name); } }
 if (!late.length || !liveKey) { missed++; console.log('mutation cases could not be made (no tool after November 28, or no line of that day)'); }

@@ -336,9 +336,16 @@ async function mkvChecks({ browser, base, results, external, errors, axeJs }) {
     out.push('axe 0 light/dark with a table, a BCP 47 track, a refusal and a result');
   }
   { // 360, 320 and 1280 px: no sideways page scroll with the table open (the table scrolls in its own box), and after the run
-    for (const [w, h] of [[360, 740], [320, 640], [1280, 800]]) {
-      const [ctx, pg] = await open(w < 1000 ? { viewport: { width: w, height: h }, isMobile: true, hasTouch: true } : { viewport: { width: w, height: h } });
+    // (2026-12-15, operator: "버튼 크기가 좀 너무 크고 좀 올드": with a mouse on a wide screen, the query of style.css read
+    // back from the page, the Default and Forced cells are 40 px; 48 with touch, also at 1280 px)
+    const MQ = '(hover: hover) and (pointer: fine) and (min-width: 768px) and (not (any-pointer: coarse))';
+    for (const [w, h, touch] of [[360, 740, true], [320, 640, true], [1280, 800, false], [1280, 800, true]]) {
+      const [ctx, pg] = await open(w < 1000 ? { viewport: { width: w, height: h }, isMobile: true, hasTouch: true } : { viewport: { width: w, height: h }, hasTouch: touch });
       await choose(pg, D('m09-bcp47.mkv'));
+      const q = await pg.evaluate((MQ) => ({ fine: matchMedia(MQ).matches, sheetMq: [...new Set([...document.styleSheets].flatMap((s) => [...s.cssRules]).filter((r) => r instanceof CSSMediaRule && /pointer: fine/.test(r.conditionText)).map((r) => r.conditionText))] }), MQ);
+      const at0 = `${w} px${touch && w >= 1000 ? ' touch' : ''}`, lim = q.fine ? 40 : 48;
+      assert.deepEqual(q.sheetMq, [MQ], `${at0}: style.css has its mouse-and-wide-screen rules under the query tried here`);
+      assert.equal(q.fine, w >= 1000 && !touch, `${at0}: the mouse-and-wide-screen query ${w >= 1000 && !touch ? 'matches' : 'does not match'} (so both limits are tried)`);
       const m = () => pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth);
       assert.equal(await m(), 0, `${w} px with the table`);
       // the boxes pressed most are on screen without scrolling the table sideways (they were the last two of seven
@@ -347,7 +354,8 @@ async function mkvChecks({ browser, base, results, external, errors, axeJs }) {
       const box = await pg.evaluate(async () => { await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); const t = document.querySelector('.mkt-table'), tb = t.getBoundingClientRect(), vw = document.documentElement.clientWidth;
         return { scrollLeft: t.scrollLeft, over: t.scrollWidth > t.clientWidth, wide: !document.getElementById('mkt-wide-0').hidden, boxes: ['default', 'forced'].map((f) => { const c = document.getElementById(`mkt-0-1-${f}`), b = c.getBoundingClientRect(), l = c.closest('label').getBoundingClientRect();
           return { f, inView: b.left >= 0 && b.right <= vw && b.left >= tb.left && b.right <= tb.right, w: Math.round(l.width), h: Math.round(l.height) }; }) }; });
-      assert.ok(box.scrollLeft === 0 && box.boxes.every((x) => x.inView && x.w >= 48 && x.h >= 48), `${w} px: the first track's Default and Forced on screen, 48 px: ` + JSON.stringify(box));
+      assert.ok(box.scrollLeft === 0 && box.boxes.every((x) => x.inView && x.w >= lim && x.h >= lim), `${at0}: the first track's Default and Forced on screen, ${lim} px: ` + JSON.stringify(box));
+      if (touch && w >= 1000) { await ctx.close(); continue; } // (the 1280 touch context: the cells' size only)
       assert.equal(box.wide, box.over, `${w} px: the line "wider than the screen" shown only when the table is: ` + JSON.stringify(box));
       // on a phone every field of every track (Language, its BCP 47 tag, Name) is inside the screen and the table's box
       // with no sideways scroll of the table: a row is a card there (style.css, data-label); the 5 Name fields were past

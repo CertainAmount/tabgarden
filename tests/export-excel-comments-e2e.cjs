@@ -167,15 +167,24 @@ async function excelCommentsChecks({ browser, base, results, external, errors, a
     // whole-page screenshot; the sideways-scroll line exactly when the table is wider than its box; screenshots
     const shots = process.env.EC_SHOTS || null;
     const SEL = '.options[data-tool="export-excel-comments"]';
-    for (const [w, h] of [[360, 740], [320, 640], [1440, 900]]) {
-      const [ctx, pg] = await open(w < 1000 ? { viewport: { width: w, height: h }, isMobile: true, hasTouch: true } : { viewport: { width: w, height: h } });
+    // (2026-12-15, operator: "버튼 크기가 좀 너무 크고 좀 올드": with a mouse on a wide screen, the query of style.css read
+    // back from the page, choices and round buttons are 40 px, so 39.5 there; 48 / 47.5 with touch, also at 1440 px)
+    const MQ = '(hover: hover) and (pointer: fine) and (min-width: 768px) and (not (any-pointer: coarse))';
+    for (const [w, h, touch] of [[360, 740, true], [320, 640, true], [1440, 900, false], [1440, 900, true]]) {
+      const [ctx, pg] = await open(w < 1000 ? { viewport: { width: w, height: h }, isMobile: true, hasTouch: true } : { viewport: { width: w, height: h }, hasTouch: touch });
       await choose(pg, [D('odd.xlsx'), D('mixed.xlsx')]);
       const m = () => pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth);
-      eq(await m(), 0, `${w} px with the sheets`);
-      const small = await pg.$$eval(`${SEL} label:has(input[type=radio]), ${SEL} label:has(input[type=checkbox])`, (l) => l.map((x) => [x.textContent.slice(0, 30), Math.round(x.getBoundingClientRect().height)]).filter((x) => x[1] < 48));
-      eq(small, [], `${w} px: choices under 48 px high`);
-      const smallRadios = await pg.$$eval(`${SEL} input[type=radio]`, (l) => l.filter((x) => x.checkVisibility()).map((x) => { const r = x.getBoundingClientRect(); return [x.id || x.value, Math.round(r.width), Math.round(r.height)]; }).filter((x) => x[1] < 47.5 || x[2] < 47.5));
-      eq(smallRadios, [], `${w} px: round buttons under 48 px`);
+      const at0 = `${w} px${touch && w >= 1000 ? ' touch' : ''}`;
+      eq(await m(), 0, `${at0} with the sheets`);
+      const q = await pg.evaluate((MQ) => ({ fine: matchMedia(MQ).matches, sheetMq: [...new Set([...document.styleSheets].flatMap((s) => [...s.cssRules]).filter((r) => r instanceof CSSMediaRule && /pointer: fine/.test(r.conditionText)).map((r) => r.conditionText))] }), MQ);
+      eq(q.sheetMq, [MQ], `${at0}: style.css has its mouse-and-wide-screen rules under the query tried here`);
+      eq(q.fine, w >= 1000 && !touch, `${at0}: the mouse-and-wide-screen query ${w >= 1000 && !touch ? 'matches' : 'does not match'} (so both limits are tried)`);
+      const lim = q.fine ? 39.5 : 47.5;
+      const small = await pg.$$eval(`${SEL} label:has(input[type=radio]), ${SEL} label:has(input[type=checkbox])`, (l, lim) => l.map((x) => [x.textContent.slice(0, 30), Math.round(x.getBoundingClientRect().height)]).filter((x) => x[1] < lim + 0.5), lim);
+      eq(small, [], `${at0}: choices under ${lim + 0.5} px high`);
+      const smallRadios = await pg.$$eval(`${SEL} input[type=radio]`, (l, lim) => l.filter((x) => x.checkVisibility()).map((x) => { const r = x.getBoundingClientRect(); return [x.id || x.value, Math.round(r.width), Math.round(r.height)]; }).filter((x) => x[1] < lim || x[2] < lim), lim);
+      eq(smallRadios, [], `${at0}: round buttons under ${lim + 0.5} px`);
+      if (touch && w >= 1000) { await ctx.close(); continue; } // (the 1440 touch context: sizes only, before any whole-page screenshot, which drops Playwright's touch emulation)
       const layOf = () => pg.evaluate((sel) => [...document.querySelectorAll(`${sel} fieldset`)].map((f) => {
         const lg = f.querySelector(':scope > legend'), rows = [...f.children].filter((x) => x !== lg && x.checkVisibility()), r = rows.map((x) => x.getBoundingClientRect()), bad = [];
         if (lg && r.length && lg.getBoundingClientRect().bottom > r[0].top + 0.5) bad.push('the legend over row 1');
@@ -205,7 +214,7 @@ async function excelCommentsChecks({ browser, base, results, external, errors, a
       if (shots) await pg.locator('main > .tool').screenshot({ path: path.join(shots, `${ID}-${w}-result.png`) });
       await ctx.close();
     }
-    out.push('360, 320 and 1440 px: no sideways page scroll with the sheets and the result (also after a whole-page screenshot); choices and round buttons 48 px or more; no words cut, no select; rows of each box apart, the legend above; the scroll line when the table is wider');
+    out.push('360, 320 and 1440 px: no sideways page scroll with the sheets and the result (also after a whole-page screenshot); choices and round buttons 48 px or more (40 px or more with a mouse at 1440 px, 48 at 1440 px with touch); no words cut, no select; rows of each box apart, the legend above; the scroll line when the table is wider');
   }
   { // axe light and dark with the sheets, the sentences and a result
     const [ctx, pg] = await open();

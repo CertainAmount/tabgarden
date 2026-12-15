@@ -23,6 +23,13 @@
 // or field. Empty rows and columns after the last value are not written. A value inside a merged range but not in its
 // top-left cell is left out and counted. A text cell that a spreadsheet may take as a formula is counted with the site's
 // one rule (safe-out.js csvFormula) and written as it is.
+// Merged ranges filled (a choice, `fill`; the default 'top' is the rule above): 'all' writes the value of each range's
+// top-left cell into every cell of the range, 'down' into the cells below it in the range's first column, 'right' into
+// the cells right of it in the range's first row; the rule of Unmerge Cells and Fill (src/unmerge-cells.js): the
+// top-left cell's value as saved (a formula gives its saved result, a date stays a date), and a cell of the range that
+// holds a value of its own keeps it and is counted. Where ranges overlap (a damaged file), each cell is filled once, from
+// the range whose top-left cell comes first (top row, then left column), as on that page; when that cell is empty, so
+// is this one.
 import { open, rows, BUILTIN, serialDate } from './sheet-read/index.js';
 import { compileFormat, MAX_SERIAL } from './sheet-read/numfmt.js';
 import { csvFormula, fileStem, uniqueNames } from './safe-out.js';
@@ -209,6 +216,8 @@ export async function scanBook(input, { onProgress = null, limits = null } = {})
     for (let c = 0; c < k.cols; c++) if (mask[c]) { k.hiddenCols++; if (c < k.colsVis) k.hiddenColsVis++; }
     k.merges = info.merges.length;
     k.noValue = info.formulasNoValue || 0;
+    // the size of the CSV when merged ranges are filled, for each way of filling (the ranges and hidden rows are known now)
+    if (info.merges.length && k.rows) k.fill = fillSizes(info.merges, k, hiddenRowList, mask);
     for (const x of info.notes) {
       // (what they are: whole rows past the last row (.xlsx), cells past the last row (.xls), cells past the last column)
       if (x.code === 'cells-outside') { k.outsideRows += x.rows || 0; k.badRowNumbers += x.rowsBadNumber || 0; k.outsideRowCells += x.cellsPastRow || 0; k.outsideCols += x.cellsPastCol || 0; }
@@ -252,8 +261,10 @@ function clipCell(x) {
 
 // The size of a sheet's CSV for a choice about hidden rows and columns: { rows, cols } (lines and fields, the hidden
 // ones left out when hidden is 'leave') and { lastRow, lastCol } (the sheet's last row and column written, 1-based)
-export function sizeOf(sheet, hidden) {
+export function sizeOf(sheet, hidden, fill = 'top') {
   const k = sheet.counts;
+  const f = fill !== 'top' && k.fill && k.fill[fill];
+  if (f) return { ...f[hidden === 'leave' ? 'leave' : 'keep'] };
   if (hidden !== 'leave') return { rows: k.rows, cols: k.cols, lastRow: k.rows, lastCol: k.cols };
   return { rows: k.rowsVis - k.hiddenRowsVis, cols: k.colsVis - k.hiddenColsVis, lastRow: k.rowsVis, lastCol: k.colsVis };
 }
@@ -299,6 +310,102 @@ export function mergeIndex(list, cols = 16384) {
     inside: (c) => live > 0 && c < cols && at(c) > (corners.get(c) || 0),
   };
 }
+// ---------- merged ranges filled with their top-left value (a choice) ----------
+export const FILLS = ['top', 'all', 'down', 'right'];
+// cells one sheet may fill, counted before writing (each range's cells but its top-left one, overlapping ranges each
+// counted): the same number as Unmerge Cells and Fill's limit of covered cells (src/unmerge-cells.js LIMITS.cells). Time
+// at that number: research/xlsx-to-csv/fill-measure.csv
+export const FILL_CELLS = 4000000;
+const MAX_COL = 16384, MAX_ROW = 1048576;
+// The ranges a way of filling can give values to: those whose top-left cell lies within the sheet's values (rows and
+// cols: the last row and column with a value, 1-based; a top-left cell past them is empty), each as the box of the cells
+// it gives a value to with its top-left cell { r1, c1, r2, c2 } (0-based), in order of top row then left column.
+// cells: the cells they fill together, the top-left ones not counted.
+export function fillBoxes(merges, fill, rows, cols) {
+  const out = [];
+  let cells = 0;
+  if (fill === 'top' || !FILLS.includes(fill)) return { boxes: out, cells };
+  for (const m of merges || []) {
+    const r1 = Math.min(m.s.r, m.e.r), c1 = Math.min(m.s.c, m.e.c);
+    if (r1 + 1 > rows || c1 + 1 > cols) continue;
+    const r2 = Math.min(Math.max(m.s.r, m.e.r), MAX_ROW - 1), c2 = Math.min(Math.max(m.s.c, m.e.c), MAX_COL - 1);
+    const b = fill === 'all' ? { r1, c1, r2, c2 } : fill === 'down' ? { r1, c1, r2, c2: c1 } : { r1, c1, r2: r1, c2 };
+    const n = (b.r2 - b.r1 + 1) * (b.c2 - b.c1 + 1) - 1;
+    if (n <= 0) continue;
+    cells += n;
+    out.push(b);
+  }
+  out.sort((a, b) => a.r1 - b.r1 || a.c1 - b.c1);
+  return { boxes: out, cells };
+}
+
+// The sizes of the CSV with ranges filled, for each way: { all: { cells, keep, leave, hiddenRows, hiddenCols }, … }
+// (keep/leave as sizeOf gives them). A filled range is taken to reach its whole box, so a range whose top-left cell is
+// empty but lies among the values (the file may hold one) makes the CSV as large as if it had a value: its cells are
+// empty fields. hiddenRows: the numbers of the hidden rows (1-based, as the reader gave them); mask: hidden columns.
+export function fillSizes(merges, k, hiddenRows, mask) {
+  const hid = [...new Set(hiddenRows)].sort((a, b) => a - b);
+  // the start of the run of hidden rows each hidden row is in, so the last visible row up to a row is found by halving
+  const runStart = new Int32Array(hid.length);
+  for (let i = 0; i < hid.length; i++) runStart[i] = i && hid[i - 1] === hid[i] - 1 ? runStart[i - 1] : hid[i];
+  const find = (row) => { let lo = 0, hi = hid.length - 1; while (lo <= hi) { const mid = (lo + hi) >> 1; if (hid[mid] === row) return mid; if (hid[mid] < row) lo = mid + 1; else hi = mid - 1; } return -1; };
+  const visRow = (row) => { const i = find(row); return i < 0 ? row : runStart[i] - 1; }; // 1-based; 0: none
+  const below = (row) => { let lo = 0, hi = hid.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (hid[mid] <= row) lo = mid + 1; else hi = mid; } return lo; }; // hidden rows up to row
+  const prevVis = new Int32Array(MAX_COL);
+  for (let c = 0, last = -1; c < MAX_COL; c++) { if (!mask[c]) last = c; prevVis[c] = last; }
+  const hiddenColsTo = (n) => { let h = 0; for (let c = 0; c < n; c++) if (mask[c]) h++; return h; };
+  const out = {};
+  for (const fill of FILLS.slice(1)) {
+    const { boxes, cells } = fillBoxes(merges, fill, k.rows, k.cols);
+    let rows = k.rows, cols = k.cols, rowsVis = k.rowsVis, colsVis = k.colsVis;
+    for (const b of boxes) {
+      rows = Math.max(rows, b.r2 + 1); cols = Math.max(cols, b.c2 + 1);
+      const vr = visRow(b.r2 + 1), vc = prevVis[b.c2];
+      // the box's last visible row and column, when it has a visible cell at all
+      if (vr >= b.r1 + 1 && vc >= b.c1) { rowsVis = Math.max(rowsVis, vr); colsVis = Math.max(colsVis, vc + 1); }
+    }
+    out[fill] = {
+      cells,
+      keep: { rows, cols, lastRow: rows, lastCol: cols },
+      leave: { rows: rowsVis - below(rowsVis), cols: colsVis - hiddenColsTo(colsVis), lastRow: rowsVis, lastCol: colsVis },
+      hiddenRows: below(rows), hiddenCols: hiddenColsTo(cols),
+    };
+  }
+  return out;
+}
+
+// fillIndex(boxes, cols) -> { row(r, cells), at(c) }: row(r, cells) moves to row r (0-based, rows in increasing order,
+// rows the file does not have given with cells null) and takes the top-left values of the ranges that start there;
+// at(c) is the cell whose value (r, c) gets, or null. A cell belongs to the first range that reaches it, also when that
+// range's top-left cell is empty (then it gets nothing). Each row costs the cells its ranges fill there (and the ranges
+// that start on it), so a sheet costs the cells counted against FILL_CELLS.
+export function fillIndex(boxes, cols) {
+  let si = 0, active = [], cur = -1;
+  const stamp = new Int32Array(cols), who = new Array(cols).fill(null);
+  return {
+    row(r, cells) {
+      cur = r;
+      for (; si < boxes.length && boxes[si].r1 <= r; si++) {
+        const b = boxes[si];
+        // (a range whose top row the file does not have, or whose top-left cell is empty, gives nothing but still holds
+        // its cells)
+        active.push({ ...b, top: b.r1 === r && cells && isValue(cells[b.c1]) ? cells[b.c1] : null });
+      }
+      let gone = false;
+      for (const b of active) {
+        if (b.r2 < r) { gone = true; continue; }
+        for (let c = b.c1, end = Math.min(b.c2, cols - 1); c <= end; c++) {
+          if (r === b.r1 && c === b.c1) continue;
+          if (stamp[c] !== r + 1) { stamp[c] = r + 1; who[c] = b.top; }
+        }
+      }
+      if (gone) active = active.filter((b) => b.r2 >= r);
+    },
+    any: () => active.some((b) => b.top),
+    at: (c) => (c < cols && stamp[c] === cur + 1 ? who[c] : null),
+  };
+}
+
 // a sheet whose rows the file lists out of order is gathered in memory to be written in row order: at most this many
 // cells with values and this many characters of text in them (measured: research/xlsx-to-csv/measure.csv, rows listed
 // backwards; the characters in research/xlsx-to-csv/measure-text.csv: 16,803,812 characters backwards, a peak of
@@ -308,12 +415,21 @@ export const GATHER_CELLS = 1000000, GATHER_CHARS = 16 * 1048576;
 // ---------- writing one sheet ----------
 export class WriteError extends Error { constructor(code, info = {}) { super(code); this.code = code; this.info = info; } }
 
-// writeSheet(input, index, { mode, delim, bom, hidden, scan, limit }, { onProgress }) -> { blob, rows, cols, bytes, mergedLeft }
+// writeSheet(input, index, { mode, delim, bom, hidden, fill, scan, limit }, { onProgress }) -> { blob, rows, cols, bytes,
+// mergedLeft, filled, kept, filledFormulaText }
+// fill: 'top' (the default) or a way of filling merged ranges (FILLS); over FILL_CELLS: WriteError 'fill-over' before a
+// line is written. filled: cells written with their range's top-left value; kept: cells inside a range, not its top-left
+// one, that hold a value of their own and keep it (with fill; without, such values are left out: mergedLeft);
+// filledFormulaText: filled cells whose text a spreadsheet may take as a formula (csvFormula)
 // scan: this sheet's entry of scanBook (its used range, hidden rows/columns and merged ranges); limit: bytes the CSV may
 // reach (over it: WriteError 'too-big' before more is kept). Rows the file lists out of order are gathered and written
 // in row order, at most `gather` cells with values and `gatherChars` characters of text (over either: WriteError
 // 'out-of-order' with the limit, info.what 'gathered' or 'gatheredChars'). onProgress({ row, last }) every 1,000 rows and at the end.
-export async function writeSheet(input, index, { mode = 'stored', delim = ',', bom = true, hidden = 'keep', scan, limit = Infinity, gather = GATHER_CELLS, gatherChars = GATHER_CHARS } = {}, { onProgress = null } = {}) {
+export async function writeSheet(input, index, { mode = 'stored', delim = ',', bom = true, hidden = 'keep', fill = 'top', scan, limit = Infinity, gather = GATHER_CELLS, gatherChars = GATHER_CHARS } = {}, { onProgress = null } = {}) {
+  if (!FILLS.includes(fill)) throw new WriteError('bad-input');
+  const k0 = scan.counts || { rows: 0, cols: 0 };
+  const plan = fillBoxes(scan.merges || [], fill, k0.rows, k0.cols);
+  if (plan.cells > FILL_CELLS) throw new WriteError('fill-over', { limit: FILL_CELLS, got: plan.cells });
   const doc = await openBook(input);
   if (doc.error) throw new WriteError('changed');
   const sh = doc.sheets[index];
@@ -322,7 +438,14 @@ export async function writeSheet(input, index, { mode = 'stored', delim = ',', b
   // hidden rows are known only as they come (the engine gives a hidden row even without values, so it is in this set
   // before the empty lines around it are written)
   const hiddenRowSet = new Set();
-  const { rows: lines, cols: width, lastRow: height, lastCol } = sizeOf(scan, hidden);
+  const { rows: lines, cols: width, lastRow: height, lastCol } = sizeOf(scan, hidden, plan.boxes.length ? fill : 'top');
+  // a CSV that filling makes wider or longer is known before writing to need at least its delimiters and line ends (a
+  // range across a whole row over many rows): over the limit, refused now as it would be part way (2026-12-16 review:
+  // A1:XFD1 over 100,000 rows took about 49 s of processor time before the same refusal)
+  if (plan.boxes.length && Number.isFinite(limit)) {
+    const least = (bom ? 3 : 0) + lines * (width > 0 ? width + 1 : 2);
+    if (least > limit) throw new WriteError('too-big', { what: 'bytes', limit, got: least });
+  }
   const enc = new TextEncoder();
   const blobs = [];
   // the bytes of the CSV, added before each piece is kept: over the limit, the writing stops before it holds more
@@ -332,28 +455,42 @@ export async function writeSheet(input, index, { mode = 'stored', delim = ',', b
     if (buf) { const b = enc.encode(buf); buf = ''; out.add('bytes', b.length); arrays.push(b); held += b.length; }
     if (held >= PIECE || (end && arrays.length)) { blobs.push(new Blob(arrays)); arrays = []; held = 0; }
   };
-  // a run of empty lines (rows without values) is written in pieces too, so a far row cannot make one huge string
-  const emptyLines = (from, to) => { for (let n = from; n <= to; n++) { if (!(leave && hiddenRowSet.has(n))) { buf += empty; if (buf.length >= BUF) flush(false); } } };
+  // a run of empty lines (rows without values) is written in pieces too, so a far row cannot make one huge string; with
+  // ranges filled, a row the file does not have but a range reaches is written with its filled fields
+  const emptyLines = (from, to) => { for (let n = from; n <= to; n++) { if (filling) { filling.row(n - 1, null); if (filling.any()) { written = n - 1; writeRow({ row: n, cells: [], hidden: false }, true); if (onProgress && (n % 1000) === 0) onProgress({ row: n, last: lastTold }); continue; } } if (!(leave && hiddenRowSet.has(n))) { buf += empty; if (buf.length >= BUF) flush(false); } } };
   if (bom) { out.add('bytes', 3); arrays.push(new Uint8Array([0xef, 0xbb, 0xbf])); held += 3; }
   // merged ranges: a value in one that is not its top-left cell is left out
   const merged = mergeIndex(scan.merges || []);
-  let mergedLeft = 0;
+  const filling = plan.boxes.length ? fillIndex(plan.boxes, lastCol) : null;
+  // with a way of filling chosen, a cell inside a range that holds a value of its own keeps it, also when this way gives
+  // the sheet nothing to fill (a range one row high filled down, one column wide filled across): 2026-12-16 review
+  const keepOwn = fill !== 'top';
+  // the last row the count goes to: the sheet's last row, or with ranges filled the CSV's last line when that is further
+  // (one value at the top of a tall range fills rows the file does not have: they are counted as they are written)
+  const lastTold = Math.max(scan.lastRow || 0, filling ? height : 0);
+  let mergedLeft = 0, filled = 0, kept = 0, filledFormulaText = 0;
   const it = rows(doc, index, { display: mode === 'shown' });
   let mask = null, written = 0, keep = [], seen = 0, hiddenCols = null;
   const sorted = !(scan.counts && scan.counts.outOfOrder);
   const empty = width > 0 ? delim.repeat(width - 1) + '\r\n' : '\r\n';
   const fields = new Array(width);
-  const writeRow = (r) => {
+  // (gap: a row the file does not have, already moved to by emptyLines)
+  const writeRow = (r, gap = false) => {
     // the lines of rows without values before it
     emptyLines(written + 1, Math.min(r.row - 1, height));
     written = Math.max(written, r.row);
+    // (a range's top-left value is taken from its row also when that row is hidden or past the lines written)
+    if (filling && !gap) filling.row(r.row - 1, r.cells);
     if (r.row > height || (leave && r.hidden)) return;
     merged.row(r.row - 1);
     let w = 0;
     for (let c = 0; c < lastCol; c++) {
       if (leave && hiddenCols[c]) continue;
       let x = r.cells[c] || null;
-      if (x && merged.inside(c)) { if (isValue(x)) mergedLeft++; x = null; }
+      if (keepOwn) {
+        if (isValue(x)) { if (merged.inside(c)) kept++; }
+        else if (filling) { const t = filling.at(c); if (t) { x = t; filled++; fields[w++] = fieldOf(x, mode, doc.date1904, null); if (x.t === 's' && csvFormula(fields[w - 1])) filledFormulaText++; continue; } }
+      } else if (x && merged.inside(c)) { if (isValue(x)) mergedLeft++; x = null; }
       fields[w++] = fieldOf(x, mode, doc.date1904, null);
     }
     for (; w < width; w++) fields[w] = '';
@@ -369,7 +506,7 @@ export async function writeSheet(input, index, { mode = 'stored', delim = ',', b
       out.add('gathered', n); out.add('gatheredChars', chars); keep.push(r); continue;
     }
     writeRow(r);
-    if ((++seen % 1000) === 0 && onProgress) onProgress({ row: Math.min(r.row, scan.lastRow || r.row), last: scan.lastRow || 0 });
+    if ((++seen % 1000) === 0 && onProgress) onProgress({ row: Math.min(r.row, lastTold || r.row), last: lastTold });
   }
   if (it.info.error) throw new WriteError('read', it.info.error);
   if (!mask) hiddenCols = hiddenMask(it.info);
@@ -383,6 +520,6 @@ export async function writeSheet(input, index, { mode = 'stored', delim = ',', b
   // the empty lines after the last row given (hidden rows without values, at the end)
   emptyLines(written + 1, height);
   flush(true);
-  if (onProgress) onProgress({ row: scan.lastRow || 0, last: scan.lastRow || 0 });
-  return { blob: new Blob(blobs, { type: 'text/csv;charset=utf-8' }), rows: lines, cols: width, bytes: out.used('bytes'), mergedLeft };
+  if (onProgress) onProgress({ row: lastTold, last: lastTold });
+  return { blob: new Blob(blobs, { type: 'text/csv;charset=utf-8' }), rows: lines, cols: width, bytes: out.used('bytes'), mergedLeft, filled, kept, filledFormulaText };
 }

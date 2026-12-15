@@ -145,13 +145,14 @@ main > p.meta, main > p.measured, main > .measured > p { max-width: var(--measur
 .btn.small { padding: 10px 18px; font-weight: 400; } /* as before: Split PDF's One file per range sits in the options, whose height --o holds */
 /* a mouse on a wide screen (2026-12-15, operator: buttons too large and old-looking): buttons 40 px tall (48 px was sized
    for a finger, E13; a mouse pointer needs 24 px, WCAG 2.5.8), 14 px words and 16 px sides; Start and Choose file a step
-   up (15 px, 20 px sides), so the main action still leads. Not in #options, whose heights --o holds before the script
-   draws them; a tool's own rule that sets a height still wins. Touch screens and narrow windows: unchanged (48 px).
+   up (15 px, 20 px sides), so the main action still leads. In #options too since the third pass (2026-12-15): the
+   space --o keeps there is measured again for this query (end of this file); a tool's own rule that sets a height
+   still wins. Touch screens and narrow windows: unchanged (48 px).
    After .btn.small so its 10 px padding does not keep small buttons at 48 px. Floors in tests/pdf-sig-e2e.cjs.
    Not on a device with a touch screen as well (a laptop with one: any-pointer coarse), where a finger may press them */
 @media (hover: hover) and (pointer: fine) and (min-width: 768px) and (not (any-pointer: coarse)) {
-  .btn.btn:where(:not(.options *)) { min-height: 40px; padding: var(--s1) var(--s4); font-size: var(--fs-sm); }
-  .btn.btn:is(.primary, .picker):where(:not(.options *)) { padding-inline: 20px; font-size: var(--fs-btn); }
+  .btn.btn { min-height: 40px; padding: var(--s1) var(--s4); font-size: var(--fs-sm); }
+  .btn.btn:is(.primary, .picker) { padding-inline: 20px; font-size: var(--fs-btn); }
   /* (2026-12-15, second pass) the same 40 px for buttons a tool draws after a file is chosen, on rows with no field
      whose height is reserved (--o) or tested at 48 px on a wide screen: a counted line's Stop in the options, Organize
      PDF Pages' page tools and its page size row, Crop's turn row, the whole Sign PDF bar (buttons, the date menu and the
@@ -186,6 +187,14 @@ main > p.meta, main > p.measured, main > .measured > p { max-width: var(--measur
 .options input[type=range] { height: 44px; margin: 0; }
 .options label:has(input:disabled) { opacity: .55; } /* Quality while a target size is set */
 .options input[type=number], .options input[type=text] { width: 7em; }
+/* with a mouse on a wide screen (the query of the buttons above; 2026-12-15, third pass) the rows of options are 40 px
+   like the buttons: labels, menus, fields, the slider. Here, before the tools' own rules, so a tool's own height still
+   wins; the tools' own 48 px rules are taken down at the end of this file, with the space --o keeps */
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) and (not (any-pointer: coarse)) {
+  .options label { min-height: 40px; }
+  .options select, .options input[type=number], .options input[type=text], .options input[type=datetime-local], .options input[type=date] { min-height: 40px; }
+  .options input[type=range] { height: 40px; }
+}
 .status { min-height: 1.6em; font-size: var(--fs-sm); white-space: pre-line; overflow-wrap: anywhere; }
 .status.ok { color: var(--ok); } .status.err { color: var(--err); } .status.ok.notes { color: var(--fg); }
 .notes { font-size: var(--fs-sm); margin: 8px 0; padding-left: 24px; } .status.notes { margin: 1em 0; } /* the status line takes the class too: keep its paragraph margin, or it moves up 6 px when a run ends with a note (layout shift 0.033 at 360 px after a 4 s HWP Viewer run, 2026-12-01) */ .tech { font-size: var(--fs-sm); color: var(--muted); margin: 8px 0; } .tech code { word-break: break-all; }
@@ -963,6 +972,8 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .options fieldset.xc-sheets { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; margin: 0; padding: 4px 12px 8px; border: 1px solid var(--control); border-radius: var(--r-sm); } /* XLSX to CSV: the sheets of one workbook */
 .options fieldset.xc-sheets legend { padding: 0 4px; overflow-wrap: anywhere; }
 .options fieldset.xc-sheets label > span, .options fieldset.xc-sheets p { overflow-wrap: anywhere; } .options fieldset.xc-sheets p { margin: 4px 0; }
+/* XLSX to CSV: the sheet picker of the preview starts wide enough for a short sheet name (its options are shortened in the middle only past that) */
+.options label.cx-wrap select#xc-pv { min-width: min(14em, 100%); }
 /* Search Text in Multiple PDFs: a folder button in the drop box, in a third row kept for it from the first paint (with
    scripts on), as for Rename Photos by Date Taken; none on a phone with a coarse pointer. The words box takes the row,
    the finds' text wraps, a find is marked. */
@@ -1250,3 +1261,68 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 /* the last row of the table only: with a totals row (tfoot) the body keeps its line above it and the totals row loses its own */
 :is(.cx-table, .xx-table) :is(tbody:last-child, tfoot:last-child, table) > tr:last-child > :is(th, td) { border-bottom: 0; }
 .zn-table table { background: var(--bg); } .zn-table thead th { background: var(--soft); border-bottom-color: var(--line-strong); }
+/* with a mouse on a wide screen (2026-12-15, third pass; operator: buttons too large and old-looking): the tools' own
+   48 px and 44 px rules for what is pressed or typed in, taken to the 40 px of the shared rows. Same selectors as the
+   rules they follow (same weight, later), so nothing else changes: the round buttons keep their 22 px ring, now in a 40 px
+   target (sides -8 / -4 px keep the ring where it was); Sign PDF's made signatures keep their picture in a 40 px button.
+   Disclosure lines (summary) and list rows keep their height. Floors in the tests: 39.5 here, 47.5 with touch */
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) and (not (any-pointer: coarse)) {
+  .options[data-tool=crop-image] .crop-fit input[type=radio], .options .me-toc input[type=radio], .options[data-tool=split-long-pdf-page] .lp-mode input[type=radio], .options[data-tool=unmerge-cells-and-fill] .um-modes input[type=radio], .options fieldset.pick-one input[type=radio] { width: 40px; height: 40px; min-width: 40px; margin: 0 -4px 0 -8px; }
+  .options input[type=password], .options .em-book label.em-area, .options .mkt-table input[type=text], .options .mkt-title input[type=text], .options .mg-change input#mg-range { min-height: 40px; }
+  .mt-table label.mt-tick, .options .mkt-table label.mkt-hit { min-width: 40px; min-height: 40px; }
+  .pg-acts .btn.small { min-width: 40px; min-height: 40px; }
+  .sg-made-btn.btn.small { min-width: 40px; min-height: 40px; } .sg-made-btn img { max-height: 30px; }
+  .hv-view label, .xx-preview label, .xx-preview select, .wa-pick select, .ev-goto input { min-height: 40px; }
+  .drop:has(~ #options[data-tool="rename-photos-by-date-taken"]), .drop:has(~ #options[data-tool="search-multiple-pdfs"]) { grid-template-rows: auto auto 40px; } /* the row kept for the folder button */
+  /* the options space (--o, kept until the script draws the options) under this query: the drawn height of #options at
+     every width from 768 to 1920 px in 1 px steps in Chromium 128, rounded down to 0.01 px (2026-12-15); the space with
+     touch and on narrow screens is the one above. Not here: tools whose drawn height is unchanged (XML to Excel, 48 px) */
+  [data-tool=images-to-pdf] { --o: 40px; }
+  [data-tool=pdf-to-images] { --o: 40px; }
+  [data-tool=split-pdf] { --o: 159.17px; } @media (max-width: 781px) { [data-tool=split-pdf] { --o: 203.17px; } }
+  [data-tool=compress-pdf] { --o: 181.56px; } @media (max-width: 1189px) { [data-tool=compress-pdf] { --o: 203.95px; } } @media (max-width: 962px) { [data-tool=compress-pdf] { --o: 226.34px; } } @media (max-width: 800px) { [data-tool=compress-pdf] { --o: 248.73px; } }
+  [data-tool=watermark-pdf] { --o: 136.78px; } @media (max-width: 1264px) { [data-tool=watermark-pdf] { --o: 159.17px; } } @media (max-width: 1185px) { [data-tool=watermark-pdf] { --o: 203.17px; } }
+  [data-tool=split-long-pdf-page] { --o: 114.39px; }
+  [data-tool=compress-image] { --o: 136.78px; }
+  [data-tool=resize-image] { --o: 40px; } @media (max-width: 961px) { [data-tool=resize-image] { --o: 84px; } }
+  [data-tool=repair-wav] { --o: 40px; }
+  [data-tool=shift-photo-dates] { --o: 203.17px; } @media (max-width: 977px) { [data-tool=shift-photo-dates] { --o: 247.17px; } } @media (max-width: 786px) { [data-tool=shift-photo-dates] { --o: 269.56px; } }
+  [data-tool=heic-to-jpg] { --o: 66.39px; } @media (max-width: 1203px) { [data-tool=heic-to-jpg] { --o: 88.78px; } } @media (max-width: 777px) { [data-tool=heic-to-jpg] { --o: 132.78px; } }
+  [data-tool=tiff-to-pdf] { --o: 40px; }
+  [data-tool=unlock-pdf] { --o: 88.78px; } @media (max-width: 815px) { [data-tool=unlock-pdf] { --o: 111.17px; } }
+  [data-tool=protect-pdf] { --o: 274.56px; } @media (max-width: 872px) { [data-tool=protect-pdf] { --o: 314.56px; } } @media (max-width: 776px) { [data-tool=protect-pdf] { --o: 336.95px; } }
+  [data-tool=add-page-numbers] { --o: 154.39px; } @media (max-width: 1213px) { [data-tool=add-page-numbers] { --o: 198.39px; } } @media (max-width: 905px) { [data-tool=add-page-numbers] { --o: 242.39px; } }
+  [data-tool=zpl-viewer] { --o: 372.33px; } @media (max-width: 1027px) { [data-tool=zpl-viewer] { --o: 394.72px; } } @media (max-width: 956px) { [data-tool=zpl-viewer] { --o: 442.72px; } }
+  [data-tool=mkv-default-track] { --o: 52px; }
+  /* the header the same: the brand, Tools and Guides tabs and the links in the Tools panel 40 px (were 44 / 48), so the
+     bar over every page is 48 px instead of 56 */
+  .brand { min-height: 40px; } .tools-nav summary, .nav-guides, .tools-nav li a { min-height: 40px; }
+}
+/* tool tables from 768 px (2026-12-15, third pass): 10 px at the sides of a cell instead of 6, the columns of a dense table
+   apart without lines between them. Phones keep 6 px (more of a row on the screen; the short tables of Break Links in
+   Excel must fit 320 px) */
+@media (min-width: 768px) {
+  .cx-table th, .cx-table td, .xx-table th, .xx-table td, .zn-table th, .zn-table td { padding-inline: 10px; }
+  .cx-table caption { padding-inline: 10px; }
+}
+/* Raw PCM to WAV: the estimates, the boxes of the reading, Play and the picture of the whole file (drawn after a file is
+   chosen); its buttons and boxes 40 px for a mouse on a wide screen like the site's other buttons, 48 px for a finger */
+.options .pcm { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.options .pcm p { margin: 0; overflow-wrap: anywhere; }
+.options .pcm-est-list { margin: 4px 0; padding-left: 1.4em; }
+.options .pcm-est-item { padding: 2px 0; } .options .pcm-est-item .pcm-use { margin-left: 4px; vertical-align: middle; }
+.options .pcm-est-item.on .pcm-est-what { font-weight: 600; } .options .pcm-est-score { white-space: nowrap; }
+.options .pcm-form { display: flex; flex-wrap: wrap; gap: 4px 18px; min-width: 0; margin: 0; padding: 4px 12px 10px; border: 1px solid var(--control); border-radius: var(--r-sm); }
+.options .pcm-form legend { padding: 0 4px; }
+.options .pcm-rate { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; flex-basis: 100%; min-width: 0; }
+.options .pcm-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.options .pcm-presets .btn[aria-pressed=true] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.options .pcm-listen { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.options .pcm-from { flex: 1 1 220px; min-width: 0; } .options .pcm-from input { flex: 1; min-width: 0; }
+.options .pcm-canvas { display: block; width: 100%; height: 120px; box-sizing: border-box; border: 1px solid var(--line); border-radius: var(--r-sm); cursor: pointer; }
+.options .pcm-bad[hidden] { display: none; }
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) and (not (any-pointer: coarse)) {
+  .options .pcm .btn.btn { min-height: 40px; padding: var(--s1) var(--s4); font-size: var(--fs-sm); }
+  .options .pcm label, .options .pcm :is(select, input[type=number]) { min-height: 40px; }
+}
+.output .pcm-audio { display: block; width: 100%; max-width: 360px; height: 48px; margin: 6px 0 0; } .output .pcm-audio[hidden] { display: none; } .output .pcm-noplay { margin: 6px 0 0; overflow-wrap: anywhere; } .output .pcm-noplay:empty { margin: 0; } .output .pcm-result { margin: 6px 0 0; overflow-wrap: anywhere; }

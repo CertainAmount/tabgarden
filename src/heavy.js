@@ -165,13 +165,15 @@ export function progressLine({ id, stopId, stopLabel = 'Stop', onStop = null, li
   }
   let shownAt = 0, later = null, waitingText = null, heardAt = -Infinity;
   let eighth = 0, lastDone = -Infinity, lastTotal = NaN, lastStep;
-  // true when this count passes another eighth of its total (or reaches it)
+  // true when this count passes another eighth of its total (or reaches it). A total that is missing, 0 or less is not a
+  // count to divide: the line keeps its usual pace (a step's end is shown by say(text, true)); until 2026-12-15 such a
+  // total was taken as its own end, so null (Number(null) is 0) showed a count at once that had not ended
   const passes = (count) => {
-    const done = Number(count.done), total = Number(count.total);
-    if (!Number.isFinite(done) || !Number.isFinite(total)) return false;
+    const done = Number(count.done), total = count.total == null ? NaN : Number(count.total);
+    if (!Number.isFinite(done) || !Number.isFinite(total) || !(total > 0)) return false;
     if (total !== lastTotal || count.step !== lastStep || done < lastDone) eighth = 0;
     lastTotal = total; lastStep = count.step; lastDone = done;
-    const e = total > 0 ? Math.min(8, Math.floor((done * 8) / total)) : 8; // (the total itself is the eighth eighth)
+    const e = Math.min(8, Math.floor((done * 8) / total)); // (the total itself is the eighth eighth)
     const hit = e > eighth;
     eighth = Math.max(eighth, e);
     return hit;

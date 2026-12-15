@@ -207,10 +207,12 @@ const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
     go(1, 8, 'b'); // another total
     go(1, 8, 'c'); // another step with the same count
     eq(seen, ['a 0/80', 'a 10/80', 'a 80/80', 'b 10/80', 'b 10/80', 'b 12/80', 'b 1/8', 'c 1/8'], 'eighths start again for a new step, a smaller done and a new total');
-    // what is not a count is not taken as one; a total of 0 is its end
+    // what is not a count is not taken as one; a total that is 0, null or missing is not a count either (2026-12-15: it
+    // was taken as its end, so a count with total null was shown at once), and the end of such a step is shown by now
     const M = H.progressLine({ every: 100 });
     M.say('first', true); M.say('nan', false, { done: NaN, total: 10 }); eq(M.line.textContent, 'first', 'not a count: at the usual pace');
-    M.say('zero', false, { done: 0, total: 0 }); eq(M.line.textContent, 'zero', 'a total of 0: shown as its end');
+    for (const total of [0, null, undefined, -5]) { M.say(`t ${total}`, false, { done: 3, total }); eq(M.line.textContent, 'first', `a total of ${total}: the eighth rule skipped, at the usual pace`); }
+    M.say('zero end', true, { done: 0, total: 0 }); eq(M.line.textContent, 'zero end', 'a total of 0 said with now: shown at once');
     M.end(); L.end();
   } finally { globalThis.document = oldDoc; Date.now = oldNow; }
 }

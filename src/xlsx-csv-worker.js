@@ -9,9 +9,9 @@
 //   { what: 'rows', index, count, name, sheet, sheets, sheetName, row, last }   the row reached in that sheet (last: the
 //                                                                  sheet's stated last row, 0 when the file states none)
 //   { what: 'read', index, scan }                                  the file read: scanBook's answer, or { error, detail }
-// { kind: 'save', file, sheets: [{ index, scan }], mode, delim, bom, hidden, limit }: the CSVs of those sheets of one
-// file (src/xlsx-csv.js writeSheet); progress { what: 'save', sheet, sheets, row, last }; the answer { csv: [{ blob,
-// rows, cols, bytes, mergedLeft }] } or { error: { code, limit } }.
+// { kind: 'save', file, sheets: [{ index, scan }], mode, delim, bom, hidden, fill, limit }: the CSVs of those sheets of
+// one file (src/xlsx-csv.js writeSheet); progress { what: 'save', sheet, sheets, row, last }; the answer { csv: [{ blob,
+// rows, cols, bytes, mergedLeft, filled, kept, filledFormulaText }] } or { error: { code, limit } }.
 import { scanBook, writeSheet, WriteError } from './xlsx-csv.js';
 // the .xls reader is loaded by the engine on first use: fetched now, with the worker
 import './sheet-read/cfb.js';
@@ -28,7 +28,7 @@ self.onmessage = async (e) => {
       let left = job.limit;
       for (const [k, s] of job.sheets.entries()) {
         tell({ what: 'save', sheet: k + 1, sheets: job.sheets.length, row: 0, last: s.scan.lastRow || 0 });
-        const r = await writeSheet(job.file, s.index, { mode: job.mode, delim: job.delim, bom: job.bom, hidden: job.hidden, scan: s.scan, limit: left },
+        const r = await writeSheet(job.file, s.index, { mode: job.mode, delim: job.delim, bom: job.bom, hidden: job.hidden, fill: job.fill || 'top', scan: s.scan, limit: left },
           { onProgress: (p) => tell({ what: 'save', sheet: k + 1, sheets: job.sheets.length, ...p }) });
         left -= r.bytes;
         out.push(r);

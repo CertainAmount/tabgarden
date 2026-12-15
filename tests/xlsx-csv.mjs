@@ -194,6 +194,122 @@ try {
     lines.push(`merged ranges: the index = a plain scan on ${cells} cells of random overlapping ranges; time linear in rows × ranges for overlapping and side-by-side ranges`);
   }
 
+  { // merged ranges filled (2026-12-15, "Merged cells"): each way of filling, hidden rows and columns kept and left out,
+    // judged by check.py --fill against the fields make_samples.py works out from the rule (not from this code); the
+    // counts the page says; the size said before saving; the same bytes as Unmerge Cells and Fill's CSV (it rewrites the
+    // workbook's XML with its own code, src/unmerge-cells.js, and this writer reads that copy with no ranges left)
+    const U = await import(pathToFileURL(path.join(ROOT, 'src/unmerge-cells.js')).href);
+    const fillRecord = [];
+    let judged = 0, sameAsUnmerge = 0, sheetsFilled = 0;
+    for (const f of ['w11-fill.xlsx', 'w12-fill-one-way.xlsx', 'w05-merges.xlsx']) {
+      const file = await fileOf(f), sc = scans[f];
+      for (const sh of sc.sheets.filter((x) => x.kind === 'worksheet' && x.merges.length)) {
+        sheetsFilled++;
+        const want = EXP[f].sheets.find((x) => x.name === sh.name);
+        for (const fill of ['all', 'down', 'right']) {
+          eq(sh.counts.fill[fill].cells, X.fillBoxes(sh.merges, fill, sh.counts.rows, sh.counts.cols).cells, `${f} ${sh.name} ${fill}: cells to fill`);
+          // the workbook unmerged and filled by the other tool, read back by this writer without filling
+          const um = await U.unmergeBook(file, { mode: fill, sheets: [sh.index] });
+          ok(!um.error, `${f} ${fill}: unmerge ${JSON.stringify(um.error)}`);
+          const umFile = new File(um.parts, f), umScan = await X.scanBook(umFile);
+          const umSheet = umScan.sheets.find((x) => x.name === sh.name);
+          for (const hidden of ['keep', 'leave']) {
+            const r = await X.writeSheet(file, sh.index, { scan: sh, fill, hidden });
+            const bytes = Buffer.from(await r.blob.arrayBuffer());
+            const p = path.join(OUT, `fill-${csvs++}.csv`);
+            fs.writeFileSync(p, bytes);
+            const j = judge([f, sh.name, p, '--hidden', hidden, '--fill', fill]);
+            ok(j.same, `${f} ${sh.name} fill ${fill} ${hidden}: ${JSON.stringify(j).slice(0, 1500)}`);
+            judged += j.fields;
+            const e = want.fill[fill];
+            eq([r.rows, r.cols], [e[hidden].length, e[hidden].length ? e[hidden][0].length : 0], `${f} ${sh.name} ${fill} ${hidden}: lines and fields`);
+            eq(X.sizeOf(sh, hidden, fill).rows, r.rows, `${f} ${sh.name} ${fill} ${hidden}: the size before saving = the CSV`);
+            eq({ filled: r.filled, kept: r.kept, filledFormulaText: r.filledFormulaText }, e.counts[hidden], `${f} ${sh.name} ${fill} ${hidden}: counts`);
+            eq(r.mergedLeft, 0, 'nothing left out when filling');
+            const other = Buffer.from(await (await X.writeSheet(umFile, umSheet.index, { scan: umSheet, hidden })).blob.arrayBuffer());
+            ok(other.equals(bytes), `${f} ${sh.name} ${fill} ${hidden}: the same CSV as Unmerge Cells and Fill's (${other.length} and ${bytes.length} bytes)`);
+            sameAsUnmerge++;
+            fillRecord.push([f, sh.name, fill, hidden, j.rows, j.cols, j.fields, j.same ? 'yes' : 'no', r.filled, r.kept, other.equals(bytes) ? 'yes' : 'no']);
+          }
+        }
+      }
+    }
+    // two sheets with the same ranges and other values: each sheet's own values
+    const n2 = scans['w11-fill.xlsx'].sheets;
+    const north = Buffer.from(await (await X.writeSheet(await fileOf('w11-fill.xlsx'), n2[0].index, { scan: n2[0], fill: 'all' })).blob.arrayBuffer()).toString('utf8');
+    const south = Buffer.from(await (await X.writeSheet(await fileOf('w11-fill.xlsx'), n2[1].index, { scan: n2[1], fill: 'all' })).blob.arrayBuffer()).toString('utf8');
+    ok(!north.includes('s east') && !south.includes('n east') && /n east,20,/.test(north) && /s east,20,/.test(south), 'two sheets with the same ranges keep their own values');
+    if (process.env.XC_FILL_RECORD) fs.writeFileSync(process.env.XC_FILL_RECORD, ['workbook,sheet,fill,hidden,lines,fields_per_line,fields_checked,same,filled,kept,same_as_unmerge_cells_and_fill', ...fillRecord.map((x) => x.join(','))].join('\n') + '\n');
+    lines.push(`merged ranges filled: ${sheetsFilled} sheets × 3 ways × hidden kept and left out, ${judged} fields as check.py works them out from the rule, the counts and sizes said, and the same bytes as Unmerge Cells and Fill's CSV in ${sameAsUnmerge} of ${sameAsUnmerge}`);
+
+    // the limit of cells filled in one sheet: refused before a line is written, with the limit and the number
+    const FD = path.join(DEV, 'fill');
+    const want = { 'f-over.xlsx': 4000003, 'f-whole-sheet.xlsx': 17179869183, 'f-same-ranges.xlsx': 4002999 };
+    for (const [f, got] of Object.entries(want)) {
+      const file = new File([await fs.openAsBlob(path.join(FD, f))], f), sc = await X.scanBook(file), sh = sc.sheets[0];
+      eq(sh.counts.fill.all.cells, got, `${f}: cells to fill counted while reading`);
+      let err = null, said = 0;
+      try { await X.writeSheet(file, sh.index, { scan: sh, fill: 'all' }, { onProgress: () => { said++; } }); } catch (e) { err = e; }
+      ok(err instanceof X.WriteError && err.code === 'fill-over' && err.info.limit === X.FILL_CELLS && err.info.got === got && said === 0, `${f}: over the limit of cells filled: ${err && err.message} (${said} progress reports)`);
+      // the same workbook without filling is written as before (one line)
+      const plain = await X.writeSheet(file, sh.index, { scan: sh });
+      eq([plain.rows, plain.cols], [1, 1], `${f}: without filling, one line`);
+    }
+    { // at the limit: 3,999,999 cells filled from one value, over 1,000,000 rows the file does not have; counted as written
+      const f = 'f-limit.xlsx', file = new File([await fs.openAsBlob(path.join(FD, f))], f), sh = (await X.scanBook(file)).sheets[0];
+      const reports = [];
+      const r = await X.writeSheet(file, sh.index, { scan: sh, fill: 'all' }, { onProgress: (p) => reports.push(p) });
+      const t = Buffer.from(await r.blob.arrayBuffer()).toString('utf8').replace(/^﻿/, '');
+      eq([r.rows, r.cols, r.filled], [1000000, 4, 3999999], `${f}: lines, fields, cells filled`);
+      ok(t === 'top value,top value,top value,top value\r\n'.repeat(1000000), `${f}: every line the top-left value four times`);
+      const rows = reports.map((p) => p.row);
+      ok(reports.length >= 1000 && reports.every((p) => p.last === 1000000) && rows.every((x, i) => !i || x >= rows[i - 1]) && rows.at(-1) === 1000000, `${f}: the count goes up to 1,000,000 in ${reports.length} reports (the file has one row)`);
+      lines.push(`the limit of ${X.FILL_CELLS} cells filled in one sheet: 3,999,999 written from one value (1,000,000 lines, counted in ${reports.length} reports); 4,000,003, the whole sheet and 1,001 copies of one range refused before a line, with the limit`);
+      // a CSV that filling makes too large for the bytes left: refused before a line, from its lines and fields
+      // (1,000,000 lines of 4 fields need at least 3 delimiters and a line end each, and the byte order mark: 5,000,003)
+      // (2026-12-16 review: A1:XFD1 over 100,000 rows wrote for about 49 s of processor time before the same refusal)
+      const early = [];
+      let err = null;
+      try { await X.writeSheet(file, sh.index, { scan: sh, fill: 'all', limit: 5000002 }, { onProgress: (p) => early.push(p) }); } catch (e) { err = e; }
+      eq([err && err.code, err && err.info && err.info.got, early.length], ['too-big', 5000003, 0], `${f}: over the bytes left, refused before a line is written`);
+      const fits = await X.writeSheet(file, sh.index, { scan: sh, fill: 'down', limit: 11000003 });
+      eq([fits.rows, fits.bytes], [1000000, 11000003], `${f}: filled down, 1,000,000 lines of "top value" fit in exactly the 11,000,003 bytes left`);
+    }
+    { // the index against a plain scan of every range, on random ranges that overlap (some with an empty top-left cell)
+      // (the high bits of the generator: its low bits repeat every few calls, and with them no top-left cell got a value)
+      let seed = 23; const rnd = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 16) % n; };
+      let cells = 0, diff = 0, given = 0;
+      for (let t = 0; t < 60; t++) {
+        const fill = ['all', 'down', 'right'][t % 3];
+        const ms = Array.from({ length: 1 + rnd(25) }, () => { const r = rnd(25), c = rnd(10); return { s: { r: r + rnd(5), c: c + rnd(4) }, e: { r, c } }; }); // (corners given swapped)
+        const rows = [];
+        for (let r = 0; r < 35; r++) { const row = []; for (let c = 0; c < 16; c++) if (rnd(4) === 0) row[c] = { t: 's', v: `v${r}.${c}` }; rows.push(row); }
+        for (const row of rows) for (let c = 0; c < 16; c++) if (!row[c]) row[c] = null;
+        const { boxes } = X.fillBoxes(ms, fill, 1e9, 1e9);
+        const idx = X.fillIndex(boxes, 16);
+        // plain: the ranges in order of top row then left column; the first whose way of filling reaches the cell (not
+        // its own top-left) gives it the value of its top-left cell, or nothing when that is empty
+        const order = ms.map((m) => ({ r1: Math.min(m.s.r, m.e.r), c1: Math.min(m.s.c, m.e.c), r2: Math.max(m.s.r, m.e.r), c2: Math.max(m.s.c, m.e.c) })).sort((a, b) => a.r1 - b.r1 || a.c1 - b.c1);
+        const reach = (m, r, c) => (r !== m.r1 || c !== m.c1) && (fill === 'all' ? r >= m.r1 && r <= m.r2 && c >= m.c1 && c <= m.c2 : fill === 'down' ? c === m.c1 && r > m.r1 && r <= m.r2 : r === m.r1 && c > m.c1 && c <= m.c2);
+        for (let r = 0; r < 35; r++) {
+          idx.row(r, rows[r]);
+          for (let c = 0; c < 16; c++) {
+            const m = order.find((x) => reach(x, r, c));
+            const plain = m && rows[m.r1] && rows[m.r1][m.c1] ? rows[m.r1][m.c1] : null;
+            cells++; if (plain) given++; if (plain !== idx.at(c)) diff++;
+          }
+        }
+      }
+      eq(diff, 0, `filling: the index and a plain scan differ on ${diff} of ${cells} cells`);
+      ok(given > 300, `filling: the random ranges fill enough cells to compare (${given} of ${cells})`); // (535 when written)
+      // time: n ranges one after another (A{i}:B{i+1}), filled down (ranges stacked over each other cost the cells they
+      // fill, which FILL_CELLS bounds)
+      const shape = () => (n) => { const ms = Array.from({ length: n }, (_, i) => ({ s: { r: i, c: 0 }, e: { r: i + 1, c: 1 } })); const cellsOf = () => [{ t: 's', v: 'x' }, null]; return () => { const { boxes } = X.fillBoxes(ms, 'down', 1e9, 1e9); const idx = X.fillIndex(boxes, 2); let k = 0; for (let r = 0; r < n; r++) { idx.row(r, cellsOf(r)); if (idx.at(0)) k++; } return k; }; };
+      await linear(ok, { name: 'fillIndex: ranges one per row', make: shape(), ratio: 4.2 });
+      lines.push(`filling: the index = a plain scan on ${cells} cells of random overlapping ranges (${given} of them filled); time linear in ranges one per row`);
+    }
+  }
+
   { // the output limit: over it, writing stops with the limit before more is kept
     const f = 'w10-size.xlsx', sh = scans[f].sheets[0];
     let err = null;

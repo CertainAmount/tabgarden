@@ -120,6 +120,113 @@ async function xlsxCsvChecks({ browser, base, results, external, errors, axeJs }
     await ctx.close();
     out.push('semicolon, no BOM, hidden left out (14 lines of 3 fields, said before saving) and the hidden sheets ticked: judged; the date workbooks in America/New_York: the same fields; the cell formats: percent and currency, the preview following');
   }
+  { // Merged cells (2026-12-15): each range's top-left value filled into its cells; the preview, the sizes and the notes
+    // follow the choice; the CSVs judged by check.py --fill (fields worked out from the rule by make_samples.py)
+    const [ctx, pg] = await open();
+    await choose(pg, [D('w11-fill.xlsx')]);
+    const opts = await pg.$$eval('#xc-fill option', (l) => l.map((o) => [o.value, o.textContent]));
+    assert.deepEqual(opts, [['top', 'Value in the top-left cell only'], ['all', 'Fill every cell of each range'], ['down', 'Fill down the first column'], ['right', 'Fill across the first row']], 'the Merged cells choices');
+    assert.equal(await pg.$eval('#xc-fill', (e) => e.value), 'top', 'the default leaves merged ranges as before');
+    await pg.selectOption('#xc-fill', 'all');
+    let t = await optsText(pg);
+    filled(t, 'filling, before saving');
+    const want = EXP['w11-fill.xlsx'].sheets[0], wa = want.fill.all;
+    for (const must of [`North: ${wa.keep.length} rows × ${wa.keep[0].length} columns`, `“North”: ${want.counts.merges} merged ranges; the value of each range’s top-left cell is written into every cell of the range.`, 'The preview fills the merged ranges the way the CSV will.', 'merged ranges filled in every cell'])
+      assert.ok(t.includes(must), 'filling: missing ' + must + ' in ' + t.slice(0, 3000));
+    const pv = await pg.$$eval('#xc-table tbody tr', (l) => l.map((r) => [...r.querySelectorAll('td')].map((e) => e.textContent)));
+    assert.deepEqual(pv, wa.keep.slice(0, 20), 'the preview with ranges filled = the CSV’s first lines');
+    // the preview's sheet picker shows short sheet names whole (2026-12-16 review: "North" was drawn as "No…h"); read
+    // after two frames, once the picker's ResizeObserver has shortened what does not fit (right after a redraw the
+    // names are still whole)
+    await pg.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const names = await pg.$$eval('#xc-pv option', (l) => l.map((o) => [o.textContent, o.title]));
+    assert.ok(names.length === 2 && names.every(([a, b]) => a === b), 'the preview’s sheet picker: names shown whole: ' + JSON.stringify(names));
+    let [cls, st] = await start(pg);
+    assert.ok(/\bok\b/.test(cls), st);
+    let l = await links(pg);
+    let j = judge(['--zip', await save(pg, l[0][1], 'fill-all.zip'), '--fill', 'all', 'w11-fill.xlsx']);
+    assert.ok(j.same, 'filled CSVs: ' + JSON.stringify(j).slice(0, 2500));
+    const s1 = await said(pg);
+    filled(s1, 'filling, after saving');
+    const c = wa.counts.keep;
+    for (const must of [`“North”: ${c.filled} cells inside merged ranges filled with the value of their range’s top-left cell.`, `“North”: ${c.kept} cells inside merged ranges, not their top-left cell, held a value of their own; it was kept, not written over.`, `“North”: filled cells whose text, copied from the top-left cell, starts with =, +, - or @: ${c.filledFormulaText} cell${c.filledFormulaText === 1 ? '' : 's'}.`, `“South”: ${c.filled} cells inside merged ranges filled`, 'values as saved in the file, merged ranges filled in every cell.'])
+      assert.ok(s1.includes(must), 'after saving: missing ' + must + ' in ' + s1.slice(0, 3000));
+    assert.ok(!/inside merged ranges but not in their top-left cell, left out/.test(s1), 'nothing said as left out when filling');
+    // down, hidden rows and columns left out
+    await pg.selectOption('#xc-fill', 'down'); await pg.selectOption('#xc-hidden', 'leave');
+    t = await optsText(pg);
+    assert.ok(t.includes(`North: ${want.fill.down.leave.length} rows × ${want.fill.down.leave[0].length} columns`) && t.includes('written into the cells below it in the range’s first column'), 'down, hidden left out: the size and the words: ' + t.slice(0, 2000));
+    [cls, st] = await start(pg);
+    l = await links(pg);
+    j = judge(['--zip', await save(pg, l[0][1], 'fill-down.zip'), '--fill', 'down', '--hidden', 'leave', 'w11-fill.xlsx']);
+    assert.ok(j.same, 'filled down, hidden left out: ' + JSON.stringify(j).slice(0, 2500));
+    // back to the default: as before (merged values left out and said)
+    await pg.selectOption('#xc-fill', 'top'); await pg.selectOption('#xc-hidden', 'keep');
+    [cls, st] = await start(pg);
+    l = await links(pg);
+    j = judge(['--zip', await save(pg, l[0][1], 'fill-top.zip'), 'w11-fill.xlsx']);
+    assert.ok(j.same && /inside merged ranges but not in their top-left cell, left out/.test(await said(pg)), 'the default after filling: ' + JSON.stringify(j).slice(0, 1500));
+    // a way of filling with nothing to fill in a sheet (a range one row high filled down, one column wide filled across),
+    // a value of its own inside it: kept in the CSV and in the preview, also when that range is the sheet's only one
+    // (2026-12-16 review: it was left out)
+    await choose(pg, [D('w12-fill-one-way.xlsx')]);
+    const w12 = EXP['w12-fill-one-way.xlsx'].sheets;
+    for (const way of ['down', 'right']) {
+      await pg.selectOption('#xc-fill', way);
+      await optsText(pg);
+      for (const v of await pg.$$eval('#xc-pv option', (l) => l.map((o) => o.value))) {
+        await pg.selectOption('#xc-pv', v);
+        const name = await pg.$eval('#xc-pv', (e) => e.options[e.selectedIndex].title);
+        const rows = await pg.$$eval('#xc-table tbody tr', (l) => l.map((r) => [...r.querySelectorAll('td')].map((e) => e.textContent)));
+        assert.deepEqual(rows, w12.find((x) => x.name === name).fill[way].keep.slice(0, 20), `${way}, “${name}”: the preview = the CSV’s first lines`);
+      }
+      [cls, st] = await start(pg);
+      l = await links(pg);
+      j = judge(['--zip', await save(pg, l[0][1], `fill-one-way-${way}.zip`), '--fill', way, 'w12-fill-one-way.xlsx']);
+      assert.ok(j.same, `${way} with nothing to fill in a sheet: ` + JSON.stringify(j).slice(0, 2500));
+      assert.ok(!/inside merged ranges but not in their top-left cell, left out/.test(await said(pg)), `${way}: nothing said as left out`);
+    }
+    out.push(`Merged cells: four choices (the default as before); filled in every cell and down (hidden left out): the preview, sizes and notes follow, both sheets' ZIPs as check.py works them out, ${c.filled} filled and ${c.kept} kept said; down and across with nothing to fill in a sheet: values of their own kept, the preview the same; the sheet picker's names whole`);
+
+    // a large fill: 3,999,999 cells from one value over 1,000,000 rows the file does not have. The tab answers while it
+    // is written, the count goes up, Stop ends it with nothing saved, the next file is saved
+    await choose(pg, [D('fill/f-limit.xlsx')]);
+    await pg.selectOption('#xc-fill', 'all');
+    assert.ok((await optsText(pg)).includes('Tall: 1,000,000 rows × 4 columns'), 'the large fill: its size before saving');
+    await pg.click('#run');
+    const seen = new Set(); let answered = 0;
+    for (let k = 0; k < 2400 && seen.size < 3; k++) {
+      const x = await pg.evaluate(() => { const e = document.getElementById('xc-progress'); return e ? e.textContent : ''; }); answered++; // (an evaluate that comes back: the tab is not held)
+      const m = /, row ([\d,]+) of 1,000,000$/.exec(x); if (m && m[1] !== '0' && m[1] !== '1,000,000') seen.add(m[1]);
+      if (await pg.$('#status.ok, #status.err')) break;
+      await pg.waitForTimeout(25);
+    }
+    assert.ok(seen.size >= 2, `the large fill: counted rows between 0 and 1,000,000 seen: ${[...seen].join(' | ')} (${answered} answers from the tab)`);
+    const stop = await pg.$('#xc-stop');
+    assert.ok(stop, 'the large fill: Stop is there while it runs');
+    await stop.click();
+    await pg.waitForSelector('#status.ok, #status.err', { timeout: 60000 });
+    assert.ok((await pg.$eval('#status', (e) => e.textContent)).includes('Saving stopped; nothing was saved.') && !(await pg.$('#output a.dl')), 'the large fill stopped: said, no file');
+    assert.equal(await pg.evaluate(() => document.documentElement.dataset.heavyActive), '0', 'the large fill stopped: no job left running');
+    await choose(pg, [D('w05-merges.xlsx')]);
+    await pg.selectOption('#xc-fill', 'all');
+    [cls, st] = await start(pg);
+    l = await links(pg);
+    j = judge(['w05-merges.xlsx', 'Merged', await save(pg, l[0][1], 'w05-all.csv'), '--fill', 'all']);
+    assert.ok(/\bok\b/.test(cls) && j.same, 'after Stop, the next file: ' + st + JSON.stringify(j).slice(0, 1500));
+    // over the limit of cells filled in one sheet: said before saving with both numbers; Start says it, nothing saved
+    await choose(pg, [D('fill/f-over.xlsx')]);
+    await pg.selectOption('#xc-fill', 'all');
+    const overSaid = '“Tall”: filling its merged ranges would write 4,000,003 cells, more than the 4,000,000 this page fills in one sheet, so it cannot be saved this way.';
+    assert.ok((await optsText(pg)).includes(overSaid), 'over the fill limit: said before saving: ' + (await optsText(pg)).slice(0, 1500));
+    [cls, st] = await start(pg);
+    assert.ok(/\berr\b/.test(cls) && st.includes(overSaid) && !(await pg.$('#output a.dl')), 'over the fill limit: Start says it and saves nothing: ' + st);
+    await pg.selectOption('#xc-fill', 'top');
+    [cls, st] = await start(pg);
+    assert.ok(/\bok\b/.test(cls), 'over the fill limit, then Value in the top-left cell only: saved: ' + st);
+    await ctx.close();
+    out.push(`a fill of 3,999,999 cells: the tab answered ${answered} times while it ran, ${seen.size} counted rows seen, Stop ended it with nothing saved and no job left, the next file was saved; 4,000,003 cells: said with the limit before saving and at Start`);
+  }
   { // a refused file then a good one in the same tab; other types; axe light and dark
     const [ctx, pg] = await open();
     await choose(pg, [D('r05-protected.xlsx')]);

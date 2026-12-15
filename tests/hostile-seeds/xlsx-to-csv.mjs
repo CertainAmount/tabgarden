@@ -7,7 +7,7 @@ import { LIMITS as SHEET_LIMITS } from '../../src/sheet-read/xlsx.js';
 import { ZIP_LIMITS } from '../../src/sheet-read/zip.js';
 import { XML_LIMITS } from '../../src/sheet-read/xml.js';
 import { sheetLimit, overLimit } from '../../src/sheet-limits.js';
-import { cellName, GATHER_CELLS, GATHER_CHARS } from '../../src/xlsx-csv.js';
+import { cellName, GATHER_CELLS, GATHER_CHARS, FILL_CELLS } from '../../src/xlsx-csv.js';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 export function xlsx(body) {
   return zip([
@@ -49,8 +49,8 @@ export function book({ sheets = '<sheet name="Data" sheetId="1" r:id="rId1"/>', 
 const wb = (inner) => book({ workbook: cat(`${XML}<workbook xmlns="${NS}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">`, inner, '<sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>') });
 const counted = (z, n) => { z.set(le16(n), z.length - 22 + 8); z.set(le16(n), z.length - 22 + 10); return z; };
 // the page's own sentences (src/tools/xlsx-to-csv.js): a file refused, or the notes about its sheets (each sheet chosen)
-const page = () => pageCode('xlsx-to-csv', ['QUIET', 'MAX_FILES', 'KIND', 'WHY', 'mib', 'limitWords', 'refusal', 'count', 'several', 'where', 'endOf', 'gatherOver', 'gatherSaid', 'notesFor'],
-  { SHEET_LIMITS, ZIP_LIMITS, XML_LIMITS, sheetLimit, overLimit, cellName, GATHER_CELLS, GATHER_CHARS });
+const page = () => pageCode('xlsx-to-csv', ['QUIET', 'MAX_FILES', 'KIND', 'WHY', 'mib', 'limitWords', 'refusal', 'count', 'several', 'where', 'endOf', 'gatherOver', 'gatherSaid', 'fillOver', 'fillSaid', 'notesFor'],
+  { SHEET_LIMITS, ZIP_LIMITS, XML_LIMITS, sheetLimit, overLimit, cellName, GATHER_CELLS, GATHER_CHARS, FILL_CELLS });
 const said = async (o) => {
   const P = await page();
   if (o.refused) return P.refusal({ name: 'a.xlsx', size: 1, slice: () => new Blob([]) }, o.value.error, o.value.detail);

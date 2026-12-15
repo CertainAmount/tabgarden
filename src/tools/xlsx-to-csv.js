@@ -1,7 +1,7 @@
 import { T, el, fmt, filePicker, run, addDownload, afterLoad, preloadZip, zipBlob, UserError } from '../common.js';
 import { workerJobs, progressLine, begun, clip, zipCounted, StopError } from '../heavy.js';
 import { fileStem } from '../safe-out.js';
-import { fieldOf, sizeOf, cellName, csvNames, BOOK_EXT, DELIMS, PREVIEW_ROWS, PREVIEW_COLS, GATHER_CELLS, GATHER_CHARS } from '../xlsx-csv.js';
+import { fieldOf, sizeOf, cellName, csvNames, fillBoxes, fillIndex, BOOK_EXT, DELIMS, FILLS, FILL_CELLS, PREVIEW_ROWS, PREVIEW_COLS, GATHER_CELLS, GATHER_CHARS } from '../xlsx-csv.js';
 import { LIMITS as SHEET_LIMITS } from '../sheet-read/xlsx.js';
 import { ZIP_LIMITS } from '../sheet-read/zip.js';
 import { XML_LIMITS } from '../sheet-read/xml.js';
@@ -86,7 +86,7 @@ async function readAll(c) {
 
 // ---------- the choices ----------
 const value = (id, d) => { const x = document.getElementById(id); return x ? x.value : d; };
-const settings = () => ({ mode: value('xc-mode', 'stored'), delim: value('xc-delim', 'comma'), bom: value('xc-bom', 'bom') === 'bom', hidden: value('xc-hidden', 'keep') });
+const settings = () => ({ mode: value('xc-mode', 'stored'), delim: value('xc-delim', 'comma'), bom: value('xc-bom', 'bom') === 'bom', hidden: value('xc-hidden', 'keep'), fill: value('xc-fill', 'top') });
 const boxId = (d, s) => `xc-s-${d}-${s}`;
 // the chosen sheets, in file and sheet order: [{ d, doc, sheet }]
 function chosen(c) {
@@ -99,6 +99,7 @@ const where = (c, doc, sheet) => (several(c) ? fmt(T.xcWhereFile, { file: doc.na
 
 // What is said about the chosen sheets: first what the CSVs leave out or change, then what is good to know
 function notesFor(c, s, list) {
+  s = { ...s, fill: s.fill || 'top' }; // (no choice given: the default, as before the choice)
   const first = [], rest = [], picked = new Set(list.map((y) => y.sheet));
   for (const d of c.docs) if (!d.scan) first.push(fmt(T.xcLeftOut, { why: d.why }));
   for (const doc of c.docs) {
@@ -129,9 +130,12 @@ function notesFor(c, s, list) {
     if (s.mode === 'stored') { say('xcNotDate', z.notDate, 'cell'); say('xcSubSecond', z.subSecond, 'cell'); }
     else say('xcApprox', zw.approx, 'cell');
     say('xcFormulaText', s.mode === 'stored' ? z.formulaText : zw.formulaText, 'cell');
-    if (k.hiddenRows) (leave ? first : rest).push(fmt(leave ? T.xcHiddenRowsOut : T.xcHiddenRowsIn, { where: w, n: count(k.hiddenRows, 'row') }));
-    if (k.hiddenCols) (leave ? first : rest).push(fmt(leave ? T.xcHiddenColsOut : T.xcHiddenColsIn, { where: w, n: count(k.hiddenCols, 'column') }));
-    say('xcMerges', k.merges, 'range', rest);
+    // (with merged ranges filled, the CSV may reach further rows and columns, and the hidden ones among them)
+    const fk = s.fill !== 'top' && k.fill && k.fill[s.fill], hr = fk ? fk.hiddenRows : k.hiddenRows, hc = fk ? fk.hiddenCols : k.hiddenCols;
+    if (hr) (leave ? first : rest).push(fmt(leave ? T.xcHiddenRowsOut : T.xcHiddenRowsIn, { where: w, n: count(hr, 'row') }));
+    if (hc) (leave ? first : rest).push(fmt(leave ? T.xcHiddenColsOut : T.xcHiddenColsIn, { where: w, n: count(hc, 'column') }));
+    say(s.fill === 'top' ? 'xcMerges' : 'xcMergesFill_' + s.fill, k.merges, 'range', rest);
+    if (fillOver(sheet, s)) first.push(fillSaid(w, sheet, s));
     say('xcBadRefs', k.badRefs, 'cell');
     if (k.textCut) first.push(fmt(T.xcCellsCut, { where: w, n: count(k.textCut, 'cell'), limit: num(SHEET_LIMITS.text) }));
     // (2026-12-10: said as cells or rows; each kind the reader counted, with its limit)
@@ -163,20 +167,23 @@ function endOf(dims) {
 // a sheet whose rows the file lists out of order is gathered in memory: over the cells or characters it may hold, it is
 // not saved (said before saving, and Start says it while it is ticked)
 const gatherOver = (sheet) => !!sheet.counts.outOfOrder && (sheet.counts.all.cells > GATHER_CELLS || sheet.counts.chars > GATHER_CHARS);
+// filling merged ranges: at most FILL_CELLS cells in one sheet (src/xlsx-csv.js), said before saving like the above
+const fillOver = (sheet, s) => !!s.fill && s.fill !== 'top' && !!sheet.counts.fill && !!sheet.counts.fill[s.fill] && sheet.counts.fill[s.fill].cells > FILL_CELLS;
+const fillSaid = (w, sheet, s) => fmt(T.xcFillOver, { where: w, n: count(sheet.counts.fill[s.fill].cells, 'cell'), limit: num(FILL_CELLS) });
 const gatherSaid = (w, sheet) => fmt(T.xcGatherOver, { where: w, n: count(sheet.counts.all.cells, 'cell'), chars: num(sheet.counts.chars), limit: num(GATHER_CELLS), limitChars: num(GATHER_CHARS) });
 
 // the line before saving: how many sheets, CSV files and lines
 function chosenLine(c, s, list) {
   if (!list.length) return T.xcNoneChosen;
-  const lines = list.reduce((a, x) => a + sizeOf(x.sheet, s.hidden).rows, 0);
+  const lines = list.reduce((a, x) => a + sizeOf(x.sheet, s.hidden, s.fill).rows, 0);
   return fmt(T.xcChosen, { sheets: count(list.length, 'sheet'), lines: count(lines, 'line'), how: howLine(s) });
 }
-const howLine = (s) => fmt(T.xcHow, { delim: T['xcDelimName_' + s.delim], bom: s.bom ? T.xcWithBom : T.xcWithoutBom, values: s.mode === 'stored' ? T.xcValuesStored : T.xcValuesShown });
+const howLine = (s) => fmt(T.xcHow, { delim: T['xcDelimName_' + s.delim], bom: s.bom ? T.xcWithBom : T.xcWithoutBom, values: s.mode === 'stored' ? T.xcValuesStored : T.xcValuesShown }) + (s.fill !== 'top' ? T['xcHowFill_' + s.fill] : '');
 
 function sheetLine(sheet, s) {
   if (sheet.kind !== 'worksheet') return fmt(T.xcSheetNot, { name: sheet.name, kind: T['xcSheetKind_' + sheet.kind] || T.xcSheetKind_other });
   if (sheet.error) return fmt(T.xcSheetNotRead, { name: sheet.name });
-  const z = sizeOf(sheet, s.hidden);
+  const z = sizeOf(sheet, s.hidden, s.fill);
   const state = sheet.state === 'hidden' ? ` (${T.xcHidden})` : sheet.state === 'veryHidden' ? ` (${T.xcVeryHidden})` : '';
   return z.rows ? fmt(T.xcSheetSize, { name: sheet.name, rows: count(z.rows, 'row'), cols: count(z.cols, 'column') }) + state : fmt(T.xcSheetEmpty, { name: sheet.name }) + state;
 }
@@ -209,6 +216,7 @@ function draw() {
     select('xc-delim', T.xcDelimLabel, Object.keys(DELIMS).map((k) => [k, T['xcDelim_' + k]])),
     select('xc-bom', T.xcBomLabel, [['bom', T.xcBom], ['plain', T.xcNoBom]]),
     select('xc-hidden', T.xcHiddenLabel, [['keep', T.xcHiddenKeep], ['leave', T.xcHiddenLeave]]),
+    select('xc-fill', T.xcFillLabel, FILLS.map((k) => [k, T['xcFill_' + k]])),
     ...sets,
     el('div', { class: 'cx-list', id: 'xc-list', 'aria-live': 'polite' }));
   list();
@@ -220,15 +228,28 @@ function table(doc, sheet, s) {
   const hid = new Uint8Array(PREVIEW_COLS);
   if (s.hidden === 'leave') for (const [a, b] of sheet.hiddenCols || []) for (let j = Math.max(0, a); j <= Math.min(PREVIEW_COLS - 1, b); j++) hid[j] = 1;
   const leave = s.hidden === 'leave', hiddenCol = (j) => hid[j] === 1;
-  const { rows: lines, cols, lastRow, lastCol } = sizeOf(sheet, s.hidden);
+  const { rows: lines, cols, lastRow, lastCol } = sizeOf(sheet, s.hidden, s.fill);
   const byRow = new Map(sheet.preview.map((r) => [r.row, r]));
   const kept = sheet.preview.length ? sheet.preview[sheet.preview.length - 1].row : 0;
+  // merged ranges filled as the CSV will be (the same src/xlsx-csv.js fillIndex, over the rows the reader kept): rows
+  // after the last one kept are drawn only when it is the sheet's last row in the file (then the rows after it are
+  // rows a range fills, which the file does not have)
+  const shown = Math.min(lastCol, PREVIEW_COLS);
+  const plan = s.fill !== 'top' && !fillOver(sheet, s) ? fillBoxes(sheet.merges, s.fill, sheet.counts.rows, sheet.counts.cols).boxes.filter((b) => b.c1 < shown) : [];
+  const filling = plan.length ? fillIndex(plan, shown) : null;
+  const end = filling && kept === sheet.lastRow ? lastRow : Math.min(lastRow, kept);
   const drawn = [];
-  for (let r = 1; r <= Math.min(lastRow, kept) && drawn.length < PREVIEW_ROWS; r++) {
+  for (let r = 1; r <= end && drawn.length < PREVIEW_ROWS; r++) {
     const x = byRow.get(r);
+    if (filling) filling.row(r - 1, x ? x.cells : null);
     if (leave && x && x.hidden) continue;
     const fields = [];
-    for (let j = 0; j < Math.min(lastCol, PREVIEW_COLS); j++) if (!hiddenCol(j)) fields.push(x && x.cells[j] ? fieldOf(x.cells[j], s.mode, doc.scan.date1904, null) : '');
+    for (let j = 0; j < shown; j++) {
+      if (hiddenCol(j)) continue;
+      const own = x && x.cells[j] && !(x.cells[j].t === 's' && x.cells[j].v === '') ? x.cells[j] : null;
+      const c = own || (filling && filling.at(j)) || (x && x.cells[j]) || null;
+      fields.push(c ? fieldOf(c, s.mode, doc.scan.date1904, null) : '');
+    }
     drawn.push([r, fields]);
   }
   const width = Math.max(0, ...drawn.map(([, f]) => f.length));
@@ -260,7 +281,7 @@ function list() {
     const one = withRows.find((x) => `${x.d}:${x.sheet.index}` === pick.value) || withRows[0];
     if (withRows.length > 1) { kids.push(el('label', { class: 'cx-wrap' }, T.xcPreviewLabel, ' ', pick)); new ResizeObserver(() => fit(pick)).observe(pick); }
     kids.push(table(one.doc, one.sheet, s));
-    if (one.sheet.counts.merges) kids.push(el('p', { class: 'hint', id: 'xc-pv-merges' }, T.xcPreviewMerges));
+    if (one.sheet.counts.merges) kids.push(el('p', { class: 'hint', id: 'xc-pv-merges' }, s.fill === 'top' ? T.xcPreviewMerges : T.xcPreviewFilled));
     kids.push(el('p', { class: 'hint', id: 'xc-scroll', hidden: '' }, T.xcScroll));
   }
   box.replaceChildren(...kids);
@@ -321,6 +342,8 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   if (!picked.length) throw new UserError(T.xcNoneChosen);
   const over = picked.filter((x) => gatherOver(x.sheet));
   if (over.length) throw new UserError(over.map((x) => gatherSaid(where(c, x.doc, x.sheet), x.sheet)).join(' '));
+  const overFill = picked.filter((x) => fillOver(x.sheet, s));
+  if (overFill.length) throw new UserError(overFill.map((x) => fillSaid(where(c, x.doc, x.sheet), x.sheet, s)).join(' '));
   // the names: <workbook>-<sheet>.csv, made safe for file names and different from each other
   const { names, renamed } = csvNames(picked.map((x) => [x.doc.name, x.sheet.name]));
   const ctrl = (saving = new AbortController()), end = begun();
@@ -336,7 +359,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       fi++;
       const doc = group[0].doc;
       line.say(fmt(T.xcSaving, { i: num(fi), n: num(byDoc.size), file: doc.name }), true);
-      const r = await saveJobs.work({ kind: 'save', file: doc.file, mode: s.mode, delim: DELIMS[s.delim], bom: s.bom, hidden: s.hidden, limit: left,
+      const r = await saveJobs.work({ kind: 'save', file: doc.file, mode: s.mode, delim: DELIMS[s.delim], bom: s.bom, hidden: s.hidden, fill: s.fill, limit: left,
         sheets: group.map((x) => ({ index: x.sheet.index, scan: { name: x.sheet.name, counts: x.sheet.counts, merges: x.sheet.merges, lastRow: x.sheet.lastRow } })) },
       { onProgress: (p) => { if (p.what === 'save') line.say(fmt(T.xcSaving, { i: num(fi), n: num(byDoc.size), file: doc.name }) + fmt(T.xcProgressSheet, { sheet: num(p.sheet), sheets: num(p.sheets) }) + (p.last ? fmt(T.xcProgressRows, { row: num(Math.min(p.row, p.last)), last: num(p.last) }) : ''), p.row === 0 || p.row >= p.last); } });
       if (r.error) { failed = { ...r.error, doc }; break; }
@@ -348,6 +371,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       if (failed.code === 'too-big') throw new UserError(fmt(T.xcOutTooBig, { mib: num(OUT_LIMIT / 1048576) }));
       if (failed.code === 'out-of-order') throw new UserError(fmt(T.xcGatherOverSave, { file: failed.doc.name, limit: num(GATHER_CELLS), limitChars: num(GATHER_CHARS) }));
       if (failed.code === 'read') throw new UserError(fmt(T.xcSaveRead, { file: failed.doc.name }));
+      if (failed.code === 'fill-over') throw new UserError(fmt(T.xcFillOverSave, { file: failed.doc.name, limit: num(failed.limit || FILL_CELLS) }));
       throw new UserError(fmt(T[WHY[failed.code] || 'xcCrashed'], { file: failed.doc.name, minutes: num(QUIET / 60000) }));
     }
     let zip = null;
@@ -375,6 +399,13 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   const { first, rest } = notesFor(c, s, picked);
   for (const x of first) note(x);
   for (const m of made) if (m.mergedLeft) note(fmt(T.xcMergedLeft, { where: where(c, m.doc, m.sheet), n: count(m.mergedLeft, 'value') }));
+  // with merged ranges filled: the cells filled, those that kept a value of their own, and the copies of formula-like text
+  for (const m of made) {
+    const w = where(c, m.doc, m.sheet);
+    if (m.filled) note(fmt(T.xcFilled, { where: w, n: count(m.filled, 'cell') }));
+    if (m.kept) note(fmt(T.xcFillKept, { where: w, n: count(m.kept, 'cell') }));
+    if (m.filledFormulaText) note(fmt(T.xcFilledFormulaText, { where: w, n: count(m.filledFormulaText, 'cell') }));
+  }
   // a sheet whose name could not be used as it is in its file's name (characters file names refuse, or the same name twice)
   const moved = made.filter((m) => m.renamed);
   if (moved.length) note(fmt(T.xcRenamed, { list: moved.map((m) => `“${m.sheet.name}” → ${m.out}`).join(', ') }));
