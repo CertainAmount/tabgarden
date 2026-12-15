@@ -1,6 +1,7 @@
 import { T, el, fmt, filePicker, run, addDownload, baseName, preloadZip, importAgain, UserError } from '../common.js';
 import { table, summary, cellText, csvBlob, xlsxBlob, longCells, PAGE_HEAD } from '../word-comments-sheet.js';
 import { LIMITS } from '../csv-excel.js';
+import { pagesWord } from '../word-pages.js';
 
 // One or more Word documents. Choosing reads them at once, in a worker (src/word-comments-worker.js), and shows the
 // first rows of the table with the current choices; Start writes the whole table as one .xlsx or CSV. Every value
@@ -49,6 +50,9 @@ const settings = () => ({
 });
 const tableOf = (c, s) => table(c.docs, { view: s.view, hideResolved: s.hide });
 
+// a page note with its counts (1 page / N pages: src/word-pages.js pagesWord)
+const pageNote = (say, pg) => fmt(say, { countedPages: pagesWord(pg.counted, num(pg.counted)), stored: num(pg.stored) });
+
 // What is said about the files: the page column first (as asked for most), then the rest
 function notesFor(c, t, s) {
   const pages = [], rest = [...c.skipped], several = c.docs.length > 1;
@@ -58,7 +62,7 @@ function notesFor(c, t, s) {
     if (!n) { rest.push(at + (read.hasPart ? T.wcNoneEmpty : T.wcNone)); continue; }
     const pg = read.pages, body = read.comments.some((x) => x.where === 'body' || x.where === 'table');
     const say = { 'no-marks': T.wcPagesNone, 'no-count': T.wcPagesUnchecked, mismatch: T.wcPagesOff }[pg.mode];
-    if (body && say) pages.push(at + fmt(say, { counted: num(pg.counted), stored: num(pg.stored) }));
+    if (body && say) pages.push(at + pageNote(say, pg));
     const count = (k) => read.comments.filter((x) => x.flags.includes(k)).length;
     const tell = (key, v) => { if (v) rest.push(at + fmt(T[key], { n: num(v) })); };
     tell('wcFlagNowhere', count('not-in-document'));

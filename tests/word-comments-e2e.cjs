@@ -112,7 +112,7 @@ async function wordCommentsChecks({ browser, base, results, external, errors, ax
     await choose(pg, D('c03-marks-mismatch.docx'));
     assert.equal(await pg.$eval('#wc-pages', (e) => e.textContent), 'Page is empty: counting the page marks and breaks gives 4 pages, but the file says Word counted 6, so the estimate cannot be trusted and is not used. The saved copy says the same in Notes.', 'c03 page note');
     { const p = await preview(pg); const col = p.head.indexOf('Page (as last saved, estimated)'); const rows = await pg.$$eval('#wc-list tbody tr', (l) => l.map((r) => [...r.querySelectorAll('td')].map((d) => d.textContent)));
-      assert.ok(rows.every((r) => r[col] === '' && r[r.length - 1].startsWith('Page left empty: the page marks give 4 pages, Word stored 6')), 'c03: Page empty and Notes says why on every row'); }
+      assert.ok(rows.every((r) => r[col] === '' && r[r.length - 1].startsWith('Page left empty: the page marks and breaks give 4 pages, Word stored 6')), 'c03: Page empty and Notes says why on every row'); }
     // a file whose count agrees and one whose count does not, in one table: Page only for the first, Notes names the second
     await choose(pg, [D('c01-thread-headings.docx'), D('c03-marks-mismatch.docx')]);
     assert.ok((await pg.$eval('#wc-pages', (e) => e.textContent)).startsWith('c03-marks-mismatch.docx: Page is empty'), 'two files: the note names the file');

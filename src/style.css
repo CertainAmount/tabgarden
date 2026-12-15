@@ -997,6 +997,14 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .fx-file .fx-table { margin: 8px 0 0; } .fx-table td { max-width: 24em; overflow-wrap: anywhere; }
 .fx-links, .fx-looked { margin: 8px 0 0; } .fx-notes { margin: 8px 0 0; padding-left: 1.2em; }
 .fx-excel { margin: 8px 0 0; } .fx-excel ul { padding-left: 1.2em; } .fx-fixed { font-weight: 600; margin: 0; }
+/* Extract Hyperlinks from Excel */
+.eh-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.eh-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
+.eh-copy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .eh-copy p { margin: 0; flex: 1 1 14em; min-width: 0; }
+.eh-view { flex-basis: 100%; margin: 12px 0 0; min-width: 0; } .eh-view p, .eh-view li { overflow-wrap: anywhere; }
+.eh-file { margin: 16px 0 0; } .eh-file .eh-name { margin: 0 0 4px; font-size: 1em; overflow-wrap: anywhere; }
+.eh-file .eh-table { margin: 8px 0 0; } .eh-table td { max-width: 24em; overflow-wrap: anywhere; }
+.eh-looked { margin: 8px 0 0; } .eh-notes { margin: 8px 0 0; padding-left: 1.2em; }
 /* Merge EPUB: the cover pictures in the list, the merged book's details, the contents tree, the read-back table */
 .filelist.thumbs .fthumb img.me-thumb { display: block; max-width: 56px; max-height: 56px; box-shadow: 0 0 0 1px var(--line); }
 .me-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
@@ -1112,6 +1120,16 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .mj-chaplist { margin: 4px 0 0; padding-left: 2em; display: flex; flex-direction: column; gap: 6px; } .mj-chaplist li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; } .mj-chaplist .mj-chapname { flex: 1 1 100%; min-width: 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; } .mj-chaplist[hidden] { display: none; }
 .output .mj-listen { display: flex; width: max-content; max-width: 100%; height: 48px; margin: 6px 0 0; } .output .mj-play { display: block; width: 100%; max-width: 360px; height: 48px; margin: 6px 0 0; } .output .mj-play[hidden] { display: none; } .output .mj-noplay { margin: 6px 0 0; overflow-wrap: anywhere; } .output .mj-noplay:empty { margin: 0; }
 .output .mj-table { margin: 8px 0 0; } .output .mj-table td { max-width: 24em; overflow-wrap: anywhere; } .output #mj-done, .output #mj-check, .output #mj-tag { overflow-wrap: anywhere; }
+/* MKV to MP4: the track table (the last column says whether a track goes in, and why not), the summary, the result's
+   Play button and video */
+.m4-view { flex-basis: 100%; min-width: 0; } .m4-view p, .m4-view li { overflow-wrap: anywhere; } .m4-sum { margin: 4px 0 0; font-weight: 600; }
+.m4-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .m4-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
+.m4-notes { margin: 8px 0 0; padding-left: 1.2em; } .m4-notes li + li { margin-top: 4px; }
+.m4-table { margin: 8px 0 0; } .m4-table td, .m4-table th { overflow-wrap: anywhere; } .m4-table td.m4-name { max-width: 14em; } .m4-table td.m4-codec { max-width: 10em; }
+.m4-table td.m4-no { min-width: 12em; } .m4-table .m4-detail { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+.m4-view .pick-one { margin: 8px 0 0; }
+.output .m4-play-btn { display: flex; width: max-content; max-width: 100%; height: 48px; margin: 6px 0 0; } .output .m4-video { display: block; width: 100%; max-width: 480px; margin: 6px 0 0; } .output .m4-video[hidden] { display: none; }
+.output #m4-done { overflow-wrap: anywhere; }
 /* Unmerge Cells and Fill: a box of sheets per file, the four ways to fill (each choice a 48 px row whose words wrap), the tables before and after */
 .options[data-tool=unmerge-cells-and-fill] fieldset.um-sheets, .options[data-tool=unmerge-cells-and-fill] fieldset.um-modes { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; margin: 0; padding: 4px 12px 8px; border: 1px solid var(--control); border-radius: var(--r-sm); }
 .options[data-tool=unmerge-cells-and-fill] fieldset legend { padding: 0 4px; overflow-wrap: anywhere; }

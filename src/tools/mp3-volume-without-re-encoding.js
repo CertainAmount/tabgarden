@@ -288,8 +288,14 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       const at = { i: num(i + 1), n: num(todo.length), file: x.file.name };
       const total = num(x.scan.counts.frames);
       line.say(fmt(T.mgSaving, { ...at, done: '0', total }), true);
+      // a step shorter than the line's 100 ms pace (reading a file back takes a quarter of a second) would show its start
+      // and end only: the count is also shown at once each time it passes another eighth of the total
+      let step = '', eighth = 0;
       const r = await jobs.work({ type: 'save', file: x.file, steps: k, frames: x.scan.counts.frames }, { onProgress: (p) => {
-        line.say(fmt(p.what === 'check' ? T.mgChecking : T.mgSaving, { ...at, done: num(p.done), total: num(p.total) }), p.done >= p.total);
+        if (p.what !== step) { step = p.what; eighth = 0; }
+        const e = p.total > 0 ? Math.floor(p.done * 8 / p.total) : 8, now = e > eighth || p.done >= p.total;
+        eighth = Math.max(eighth, e);
+        line.say(fmt(p.what === 'check' ? T.mgChecking : T.mgSaving, { ...at, done: num(p.done), total: num(p.total) }), now);
       } });
       if (r.error && r.error.code === 'stopped') { stopped = true; break; }
       if (r.error) { failed.push(savedWhy(r.error, x.file.name)); continue; }

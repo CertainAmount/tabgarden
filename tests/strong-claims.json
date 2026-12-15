@@ -4067,11 +4067,11 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "Page is empty: counting the page marks and breaks gives {counted} pages, but the file says Word counted {stored}, so the estimate cannot be trusted and is not used.",
+   "s": "Page is empty: counting the page marks and breaks gives {countedPages}, but the file says Word counted {stored}, so the estimate cannot be trusted and is not used.",
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "Page is empty: the file does not say how many pages Word counted, so the page marks ({counted} pages) cannot be checked and are not used.",
+   "s": "Page is empty: the file does not say how many pages Word counted, so the page marks ({countedPages}) cannot be checked and are not used.",
    "basis": "old sentence, basis not checked"
   },
   {
@@ -8251,6 +8251,134 @@
   {
    "s": "The count includes {n} entries of the list of linked files that nothing uses but that stay because a used entry comes after them.",
    "basis": "tests/xlsx-break.mjs b06: a cell without a result and an entry before a used one (the entry left, counted among the places left)"
+  }
+ ],
+ "extract-hyperlinks-from-excel": [
+  {
+   "s": "Read only: the workbook is not changed and no address is opened or checked.",
+   "basis": "tests/xlsx-hyperlinks-e2e.cjs requests while working (no request while reading and saving; the reader src/xlsx-hyperlinks.js only reads the file, and no address in the list is drawn as a link)"
+  },
+  {
+   "s": "A character that turns text around or is not seen, such as U+202E (the letters after it read backwards) or a zero-width space, is shown in the table as a mark like [U+202E], so that on screen an address does not pass for a different one; Copy table, the CSV and the .xlsx keep the address as the file has it, mark the row in the Notes column, and a note counts such links.",
+   "basis": "tests/xlsx-hyperlinks.mjs characters that turn text around or are not seen (shown() against shownName and INVISIBLE; the CSV keeps the address; the Notes column and the note) and tests/xlsx-hyperlinks-e2e.cjs (the table shows invoice[U+202E]fdp.exe and the note)"
+  }
+ ],
+ "mkv-to-mp4": [
+  {
+   "s": "Before anything is converted, a table lists every track of the file (video, each audio track, each subtitle) and says whether it goes into the MP4 or, if not, why.",
+   "basis": "tests/mkv-to-mp4-e2e.cjs mkvMp4Checks: (nine rows, each No. with its reason)"
+  },
+  {
+   "s": "Any track that is left out still has its bytes in that part, unused, so the MP4 is about as large as the MKV.",
+   "basis": "research/mkv-to-mp4/results.csv:6 (others: inplace 94,628 bytes from 93,343, compact 74,505)"
+  },
+  {
+   "s": "Compact copies only the frames that go into the MP4, one after another, so the bytes of left-out tracks are not in it; a line counts the MiB written.",
+   "basis": "research/mkv-to-mp4/results.csv:7"
+  },
+  {
+   "s": "This copy is built in your browser's memory, so the page makes it only up to 1,024 MiB.",
+   "basis": "research/mkv-to-mp4/limits.csv:11"
+  },
+  {
+   "s": "Subtitle tracks are on only when the MKV marks them as the default or forced.",
+   "basis": "tests/mkv-to-mp4-e2e.cjs mkvMp4Checks: (the table of what the MP4 holds, enabled)"
+  },
+  {
+   "s": "When none of its tracks can go into an MP4, the page says so, and the table says why for each.",
+   "basis": "tests/mkv-to-mp4-e2e.cjs mkvMp4Checks: (nothing to carry)"
+  },
+  {
+   "s": "An MP4 can hold codecs that a given player cannot decode.",
+   "basis": "research/mkv-to-mp4/SOURCES.md:60 (canPlayType ac-3 and ec-3 empty)"
+  },
+  {
+   "s": "On December 14, 2026, we made seven small MKV files with ffmpeg 8.1.1 from its own test picture and tones (H.264 with B-frames, HEVC, AV1; two AAC tracks, Opus, AC-3, E-AC-3, FLAC; SRT and ASS subtitles; audio that starts one second after the video), converted each both ways, and opened all 14 MP4s in a video element of Google Chrome 143 without a window.",
+   "basis": "research/mkv-to-mp4/SOURCES.md:58 to 60; research/mkv-to-mp4/playback-chrome.csv:1"
+  },
+  {
+   "s": "This Chrome answers that it cannot play AC-3 or E-AC-3, and it decoded no E-AC-3 audio from ffmpeg's MP4 either; those tracks are kept for players that do.",
+   "basis": "research/mkv-to-mp4/SOURCES.md:60"
+  },
+  {
+   "s": "The open-source Chromium that comes with the Playwright test library has no H.264, HEVC or AAC decoder at all, so files with those failed there in the same way for our MP4s and ffmpeg's; AV1 with FLAC played.",
+   "basis": "research/mkv-to-mp4/SOURCES.md:61"
+  },
+  {
+   "s": "The ffmpeg command most guides give, ffmpeg -i in.mkv -c copy out.mp4, keeps only one stream of each kind by ffmpeg's default stream selection.",
+   "basis": "research/mkv-to-mp4/SOURCES.md:68"
+  },
+  {
+   "s": "Adding -map 0 keeps every stream, but on the file with SRT and ASS subtitles ffmpeg 8.1.1 then stopped with exit code 234 (\"Could not find tag for codec subrip\"), because MP4 needs subtitles converted.",
+   "basis": "research/mkv-to-mp4/SOURCES.md:69"
+  },
+  {
+   "s": "This one worked on all eight files:",
+   "basis": "research/mkv-to-mp4/SOURCES.md:70"
+  },
+  {
+   "s": "It keeps every audio track, converts both the SRT and the ASS subtitles to MP4 text, and also writes the chapters, two things this page leaves out.",
+   "basis": "research/mkv-to-mp4/SOURCES.md:70"
+  },
+  {
+   "s": "A file of 5 GiB made while it was read (never written to disk) was converted to the size its header gives, with 64-bit positions; the page read less than 1% of it to do so.",
+   "basis": "tests/mkv-mp4.mjs virtualHuge: (section 5, read under 1%)"
+  },
+  {
+   "s": "On our 45 MiB test file, the page read its first 1 MiB (1,048,576 bytes of 46,839,070) to list all four tracks and whether each goes in; the small test files, under 1 MiB, were read whole.",
+   "basis": "research/mkv-to-mp4/SOURCES.md:71; research/mkv-to-mp4/advantages.csv:10"
+  },
+  {
+   "s": "A file with two tracks of the same number, or with frames whose times cannot be known.",
+   "basis": "tests/mkv-mp4.mjs badSamples: (section 3, same-number, no-cluster-time)"
+  },
+  {
+   "s": "A file just over each of these was refused with the limit in our tests: 3,000,001 frames, 1,001 tracks, a codec setup of 1,048,577 bytes, a block of two frames holding 16,777,217 bytes, 281 subtitle lines of 60,000 bytes, a frame of 4,294,967,296 bytes (in a stand-in file of which only the first bytes were made), an EBML header of 4,131 bytes, 100,001 elements before the first cluster, and a track entry holding 16,777,217 bytes of empty space.",
+   "basis": "research/mkv-to-mp4/limits.csv:2 to 10 (tests/hostile-seeds/mkv-to-mp4.mjs over)"
+  },
+  {
+   "s": "Nothing was converted.",
+   "basis": "tests/mkv-to-mp4-heavy.cjs heavyCase: (stopped)"
+  },
+  {
+   "s": "Nothing was saved.",
+   "basis": "tests/mkv-to-mp4-e2e.cjs mkvMp4Checks: (no link after a refusal)"
+  },
+  {
+   "s": "None of the tracks of this file can go into an MP4 on this page; the table says why for each.",
+   "basis": "tests/mkv-to-mp4-e2e.cjs mkvMp4Checks: (nothing to carry)"
+  },
+  {
+   "s": "Only the frames that go in, copied in your browser’s memory.",
+   "basis": "research/mkv-to-mp4/results.csv:7"
+  },
+  {
+   "s": "Subtitles: {n} style marks (italic, bold, underline, font) were taken off; MP4 text subtitles keep the words only.",
+   "basis": "tests/mkv-to-mp4-e2e.cjs mkvMp4Checks: (style marks taken off)"
+  },
+  {
+   "s": "Your browser cannot play this MP4 here (it may not play this video or audio format).",
+   "basis": "tests/mkv-to-mp4-e2e.cjs mkvMp4Checks: (Play here)"
+  },
+  {
+   "s": "Every audio track the table marks as going in is in the MP4, not only the first, and SRT subtitles become MP4 text subtitles.",
+   "basis": "tests/mkv-mp4.mjs compare: (the tracks carried are those the table says, in order); research/mkv-to-mp4/SOURCES.md:33 (E-AC-3 with dependent substreams not carried)"
+  },
+  {
+   "s": "Each was converted both ways, and a reader of ours in Python, which shares no code with the page, read each MP4 back: the tracks in order, every frame's size and SHA-256 against the frame in the MKV, every frame's time against the MKV's, the key frames, the codec setup, each track's length, the picture size shown, which tracks are turned on, and the subtitle lines with their times. ffprobe 8.1.1 read the same codecs, frame sizes, times and key frames.",
+   "basis": "tests/mkv-mp4.mjs compare: (enabled, tkhd size, mdhd duration, the end of the last FLAC frame); research/mkv-to-mp4/SOURCES.md:53"
+  },
+  {
+   "s": "The page keeps a few numbers for every frame while it reads, so it takes up to 3,000,000 frames in all the tracks that go in: at 24 frames a second with one AAC track at 48 kHz (about 47 frames a second), that is about 11.8 hours.",
+   "basis": "research/mkv-to-mp4/limits.csv:2 (3,000,000 / (24 + 48,000 / 1,024) s = 11.76 hours)"
+  },
+  {
+   "s": "Turn an MKV file into an MP4 without encoding it again: see first which tracks go in and why the others cannot, keep every audio track the table marks as going in, and get SRT subtitles as MP4 text.",
+   "basis": "tests/mkv-mp4.mjs compare: (the tracks carried are those the table says)"
+  },
+  {
+   "s": "Putting the frames of all tracks in file order: {done} of {total} frames",
+   "basis": "tests/mkv-mp4.mjs order: progress (every 65,536 frames)"
   }
  ]
 }

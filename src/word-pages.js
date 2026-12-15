@@ -42,14 +42,21 @@ export function storedPages(app) {
 export const pageMode = (marks, stored, counted) => ((marks > 0 && stored != null && counted === stored) || (stored === 1 && counted === 1) ? 'estimated'
   : stored != null && counted !== stored && (marks > 0 || stored === 1) ? 'mismatch' : marks > 0 ? 'no-count' : 'no-marks');
 
-// what each file's page state says ({counted}, {stored}: the file's page counts)
+// what each file's page state says ({counted pages}, {stored pages}: "1 page" or "N pages"; {stored}: the number). A file
+// Word stored as 1 page with no page marks is 'estimated' too (pageMode), but nothing was estimated from marks there:
+// it gets its own words ('one-page'), so the sentence never names marks the file does not hold.
 export const PAGE_TEXT = {
-  estimated: 'Page estimated from the page marks; the count agrees with the {stored} pages Word stored',
-  mismatch: 'Page left empty: the page marks give {counted} pages, Word stored {stored}; the estimate cannot be trusted',
-  'no-count': 'Page left empty: the file does not say how many pages Word counted, so the page marks ({counted} pages) cannot be checked',
+  estimated: 'Page estimated from the page marks; the count agrees with the {stored pages} Word stored',
+  'one-page': 'Page is 1 throughout the main text: Word stored 1 page when it last saved the file, and the file holds no page marks',
+  mismatch: 'Page left empty: the page marks and breaks give {counted pages}, Word stored {stored}; the estimate cannot be trusted',
+  'no-count': 'Page left empty: the file does not say how many pages Word counted, so the page marks ({counted pages}) cannot be checked',
   'no-marks': 'Page left empty: the file holds no page marks from Word\'s last layout',
 };
-export const pageText = (pages) => PAGE_TEXT[pages.mode].replace('{counted}', pages.counted).replace('{stored}', pages.stored);
+// "1 page" / "N pages" (shown: the number as written, e.g. the page's 1,234); the screen notes of both pages use it too
+export const pagesWord = (n, shown = String(n)) => (n === 1 ? `${shown} page` : `${shown} pages`);
+export const pageKey = (pages) => (pages.mode === 'estimated' && pages.marks === 0 ? 'one-page' : pages.mode);
+export const pageText = (pages) => PAGE_TEXT[pageKey(pages)].replace('{counted pages}', pagesWord(pages.counted)).replace('{stored pages}', pagesWord(pages.stored))
+  .replace('{stored}', pages.stored);
 
 // The page events inside one run of the body, in document order, as the walk of src/word-comments-read.js meets them:
 // 'm' a page mark (not inside a table row that counted its marks at its start: rowDone), 'h' an explicit page break,

@@ -123,11 +123,39 @@ async function judge(srcs, s) {
   ok(c3.comments.every((c) => c.flags.includes('page-mismatch')), 'c03 every row says why Page is empty');
   {
     const t = S.table([{ name: 'c03.docx', read: c3 }], {});
-    eq(t.rows[0][t.header.indexOf('Notes')], 'Page left empty: the page marks give 4 pages, Word stored 6; the estimate cannot be trusted', 'c03 Notes names both counts');
-    eq(S.summary([{ name: 'c03.docx', read: c3 }]).pages, [['c03.docx', 'Page left empty: the page marks give 4 pages, Word stored 6; the estimate cannot be trusted']], 'c03 Summary line');
+    eq(t.rows[0][t.header.indexOf('Notes')], 'Page left empty: the page marks and breaks give 4 pages, Word stored 6; the estimate cannot be trusted', 'c03 Notes names both counts');
+    eq(S.summary([{ name: 'c03.docx', read: c3 }]).pages, [['c03.docx', 'Page left empty: the page marks and breaks give 4 pages, Word stored 6; the estimate cannot be trusted']], 'c03 Summary line');
   }
   const c9 = await readFile(path.join(DEV, 'c09-review-fixes.docx'));
   eq([c9.pages.stored, c9.pages.counted, c9.pages.mode, c9.comments.map((c) => c.page)], [1, 3, 'mismatch', [null, null, null]], 'c09 Word stored 1 page, explicit breaks make 3: Page left empty (review 1)');
+  { // c08: Word stored 1 page and the file holds no page marks: Page 1, and the Summary does not say it came from marks
+    const c8 = await readFile(path.join(DEV, 'c08-other-prefix.docx'));
+    eq([c8.pages.mode, c8.pages.stored, c8.pages.counted, c8.pages.marks, c8.comments.map((c) => c.page)], ['estimated', 1, 1, 0, [1]], 'c08 Word stored 1 page, no marks: Page 1');
+    const line = S.summary([{ name: 'c08.docx', read: c8 }]).pages[0][1];
+    eq(line, 'Page is 1 throughout the main text: Word stored 1 page when it last saved the file, and the file holds no page marks', 'c08 Summary line of a 1-page file without marks');
+    ok(!/from the page marks/.test(line) && !/\b1 pages\b/.test(line), 'c08: no "from the page marks", no "1 pages": ' + line);
+  }
+  // the notes above the table, made by the page's own code (src/tools/word-comments-to-excel.js pageNote with its strings): 1 page / N pages
+  {
+    // (cut out of the page's file as written there, with its num and common.js fmt, as tests/hostile-seeds/limits.mjs
+    // pageCode does; not imported from there, so a data folder that helper reads does not bring this test into its scope)
+    const { definitionOf } = await import('./source-cut.mjs');
+    const P = await import(path.join(ROOT, 'src/word-pages.js')), { TOOLS, UI } = await import(path.join(ROOT, 'tools.mjs'));
+    const page = fs.readFileSync(path.join(ROOT, 'src/tools/word-comments-to-excel.js'), 'utf8'), common = fs.readFileSync(path.join(ROOT, 'src/common.js'), 'utf8');
+    const T = { ...UI.en, ...TOOLS.find((t) => t.id === 'word-comments-to-excel').strings.en };
+    const body = [definitionOf(common, 'fmt'), definitionOf(page, 'num'), definitionOf(page, 'pageNote')].map((d) => d.replace(/^export /, '')).join('\n');
+    const pc = { T, pageNote: new Function('pagesWord', body + '\nreturn pageNote;')(P.pagesWord) };
+    const note = (key, counted, stored) => pc.pageNote(pc.T[key], { counted, stored });
+    eq(note('wcPagesOff', 1, 3), 'Page is empty: counting the page marks and breaks gives 1 page, but the file says Word counted 3, so the estimate cannot be trusted and is not used. The saved copy says the same in Notes.', 'screen, mismatch, count 1: 1 page');
+    eq(note('wcPagesOff', 3, 1), 'Page is empty: counting the page marks and breaks gives 3 pages, but the file says Word counted 1, so the estimate cannot be trusted and is not used. The saved copy says the same in Notes.', 'screen, mismatch, count 3: 3 pages');
+    eq(note('wcPagesUnchecked', 1, null), 'Page is empty: the file does not say how many pages Word counted, so the page marks (1 page) cannot be checked and are not used.', 'screen, no count, count 1: 1 page');
+    eq(note('wcPagesUnchecked', 1234, null), 'Page is empty: the file does not say how many pages Word counted, so the page marks (1,234 pages) cannot be checked and are not used.', 'screen, no count, count 1,234: pages, number as the page writes it');
+    for (const [k, n, st] of [['wcPagesOff', 1, 2], ['wcPagesOff', 2, 1], ['wcPagesOff', 10, 9], ['wcPagesUnchecked', 1, null], ['wcPagesUnchecked', 2, null]]) {
+      const t = note(k, n, st);
+      ok(!/\b1 pages\b/.test(t) && !/\b([02-9]|\d\d+) page\b/.test(t) && !/\{/.test(t), `screen ${k} ${n}/${st}: number and noun agree, no placeholder left: ${t}`);
+    }
+  }
+  eq(S.summary([{ name: 'c09.docx', read: c9 }]).pages, [['c09.docx', 'Page left empty: the page marks and breaks give 3 pages, Word stored 1; the estimate cannot be trusted']], 'c09 Summary line: breaks named, not only marks');
   eq(c9.comments.map((c) => c.heading), ['Numbered heading > Sub by style id', 'Numbered heading > Sub by style id > Sub by name', 'Numbered heading > Sub by style id > Sub by name'], 'c09 numbered heading without a list mark (review 2); built-in heading styles by id and by name (review 9)');
   eq(c9.comments[1].flags.includes('placeholder'), true, 'c09 placeholder comment kept and noted (review 6)');
   eq(c9.comments[2].text, 'Chart [picture: A bar chart of costs][picture] and x=1\nA1\tB1 B1 more\nA2\tB2', 'c09 picture with its description, VML picture, symbol left out, equation text, table rows and cells (review 7)');

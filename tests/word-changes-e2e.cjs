@@ -81,6 +81,17 @@ async function wordChangesChecks({ browser, base, results, external, errors, axe
     assert.ok(c.same, 'p01 copy = check.py: ' + JSON.stringify(c).slice(0, 1500));
     const said = st + ' ' + await pg.$eval('#output', (e) => e.textContent);
     assert.ok(said.includes('Page is an estimate: the page a change was on when Word last saved the file'), 'after saving: what Page is: ' + said.slice(0, 900));
+    { // p04: Word stored 1 page and the file holds no page marks: Page 1, and the Summary sheet does not say it came from marks
+      await choose(pg, [P('p04-one-page.docx')]);
+      assert.ok(!/Page is empty/.test(await listText(pg)), 'p04: no line about an empty Page');
+      const [cls4, st4] = await start(pg);
+      assert.ok(/\bok\b/.test(cls4), st4);
+      const f4 = await saved(pg, 'p04.xlsx'), c4 = check([P('p04-one-page.docx')], f4);
+      assert.ok(c4.same, 'p04 copy = check.py: ' + JSON.stringify(c4).slice(0, 1500));
+      const xml = execFileSync('python3', ['-I', '-c', 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); print("".join(z.read(n).decode() for n in z.namelist() if n.startswith("xl/")))', f4], { encoding: 'utf8' });
+      assert.ok(xml.includes('Page is 1 throughout the main text: Word stored 1 page when it last saved the file, and the file holds no page marks'), 'p04: the Summary line of a 1-page file without marks');
+      assert.ok(!/from the page marks/.test(xml) && !/\b1 pages\b/.test(xml), 'p04: no "from the page marks", no "1 pages" in the copy');
+    }
     for (const [f, words] of [['p02-mismatch.docx', 'counting the page marks and breaks gives 8 pages, but the file says Word counted 9'], ['p03-no-count.docx', 'the page marks give 8 pages, but the file does not say how many pages Word counted'], ['p05-breaks-only.docx', 'the file has no page marks from Word\'s last layout of it']]) {
       await choose(pg, [P(f)]);
       const t = await listText(pg);
@@ -88,7 +99,7 @@ async function wordChangesChecks({ browser, base, results, external, errors, axe
       assert.ok((await pg.$$eval('#wt-list .cx-table tbody tr', (l) => l.map((tr) => tr.children[1].textContent))).every((x) => x === ''), f + ': Page empty in the preview');
     }
     await ctx.close();
-    out.push('Page: p01 preview and copy give each change the page the generator put it on (copy = check.py), and the sentence after saving; p02, p03, p05 leave Page empty with their reason above the table');
+    out.push('Page: p01 preview and copy give each change the page the generator put it on (copy = check.py), and the sentence after saving; p04 (1 page, no marks) copy = check.py and its Summary line does not name marks; p02, p03, p05 leave Page empty with their reason above the table');
   }
   { // other choices: CSV with and without BOM, one row per mark, only text changes; one file's name
     const [ctx, pg] = await open(); let k = 0;

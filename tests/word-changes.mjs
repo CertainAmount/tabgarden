@@ -222,7 +222,45 @@ async function judge(srcs, s) {
   const sumLines = S.summaryRows(t, S.summary(docs));
   eq(sumLines.slice(-2), [['File', 'Page column'], ['p01-pages.docx', 'Page estimated from the page marks; the count agrees with the 8 pages Word stored']], 'Summary: the page state of each file');
   const mis = S.summary([{ name: 'p02.docx', read: await readFile(path.join(PDIR, 'p02-mismatch.docx')) }, { name: 'p03.docx', read: await readFile(path.join(PDIR, 'p03-no-count.docx')) }, { name: 't06.docx', read: await readFile(path.join(DEV, 't06-none.docx')) }, { name: 't01.docx', read: await readFile(path.join(DEV, 't01-body.docx')) }]);
-  eq(mis.pages, [['p02.docx', 'Page left empty: the page marks give 8 pages, Word stored 9; the estimate cannot be trusted'], ['p03.docx', 'Page left empty: the file does not say how many pages Word counted, so the page marks (8 pages) cannot be checked'], ['t06.docx', 'No tracked changes'], ['t01.docx', 'Page left empty: the file holds no page marks from Word\'s last layout']], 'Summary: why Page is empty');
+  eq(mis.pages, [['p02.docx', 'Page left empty: the page marks and breaks give 8 pages, Word stored 9; the estimate cannot be trusted'], ['p03.docx', 'Page left empty: the file does not say how many pages Word counted, so the page marks (8 pages) cannot be checked'], ['t06.docx', 'No tracked changes'], ['t01.docx', 'Page left empty: the file holds no page marks from Word\'s last layout']], 'Summary: why Page is empty');
+  // 1 page / N pages in every sentence that holds a count, and a 1-page file without marks never says "from the page marks"
+  // (the words are src/word-pages.js's, shared with Word Comments to Excel)
+  {
+    const P = await import(path.join(ROOT, 'src/word-pages.js'));
+    const said = (marks, stored, counted) => P.pageText({ mode: P.pageMode(marks, stored, counted), stored, counted, marks });
+    eq(said(0, 1, 1), 'Page is 1 throughout the main text: Word stored 1 page when it last saved the file, and the file holds no page marks', 'stored 1, no marks: its own words');
+    eq(said(2, 1, 1), 'Page estimated from the page marks; the count agrees with the 1 page Word stored', 'stored 1 with marks: from the marks, 1 page');
+    eq(said(3, 2, 2), 'Page estimated from the page marks; the count agrees with the 2 pages Word stored', 'stored 2: 2 pages');
+    eq(said(2, 3, 1), 'Page left empty: the page marks and breaks give 1 page, Word stored 3; the estimate cannot be trusted', 'mismatch, count 1: 1 page');
+    eq(said(0, 1, 3), 'Page left empty: the page marks and breaks give 3 pages, Word stored 1; the estimate cannot be trusted', 'mismatch, count 3: 3 pages');
+    eq(said(1, null, 1), 'Page left empty: the file does not say how many pages Word counted, so the page marks (1 page) cannot be checked', 'no count, count 1: 1 page');
+    eq(said(4, null, 5), 'Page left empty: the file does not say how many pages Word counted, so the page marks (5 pages) cannot be checked', 'no count, count 5: 5 pages');
+    for (const [marks, stored, counted] of [[0, 1, 1], [1, 1, 1], [2, 1, 1], [1, 2, 2], [9, 9, 9], [2, 3, 1], [0, 1, 2], [1, null, 1], [3, null, 4], [0, null, 1], [0, 4, 1]]) {
+      const t = said(marks, stored, counted);
+      ok(!/\b1 pages\b/.test(t) && !/\b([02-9]|\d\d+) page\b/.test(t) && !/\{/.test(t), `marks ${marks}, stored ${stored}, counted ${counted}: number and noun agree, no placeholder left: ${t}`);
+      ok(marks > 0 || !/from the page marks|the page marks \(/.test(t), `marks ${marks}, stored ${stored}, counted ${counted}: no marks, so no estimate from them: ${t}`);
+    }
+  }
+  // the notes above the table, made by the page's own code (src/tools/word-tracked-changes-to-excel.js pageNote with its strings): 1 page / N pages
+  {
+    // (cut out of the page's file as written there, with its num and common.js fmt, as tests/hostile-seeds/limits.mjs
+    // pageCode does; not imported from there, so a data folder that helper reads does not bring this test into its scope)
+    const { definitionOf } = await import('./source-cut.mjs');
+    const P = await import(path.join(ROOT, 'src/word-pages.js')), { TOOLS, UI } = await import(path.join(ROOT, 'tools.mjs'));
+    const page = fs.readFileSync(path.join(ROOT, 'src/tools/word-tracked-changes-to-excel.js'), 'utf8'), common = fs.readFileSync(path.join(ROOT, 'src/common.js'), 'utf8');
+    const T = { ...UI.en, ...TOOLS.find((t) => t.id === 'word-tracked-changes-to-excel').strings.en };
+    const body = [definitionOf(common, 'fmt'), definitionOf(page, 'num'), definitionOf(page, 'pageNote')].map((d) => d.replace(/^export /, '')).join('\n');
+    const pc = { T, pageNote: new Function('pagesWord', body + '\nreturn pageNote;')(P.pagesWord) };
+    const note = (key, counted, stored) => pc.pageNote(pc.T[key], { counted, stored });
+    eq(note('wtPagesOff', 1, 3), 'Page is empty: counting the page marks and breaks gives 1 page, but the file says Word counted 3, so the estimate is not trusted and is not used.', 'screen, mismatch, count 1: 1 page');
+    eq(note('wtPagesOff', 3, 1), 'Page is empty: counting the page marks and breaks gives 3 pages, but the file says Word counted 1, so the estimate is not trusted and is not used.', 'screen, mismatch, count 3: 3 pages');
+    eq(note('wtPagesUnchecked', 1, null), 'Page is empty: the page marks give 1 page, but the file does not say how many pages Word counted, so there is no count to check them against and they are not used.', 'screen, no count, count 1: 1 page');
+    eq(note('wtPagesUnchecked', 1234, null), 'Page is empty: the page marks give 1,234 pages, but the file does not say how many pages Word counted, so there is no count to check them against and they are not used.', 'screen, no count, count 1,234: pages, number as the page writes it');
+    for (const [k, n, st] of [['wtPagesOff', 1, 2], ['wtPagesOff', 2, 1], ['wtPagesOff', 10, 9], ['wtPagesUnchecked', 1, null], ['wtPagesUnchecked', 2, null]]) {
+      const t = note(k, n, st);
+      ok(!/\b1 pages\b/.test(t) && !/\b([02-9]|\d\d+) page\b/.test(t) && !/\{/.test(t), `screen ${k} ${n}/${st}: number and noun agree, no placeholder left: ${t}`);
+    }
+  }
   // the judge reports a wrong page
   let caught = 0;
   for (const [what, brk] of [['a page one off', (x) => { x.rows[2][col] = 3; }], ['a page left out', (x) => { x.rows[0][col] = ''; }], ['a page where there is none', (x) => { x.rows[16][col] = 8; }]]) {
@@ -252,6 +290,11 @@ async function judge(srcs, s) {
   // Word stored 1 page and the body holds no page marks: every change in it is on page 1, by both readers
   eq([r.pages.mode, r.pages.stored, r.pages.counted], ['estimated', 1, 1], 'delins.docx: Page given (Word stored 1 page)');
   ok(r.marks.every((m) => m.page === 1), 'delins.docx: every change on page 1');
+  { // what the Summary says for it: no page marks were used, so it does not say it estimated from them, nor "1 pages"
+    const line = S.summary([{ name: 'delins.docx', read: r }]).pages[0][1];
+    eq([r.pages.marks, line], [0, 'Page is 1 throughout the main text: Word stored 1 page when it last saved the file, and the file holds no page marks'], 'delins.docx: the Summary line of a 1-page file without marks');
+    ok(!/from the page marks/.test(line) && !/\b1 pages\b/.test(line), 'delins.docx: no "from the page marks", no "1 pages": ' + line);
+  }
   eq((await WC.open(new Uint8Array(fs.readFileSync(f)))).pages, r.pages, 'delins.docx: page count = Word Comments to Excel\'s');
   lines.push('a file saved by Word (fixtures/public-samples/docx-tracked-changes/delins.docx): ' + Object.entries(WANT).map(([k, v]) => `${k} ${v}`).join(', ') + ', 45 changes, by both readers; 3 copies the same as check.py');
 }

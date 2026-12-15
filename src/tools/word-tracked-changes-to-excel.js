@@ -3,6 +3,7 @@ import { workerJobs, pacer, StopError, progressLine, begun, clip, tally } from '
 import { fileStem } from '../safe-out.js';
 import { table, summary, csvBlob, xlsxBlob, fileNotes, FLAG_TEXT, PAGE_HEAD } from '../word-changes-sheet.js';
 import { LIMITS } from '../csv-excel.js';
+import { pagesWord } from '../word-pages.js';
 
 // Word Tracked Changes to Excel. The person picks one or more Word documents; a worker (src/word-changes-worker.js, with
 // src/word-changes-read.js) reads each one's tracked changes, one file after another, and sends each as soon as it is
@@ -81,6 +82,8 @@ const settings = () => ({
 // why Page is empty for a file with changes in the body whose page count could not be checked.
 const FIRST = ['text-cut', 'objects'];
 const PAGE_SAY = { 'no-marks': 'wtPagesNone', 'no-count': 'wtPagesUnchecked', mismatch: 'wtPagesOff' };
+// a page note with its counts (1 page / N pages: src/word-pages.js pagesWord)
+const pageNote = (say, pg) => fmt(say, { countedPages: pagesWord(pg.counted, num(pg.counted)), stored: num(pg.stored) });
 function notesFor(c, t, s) {
   const first = [], rest = [];
   const read = c.docs.filter((d) => d.read), several = c.docs.length > 1;
@@ -88,7 +91,7 @@ function notesFor(c, t, s) {
   for (const d of read) {
     const at = several ? fmt(T.wtIn, { file: d.name }) : '';
     const pg = d.read.pages, say = pg && PAGE_SAY[pg.mode];
-    if (say && d.read.marks.some((m) => m.where === 'body' || m.where === 'body-table')) rest.push(at + fmt(T[say], { counted: num(pg.counted), stored: num(pg.stored) }));
+    if (say && d.read.marks.some((m) => m.where === 'body' || m.where === 'body-table')) rest.push(at + pageNote(T[say], pg));
     for (const x of fileNotes(d.read)) (x.startsWith('no tracked changes') ? rest : first).push(at + x.charAt(0).toUpperCase() + x.slice(1) + '.');
   }
   const flagCount = new Map();
