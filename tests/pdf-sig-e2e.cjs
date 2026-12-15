@@ -203,19 +203,28 @@ async function pdfSigChecks({ browser, base, results, external, errors, axeJs })
           const dts = [...c.querySelectorAll('.psc-facts > *')].map((x) => x.getBoundingClientRect());
           for (let a = 0; a < dts.length; a++) for (let b = a + 1; b < dts.length; b++) { const p = dts[a], q = dts[b]; if (p.width && q.width && p.left < q.right - 0.5 && q.left < p.right - 0.5 && p.top < q.bottom - 0.5 && q.top < p.bottom - 0.5) bad.push(`${c.id}: facts ${a + 1} and ${b + 1} overlap`); }
         }
-        const small = [...document.querySelectorAll('#run, .picker, #output a.dl, .psc-dig summary, #psc-stop')].filter((e) => e.checkVisibility()).map((e) => [e.id || e.className || e.tagName, e.getBoundingClientRect()]).filter(([, r]) => r.height < 47.5 || r.width < 47.5).map(([n, r]) => `${n} ${Math.round(r.width)}x${Math.round(r.height)}`);
-        return { bad, small };
+        // 2026-12-15, operator: "버튼 크기가 좀 너무 크고 좀 올드하긴 한데" / "적절히 너가 보면서 가장 합리적인 방향으로
+        // 진행해봐": with a mouse on a wide screen (the media query of style.css) Start, Choose file, download links and the
+        // counted line's Stop are 40 px tall, so 39.5 there; 47.5 everywhere else (touch, narrow) and for the details summary.
+        // A counted line's Stop is measured on a copy of src/heavy.js progressLine's markup (the real one shows only mid-run)
+        const fine = matchMedia('(hover: hover) and (pointer: fine) and (min-width: 768px)').matches;
+        const probe = document.createElement('div'); probe.className = 'live-line'; probe.innerHTML = '<p class="hint">1 of 2</p><button type="button" class="btn small" id="probe-stop-small">Stop</button><button type="button" class="btn" id="probe-stop">Stop</button>';
+        document.getElementById('output').append(probe);
+        const small = [...document.querySelectorAll('#run, .picker, #output a.dl, .psc-dig summary, #psc-stop, #probe-stop-small, #probe-stop')].filter((e) => e.checkVisibility()).map((e) => [e.id || e.className || e.tagName, e.getBoundingClientRect(), fine && !e.matches('.psc-dig summary') ? 39.5 : 47.5]).filter(([, r, minH]) => r.height < minH || r.width < 47.5).map(([n, r, minH]) => `${n} ${Math.round(r.width)}x${Math.round(r.height)} (want ${minH} tall)`);
+        probe.remove();
+        return { bad, small, fine };
       });
       for (const tall of [false, true]) {
         if (tall) await pg.screenshot({ fullPage: true });
         const r = await lay(), at = `${w} px${tall ? ', after a whole-page screenshot' : ''}`;
         assert.deepEqual(r.bad, [], `${at}: parts over each other, cut or outside the screen: ${r.bad.join(" | ")}`);
-        assert.deepEqual(r.small, [], `${at}: targets under 48 px: ${r.small.join(", ")}`);
+        assert.equal(r.fine, w >= 1000, `${at}: the mouse-and-wide-screen media query ${w >= 1000 ? 'matches' : 'does not match'} (so both limits are tried)`);
+        assert.deepEqual(r.small, [], `${at}: targets under ${r.fine ? '40' : '48'} px: ${r.small.join(", ")}`);
       }
       if (shots) { fs.mkdirSync(shots, { recursive: true }); await pg.locator('main > .tool').screenshot({ path: path.join(shots, `${ID}-${w}.png`) }); }
       await ctx.close();
     }
-    out.push('360, 320 and 1440 px, as drawn and after a whole-page screenshot: no sideways scroll, no part of a card over another, cut or past its edge, targets 48 px or more');
+    out.push('360, 320 and 1440 px, as drawn and after a whole-page screenshot: no sideways scroll, no part of a card over another, cut or past its edge, targets 48 px or more on touch screens, 40 px or more with a mouse at 1440 px (Start, Choose file, downloads, Stop)');
   }
   { // axe light and dark with two cards
     const [ctx, pg] = await open();

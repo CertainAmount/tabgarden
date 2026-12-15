@@ -1,8 +1,14 @@
 :root { color-scheme: light dark; --on-accent: #ffffff; --fg: #1d2330; --muted: #4a5263; --bg: #ffffff; --soft: #f4f6fa; --line: #dde2ea; --accent: #2563eb; --ok: #15803d; --err: #b91c1c;
   --control: #7c869a; --raised: #ffffff; --accent-hover: #1d4ed8; --accent-active: #1e40af; --focus: #2563eb; --ok-bg: #eefaf2; --err-bg: #fdf1f1; --note: #92400e; --note-bg: #fdf6e9; --note-edge: #b45309;
-  --shadow-1: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .1); --r-sm: 6px; --r-md: 10px; --r-lg: 14px; }
+  --shadow-1: 0 1px 2px rgba(16, 24, 40, .07); --r-sm: 6px; --r-md: 8px; --r-lg: 12px;
+  --line-strong: #c3cad6; --btn-hover: #f1f3f6;
+  /* scales (2026-12-15 look pass): spacing 4 8 12 16 24 32 48, type 12 13 14 16 17 18 22 28 30 (15: main buttons with a mouse). The values are the ones
+     already used (ui-audit §4.1, §4.2); radii 8 / 12 and the lighter shadow: taste */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
+  --fs-2xs: 12px; --fs-xs: 13px; --fs-sm: 14px; --fs-md: 16px; --fs-lg: 17px; --fs-h3: 18px; --fs-h2: 22px; --fs-h1: 28px; --fs-h1-wide: 30px; --fs-btn: 15px; }
 @media (prefers-color-scheme: dark) { :root { --fg: #e7eaf0; --muted: #aab3c2; --bg: #12151b; --soft: #1b2029; --line: #2c3442; --accent: #6ea0ff; --ok: #4ade80; --err: #f87171; --on-accent: #0b1220;
-  --control: #6f7a90; --raised: #262c38; --accent-hover: #8db4ff; --accent-active: #a9c6ff; --focus: #8db4ff; --ok-bg: #12271b; --err-bg: #2c1618; --note: #fbbf24; --note-bg: #2a2112; --note-edge: #fbbf24; --shadow-1: none; } }
+  --control: #6f7a90; --raised: #262c38; --accent-hover: #8db4ff; --accent-active: #a9c6ff; --focus: #8db4ff; --ok-bg: #12271b; --err-bg: #2c1618; --note: #fbbf24; --note-bg: #2a2112; --note-edge: #fbbf24; --shadow-1: none;
+  --line-strong: #404a5c; --btn-hover: #2f3644; } }
 /* tokens: improve/2026-11-30-ui-audit.md §4 (contrast.txt). --muted 7:1 in the tool box, --control 3:1 control edges (1.4.11),
    --raised lighter in dark (E17), --focus 3:1 (2.4.13). Spacing 4 8 12 16 24 32 48; radii, shadow, 1 px press: taste (§5) */
 * { box-sizing: border-box; }
@@ -29,7 +35,7 @@ h1, h2, h3, .card a { text-wrap: balance; } .card a span { text-wrap: wrap; }
 .article p, .article li { text-wrap: pretty; }
 /* article text 17 px from 768 px (T19 KRDS 17, T17 Apple Body 17, T18 GOV.UK 19; T13 is a slide summary: a
    recommendation). Phones, the tool box, header, footer and cards stay at 16 */
-@media (min-width: 768px) { .article p, .article li { font-size: 17px; } }
+@media (min-width: 768px) { .article p, .article li { font-size: var(--fs-lg); } }
 /* figures that change while one looks at them line up (custom) */
 .progress, .filelist .fmeta, .rp-meta, .article table, .pd-preview table, .cd-table { font-variant-numeric: tabular-nums; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; } /* every control, the same ring (WCAG 2.4.13: 2 px perimeter, 3:1) */
@@ -41,7 +47,7 @@ a { color: var(--accent); }
    768 px, with the groups side by side (a column each from 1024 px). On a tool page the Tools tab carries an accent
    underline like a selected tab, the page's own link in the panel a bar and bold text. Built by build.mjs siteNav
    from tools.mjs GROUPS. */
-.tools-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; min-width: 0; font-size: 14px; } /* wraps at 320 px with wider letter and word spacing (WCAG 1.4.12) */
+.tools-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; min-width: 0; font-size: var(--fs-sm); } /* wraps at 320 px with wider letter and word spacing (WCAG 1.4.12) */
 .tools-nav summary, .nav-guides { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 3px 10px 0; border-bottom: 3px solid transparent; border-radius: var(--r-md) var(--r-md) 0 0; color: var(--fg); text-decoration: none; font-weight: 600; white-space: nowrap; cursor: pointer; list-style: none; -webkit-tap-highlight-color: transparent; }
 .tools-nav summary::-webkit-details-marker { display: none; }
 .tools-nav summary::after { content: ''; width: 6px; height: 6px; margin-top: -4px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
@@ -56,7 +62,7 @@ a { color: var(--accent); }
 .nav-cols { columns: 2; column-gap: 8px; }
 .nav-sec ul { margin: 0; padding: 0; list-style: none; }
 .nav-sec li { break-inside: avoid; }
-.nav-h { margin: 0; padding: 8px 12px 2px; font-size: 13px; font-weight: 700; color: var(--muted); break-after: avoid; }
+.nav-h { margin: 0; padding: 8px 12px 2px; font-size: var(--fs-xs); font-weight: 700; color: var(--muted); break-after: avoid; }
 /* with JavaScript off a group stays open; once focus is in the page below, its panel no longer covers it (WCAG 2.4.11).
    With it on, src/nav.js closes the group instead and marks the menu .js */
 body:has(main :focus, .tool-index :focus, footer :focus) .tools-nav:not(.js) .nav-panel { display: none; }
@@ -78,12 +84,12 @@ body:has(main :focus, .tool-index :focus, footer :focus) .tools-nav:not(.js) .na
 @media print { .tools-nav { display: none; } }
 /* the page's own link in the footer (About, Privacy, …): shown as text, not as a link to itself */
 footer a[aria-current] { color: var(--fg); font-weight: 600; text-decoration: none; }
-.langs { margin-left: auto; font-size: 14px; }
+.langs { margin-left: auto; font-size: var(--fs-sm); }
 main { display: flow-root; width: min(var(--wrap), 100% - 2 * var(--pad)); margin: 0 auto; padding: 16px 0; } /* flow-root: holds the floated page contents list */
 /* one size per heading level on every page (E9: size marks importance; Related tools was 24 px over the 21 px body h2). Sizes and 1.25 are taste */
-h1 { font-size: 28px; line-height: 1.25; margin: 16px 0 4px; }
-h2 { font-size: 22px; line-height: 1.25; margin: 32px 0 12px; }
-h3 { font-size: 18px; line-height: 1.25; margin: 24px 0 8px; }
+h1 { font-size: var(--fs-h1); line-height: 1.25; margin: 16px 0 4px; }
+h2 { font-size: var(--fs-h2); line-height: 1.25; margin: 32px 0 12px; }
+h3 { font-size: var(--fs-h3); line-height: 1.25; margin: 24px 0 8px; }
 /* body lines at most --measure; the lead and the tool box take the whole container */
 .article p, .article li, .article h2, .article h3 { max-width: var(--measure); }
 .article ul, .article ol { padding-left: 24px; }
@@ -96,7 +102,7 @@ main:has(> .crumbs) .article > p:first-child:has(> strong:first-child) { padding
    155 characters a line over 1,200 px (2026-12-11, improve/data/2026-12-11-readability) */
 main > p.meta, main > p.measured, main > .measured > p { max-width: var(--measure); }
 .lead { color: var(--muted); margin-top: 0; }
-.tool { border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px; background: var(--soft); }
+.tool { border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--s4); background: var(--soft); }
 /* --hold: set by src/common.js holdBelow when a file is chosen and when Start is pressed: the box reaches the bottom of the
    screen at once, so what is under it does not move in view while the tool draws (layout shift after a file, 2026-12-11) */
 .tool { min-height: var(--hold, auto); }
@@ -106,37 +112,46 @@ main > p.meta, main > p.measured, main > .measured > p { max-width: var(--measur
    Text, Search Multiple PDFs and ZPL Viewer put theirs in the results; hidden, Stop could not be clicked). Only that: a
    result's own live region or buttons shown early moved with the rest (ZPL Viewer's label buttons, 0.014 -> 0.065) */
 .output.in-run .live-line { visibility: visible; }
-.privacy-note { margin: 0 0 12px; font-size: 14px; color: var(--muted); }
+.privacy-note { margin: 0 0 12px; font-size: var(--fs-sm); color: var(--muted); }
 .tool > .privacy-note, .tool > .hint { max-width: var(--measure); } /* lines in the box no longer than the text's; outside #options, whose heights --o holds */
-.drop { border: 2px dashed var(--control); border-radius: var(--r-lg); padding: 16px; text-align: center; } /* the dashed edge is the only cue: 3.4:1 on the box (1.4.11) */
+.drop { border: 2px dashed var(--control); border-radius: var(--r-lg); padding: 16px; text-align: center; background: var(--bg); } /* the dashed edge is the only cue: 3.66:1 light, 4.23:1 dark on the page face it now has (1.4.11; was 3.4:1 on the box); the face sets the place to drop apart from the box (ui-audit §4.7) */
 .drop.over { border-color: var(--accent); }
 /* "or drop or paste them here" wraps as one piece instead of leaving "them here" alone on a line; on a narrow
    touch screen (no dragging files, rarely pasting) it is left out */
 .drop span { display: inline-block; }
 @media (pointer: coarse) and (max-width: 640px) { .drop span { display: none; } }
-@media (min-width: 768px) { h1 { font-size: 30px; margin-top: 24px; } .drop { padding: 24px; } } /* phones keep the 28 px title and the shorter drop area: Start stays on the first screen */
+@media (min-width: 768px) { h1 { font-size: var(--fs-h1-wide); margin-top: 24px; } .drop { padding: 24px; } } /* phones keep the 28 px title and the shorter drop area: Start stays on the first screen */
 /* primary: filled; secondary: raised face with a 3:1 edge (E8 weak signifiers, 1.4.11); hover darkens, press within 120 ms (E11) */
-.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 8px 24px; text-decoration: none; border-radius: var(--r-md); border: 1px solid var(--control); background: var(--raised); color: var(--fg); cursor: pointer; font: inherit; font-weight: 600; box-shadow: var(--shadow-1); }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: var(--s2) var(--s5); text-decoration: none; border-radius: var(--r-md); border: 1px solid var(--control); background: var(--raised); color: var(--fg); cursor: pointer; font: inherit; font-weight: 600; box-shadow: var(--shadow-1); }
 .btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); box-shadow: none; }
-@media (hover: hover) { .btn:hover { border-color: var(--fg); } .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); } }
+@media (hover: hover) { .btn:hover { border-color: var(--fg); background: var(--btn-hover); } .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); } }
 .btn:active { transform: translateY(1px); box-shadow: none; }
 /* colours change at once (a fading face under a hovered button failed contrast right after a colour-scheme switch); the press moves in 120 ms */
 @media (prefers-reduced-motion: no-preference) { .btn { transition: box-shadow .12s, transform .12s; } }
 .btn.primary:active { background: var(--accent-active); border-color: var(--accent-active); }
 #run { margin-top: 12px; }
 .btn.btn:disabled, .btn.btn[aria-disabled=true] { background: var(--soft); border-color: var(--line); color: var(--muted); box-shadow: none; transform: none; cursor: not-allowed; } /* greyed, no opacity */
-.hint { margin: 8px 0 0; font-size: 14px; color: var(--muted); }
-.progress { display: flex; align-items: center; gap: 12px; font-size: 14px; color: var(--muted); }
+.hint { margin: 8px 0 0; font-size: var(--fs-sm); color: var(--muted); }
+.progress { display: flex; align-items: center; gap: 12px; font-size: var(--fs-sm); color: var(--muted); }
 .progress[hidden] { display: none; }
 .progress progress { flex: 1; max-width: 320px; height: 10px; }
 .filelist { list-style: none; padding: 0; margin: 12px 0 0; }
-.filelist li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.filelist li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); }
 .filelist .fname { flex: 1; overflow-wrap: anywhere; }
-.filelist .btn.small { min-width: 48px; padding: 6px 12px; font-size: 14px; }
+.filelist .btn.small { min-width: 48px; padding: 6px 12px; font-size: var(--fs-sm); }
 /* Resize Image: each chosen picture's size and the size Start makes of it, on a line of its own under the name (one line
    from the moment the row is made, "Reading the size…" first, so the row does not grow when the size arrives) */
-.filelist .rsz-dims { flex-basis: 100%; font-size: 13px; line-height: 1.5; color: var(--muted); font-variant-numeric: tabular-nums; }
+.filelist .rsz-dims { flex-basis: 100%; font-size: var(--fs-xs); line-height: 1.5; color: var(--muted); font-variant-numeric: tabular-nums; }
 .btn.small { padding: 10px 18px; font-weight: 400; } /* as before: Split PDF's One file per range sits in the options, whose height --o holds */
+/* a mouse on a wide screen (2026-12-15, operator: buttons too large and old-looking): buttons 40 px tall (48 px was sized
+   for a finger, E13; a mouse pointer needs 24 px, WCAG 2.5.8), 14 px words and 16 px sides; Start and Choose file a step
+   up (15 px, 20 px sides), so the main action still leads. Not in #options, whose heights --o holds before the script
+   draws them; a tool's own rule that sets a height still wins. Touch screens and narrow windows: unchanged (48 px).
+   After .btn.small so its 10 px padding does not keep small buttons at 48 px. Floors in tests/pdf-sig-e2e.cjs */
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) {
+  .btn.btn:where(:not(.options *)) { min-height: 40px; padding: var(--s1) var(--s4); font-size: var(--fs-sm); }
+  .btn.btn:is(.primary, .picker):where(:not(.options *)) { padding-inline: 20px; font-size: var(--fs-btn); }
+}
 /* file list with pictures (Merge PDF): sizes fixed from the start so rows do not move; a finger drags by the picture only */
 .filelist.thumbs li { display: grid; grid-template-columns: 60px minmax(0, 1fr) auto; grid-template-areas: "t n b"; gap: 4px 10px; padding: 6px 0; user-select: none; -webkit-user-select: none; cursor: grab; }
 .filelist.thumbs .fthumb { grid-area: t; display: flex; align-items: center; justify-content: center; width: 60px; height: 60px; touch-action: none; }
@@ -144,7 +159,7 @@ main > p.meta, main > p.measured, main > .measured > p { max-width: var(--measur
 .filelist.thumbs .fthumb.none::before { border-style: solid; background: repeating-linear-gradient(45deg, transparent 0 6px, var(--line) 6px 7px); }
 .filelist.thumbs .fthumb canvas { display: block; max-width: 56px; max-height: 56px; box-shadow: 0 0 0 1px var(--line); }
 .filelist.thumbs .ftext { grid-area: n; display: flex; flex-direction: column; min-width: 0; }
-.filelist.thumbs .fmeta { min-height: 1.5em; line-height: 1.5; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.filelist.thumbs .fmeta { min-height: 1.5em; line-height: 1.5; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .filelist.thumbs .fmeta.warn { color: var(--err); }
 .filelist.thumbs .fbtns { grid-area: b; display: flex; flex-wrap: wrap; gap: 8px; cursor: auto; }
 .filelist.thumbs li.dragging { opacity: .45; }
@@ -152,7 +167,7 @@ main > p.meta, main > p.measured, main > .measured > p { max-width: var(--measur
 .filelist.thumbs li.drop-after { box-shadow: 0 3px 0 0 var(--accent); }
 @media not (pointer: coarse) { .touch-only { display: none; } }
 @media (max-width: 599px) { .filelist.thumbs li { grid-template-columns: 60px minmax(0, 1fr); grid-template-areas: "t n" "t b"; } }
-.options { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 12px; font-size: 14px; }
+.options { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 12px; font-size: var(--fs-sm); }
 .options label { display: inline-flex; align-items: center; gap: 6px; min-height: 48px; }
 .options label[hidden] { display: none; }
 .options select, .options input[type=number], .options input[type=text], .options input[type=datetime-local], .options input[type=date] { min-height: 48px; padding: 0 8px; font: inherit; border: 1px solid var(--control); border-radius: var(--r-sm); background: var(--raised); color: var(--fg); } /* same edge and face as the buttons; size as before (--o) */
@@ -161,23 +176,29 @@ main > p.meta, main > p.measured, main > .measured > p { max-width: var(--measur
 .options input[type=range] { height: 44px; margin: 0; }
 .options label:has(input:disabled) { opacity: .55; } /* Quality while a target size is set */
 .options input[type=number], .options input[type=text] { width: 7em; }
-.status { min-height: 1.6em; font-size: 14px; white-space: pre-line; overflow-wrap: anywhere; }
+.status { min-height: 1.6em; font-size: var(--fs-sm); white-space: pre-line; overflow-wrap: anywhere; }
 .status.ok { color: var(--ok); } .status.err { color: var(--err); } .status.ok.notes { color: var(--fg); }
-.notes { font-size: 14px; margin: 8px 0; padding-left: 24px; } .status.notes { margin: 1em 0; } /* the status line takes the class too: keep its paragraph margin, or it moves up 6 px when a run ends with a note (layout shift 0.033 at 360 px after a 4 s HWP Viewer run, 2026-12-01) */ .tech { font-size: 14px; color: var(--muted); margin: 8px 0; } .tech code { word-break: break-all; }
+.notes { font-size: var(--fs-sm); margin: 8px 0; padding-left: 24px; } .status.notes { margin: 1em 0; } /* the status line takes the class too: keep its paragraph margin, or it moves up 6 px when a run ends with a note (layout shift 0.033 at 360 px after a 4 s HWP Viewer run, 2026-12-01) */ .tech { font-size: var(--fs-sm); color: var(--muted); margin: 8px 0; } .tech code { word-break: break-all; }
 summary { padding-block: 12px; cursor: pointer; }
 .output .dl-row { padding: 4px 0; } .output .sl-result { margin: 4px 0 8px; overflow-wrap: anywhere; } /* Remove Location: one line per file, long names wrap */
 .output .wav-result, .output .wav-part { margin: 4px 0 8px; overflow-wrap: anywhere; } .options .wav-plan { flex-basis: 100%; margin: 0; padding-left: 1.2em; overflow-wrap: anywhere; } .options .wav-plan:empty { display: none; } .options label.wav-big { flex-wrap: wrap; max-width: 100%; min-width: 0; } .options label.wav-big select { max-width: 100%; min-width: 0; } /* Repair WAV */
 .output .wav-listen { display: flex; width: max-content; max-width: 100%; height: 48px; margin: 6px 0 0; } .output .wav-play { display: block; width: 100%; max-width: 360px; height: 48px; margin: 6px 0 0; } .output .wav-play[hidden] { display: none; } .output .wav-noplay { margin: 6px 0 0; overflow-wrap: anywhere; } .output .wav-noplay:empty { margin: 0; } /* Repair WAV: the player beside each copy, its sentence when the browser cannot play it */
 .output .pd-result { margin: 4px 0 8px; overflow-wrap: anywhere; } /* Shift Photo Dates: one line per file */
 .pd-preview.pm-table th:first-child { min-width: 6.5em; } .pm-table td.v { min-width: 9em; } .pd-preview.pm-table th:last-child, .pm-table td.c { min-width: 4.5em; } .pm-table thead th { overflow-wrap: normal; } .pm-table tr.g th { background: var(--soft); } /* Remove PDF Metadata: words are not cut one letter a line at 360 px; the table scrolls sideways instead */
-.tool .pd-preview { max-width: 100%; margin: 12px 0 0; } .pd-preview th, .pd-preview td { overflow-wrap: anywhere; } .pd-preview td.d { white-space: nowrap; } .pd-preview th:first-child { min-width: 9em; } .pd-preview th:last-child, .pd-preview td.n { min-width: 6em; } /* a narrow screen scrolls the table sideways instead of folding a file name one letter per line (360 px, 2026-11-30) */ .tool .pd-note { margin: 6px 0 0; font-size: 14px; } /* its preview table, below the button */
-.output .dl { width: 100%; justify-content: flex-start; text-align: left; overflow-wrap: anywhere; }
+.tool .pd-preview { max-width: 100%; margin: 12px 0 0; } .pd-preview th, .pd-preview td { overflow-wrap: anywhere; } .pd-preview td.d { white-space: nowrap; } .pd-preview th:first-child { min-width: 9em; } .pd-preview th:last-child, .pd-preview td.n { min-width: 6em; } /* a narrow screen scrolls the table sideways instead of folding a file name one letter per line (360 px, 2026-11-30) */ .tool .pd-note { margin: 6px 0 0; font-size: var(--fs-sm); } /* its preview table, below the button */
+/* download links: as wide as their words (were a band across the whole box), a long name still wraps; a down-arrow drawn
+   in the link's own colour before the words (no text, so screen readers read the words only; 2026-12-15) */
+.output .dl { width: auto; max-width: 100%; gap: var(--s2); justify-content: flex-start; text-align: left; overflow-wrap: anywhere; }
+.output .dl::before { content: ''; flex: none; width: 16px; height: 16px; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M7 1h2v8.6l3.3-3.3 1.4 1.4L8 13.4 2.3 7.7l1.4-1.4L7 9.6zM2 14h12v2H2z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M7 1h2v8.6l3.3-3.3 1.4 1.4L8 13.4 2.3 7.7l1.4-1.4L7 9.6zM2 14h12v2H2z'/%3E%3C/svg%3E") center / contain no-repeat; }
+@media (forced-colors: active) { .output .dl::before { background: LinkText; } }
 /* the result preview under the links (src/result-preview.js): every frame has its size before its picture is drawn, so
    nothing moves when it arrives; a picture is centred in its frame and never enlarged; transparent parts show a grid */
-.rp { margin: 8px 0 12px; } .rp-head { margin: 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.rp { margin: 8px 0 12px; } .rp-head { margin: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 .rp-grid { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
 .rp-one .rp-grid { grid-template-columns: minmax(0, 1fr); }
-.rp-cell, .rp-pair { min-width: 0; font-size: 13px; }
+.rp-cell, .rp-pair { min-width: 0; font-size: var(--fs-xs); }
 .rp-frame { display: flex; align-items: center; justify-content: center; height: 160px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); }
 .rp-one .rp-frame { height: clamp(220px, 50vw, 420px); }
 .rp-frame canvas { display: block; max-width: 100%; max-height: 100%; background: #fff conic-gradient(#e3e6ec 25%, #fff 0 50%, #e3e6ec 0 75%, #fff 0) 0 0 / 16px 16px; }
@@ -191,9 +212,9 @@ summary { padding-block: 12px; cursor: pointer; }
 /* Watermark PDF: the chosen page with the watermark, under Save PDF */
 .tool .wm-preview { margin: 12px 0 0; } .wm-preview .rp-frame { height: clamp(280px, 70vw, 560px); }
 /* Split PDF: the pages in order, a ✂ in the gap after each page (a pressed one is a line between the two pages) */
-.tool .sp-pages { margin: 12px 0 0; font-size: 14px; } .sp-plan { margin: 8px 0 0; font-weight: 600; overflow-wrap: anywhere; } .sp-plan.warn { color: var(--err); } .sp-note:empty { display: none; } .sp-cut[aria-disabled=true] { opacity: .45; cursor: not-allowed; }
+.tool .sp-pages { margin: 12px 0 0; font-size: var(--fs-sm); } .sp-plan { margin: 8px 0 0; font-weight: 600; overflow-wrap: anywhere; } .sp-plan.warn { color: var(--err); } .sp-note:empty { display: none; } .sp-cut[aria-disabled=true] { opacity: .45; cursor: not-allowed; }
 .sp-grid { list-style: none; padding: 0 28px 0 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 12px 28px; }
-.sp-page { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; font-size: 13px; }
+.sp-page { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; font-size: var(--fs-xs); }
 .sp-box { display: flex; align-items: center; justify-content: center; width: 96px; height: 96px; max-width: 100%; }
 .sp-box:not(.drawn)::before { content: ''; width: 60%; height: 80%; border: 1px dashed var(--line); border-radius: 2px; }
 .sp-box.none::before { border-style: solid; background: repeating-linear-gradient(45deg, transparent 0 6px, var(--line) 6px 7px); }
@@ -209,12 +230,12 @@ summary { padding-block: 12px; cursor: pointer; }
 .related { margin-top: 32px; border-top: 1px solid var(--line); }
 .cards { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(max(220px, 100% / 4 - 12px), 1fr)); gap: 12px; } /* 1 to 4 columns */
 .card a { display: block; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-md); text-decoration: none; color: var(--fg); height: 100%; }
-.card span { display: block; color: var(--muted); font-size: 14px; margin-top: 4px; }
+.card span { display: block; color: var(--muted); font-size: var(--fs-sm); margin-top: 4px; }
 /* guide list: one column, the card's link on the title and summary, then what the test measured and its raw data */
 .guide-cards { grid-template-columns: 1fr; }
 .guide-cards .card { border: 1px solid var(--line); border-radius: var(--r-md); }
 .guide-cards .card > a { border: 0; padding-bottom: 8px; height: auto; }
-.guide-cards .card p { margin: 0; padding: 0 16px 16px; font-size: 14px; color: var(--muted); }
+.guide-cards .card p { margin: 0; padding: 0 16px 16px; font-size: var(--fs-sm); color: var(--muted); }
 .guide-cards .card p a { display: inline; padding: 0; border: 0; height: auto; color: var(--accent); text-decoration: underline; }
 /* every tool by group, above the footer (not on the home page); outside <main>, unlike the Related tools list */
 .tool-index { width: min(var(--wrap), 100% - 2 * var(--pad)); margin: 32px auto 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 24px; }
@@ -223,7 +244,7 @@ summary { padding-block: 12px; cursor: pointer; }
 .tool-index ul { margin: 0; padding: 0; list-style: none; }
 .tool-index a { display: flex; align-items: center; min-height: 48px; overflow-wrap: anywhere; }
 /* "Coming next: …" under a group (home page, list above the footer): plain text, no link */
-.coming { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
+.coming { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--muted); }
 /* home: the short list of tools over the group sections (test E4, 2026-12-08), 2 columns of 48 px links on a phone */
 .home-start > h2 { margin: 24px 0 8px; }
 .home-start ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(max(140px, 100% / 4 - 6px), 1fr)); gap: 8px; }
@@ -234,7 +255,7 @@ summary { padding-block: 12px; cursor: pointer; }
 .tool-index a[aria-current] { color: var(--fg); font-weight: 700; text-decoration: none; }
 @media (min-width: 768px) { .tool-index { grid-template-columns: repeat(3, minmax(0, 1fr)); } } /* the full-width heading kept 5 tracks, 2 empty */
 @media print { .tool-index { display: none; } }
-footer { width: min(var(--wrap), 100% - 2 * var(--pad)); margin: 48px auto 24px; padding: 16px 0; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+footer { width: min(var(--wrap), 100% - 2 * var(--pad)); margin: 48px auto 24px; padding: 16px 0; border-top: 1px solid var(--line); font-size: var(--fs-sm); color: var(--muted); }
 /* footer and breadcrumb links: 44 px tall touch targets (they were 20 px), still on one line where they fit */
 footer > a, .crumbs a { display: inline-flex; align-items: center; min-height: 44px; }
 code { background: var(--soft); padding: 1px 4px; border-radius: var(--r-sm); overflow-wrap: anywhere; } /* long names such as com.apple.quicktime.location.ISO6709 wrap on a phone */
@@ -242,7 +263,7 @@ code { background: var(--soft); padding: 1px 4px; border-radius: var(--r-sm); ov
    a longer line scrolls inside the box (focusable), not the page. Colours from the tokens, so dark mode follows */
 .article pre.code { max-width: var(--measure); margin: 8px 0 16px; padding: 12px 16px; overflow-x: auto; background: var(--soft); border: 1px solid var(--line); border-radius: var(--r-sm); font: 14px/1.5 var(--font-mono); white-space: pre; tab-size: 4; }
 .article pre.code code { padding: 0; background: none; border-radius: 0; overflow-wrap: normal; font: inherit; }
-.crumbs { font-size: 14px; margin: 16px 0 0; }
+.crumbs { font-size: var(--fs-sm); margin: 16px 0 0; }
 .vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .picker { position: relative; }
 .picker:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
@@ -251,19 +272,19 @@ code { background: var(--soft); padding: 1px 4px; border-radius: var(--r-sm); ov
 main:focus { outline: none; }
 .status:focus { outline: none; }
 .status:focus-visible { outline: 3px solid var(--focus); }
-.meta { font-size: 14px; color: var(--muted); }
+.meta { font-size: var(--fs-sm); color: var(--muted); }
 /* site map page: one entry per page, name (44 px touch target), its summary, its date */
 .site-map { list-style: none; padding: 0; }
 .site-map li { margin: 0 0 12px; }
 .site-map a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
 .site-map li > span { display: block; }
 .home-guides { margin-top: 32px; }
-.measured { margin-top: 24px; font-size: 14px; color: var(--muted); }
+.measured { margin-top: 24px; font-size: var(--fs-sm); color: var(--muted); }
 .measured ul { margin: 8px 0; padding-left: 24px; }
 .measured h2 { margin: 0; color: var(--fg); }
 .tool .measured { margin: 12px 0 0; }
 .table-wrap { overflow-x: auto; }
-.article table, .pd-preview table { border-collapse: collapse; font-size: 14px; margin: 8px 0 16px; }
+.article table, .pd-preview table { border-collapse: collapse; font-size: var(--fs-sm); margin: 8px 0 16px; }
 /* article tables (2026-12-11, improve/data/2026-12-11-readability): one of 3 columns or fewer is no wider than the text
    (they spread long cells over the whole 1,200 px); a table wider than its box scrolls inside it, with its row names kept
    in view (sticky first column) and a shadow at the edge that has more (the "local" covers hide it at an end; no script) */
@@ -271,8 +292,12 @@ main:focus { outline: none; }
 .article .table-wrap { background: linear-gradient(to right, var(--bg) 30%, transparent) left / 32px 100% no-repeat local, linear-gradient(to left, var(--bg) 30%, transparent) right / 32px 100% no-repeat local,
   radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--fg) 28%, transparent), transparent) left / 12px 100% no-repeat scroll, radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--fg) 28%, transparent), transparent) right / 12px 100% no-repeat scroll; }
 .article tbody th[scope=row] { position: sticky; left: 0; z-index: 1; background: var(--bg); background-clip: padding-box; box-shadow: inset -1px 0 0 var(--control); } /* its own edge: a collapsed border stays behind when it scrolls; --control on --bg 3.66:1 light, 4.23:1 dark */
-.pd-preview table { margin: 0; } .pd-preview th, .pd-preview td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; } .pd-preview thead th { background: var(--soft); } .pd-preview caption { caption-side: top; text-align: left; font-weight: 600; padding: 0 0 6px; } .pd-preview td.n { text-align: right; }
-.article th, .article td { border: 1px solid var(--line); padding: 8px 12px; text-align: left; vertical-align: top; }
+.pd-preview table { margin: 0; } .pd-preview th, .pd-preview td { border: 0; border-bottom: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; } .pd-preview thead th { background: var(--soft); border-bottom-color: var(--line-strong); } .pd-preview caption { caption-side: top; text-align: left; font-weight: 600; padding: 0 0 6px; } .pd-preview td.n { text-align: right; }
+/* tables, 2026-12-15: rows parted by one line each, no lines between columns (the 8-12 px cell sides part them); the head
+   row on the soft face over a stronger line. Same padding, so no column is wider than before */
+.article th, .article td { border: 0; border-bottom: 1px solid var(--line); padding: 8px 12px; text-align: left; vertical-align: top; }
+.article thead th { border-bottom-color: var(--line-strong); font-weight: 600; }
+.article table:has(tbody th[scope=row]) thead th:first-child { box-shadow: inset -1px 0 0 var(--control); } /* the row-name column's edge runs through the head row too */
 /* phones: cells 8 px at the sides instead of 12 (two tables 7 and 16 px too wide at 360 px now fit; the wider ones scroll).
    Row names 7em wide and a table of 5 columns or more at least 36em: squeezed into the phone's width its prose cells held
    one word a line (rows up to 600 px tall at 360 px). Chromium shrinks a cell's own width or min-width, not the table's */
@@ -404,7 +429,7 @@ html:has(.organizer:not([hidden])) .run-bar { border-top-color: var(--line); }
   .run-bar { position: sticky; bottom: 0; z-index: 2; }
   html:has(.organizer:not([hidden])) { scroll-padding-bottom: calc(var(--run-bar, 0px) + 8px); }
 }
-.pg-bar .btn.small { min-height: 44px; padding: 6px 10px; font-size: 14px; }
+.pg-bar .btn.small { min-height: 44px; padding: 6px 10px; font-size: var(--fs-sm); }
 .pages { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 8px; }
 .pages > li { display: flex; flex-direction: column; gap: 4px; padding: 4px; border: 2px solid transparent; border-radius: 10px; user-select: none; -webkit-user-select: none; }
 .pages > li.sel { border-color: var(--accent); }
@@ -415,10 +440,10 @@ html:has(.organizer:not([hidden])) .run-bar { border-top-color: var(--line); }
 .pg-box { display: flex; align-items: center; justify-content: center; width: 112px; height: 112px; max-width: 100%; overflow: hidden; }
 .pg-box:not(.drawn)::before { content: ''; width: 60%; height: 80%; border: 1px dashed var(--line); border-radius: 2px; }
 .pg-box canvas { display: block; max-width: 112px; max-height: 112px; box-shadow: 0 0 0 1px var(--line); transition: transform .15s; }
-.pg-num, .pg-state { font-size: 13px; color: var(--muted); }
+.pg-num, .pg-state { font-size: var(--fs-xs); color: var(--muted); }
 .pg-state { min-height: 1.6em; margin: -4px 0; text-align: center; line-height: 1.6; }
 .pg-acts { display: flex; justify-content: center; gap: 4px; }
-.pg-acts .btn.small { min-width: 44px; min-height: 44px; padding: 0 8px; font-size: 18px; line-height: 1; }
+.pg-acts .btn.small { min-width: 44px; min-height: 44px; padding: 0 8px; font-size: var(--fs-h3); line-height: 1; }
 .pages > li.removed .pg-box { opacity: .3; }
 .pages > li.removed .pg-num, .pages > li.removed .pg-state { color: var(--err); }
 @media (prefers-reduced-motion: reduce) { .pg-box canvas { transition: none; } .btn:active { transform: none; } }
@@ -426,7 +451,7 @@ html:has(.organizer:not([hidden])) .run-bar { border-top-color: var(--line); }
 .crop { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .crop[hidden] { display: none; }
 .crop-turn { display: flex; flex-wrap: wrap; gap: 6px; }
-.crop-turn .btn.small { min-height: 44px; padding: 6px 10px; font-size: 14px; }
+.crop-turn .btn.small { min-height: 44px; padding: 6px 10px; font-size: var(--fs-sm); }
 .crop-stage { position: relative; overflow: hidden; align-self: flex-start; max-width: 100%; touch-action: none; user-select: none; -webkit-user-select: none; line-height: 0; }
 .crop-canvas { display: block; max-width: 100%; max-height: 50vh; width: auto; height: auto; background: var(--soft); }
 .crop-box { position: absolute; box-sizing: border-box; border: 2px solid #fff; outline: 2px solid #000; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .45); cursor: move; }
@@ -488,7 +513,7 @@ html:has(.crop:not([hidden])) .run-bar { border-top-color: var(--line); }
 .sg-page.cur .sg-sheet { box-shadow: 0 0 0 3px var(--accent); }
 .sg-bar { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
 .sg-pair { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 100%; }
-.sg-bar .btn.small, .sg-maker .btn.small { min-height: 48px; padding: 6px 14px; font-size: 14px; }
+.sg-bar .btn.small, .sg-maker .btn.small { min-height: 48px; padding: 6px 14px; font-size: var(--fs-sm); }
 .sign label { max-width: 100%; flex-wrap: wrap; }
 .sign select { max-width: 100%; }
 #sg-text { width: 12em; max-width: 100%; }
@@ -512,8 +537,8 @@ html:has(.crop:not([hidden])) .run-bar { border-top-color: var(--line); }
 .sg-sheet.failed { background: repeating-linear-gradient(45deg, #fff 0 8px, #eee 8px 9px); }
 .sg-layer { position: absolute; inset: 0; }
 .sg-page.blocked .sg-layer { background: rgba(127, 127, 127, .18); }
-.sg-page figcaption { font-size: 13px; color: var(--muted); text-align: center; }
-.sg-note { margin: 0; font-size: 13px; color: var(--err); text-align: center; overflow-wrap: anywhere; }
+.sg-page figcaption { font-size: var(--fs-xs); color: var(--muted); text-align: center; }
+.sg-note { margin: 0; font-size: var(--fs-xs); color: var(--err); text-align: center; overflow-wrap: anywhere; }
 /* an item: --x --y --w --h are its place and size in % of the page (sign-pdf.js). The button is the box to press, at least
    24 x 24 px, centred on the visible box (WCAG 2.5.8); the picture inside keeps the exact visible size and place (cqw/cqh:
    % of the page layer). The outline frames the button. */
@@ -532,7 +557,7 @@ html:has(.crop:not([hidden])) .run-bar { border-top-color: var(--line); }
 .sg-result > p { flex-basis: 100%; }
 .sg-out { margin: 0; display: flex; flex-direction: column; gap: 4px; width: min(100%, 360px); }
 .sg-out canvas { display: block; width: 100%; height: auto; box-shadow: 0 0 0 1px var(--line); }
-.sg-out figcaption { font-size: 13px; color: var(--muted); }
+.sg-out figcaption { font-size: var(--fs-xs); color: var(--muted); }
 html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 @media (min-height: 480px) { html:has(.sign:not([hidden])) { scroll-padding-bottom: calc(var(--run-bar, 80px) + 8px); } }
 /* Fix ZIP File Names: the summary, warnings and the before/after table take the whole options row; long names wrap */
@@ -548,7 +573,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
    box .with-toc, build.mjs tocArticle, which ends with the article); tables in the article's column. Home guide links
    beside its text, link lists in columns. Narrow screens keep one column and no list (it is in the DOM, not shown) */
 .page-toc { display: none; }
-.page-toc::before { content: attr(aria-label); content: attr(aria-label) / ""; display: block; margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--muted); }
+.page-toc::before { content: attr(aria-label); content: attr(aria-label) / ""; display: block; margin: 0 0 8px; font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
 .page-toc ol { margin: 0; padding: 0; list-style: none; border-left: 1px solid var(--line); }
 .page-toc a { display: flex; align-items: center; min-height: 36px; padding: 4px 0 4px 16px; line-height: 1.35; text-decoration: none; }
 .page-toc a:hover { text-decoration: underline; }
@@ -621,7 +646,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .options .cx-list > * { flex-basis: auto; margin: 0; }
 .options .cx-err { color: var(--err); }
 .cx-table { max-width: 100%; overflow: auto; max-height: 420px; border: 1px solid var(--line); }
-.cx-table table { border-collapse: collapse; font-size: 13px; width: max-content; } /* wider than the box: it scrolls, cells are not squeezed */
+.cx-table table { border-collapse: collapse; font-size: var(--fs-xs); width: max-content; } /* wider than the box: it scrolls, cells are not squeezed */
 .cx-table caption { caption-side: top; text-align: left; font-weight: 600; padding: 4px 6px; }
 .cx-table th, .cx-table td { padding: 4px 6px; border: 1px solid var(--line); text-align: left; vertical-align: top; white-space: pre-wrap; max-width: 16em; overflow-wrap: break-word; }
 .cx-table thead th, .cx-table tbody th { font-weight: 600; color: var(--muted); }
@@ -631,10 +656,10 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .options .ev-h { font-size: 15px; margin: 8px 0 0; } .options .ev-notes { margin: 0; padding-left: 1.2em; color: var(--muted); } .options .ev-notes li { margin: 2px 0; overflow-wrap: anywhere; }
 .ev-map table { width: 100%; } .ev-map td { vertical-align: middle; } .ev-map td:nth-child(2) { overflow-wrap: anywhere; } .ev-map select { width: 100%; min-width: 7em; max-width: 14em; } /* the list fits a 320 px screen: names and values wrap, the menu shrinks */
 .rp-cards .rp-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
-.rp-card { min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--raised); font-size: 13px; overflow-wrap: anywhere; }
-.rp-card-name { margin: 0 0 4px; font-weight: 600; font-size: 14px; }
+.rp-card { min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--raised); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.rp-card-name { margin: 0 0 4px; font-weight: 600; font-size: var(--fs-sm); }
 .rp-card ul { list-style: none; margin: 0; padding: 0; } .rp-card li { margin: 2px 0; } .rp-card-k { color: var(--muted); }
-.ev-text summary { min-height: 24px; cursor: pointer; } .ev-text pre { max-width: 100%; overflow: auto; font-size: 12px; margin: 6px 0 0; padding: 6px; border: 1px solid var(--line); white-space: pre; }
+.ev-text summary { min-height: 24px; cursor: pointer; } .ev-text pre { max-width: 100%; overflow: auto; font-size: var(--fs-2xs); margin: 6px 0 0; padding: 6px; border: 1px solid var(--line); white-space: pre; }
 /* Fix MP3 Tag Encoding: one box per file (its name, the encodings to pick, the fields side by side); the table scrolls
    sideways inside its box, the picked column is marked by a tint and by "(picked)" in its heading */
 .options .mt-file { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); min-width: 0; }
@@ -645,7 +670,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .mt-table label.mt-tick { display: flex; align-items: center; gap: 6px; min-height: 48px; min-width: 48px; font-weight: 600; }
 .mt-table label.mt-tick input { width: 24px; height: 24px; margin: 0; flex-shrink: 0; }
 .options .mt-cap { font-weight: 600; overflow-wrap: anywhere; }
-.mt-scroll { display: none; font-size: 13px; }
+.mt-scroll { display: none; font-size: var(--fs-xs); }
 @media (max-width: 700px) {
   .mt-table th, .mt-table td { max-width: 8.5em; }
   .mt-scroll { display: block; }
@@ -653,7 +678,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .mt-table th.mt-on, .mt-table td.mt-on { background: var(--soft); }
 .mt-table td.mt-none { color: var(--muted); font-style: italic; }
 .mt-table tr.mt-bad > td:nth-child(2) { color: var(--err); }
-.mt-table .mt-id { font-weight: 400; font-size: 12px; color: var(--muted); }
+.mt-table .mt-id { font-weight: 400; font-size: var(--fs-2xs); color: var(--muted); }
 .output .mt-result { margin: 8px 0; }
 .mt-table { max-height: none; } /* every field of a file in view; a long list scrolls with the page */
 .output .mt-result { max-height: 420px; }
@@ -668,10 +693,10 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .output .hv-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; } .output .hv-summary { margin: 8px 0; overflow-wrap: anywhere; }
 .hv-doc { margin-top: 16px; padding: 16px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-md); overflow-wrap: anywhere; }
 .hv-chunk { content-visibility: auto; contain-intrinsic-size: auto 600px; } .hv-p { margin: 0 0 .35em; white-space: pre-wrap; } .hv-h1 { font-size: 1.5em; font-weight: 700; line-height: 1.3; margin: .6em 0 .4em; } .hv-h2 { font-size: 1.2em; font-weight: 700; margin: .5em 0 .3em; }
-.hv-tblock { margin: 12px 0; } .hv-tbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 4px; font-size: 14px; color: var(--muted); }
-.hv-wrap { max-width: 100%; overflow-x: auto; } .hv-table { border-collapse: collapse; font-size: 14px; } .hv-table td { min-width: 2em; padding: 4px 6px; border: 1px solid var(--control); vertical-align: top; overflow-wrap: break-word; } /* not anywhere: a long word widens the table, which then scrolls in .hv-wrap */ .hv-table td .hv-p:last-child { margin: 0; }
-.hv-pic { max-width: 100%; height: auto; vertical-align: middle; } .hv-gap { display: inline-block; padding: 0 6px; border: 1px dashed var(--control); color: var(--muted); font-size: 14px; }
-.hv-eq { padding: 0 4px; border-radius: 4px; background: var(--soft); font-family: var(--font-mono); white-space: pre-wrap; } .hv-ref { font-size: .75em; } .hv-notes { font-size: 14px; }
+.hv-tblock { margin: 12px 0; } .hv-tbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 4px; font-size: var(--fs-sm); color: var(--muted); }
+.hv-wrap { max-width: 100%; overflow-x: auto; } .hv-table { border-collapse: collapse; font-size: var(--fs-sm); } .hv-table td { min-width: 2em; padding: 4px 6px; border: 1px solid var(--control); vertical-align: top; overflow-wrap: break-word; } /* not anywhere: a long word widens the table, which then scrolls in .hv-wrap */ .hv-table td .hv-p:last-child { margin: 0; }
+.hv-pic { max-width: 100%; height: auto; vertical-align: middle; } .hv-gap { display: inline-block; padding: 0 6px; border: 1px dashed var(--control); color: var(--muted); font-size: var(--fs-sm); }
+.hv-eq { padding: 0 4px; border-radius: 4px; background: var(--soft); font-family: var(--font-mono); white-space: pre-wrap; } .hv-ref { font-size: .75em; } .hv-notes { font-size: var(--fs-sm); }
 .output .hv-view { margin: 8px 0; padding: 0; border: 0; min-width: 0; } .hv-view legend { padding: 0; } .hv-view label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-right: 16px; }
 /* the pages: white sheets on a grey desk. Each sheet's width, height and margins come from the file (set by the script,
    in px); a sheet wider than the room there is is drawn smaller with zoom. Paragraph, character and border rules come
@@ -700,7 +725,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
   .tool.hv-open #output { display: contents; }
   .tool.hv-open #output > .hv-doc { grid-column: 2; grid-row: 1 / -1; margin: 0; height: max(480px, calc(100vh - 32px)); overflow: auto; position: sticky; top: 16px; }
 }
-.credit { font-size: 14px; color: var(--muted); }
+.credit { font-size: var(--fs-sm); color: var(--muted); }
 @media print {
   body:has(#output .hv-doc) :is(.top, .skip, .tool-index, footer, main > :not(.tool), .tool > :not(#output), #output > :not(.hv-doc)) { display: none !important; }
   body:has(#output .hv-doc) .tool { padding: 0; border: 0; background: none; }
@@ -725,30 +750,30 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .calc .status { margin: 12px 0 0; }
 .cd-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 8px 16px; margin: 12px 0; }
 .cd-sum div { padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--raised); }
-.cd-sum dt { font-size: 14px; color: var(--muted); } .cd-sum dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.cd-sum dt { font-size: var(--fs-sm); color: var(--muted); } .cd-sum dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .cd-chart { border-radius: var(--r-md); background: var(--raised); border: 1px solid var(--line); touch-action: pan-y; cursor: crosshair; }
 .cd-svg { display: block; width: 100%; height: 240px; }
 .cd-svg .grid { stroke: var(--line); stroke-width: 1; }
-.cd-svg .ax { fill: var(--muted); font-size: 12px; font-family: inherit; }
+.cd-svg .ax { fill: var(--muted); font-size: var(--fs-2xs); font-family: inherit; }
 .cd-svg .bar { fill: var(--soft); stroke: var(--control); stroke-width: 1; }
 .cd-svg .bar.now { fill: var(--accent); stroke: var(--accent); }
 .cd-svg .bar.sel { stroke: var(--fg); stroke-width: 2.5; }
 .cd-svg .line { fill: none; stroke: var(--fg); stroke-width: 1.5; }
 .cd-svg .dot { fill: var(--fg); }
 .cd-svg .now-line { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 3; }
-.cd-svg .now-label { fill: var(--accent); font-size: 13px; font-weight: 700; font-family: inherit; }
+.cd-svg .now-label { fill: var(--accent); font-size: var(--fs-xs); font-weight: 700; font-family: inherit; }
 .cd-svg .sel-line { stroke: var(--fg); stroke-width: 1; stroke-dasharray: 2 3; }
-.cd-read { min-height: 3.2em; margin: 8px 0; font-size: 14px; overflow-wrap: anywhere; }
+.cd-read { min-height: 3.2em; margin: 8px 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .cd-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .cd-actions .btn { padding: 8px 16px; }
 @media (scripting: none) { .cd-actions { display: none; } }
 .calc .output a.dl { display: inline-flex; align-items: center; min-height: 48px; overflow-wrap: anywhere; }
-.cd-table { border-collapse: collapse; font-size: 14px; margin: 12px 0 0; }
+.cd-table { border-collapse: collapse; font-size: var(--fs-sm); margin: 12px 0 0; }
 .cd-table caption { caption-side: top; text-align: left; font-weight: 600; padding: 0 0 8px; }
-.cd-table th, .cd-table td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; background: var(--raised); }
-.cd-table thead th { background: var(--soft); } .cd-table .n { text-align: right; font-variant-numeric: tabular-nums; }
+.cd-table th, .cd-table td { border: 0; border-bottom: 1px solid var(--line); padding: 6px 10px; text-align: left; background: var(--raised); }
+.cd-table thead th { background: var(--soft); border-bottom-color: var(--line-strong); } .cd-table .n { text-align: right; font-variant-numeric: tabular-nums; }
 .cd-table tr.now th, .cd-table tr.now td { font-weight: 700; box-shadow: inset 0 -2px 0 var(--accent); }
-.cd-src { margin: 12px 0 0; font-size: 14px; color: var(--muted); }
+.cd-src { margin: 12px 0 0; font-size: var(--fs-sm); color: var(--muted); }
 @media print { .cd-actions, .cd-form .hint, .calc .output { display: none; } .cd-chart { break-inside: avoid; } }
 
 /* Unlock PDF and Protect PDF: password fields as wide as a text field can be, the per-file lines, the restrictions box */
@@ -807,7 +832,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .xv-views .xv-frame.xv-measure { position: absolute; top: 0; left: 0; height: 1px; margin: 0; visibility: hidden; }
 .xv-frame { display: block; width: 100%; height: min(75vh, 900px); border: 1px solid var(--line); background: #fff; color-scheme: light; }
 .xv-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
-.xv-text { max-height: 75vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.xv-text { max-height: 75vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-xs); }
 .xv-tree { max-height: 75vh; overflow: auto; font: 13px/1.5 var(--font-mono); overflow-wrap: anywhere; }
 .xv-tree ul { list-style: none; margin: 0; padding-left: 16px; }
 .xv-tree > ul { padding-left: 0; }
@@ -826,12 +851,12 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .ev-head dt { font-weight: 600; color: var(--muted); } .ev-head dd { margin: 0; }
 .ev-date { display: block; }
 .ev-actions, .ev-pager, .ev-att-btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
-.ev-notes { font-size: 14px; margin: 8px 0; padding-left: 24px; }
+.ev-notes { font-size: var(--fs-sm); margin: 8px 0; padding-left: 24px; }
 .ev-atts h3 { margin: 16px 0 4px; font-size: 1.05em; }
 .ev-att-list { list-style: none; margin: 0; padding: 0; }
 .ev-att-list > li { padding: 8px 0; border-top: 1px solid var(--line); }
-.ev-att-name { display: block; font-weight: 600; } .ev-att-meta { display: block; font-size: 14px; color: var(--muted); }
-.ev-warn { margin: 4px 0 0; font-size: 14px; color: var(--err); }
+.ev-att-name { display: block; font-weight: 600; } .ev-att-meta { display: block; font-size: var(--fs-sm); color: var(--muted); }
+.ev-warn { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--err); }
 .ev-pics > summary, .ev-allh > summary { cursor: pointer; min-height: 24px; padding: 8px 0; }
 .ev-all { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 2px 12px; margin: 4px 0 8px; font: 13px/1.45 var(--font-mono); }
 .ev-all dt { font-weight: 600; } .ev-all dd { margin: 0; white-space: pre-wrap; }
@@ -844,7 +869,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .ev-list > li { border-bottom: 1px solid var(--line); }
 .ev-row { display: block; width: 100%; min-height: 48px; padding: 6px 8px; text-align: left; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; overflow-wrap: anywhere; }
 .ev-row:hover { background: var(--soft); } .ev-row[aria-current=true] { background: var(--soft); box-shadow: inset 4px 0 0 var(--accent); }
-.ev-row-subject { display: block; font-weight: 600; } .ev-row-meta { display: block; font-size: 14px; color: var(--muted); }
+.ev-row-subject { display: block; font-weight: 600; } .ev-row-meta { display: block; font-size: var(--fs-sm); color: var(--muted); }
 .ev-goto { display: flex; gap: 8px; align-items: center; }
 .ev-goto input { width: 6em; min-height: 48px; font: inherit; }
 @media (max-width: 480px) { .ev-head { grid-template-columns: minmax(0, 1fr); gap: 0; } .ev-head dd { margin-bottom: 6px; } .ev-all { grid-template-columns: minmax(0, 1fr); } .ev-all dd { margin-bottom: 4px; } }
@@ -853,7 +878,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 /* XLS to XLSX: the preview of a copy, read back from it; a wide table scrolls inside its own box */
 .xx-preview { margin: 12px 0 0; }
 .xx-scroll { max-width: 100%; overflow: auto; max-height: 420px; border: 1px solid var(--line); }
-.xx-table { border-collapse: collapse; font-size: 13px; width: max-content; }
+.xx-table { border-collapse: collapse; font-size: var(--fs-xs); width: max-content; }
 .xx-table th, .xx-table td { padding: 4px 6px; border: 1px solid var(--line); text-align: left; vertical-align: top; white-space: pre-wrap; max-width: 16em; overflow-wrap: break-word; }
 .xx-table thead th, .xx-table tbody th { font-weight: 600; color: var(--muted); }
 .xx-table td.xx-f { font-style: italic; }
@@ -870,25 +895,25 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .wa-frame { display: block; width: 100%; height: min(80vh, 1200px); border: 1px solid var(--line); background: #fff; color-scheme: light; }
 .wa-page { margin-top: 16px; overflow-wrap: anywhere; }
 .wa-title { margin: 8px 0; font-size: 1.3em; line-height: 1.3; }
-.wa-from { margin: 4px 0; font-size: 14px; color: var(--muted); }
+.wa-from { margin: 4px 0; font-size: var(--fs-sm); color: var(--muted); }
 .wa-pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
 .wa-pick label { font-weight: 600; }
 .wa-pick select { min-height: 48px; min-width: 0; max-width: 100%; font: inherit; }
 .wa-actions, .wa-file-btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
-.wa-notes { font-size: 14px; margin: 8px 0; padding-left: 24px; }
+.wa-notes { font-size: var(--fs-sm); margin: 8px 0; padding-left: 24px; }
 .wa-notes li { margin: 2px 0; }
 .wa-link { min-height: 1.4em; }
 .wa-files > summary { cursor: pointer; min-height: 24px; padding: 8px 0; font-weight: 600; }
 .wa-file-list { list-style: none; margin: 0; padding: 0; }
 .wa-file-list > li { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
-.wa-file-name { display: block; font-weight: 600; } .wa-file-meta, .wa-file-url { display: block; font-size: 14px; color: var(--muted); }
+.wa-file-name { display: block; font-weight: 600; } .wa-file-meta, .wa-file-url { display: block; font-size: var(--fs-sm); color: var(--muted); }
 .output .wa-page a.dl { width: auto; }
-.wa-warn { margin: 4px 0 0; font-size: 14px; color: var(--err); }
+.wa-warn { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--err); }
 .xx-preview select { width: 100%; } /* XLS to XLSX: the sheet picker takes the row, so a 31-character sheet name is not cut at 360 px */
 /* Merge & Split ICS: the notes under its choices (what is left out or changed first, in bold), the line under the results */
-.mx-notes { font-size: 14px; margin: 4px 0; padding-left: 24px; overflow-wrap: anywhere; }
+.mx-notes { font-size: var(--fs-sm); margin: 4px 0; padding-left: 24px; overflow-wrap: anywhere; }
 .mx-notes li { margin: 2px 0; } .mx-notes li.mx-out { font-weight: 600; }
-.mx-check { font-size: 14px; margin: 8px 0; }
+.mx-check { font-size: var(--fs-sm); margin: 8px 0; }
 .mx-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .mx-busy p { margin: 0; min-width: 0; flex: 1 1 14em; }
 /* Photo Date from Filename: the counted line with its Stop button, the table of files below the button */
@@ -1049,13 +1074,13 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .mkt-details > summary::marker { content: ''; } .mkt-details > summary::before { content: '\25B8'; margin-right: 4px; } .mkt-details[open] > summary::before { content: '\25BE'; }
 .mkt-state { color: var(--muted); } .mkt-state.cx-err { color: var(--err); }
 .options .mkt-table input[type=text] { min-height: 48px; } .options .mkt-table input.mkt-lang { width: 6em; } .options .mkt-table input.mkt-name { width: 14em; }
-.mkt-table td.mkt-box { text-align: center; vertical-align: middle; } .mkt-table .mkt-tag { display: block; margin: 4px 0 2px; color: var(--muted); font-size: 12px; } .mkt-table td.mkt-codec { max-width: 12em; }
+.mkt-table td.mkt-box { text-align: center; vertical-align: middle; } .mkt-table .mkt-tag { display: block; margin: 4px 0 2px; color: var(--muted); font-size: var(--fs-2xs); } .mkt-table td.mkt-codec { max-width: 12em; }
 .mkt-notes { margin: 4px 0 0; padding-left: 1.2em; }
 /* Default and Forced: the cell is the label, 48 px to press (the box 22 px in it); on a phone the codec is folded under
    the kind and its column hidden, so Track, Kind, Default and Forced fit 320 px without scrolling the table sideways */
 .mkt-table td.mkt-box { padding: 0; } .options .mkt-table label.mkt-hit { display: flex; justify-content: center; min-width: 48px; min-height: 48px; cursor: pointer; }
 .mkt-table .mkt-kcodec { display: none; }
-@media (max-width: 639.98px) { .mkt-table .mkt-codec { display: none; } .mkt-table .mkt-kcodec { display: block; max-width: 6em; margin-top: 2px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; } }
+@media (max-width: 639.98px) { .mkt-table .mkt-codec { display: none; } .mkt-table .mkt-kcodec { display: block; max-width: 6em; margin-top: 2px; color: var(--muted); font-size: var(--fs-2xs); overflow-wrap: anywhere; } }
 /* MKV Default Track on a phone: a track's row is a card of three lines, Track, Kind, Default and Forced, then Language and
    then Name, each field with its column's name before it (data-label) and as wide as the card: the Name fields were past
    the right edge of a 360 px screen in the table scrolled sideways (improve/data/2026-12-12-cls-after-file). The header
@@ -1085,7 +1110,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 /* VCS to ICS: the progress line, the notes (left out first, then changed, then kept as they are) with their lines, the table of items */
 .vx-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .vx-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
 .options label.vx-check, .options label.vx-charset { flex-basis: 100%; } .options label.vx-charset select { flex: 1 1 100%; } .options p.vx-charset { flex-basis: 100%; margin: 0; }
-.vx-notes { font-size: 14px; margin: 4px 0; padding-left: 24px; overflow-wrap: anywhere; } .vx-notes li { margin: 2px 0; } .vx-notes li.vx-out { font-weight: 600; }
+.vx-notes { font-size: var(--fs-sm); margin: 4px 0; padding-left: 24px; overflow-wrap: anywhere; } .vx-notes li { margin: 2px 0; } .vx-notes li.vx-out { font-weight: 600; }
 .vx-notes ul { margin: 2px 0; padding-left: 20px; font-weight: 400; }
 .vx-table td { max-width: 20em; }
 /* XML to Excel: the paste box (a disclosure drawn at load), the progress line, the choices, the counts and notes, the preview */
@@ -1097,7 +1122,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .xe-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .xe-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
 .options .xe-wide-row { flex-basis: 100%; } .options label.xe-wide-row select { flex: 1 1 100%; }
 .options .xe-said { margin: 0; font-weight: 600; overflow-wrap: anywhere; } .options .xe-said.xe-short { color: var(--fg); }
-.xe-notes { font-size: 14px; margin: 4px 0; padding-left: 24px; overflow-wrap: anywhere; } .xe-notes li { margin: 2px 0; } .xe-notes li.xe-out { font-weight: 600; }
+.xe-notes { font-size: var(--fs-sm); margin: 4px 0; padding-left: 24px; overflow-wrap: anywhere; } .xe-notes li { margin: 2px 0; } .xe-notes li.xe-out { font-weight: 600; }
 .xe-table td { max-width: 20em; }
 /* MP3 Volume Without Re-encoding: the change (dB box, slider, step line, buttons and boxes one under another), then a
    block per file; the progress line with its Stop beside it */
@@ -1109,15 +1134,15 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .options .mg-change .mg-step { margin: 0; } .mg-btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .mg-files { margin: 12px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; }
 .mg-file { padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); } .mg-file p { margin: 4px 0; } .mg-name { font-weight: 600; }
-.mg-notes { margin: 4px 0 0; padding-left: 1.2em; font-size: 14px; } .mg-play .mg-say { margin-left: 4px; }
+.mg-notes { margin: 4px 0 0; padding-left: 1.2em; font-size: var(--fs-sm); } .mg-play .mg-say { margin-left: 4px; }
 .mg-done { margin: 8px 0; padding-left: 1.2em; } .mg-done li { overflow-wrap: anywhere; } .mg-result-row { margin: 4px 0; overflow-wrap: anywhere; }
 /* Join MP3 Without Re-encoding: the list's MP3 mark, the reading line, the notes before Join, the file's title and chapter titles, the player and the chapters written */
-.filelist.thumbs .fthumb.mj-icon::before { content: none; } .filelist.thumbs .fthumb.mj-icon { box-sizing: border-box; width: 48px; height: 48px; margin: 6px; border: 1px solid var(--line); border-radius: var(--r-sm); font-size: 13px; font-weight: 600; color: var(--muted); }
+.filelist.thumbs .fthumb.mj-icon::before { content: none; } .filelist.thumbs .fthumb.mj-icon { box-sizing: border-box; width: 48px; height: 48px; margin: 6px; border: 1px solid var(--line); border-radius: var(--r-sm); font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
 .mj-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .mj-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
 .mj-view { flex-basis: 100%; min-width: 0; } .mj-view p, .mj-view li { overflow-wrap: anywhere; } .mj-notes { margin: 8px 0 0; padding-left: 1.2em; } .mj-notes li + li { margin-top: 4px; } .mj-sum { margin: 4px 0 0; font-weight: 600; }
 .options fieldset.mj-file { flex-basis: 100%; min-width: 0; margin: 8px 0 0; padding: 4px 12px 8px; border: 1px solid var(--line); border-radius: var(--r-sm); display: flex; flex-direction: column; gap: 4px; }
 .options .mj-file label.cx-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; } .options .mj-file input[type=text] { flex: 1 1 12em; min-width: 0; width: 100%; } .options .mj-file .hint { margin: 0; }
-.mj-chaplist { margin: 4px 0 0; padding-left: 2em; display: flex; flex-direction: column; gap: 6px; } .mj-chaplist li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; } .mj-chaplist .mj-chapname { flex: 1 1 100%; min-width: 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; } .mj-chaplist[hidden] { display: none; }
+.mj-chaplist { margin: 4px 0 0; padding-left: 2em; display: flex; flex-direction: column; gap: 6px; } .mj-chaplist li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; } .mj-chaplist .mj-chapname { flex: 1 1 100%; min-width: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; } .mj-chaplist[hidden] { display: none; }
 .output .mj-listen { display: flex; width: max-content; max-width: 100%; height: 48px; margin: 6px 0 0; } .output .mj-play { display: block; width: 100%; max-width: 360px; height: 48px; margin: 6px 0 0; } .output .mj-play[hidden] { display: none; } .output .mj-noplay { margin: 6px 0 0; overflow-wrap: anywhere; } .output .mj-noplay:empty { margin: 0; }
 .output .mj-table { margin: 8px 0 0; } .output .mj-table td { max-width: 24em; overflow-wrap: anywhere; } .output #mj-done, .output #mj-check, .output #mj-tag { overflow-wrap: anywhere; }
 /* MKV to MP4: the track table (the last column says whether a track goes in, and why not), the summary, the result's
@@ -1126,7 +1151,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .m4-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .m4-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
 .m4-notes { margin: 8px 0 0; padding-left: 1.2em; } .m4-notes li + li { margin-top: 4px; }
 .m4-table { margin: 8px 0 0; } .m4-table td, .m4-table th { overflow-wrap: anywhere; } .m4-table td.m4-name { max-width: 14em; } .m4-table td.m4-codec { max-width: 10em; }
-.m4-table td.m4-no { min-width: 12em; } .m4-table .m4-detail { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+.m4-table td.m4-no { min-width: 12em; } .m4-table .m4-detail { display: block; margin-top: 2px; color: var(--muted); font-size: var(--fs-2xs); }
 .m4-view .pick-one { margin: 8px 0 0; }
 .output .m4-play-btn { display: flex; width: max-content; max-width: 100%; height: 48px; margin: 6px 0 0; } .output .m4-video { display: block; width: 100%; max-width: 480px; margin: 6px 0 0; } .output .m4-video[hidden] { display: none; }
 .output #m4-done { overflow-wrap: anywhere; }
@@ -1167,13 +1192,13 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 /* PDF Signature Check: the box of what is not checked (always in the options), one card per signature with its two
    answers kept apart (document, signature value) and the facts under them; long names and hexadecimal wrap inside */
 .options[data-tool=pdf-signature-check] { display: block; }
-.psc-not { margin: 0; padding: 10px 14px; border: 1px solid var(--note-edge); border-radius: var(--r-sm); background: var(--note-bg); color: var(--fg); font-size: 14px; }
+.psc-not { margin: 0; padding: 10px 14px; border: 1px solid var(--note-edge); border-radius: var(--r-sm); background: var(--note-bg); color: var(--fg); font-size: var(--fs-sm); }
 @media (scripting: none) { .options .psc-not { display: none; } } /* written by the build (tools.mjs note): no options space without JavaScript */
 .psc-not-h { margin: 0 0 4px; font-weight: 600; } .psc-not ul { margin: 0; padding-left: 20px; } .psc-not li { margin: 2px 0; }
 .output .psc-summary { margin: 12px 0 0; overflow-wrap: anywhere; }
 .output .psc-cards { display: grid; gap: 12px; margin: 12px 0 0; min-width: 0; }
-.output .psc-card { padding: 12px 14px; font-size: 14px; min-width: 0; }
-.output .psc-card h2 { margin: 0 0 8px; font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
+.output .psc-card { padding: 12px 14px; font-size: var(--fs-sm); min-width: 0; }
+.output .psc-card h2 { margin: 0 0 8px; font-size: var(--fs-md); line-height: 1.35; overflow-wrap: anywhere; }
 .output .psc-chip { margin: 6px 0; padding: 6px 10px; border-left: 4px solid var(--control); border-radius: var(--r-sm); background: var(--soft); overflow-wrap: anywhere; }
 .output .psc-chip-k { font-weight: 600; }
 .output .psc-same, .output .psc-match { border-left-color: var(--ok); background: var(--ok-bg); }
@@ -1181,8 +1206,13 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .output .psc-added { border-left-color: var(--note-edge); background: var(--note-bg); }
 .output .psc-facts { display: grid; grid-template-columns: minmax(8em, 14em) minmax(0, 1fr); gap: 4px 12px; margin: 10px 0 0; }
 .output .psc-facts dt { color: var(--muted); } .output .psc-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.output .psc-hex { font-family: var(--font-mono); font-size: 13px; overflow-wrap: anywhere; word-break: break-all; }
+.output .psc-hex { font-family: var(--font-mono); font-size: var(--fs-xs); overflow-wrap: anywhere; word-break: break-all; }
 .output .psc-dig summary { cursor: pointer; min-height: 48px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; } .output .psc-dig summary::before { content: "\25B8" / ""; } .output .psc-dig[open] summary::before { content: "\25BE" / ""; } .output .psc-dig p { margin: 4px 0 0; }
 @media (max-width: 560px) { .output .psc-facts { grid-template-columns: minmax(0, 1fr); gap: 0; } .output .psc-facts dd { margin: 0 0 6px; } }
 /* the line before Start about digital signatures in a chosen file (src/pdf-sig-notice.js): its link on a line of its own, 48 px tall to press */
-.tool .sig-notice { margin: 12px 0 0; padding: 6px 14px 0; border: 1px solid var(--note-edge); border-radius: var(--r-sm); background: var(--note-bg); color: var(--fg); font-size: 14px; overflow-wrap: anywhere; } .tool .sig-notice p { margin: 4px 0 0; } .tool .sig-notice a { display: flex; align-items: center; width: fit-content; max-width: 100%; min-height: 48px; }
+.tool .sig-notice { margin: 12px 0 0; padding: 6px 14px 0; border: 1px solid var(--note-edge); border-radius: var(--r-sm); background: var(--note-bg); color: var(--fg); font-size: var(--fs-sm); overflow-wrap: anywhere; } .tool .sig-notice p { margin: 4px 0 0; } .tool .sig-notice a { display: flex; align-items: center; width: fit-content; max-width: 100%; min-height: 48px; }
+/* groups of choices in the tool box (2026-12-15): a light card on the page face with a hairline edge, instead of a 3:1
+   grey frame on the box. The edge of a group is not a control's (1.4.11 asks 3:1 of the controls inside: the round and
+   square buttons keep theirs). Colours only: the same 1 px edge, so heights (--o) are unchanged */
+.options fieldset:is(.pick-one, .pt-perms, .xc-sheets, .crop-fit, .um-sheets, .um-modes, .ec-sheets, .bl-choices, .me-book, .me-toc, .em-box) { border-color: var(--line); background: var(--bg); }
+.options[data-tool] fieldset:is(.crop-fit, .um-sheets, .um-modes, .ec-sheets, .bl-choices) { border-color: var(--line); background: var(--bg); }
