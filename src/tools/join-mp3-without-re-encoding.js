@@ -107,7 +107,7 @@ async function readNew(c) {
     else {
       if (c.line) c.line.say(fmt(T.mjReading, { ...at, done: num(Math.ceil(before / KB)), total: num(Math.ceil(all / KB)) }), true);
       const r = await jobs.work({ type: 'scan', file: f, before, all }, { onProgress: (p) => {
-        if (c.line && p.what === 'scan') c.line.say(fmt(T.mjReading, { ...at, done: num(Math.ceil(p.done / KB)), total: num(Math.ceil(p.total / KB)) }), p.done >= p.total);
+        if (c.line && p.what === 'scan') c.line.say(fmt(T.mjReading, { ...at, done: num(Math.ceil(p.done / KB)), total: num(Math.ceil(p.total / KB)) }), p.done >= p.total, { done: p.done, total: p.total, step: 'scan' });
       } });
       if (r.error && r.error.code === 'stopped') { c.stopped = true; break; }
       if (r.error) e.error = r.error; else { e.scan = r.scan; e.titles = r.titles; }
@@ -294,7 +294,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   let r;
   try {
     r = await jobs.work({ type: 'join', files: order(), plan: p, title, chapters: withChapters ? titles : null }, { onProgress: (x) => {
-      if (x.what === 'check') line.say(fmt(T.mjChecking, { done: num(Math.ceil(x.done / KB)), total: num(Math.ceil(x.total / KB)) }), x.done >= x.total);
+      if (x.what === 'check') line.say(fmt(T.mjChecking, { done: num(Math.ceil(x.done / KB)), total: num(Math.ceil(x.total / KB)) }), x.done >= x.total, { done: x.done, total: x.total, step: 'check' });
     } });
   } finally { saving = null; line.end(); }
   if (r.error) {

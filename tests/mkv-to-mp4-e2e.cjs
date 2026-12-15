@@ -101,7 +101,9 @@ async function mkvMp4Checks({ browser, base, results, external, errors, axeJs })
     const notes = await text(pg, '#m4-done-notes');
     assert.ok(notes.includes(`Subtitles: ${e.inplace.marks} style marks`), 'the style marks taken off: ' + notes);
     assert.ok(e.inplace.marks >= 2, 'the test file has style marks');
-    assert.ok(r.done.includes('No frame was encoded again or copied.'), 'the quick MP4 says so');
+    // (the result line and the page's first paragraph say the same: frames copied as they are, none encoded again)
+    assert.ok(r.done.includes('No frame was encoded again; the frames are copied as they are, straight from your file as the download is saved.'), 'the quick MP4 says so: ' + r.done);
+    assert.ok(!/\bor copied\b/.test(r.done), 'the quick MP4 does not say its frames were not copied: ' + r.done);
     assert.equal((await pg.$$('#m4-play-btn')).length, 1, 'a Play button');
     assert.ok(!reqs.some((u) => !/^(blob|data):/.test(u) && !u.startsWith(base)), 'a request left the page: ' + reqs.filter((u) => !u.startsWith(base)).join(' '));
     // the layout at 360 and 1440 px: nothing wider than the page

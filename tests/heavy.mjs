@@ -174,4 +174,44 @@ const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
   try { await H.zipCounted(zip3, many, { signal: ctl3.signal, onProgress: () => {} }); } catch (x) { e = x; }
   ok(e instanceof H.StopError && after === 1, `Stop between two counts: ended at the next piece (${after} piece after Stop)`);
 }
-console.log(`heavy: ${n} checks (tally, clip, pacer with its slice and both Stop checks, newest, workerJobs with a stand-in worker and a made-up clock, zipCounted with a stand-in ZIP writer)`);
+{ // progressLine with a stand-in document and a clock that does not move: a step shorter than the line's pace (every
+  // say() comes within 100 ms of the last one shown) still shows its count at each eighth of the total when the count is
+  // given as numbers, and at its total; without the numbers it shows only what was said with now (2026-12-15: MP3
+  // Volume's reading back showed 2 counts between 0 and the total, tests/heavy-e2e.cjs (7) wants 3)
+  const made = () => ({ className: '', id: '', textContent: '', type: '', setAttribute() {}, append() {}, addEventListener() {}, remove() {} });
+  const oldDoc = globalThis.document, oldNow = Date.now;
+  globalThis.document = { createElement: made };
+  Date.now = () => 1000000;
+  try {
+    const run = (withCount, total = 800, calls = 200, step = 's') => {
+      const L = H.progressLine({ id: 'x', every: 100 });
+      const shown = [], heard = [];
+      L.say(`0 of ${total}`, true, withCount ? { done: 0, total, step } : null); shown.push(L.line.textContent);
+      for (let k = 1; k <= calls; k++) {
+        const done = Math.round((k * total) / calls);
+        L.say(`${done} of ${total}`, done >= total, withCount ? { done, total, step } : null);
+        if (shown.at(-1) !== L.line.textContent) shown.push(L.line.textContent);
+      }
+      L.end();
+      return shown;
+    };
+    const counted = run(true), plain = run(false);
+    eq(counted, ['0 of 800', '100 of 800', '200 of 800', '300 of 800', '400 of 800', '500 of 800', '600 of 800', '700 of 800', '800 of 800'], 'a short step with its count: each eighth shown at once');
+    eq(plain, ['0 of 800', '800 of 800'], 'a short step without its count: its start and end only (as before)');
+    // the eighths start again for the next step or the next file (a smaller done, another total, another step)
+    const L = H.progressLine({ every: 100 }), seen = [];
+    const go = (done, total, step) => { L.say(`${step} ${done}/${total}`, false, { done, total, step }); seen.push(L.line.textContent); };
+    go(0, 80, 'a'); go(10, 80, 'a'); go(80, 80, 'a'); // first eighth, then the total
+    go(10, 80, 'b'); // another step, same total: its first eighth at once
+    go(5, 80, 'b'); go(12, 80, 'b'); // a smaller done (the next file): its first eighth at once again
+    go(1, 8, 'b'); // another total
+    go(1, 8, 'c'); // another step with the same count
+    eq(seen, ['a 0/80', 'a 10/80', 'a 80/80', 'b 10/80', 'b 10/80', 'b 12/80', 'b 1/8', 'c 1/8'], 'eighths start again for a new step, a smaller done and a new total');
+    // what is not a count is not taken as one; a total of 0 is its end
+    const M = H.progressLine({ every: 100 });
+    M.say('first', true); M.say('nan', false, { done: NaN, total: 10 }); eq(M.line.textContent, 'first', 'not a count: at the usual pace');
+    M.say('zero', false, { done: 0, total: 0 }); eq(M.line.textContent, 'zero', 'a total of 0: shown as its end');
+    M.end(); L.end();
+  } finally { globalThis.document = oldDoc; Date.now = oldNow; }
+}
+console.log(`heavy: ${n} checks (tally, clip, pacer with its slice and both Stop checks, newest, workerJobs with a stand-in worker and a made-up clock, zipCounted with a stand-in ZIP writer, progressLine's eighths with a stand-in document)`);

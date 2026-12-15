@@ -38,6 +38,7 @@ export const GROUPS = [
 export const TOOLS = [
   {
     id: 'images-to-pdf', group: 'pdf', accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true,
+    measured: 'toolMeasuredLive', // live site November 28 (round6-live): one of the 7 tools on the site then
     name: { en: 'Images to PDF', ko: '이미지를 PDF로' },
     short: { en: 'Put photos and other pictures into one PDF.', ko: '사진과 다른 이미지를 PDF 하나로 묶습니다.' },
     title: { en: 'Images to PDF: Combine JPG, PNG and WebP Without Uploading' },
@@ -48,6 +49,7 @@ export const TOOLS = [
   },
   {
     id: 'pdf-to-images', group: 'pdf', accept: 'application/pdf', multiple: false,
+    measured: 'toolMeasuredLive', // live site November 28 (round6-live): one of the 7 tools on the site then
     name: { en: 'PDF to Images', ko: 'PDF를 이미지로' },
     short: { en: 'Turn each PDF page into a PNG or JPG image.', ko: 'PDF의 각 페이지를 PNG나 JPG 이미지로 바꿉니다.' },
     title: { en: 'PDF to PNG or JPG: Convert Pages to Images in Your Browser' },
@@ -506,6 +508,7 @@ export const TOOLS = [
   },
   {
     id: 'compress-image', group: 'image', accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true,
+    measured: 'toolMeasuredLive', // live site November 28 (round6-live): one of the 7 tools on the site then
     name: { en: 'Compress Image', ko: '이미지 용량 줄이기' },
     short: { en: 'Shrink pictures as JPG or WebP (quality or size in KB) or PNG (same pixels or fewer colours).', ko: '화질 슬라이더로 이미지를 JPG나 WebP로 다시 저장해 용량을 줄입니다.' },
     title: { en: 'Compress JPG, PNG and WebP Images Without Uploading' },
@@ -521,6 +524,7 @@ export const TOOLS = [
   },
   {
     id: 'resize-image', group: 'image', accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true,
+    measured: 'toolMeasuredLive', // live site November 28 (round6-live): one of the 7 tools on the site then
     name: { en: 'Resize Image', ko: '이미지 크기 조절' },
     short: { en: 'Change image width and height in pixels or percent.', ko: '이미지 가로·세로를 픽셀이나 퍼센트로 바꿉니다.' },
     title: { en: 'Resize Images by Pixels or Percent, Without Uploading' },
@@ -3310,7 +3314,7 @@ export const TOOLS = [
       m4LayoutCompact: 'Compact: {mib} MiB. Only the frames that go in, copied in your browser’s memory.',
       m4LayoutCompactOver: 'Compact: {mib} MiB, over the {limit} MiB this page copies in memory.',
       m4CompactOver: 'The compact MP4 would be {mib} MiB, over the {limit} MiB this page copies into your browser’s memory, so the quick one is made.',
-      m4DoneInplace: '{out}: {n} of {all} tracks ({kinds}), {mib} MiB. No frame was encoded again or copied.',
+      m4DoneInplace: '{out}: {n} of {all} tracks ({kinds}), {mib} MiB. No frame was encoded again; the frames are copied as they are, straight from your file as the download is saved.',
       m4DoneCompact: '{out}: {n} of {all} tracks ({kinds}), {mib} MiB. No frame was encoded again.',
       m4HeldTable: 'What the MP4 holds: {n} tracks',
       m4ColMp4Track: 'MP4 track', m4ColFrom: 'From track', m4ColEntry: 'Format', m4ColSamples: 'Frames', m4ColOn: 'Plays first',
@@ -4669,7 +4673,8 @@ export const UI = {
     // measured claims: offline, 0-request and page-weight figures were measured on the live site on 2026-11-28,
     // all seven tools, with sample files;
     // re-measure everything when ads are added.
-    toolMeasured: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and starting a task made 0 network requests.',
+    toolMeasured: 'Runs in this tab. Our automated tests open this page on a copy of this site before it is published, cut the network, then process a sample file: the run finishes with 0 network requests.',
+    toolMeasuredLive: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and starting a task made 0 network requests.',
     toolMeasuredOrganize: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and drawing the page previews and saving made 0 network requests. A PDF whose fonts are not stored inside it makes the previews download font data from this site; offline, that text is missing from the previews only, and the tool says so.',
     toolMeasuredLocation: 'Runs in this tab. Tested first on a local copy of this site, then, on November 30, 2026, on the live site with the same 24 sample files: the results matched in every column we compare, it kept working after the network was cut, and removing the location and saving made 0 network requests.',
     toolMeasuredZip: 'Runs in this tab. On the live site on November 30, 2026, our 34 test ZIPs (not the two large ones) gave the same results as on the local copy we measured before publishing, in every column, and it kept working offline: fixing the names and saving made 0 network requests. This was measured on the version published earlier that day; the guessing rules for half-width katakana and cut-off UTF-8 names were added after it and have not been run on the live site.',

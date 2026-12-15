@@ -147,10 +147,20 @@ main > p.meta, main > p.measured, main > .measured > p { max-width: var(--measur
    for a finger, E13; a mouse pointer needs 24 px, WCAG 2.5.8), 14 px words and 16 px sides; Start and Choose file a step
    up (15 px, 20 px sides), so the main action still leads. Not in #options, whose heights --o holds before the script
    draws them; a tool's own rule that sets a height still wins. Touch screens and narrow windows: unchanged (48 px).
-   After .btn.small so its 10 px padding does not keep small buttons at 48 px. Floors in tests/pdf-sig-e2e.cjs */
-@media (hover: hover) and (pointer: fine) and (min-width: 768px) {
+   After .btn.small so its 10 px padding does not keep small buttons at 48 px. Floors in tests/pdf-sig-e2e.cjs.
+   Not on a device with a touch screen as well (a laptop with one: any-pointer coarse), where a finger may press them */
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) and (not (any-pointer: coarse)) {
   .btn.btn:where(:not(.options *)) { min-height: 40px; padding: var(--s1) var(--s4); font-size: var(--fs-sm); }
   .btn.btn:is(.primary, .picker):where(:not(.options *)) { padding-inline: 20px; font-size: var(--fs-btn); }
+  /* (2026-12-15, second pass) the same 40 px for buttons a tool draws after a file is chosen, on rows with no field
+     whose height is reserved (--o) or tested at 48 px on a wide screen: a counted line's Stop in the options, Organize
+     PDF Pages' page tools and its page size row, Crop's turn row, the whole Sign PDF bar (buttons, the date menu and the
+     text field, so its row stays one height), and the Listen / Play buttons beside the results */
+  :is(.options .live-line, .xx-busy) .btn.btn { min-height: 40px; padding: var(--s1) var(--s4); font-size: var(--fs-sm); }
+  :is(.pg-bar, .crop-turn) .btn.btn.small { min-height: 40px; }
+  .options .ps :is(label, select, input[type=text]), .options .ps-more summary { min-height: 40px; }
+  .options .sign :is(.sg-bar, .sg-maker) .btn.btn.small, .options .sign :is(label, select, input[type=text]) { min-height: 40px; }
+  .output .btn.btn:is(.wav-listen, .m4-play-btn) { height: 40px; }
 }
 /* file list with pictures (Merge PDF): sizes fixed from the start so rows do not move; a finger drags by the picture only */
 .filelist.thumbs li { display: grid; grid-template-columns: 60px minmax(0, 1fr) auto; grid-template-areas: "t n b"; gap: 4px 10px; padding: 6px 0; user-select: none; -webkit-user-select: none; cursor: grab; }
@@ -645,11 +655,15 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .options .cx-list { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .options .cx-list > * { flex-basis: auto; margin: 0; }
 .options .cx-err { color: var(--err); }
-.cx-table { max-width: 100%; overflow: auto; max-height: 420px; border: 1px solid var(--line); }
+/* the tables tools draw (2026-12-15, second pass): as the article's, rows parted by one line each and no lines between
+   columns, the head row on the soft face over the stronger line; the scrolling box a light card on the page face, as
+   the groups of choices. Same padding, so no row is taller (a column is 1 px narrower without its side line) */
+.cx-table { max-width: 100%; overflow: auto; max-height: 420px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); }
 .cx-table table { border-collapse: collapse; font-size: var(--fs-xs); width: max-content; } /* wider than the box: it scrolls, cells are not squeezed */
 .cx-table caption { caption-side: top; text-align: left; font-weight: 600; padding: 4px 6px; }
-.cx-table th, .cx-table td { padding: 4px 6px; border: 1px solid var(--line); text-align: left; vertical-align: top; white-space: pre-wrap; max-width: 16em; overflow-wrap: break-word; }
+.cx-table th, .cx-table td { padding: 4px 6px; border: 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; white-space: pre-wrap; max-width: 16em; overflow-wrap: break-word; }
 .cx-table thead th, .cx-table tbody th { font-weight: 600; color: var(--muted); }
+.cx-table thead th { background: var(--soft); border-bottom-color: var(--line-strong); }
 /* Excel to VCF (ev-): the list of columns with a choice each, the choices some tables need, the contact cards */
 .options .ev-map-box, .options .ev-fix { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .options .ev-fix:empty { display: none; }
@@ -877,10 +891,11 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .output .ev-msg a.dl { width: auto; }
 /* XLS to XLSX: the preview of a copy, read back from it; a wide table scrolls inside its own box */
 .xx-preview { margin: 12px 0 0; }
-.xx-scroll { max-width: 100%; overflow: auto; max-height: 420px; border: 1px solid var(--line); }
+.xx-scroll { max-width: 100%; overflow: auto; max-height: 420px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); } /* the tool tables' face (.cx-table above) */
 .xx-table { border-collapse: collapse; font-size: var(--fs-xs); width: max-content; }
-.xx-table th, .xx-table td { padding: 4px 6px; border: 1px solid var(--line); text-align: left; vertical-align: top; white-space: pre-wrap; max-width: 16em; overflow-wrap: break-word; }
+.xx-table th, .xx-table td { padding: 4px 6px; border: 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; white-space: pre-wrap; max-width: 16em; overflow-wrap: break-word; }
 .xx-table thead th, .xx-table tbody th { font-weight: 600; color: var(--muted); }
+.xx-table thead th { background: var(--soft); border-bottom-color: var(--line-strong); }
 .xx-table td.xx-f { font-style: italic; }
 .xx-preview label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 48px; max-width: 100%; }
 .xx-preview select { min-height: 48px; max-width: 100%; padding: 0 8px; font: inherit; border: 1px solid var(--control); border-radius: var(--r-sm); background: var(--raised); color: var(--fg); } /* the same face as the options above the tool */
@@ -1214,5 +1229,24 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 /* groups of choices in the tool box (2026-12-15): a light card on the page face with a hairline edge, instead of a 3:1
    grey frame on the box. The edge of a group is not a control's (1.4.11 asks 3:1 of the controls inside: the round and
    square buttons keep theirs). Colours only: the same 1 px edge, so heights (--o) are unchanged */
-.options fieldset:is(.pick-one, .pt-perms, .xc-sheets, .crop-fit, .um-sheets, .um-modes, .ec-sheets, .bl-choices, .me-book, .me-toc, .em-box) { border-color: var(--line); background: var(--bg); }
+.options fieldset:is(.pick-one, .pt-perms, .xc-sheets, .crop-fit, .um-sheets, .um-modes, .ec-sheets, .bl-choices, .me-book, .me-toc, .em-box, .mg-change, .mj-file, .mkt-rule, .mkt-where) { border-color: var(--line); background: var(--bg); } /* (the last four 2026-12-15, second pass) */
 .options[data-tool] fieldset:is(.crop-fit, .um-sheets, .um-modes, .ec-sheets, .bl-choices) { border-color: var(--line); background: var(--bg); }
+/* the results (2026-12-15, second pass; the words are the script's, only their look here): the status line starts at
+   the box's left line, as the download links under it (it took the 24 px indent of the notes list .notes when it
+   carried notes), and a line that says an action ended (ok) or failed (err) has a bar in its own colour, so it reads as
+   the head of what is under it: after a task, and in the viewers (Email File Viewer, Webarchive Viewer, HWP Viewer)
+   after showing, copying or saving too. The bar sits in the box's 16 px side padding (margin -12 px, bar 3 px, 9 px to
+   the words): the words keep their place and width, so no line wraps more than before (HWP Viewer keeps two lines for
+   its status line, .tool.hv-open). A gap of 8 px after the last download link of the results (#output's own rows; not a
+   link inside a tool's row, such as PDF to Text's Copy / Save row, whose items are centred on one line) sets the links
+   apart from the summary under them; it comes with the ending, which shows the results in one step (.output.in-run).
+   Not the calculator's line, which follows its form */
+.status.notes { padding-left: 0; }
+.tool:not(.calc) .status:is(.ok, .err):not(:empty) { margin-left: calc(-1 * var(--s3)); padding-left: calc(var(--s3) - 3px); border-left: 3px solid var(--ok); }
+.tool:not(.calc) .status.err:not(:empty) { border-left-color: var(--err); }
+.output > .dl-row:not(:has(+ .dl-row)) { margin-bottom: var(--s2); }
+/* tool tables: no line under the last row, which met the box's edge as a double line; Fix ZIP File Names' table with the
+   same face (the page face, its head row on the soft face over the stronger line) */
+/* the last row of the table only: with a totals row (tfoot) the body keeps its line above it and the totals row loses its own */
+:is(.cx-table, .xx-table) :is(tbody:last-child, tfoot:last-child, table) > tr:last-child > :is(th, td) { border-bottom: 0; }
+.zn-table table { background: var(--bg); } .zn-table thead th { background: var(--soft); border-bottom-color: var(--line-strong); }

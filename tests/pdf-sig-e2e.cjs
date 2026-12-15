@@ -181,8 +181,10 @@ async function pdfSigChecks({ browser, base, results, external, errors, axeJs })
   { // 360, 320 and 1440 px: no sideways page scroll, nothing over anything or cut in the cards, targets of 48 px, as
     // drawn and after a whole-page screenshot; screenshots of the tool box
     const shots = process.env.PSC_SHOTS || null;
-    for (const [w, h] of [[360, 740], [320, 640], [1440, 900]]) {
-      const [ctx, pg] = await open(w < 1000 ? { viewport: { width: w, height: h }, isMobile: true, hasTouch: true } : { viewport: { width: w, height: h } });
+    // (1440 with a touch screen too, 2026-12-15: a wide screen a finger can press keeps 48 px; Chromium's touch emulation
+    // makes the pointer coarse, so this tries the touch side of the query, not a mouse with a touch screen beside it)
+    for (const [w, h, touch] of [[360, 740, true], [320, 640, true], [1440, 900, false], [1440, 900, true]]) {
+      const [ctx, pg] = await open(w < 1000 ? { viewport: { width: w, height: h }, isMobile: true, hasTouch: true } : { viewport: { width: w, height: h }, hasTouch: touch });
       await choose(pg, D('s15-timestamp.pdf'));
       await choose(pg, D('s11-two-signatures.pdf'));
       const lay = () => pg.evaluate(() => {
@@ -207,24 +209,31 @@ async function pdfSigChecks({ browser, base, results, external, errors, axeJs })
         // 진행해봐": with a mouse on a wide screen (the media query of style.css) Start, Choose file, download links and the
         // counted line's Stop are 40 px tall, so 39.5 there; 47.5 everywhere else (touch, narrow) and for the details summary.
         // A counted line's Stop is measured on a copy of src/heavy.js progressLine's markup (the real one shows only mid-run)
-        const fine = matchMedia('(hover: hover) and (pointer: fine) and (min-width: 768px)').matches;
+        // (and no touch screen besides, any-pointer coarse: a laptop with one keeps 48 px, 2026-12-15). The rules of
+        // style.css with this query are read back, so the query tried here is the one the page uses
+        const MQ = '(hover: hover) and (pointer: fine) and (min-width: 768px) and (not (any-pointer: coarse))';
+        const fine = matchMedia(MQ).matches;
+        const sheetMq = [...new Set([...document.styleSheets].flatMap((s) => [...s.cssRules]).filter((r) => r instanceof CSSMediaRule && /pointer: fine/.test(r.conditionText)).map((r) => r.conditionText))];
         const probe = document.createElement('div'); probe.className = 'live-line'; probe.innerHTML = '<p class="hint">1 of 2</p><button type="button" class="btn small" id="probe-stop-small">Stop</button><button type="button" class="btn" id="probe-stop">Stop</button>';
         document.getElementById('output').append(probe);
         const small = [...document.querySelectorAll('#run, .picker, #output a.dl, .psc-dig summary, #psc-stop, #probe-stop-small, #probe-stop')].filter((e) => e.checkVisibility()).map((e) => [e.id || e.className || e.tagName, e.getBoundingClientRect(), fine && !e.matches('.psc-dig summary') ? 39.5 : 47.5]).filter(([, r, minH]) => r.height < minH || r.width < 47.5).map(([n, r, minH]) => `${n} ${Math.round(r.width)}x${Math.round(r.height)} (want ${minH} tall)`);
         probe.remove();
-        return { bad, small, fine };
+        return { bad, small, fine, sheetMq, MQ };
       });
-      for (const tall of [false, true]) {
+      // (the 1440 touch context as drawn only: Playwright's whole-page screenshot drops its touch emulation, after it the
+      // pointer reads fine, 2026-12-15; the other contexts are tried both ways, as before)
+      for (const tall of touch && w >= 1000 ? [false] : [false, true]) {
         if (tall) await pg.screenshot({ fullPage: true });
-        const r = await lay(), at = `${w} px${tall ? ', after a whole-page screenshot' : ''}`;
+        const r = await lay(), at = `${w} px${touch && w >= 1000 ? ' touch' : ''}${tall ? ', after a whole-page screenshot' : ''}`;
         assert.deepEqual(r.bad, [], `${at}: parts over each other, cut or outside the screen: ${r.bad.join(" | ")}`);
-        assert.equal(r.fine, w >= 1000, `${at}: the mouse-and-wide-screen media query ${w >= 1000 ? 'matches' : 'does not match'} (so both limits are tried)`);
+        assert.deepEqual(r.sheetMq, [r.MQ], `${at}: style.css has its mouse-and-wide-screen rules under the query tried here`);
+        assert.equal(r.fine, w >= 1000 && !touch, `${at}${touch && w >= 1000 ? ' with a touch screen' : ''}: the mouse-and-wide-screen media query ${w >= 1000 && !touch ? 'matches' : 'does not match'} (so both limits are tried)`);
         assert.deepEqual(r.small, [], `${at}: targets under ${r.fine ? '40' : '48'} px: ${r.small.join(", ")}`);
       }
-      if (shots) { fs.mkdirSync(shots, { recursive: true }); await pg.locator('main > .tool').screenshot({ path: path.join(shots, `${ID}-${w}.png`) }); }
+      if (shots) { fs.mkdirSync(shots, { recursive: true }); await pg.locator('main > .tool').screenshot({ path: path.join(shots, `${ID}-${w}${touch && w >= 1000 ? '-touch' : ''}.png`) }); }
       await ctx.close();
     }
-    out.push('360, 320 and 1440 px, as drawn and after a whole-page screenshot: no sideways scroll, no part of a card over another, cut or past its edge, targets 48 px or more on touch screens, 40 px or more with a mouse at 1440 px (Start, Choose file, downloads, Stop)');
+    out.push('360, 320 and 1440 px, as drawn and after a whole-page screenshot: no sideways scroll, no part of a card over another, cut or past its edge, targets 48 px or more on touch screens (1440 px with touch too), 40 px or more with a mouse at 1440 px (Start, Choose file, downloads, Stop); the query is the one style.css uses');
   }
   { // axe light and dark with two cards
     const [ctx, pg] = await open();

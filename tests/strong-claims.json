@@ -6186,7 +6186,7 @@
   },
   {
    "s": "hyperlinks in cells that open a file, on a drive, a share (\\\\server\\share) or a relative path; links to web pages and mail addresses are counted only",
-   "basis": "old sentence, basis not checked"
+   "basis": "tests/xlsx-links.mjs web hyperlinks counted, not listed"
   },
   {
    "s": "VBA macro code: a macro can open or link any file, and the page says when a workbook holds macros",
@@ -7741,7 +7741,7 @@
    "basis": "research/mkv-default-track/measure.csv:4"
   },
   {
-   "s": "On December 11, 2026, before publishing, this page's code ran under Node 24 on a Mac against 23 MKV and WebM files made with ffmpeg 8.1.1 (a test picture, two tones and two small subtitle files, written with different ffmpeg options, three of them with a file title) and 36 files we wrote from the Matroska specification (24 to change and 12 that must be refused, among them files with CRC-32 checks, the track header after the audio and video, a live recording, BCP 47 tags, titles, the segment information written twice, names and a title to be taken out, and no room at all).",
+   "s": "On December 10, 2026 (UTC), before publishing, this page's code ran under Node 24 on a Mac against 23 MKV and WebM files made with ffmpeg 8.1.1 (a test picture, two tones and two small subtitle files, written with different ffmpeg options, three of them with a file title) and 36 files we wrote from the Matroska specification (24 to change and 12 that must be refused, among them files with CRC-32 checks, the track header after the audio and video, a live recording, BCP 47 tags, titles, the segment information written twice, names and a title to be taken out, and no room at all).",
    "basis": "research/mkv-default-track/SOURCES.md:33"
   },
   {
@@ -8305,7 +8305,7 @@
    "basis": "research/mkv-to-mp4/SOURCES.md:61"
   },
   {
-   "s": "The ffmpeg command most guides give, ffmpeg -i in.mkv -c copy out.mp4, keeps only one stream of each kind by ffmpeg's default stream selection.",
+   "s": "The common ffmpeg command, ffmpeg -i in.mkv -c copy out.mp4, keeps only one stream of each kind by ffmpeg's default stream selection.",
    "basis": "research/mkv-to-mp4/SOURCES.md:68"
   },
   {

@@ -55,7 +55,7 @@ function said(pr, name) {
 }
 let line = null;
 const finished = (pr) => pr.total > 0 && pr.done >= pr.total;
-function busy(text, now = false) {
+function busy(text, now = false, count = null) {
   if (!line || !line.box.isConnected) {
     if (line) line.end();
     line = progressLine({ id: 'xe-progress', stopId: 'xe-stop', stopLabel: T.xeStop, onStop: () => jobs.stop(), boxClass: 'xe-busy' });
@@ -63,8 +63,9 @@ function busy(text, now = false) {
     line.say(text, true);
     return;
   }
-  line.say(text, now);
+  line.say(text, now, count);
 }
+const counted = (pr) => ({ done: pr.done, total: pr.total, step: pr.phase }); // each eighth shown at once (src/heavy.js)
 const idle = () => { if (line) { line.end(); line = null; } };
 
 // ---------- what is said ----------
@@ -150,7 +151,7 @@ async function list() {
   if (!c || !box) return;
   const ask = asks();
   box.replaceChildren(el('p', { class: 'hint' }, T.xeLaying));
-  const r = await work({ type: 'plan', settings: settings() }, (pr) => { if (current === c && ask()) busy(said(pr, c.file.name), finished(pr)); });
+  const r = await work({ type: 'plan', settings: settings() }, (pr) => { if (current === c && ask()) busy(said(pr, c.file.name), finished(pr), counted(pr)); });
   if (current !== c || !ask()) return;
   idle();
   if (r.error && r.error.code === 'stopped') { c.stopped = true; box.replaceChildren(el('p', { class: 'cx-err', id: 'xe-stopped' }, T.xeStopped)); return; }
@@ -206,7 +207,7 @@ function choose(files) {
   const c = { file: f, reading: true };
   current = c; draw();
   c.ready = (async () => {
-    const r = await work({ type: 'open', file: f }, (pr) => { if (current === c && c.reading) busy(said(pr, f.name), finished(pr)); });
+    const r = await work({ type: 'open', file: f }, (pr) => { if (current === c && c.reading) busy(said(pr, f.name), finished(pr), counted(pr)); });
     if (r.error && r.error.code === 'stopped') { c.error = T.xeStopped; c.stopped = true; }
     else if (r.error) c.error = refusal(f.name, r.error);
     else c.scan = r.scan;
@@ -234,7 +235,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   if (!v.rows) throw new UserError(fmt(T.xeNoRows, { path: v.row.path }));
   if (!v.placed) throw new UserError(noValues(c, v));
   const sep = (document.getElementById('xe-sep') || {}).value || ',', bom = !!(document.getElementById('xe-bom') || { checked: true }).checked;
-  const r = await work({ type: 'save', settings: settings(), out, sep: sep === 'tab' ? '\t' : sep, bom, about: about(c, v) }, (pr) => { busy(said(pr, c.file.name), finished(pr)); setStatus(said(pr, c.file.name)); });
+  const r = await work({ type: 'save', settings: settings(), out, sep: sep === 'tab' ? '\t' : sep, bom, about: about(c, v) }, (pr) => { busy(said(pr, c.file.name), finished(pr), counted(pr)); setStatus(said(pr, c.file.name)); });
   idle();
   if (r.error && r.error.code === 'stopped') throw new UserError(T.xeSaveStopped);
   if (r.error) throw new UserError(refusal(c.file.name, r.error));

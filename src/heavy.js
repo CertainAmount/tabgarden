@@ -7,7 +7,8 @@
 //   workerJobs(url, { quiet })           a module worker that runs jobs: progress, Stop, a timer that counts from the
 //                                        last sign of life, late answers dropped
 //   pacer(signal, onProgress)            for work on the page's own thread: gives the thread back every 16 ms slice
-//   progressLine({ id, stopId, … })      the counted line (at most every 100 ms, the last value kept) and its Stop button
+//   progressLine({ id, stopId, … })      the counted line (at most every 100 ms, the last value kept, at once each eighth
+//                                        of a count given as { done, total }) and its Stop button
 //   tally(limits)                        totals of input bytes, unpacked bytes, items and output, checked before a result
 //                                        is made; over a limit: an error that holds the limit
 //   clip(text, n)                        a preview cell's text cut to n characters, with … and a mark that it was cut
@@ -138,6 +139,11 @@ export function pacer(signal, onProgress, slice = 16, now = Date.now) {
 // it at once (a step's first or last count). Screen readers hear it from a hidden polite live region that takes the
 // text at most every `announce` ms (and at once with say(text, true)), not ten times a second. end() takes the line
 // away and forgets a text still waiting.
+// say(text, now, { done, total, step }): the count the text says, as numbers. The text is then also shown at once each
+// time the count passes another eighth of its total, and at its total. A step shorter than the line's pace showed only
+// its start and its end before (2026-12-15: MP3 Volume's reading back, about 0.25 s, showed 2 counts between 0 and the
+// total in 2 of 3 runs; tests/heavy-e2e.cjs (7) wants 3). The eighths start again when the step, the total or a smaller
+// done comes (the next file, the next step). Without the third value say() works as it did.
 // The text is the tool's own sentence with counted values ("file 2 of 5 · page 140 of 300"): the words are in tools.mjs.
 export function progressLine({ id, stopId, stopLabel = 'Stop', onStop = null, lineClass = 'hint', stopClass = 'btn', boxClass = '', every = 100, announce = 2000 } = {}) {
   const box = document.createElement('div');
@@ -158,15 +164,28 @@ export function progressLine({ id, stopId, stopLabel = 'Stop', onStop = null, li
     box.append(button);
   }
   let shownAt = 0, later = null, waitingText = null, heardAt = -Infinity;
+  let eighth = 0, lastDone = -Infinity, lastTotal = NaN, lastStep;
+  // true when this count passes another eighth of its total (or reaches it)
+  const passes = (count) => {
+    const done = Number(count.done), total = Number(count.total);
+    if (!Number.isFinite(done) || !Number.isFinite(total)) return false;
+    if (total !== lastTotal || count.step !== lastStep || done < lastDone) eighth = 0;
+    lastTotal = total; lastStep = count.step; lastDone = done;
+    const e = total > 0 ? Math.min(8, Math.floor((done * 8) / total)) : 8; // (the total itself is the eighth eighth)
+    const hit = e > eighth;
+    eighth = Math.max(eighth, e);
+    return hit;
+  };
   const show = (t, force) => {
     const t0 = Date.now();
     shownAt = t0; waitingText = null; p.textContent = t;
     if (force || t0 - heardAt >= announce) { heardAt = t0; heard.textContent = t; }
   };
-  function say(text, now = false) {
+  function say(text, now = false, count = null) {
+    const eighthPassed = !!count && passes(count); // shown at once, but heard at the usual pace (not 8 times a step)
     waitingText = text;
     const since = Date.now() - shownAt;
-    if (now || since >= every) { clearTimeout(later); later = null; show(text, now); return; }
+    if (now || eighthPassed || since >= every) { clearTimeout(later); later = null; show(text, now); return; }
     if (!later) later = setTimeout(() => { later = null; if (waitingText !== null) show(waitingText); }, every - since);
   }
   function end() { clearTimeout(later); later = null; waitingText = null; box.remove(); }
