@@ -97,8 +97,10 @@ function chosen(c) {
 const several = (c) => c.docs.filter((d) => d.scan).length > 1;
 const where = (c, doc, sheet) => (several(c) ? fmt(T.xcWhereFile, { file: doc.name, sheet: sheet.name }) : fmt(T.xcWhere, { sheet: sheet.name }));
 
-// What is said about the chosen sheets: first what the CSVs leave out or change, then what is good to know
-function notesFor(c, s, list) {
+// What is said about the chosen sheets: first what the CSVs leave out or change, then what is good to know. filledText
+// (after saving): the sheets' filled cells whose text starts like a formula, said in the same line as the sheet's own
+// such cells (2026-12-16: two lines ended with the same warning)
+function notesFor(c, s, list, filledText = null) {
   s = { ...s, fill: s.fill || 'top' }; // (no choice given: the default, as before the choice)
   const first = [], rest = [], picked = new Set(list.map((y) => y.sheet));
   for (const d of c.docs) if (!d.scan) first.push(fmt(T.xcLeftOut, { why: d.why }));
@@ -129,7 +131,10 @@ function notesFor(c, s, list) {
     say('xcNoValue', k.noValue, 'cell');
     if (s.mode === 'stored') { say('xcNotDate', z.notDate, 'cell'); say('xcSubSecond', z.subSecond, 'cell'); }
     else say('xcApprox', zw.approx, 'cell');
-    say('xcFormulaText', s.mode === 'stored' ? z.formulaText : zw.formulaText, 'cell');
+    const ft = s.mode === 'stored' ? z.formulaText : zw.formulaText, copies = (filledText && filledText.get(sheet)) || 0;
+    if (ft && copies) first.push(fmt(T.xcFormulaTextFilled, { where: w, n: count(ft, 'cell'), m: count(copies, 'cell') }));
+    else if (copies) first.push(fmt(T.xcFilledFormulaText, { where: w, n: count(copies, 'cell') }));
+    else say('xcFormulaText', ft, 'cell');
     // (with merged ranges filled, the CSV may reach further rows and columns, and the hidden ones among them)
     const fk = s.fill !== 'top' && k.fill && k.fill[s.fill], hr = fk ? fk.hiddenRows : k.hiddenRows, hc = fk ? fk.hiddenCols : k.hiddenCols;
     if (hr) (leave ? first : rest).push(fmt(leave ? T.xcHiddenRowsOut : T.xcHiddenRowsIn, { where: w, n: count(hr, 'row') }));
@@ -396,15 +401,15 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
     end(ctrl.signal.aborted);
     line.end();
   }
-  const { first, rest } = notesFor(c, s, picked);
+  const { first, rest } = notesFor(c, s, picked, new Map(made.map((m) => [m.sheet, m.filledFormulaText || 0])));
   for (const x of first) note(x);
   for (const m of made) if (m.mergedLeft) note(fmt(T.xcMergedLeft, { where: where(c, m.doc, m.sheet), n: count(m.mergedLeft, 'value') }));
-  // with merged ranges filled: the cells filled, those that kept a value of their own, and the copies of formula-like text
+  // with merged ranges filled: the cells filled and those that kept a value of their own (the copies of formula-like
+  // text: in the sheet's line about such text, above)
   for (const m of made) {
     const w = where(c, m.doc, m.sheet);
     if (m.filled) note(fmt(T.xcFilled, { where: w, n: count(m.filled, 'cell') }));
     if (m.kept) note(fmt(T.xcFillKept, { where: w, n: count(m.kept, 'cell') }));
-    if (m.filledFormulaText) note(fmt(T.xcFilledFormulaText, { where: w, n: count(m.filledFormulaText, 'cell') }));
   }
   // a sheet whose name could not be used as it is in its file's name (characters file names refuse, or the same name twice)
   const moved = made.filter((m) => m.renamed);

@@ -184,7 +184,7 @@ main > p.meta, main > p.measured, main > .measured > p { max-width: var(--measur
 .options select, .options input[type=number], .options input[type=text], .options input[type=datetime-local], .options input[type=date] { min-height: 48px; padding: 0 8px; font: inherit; border: 1px solid var(--control); border-radius: var(--r-sm); background: var(--raised); color: var(--fg); } /* same edge and face as the buttons; size as before (--o) */
 .options label.wide { flex: 1 1 100%; flex-wrap: wrap; max-width: 100%; } .options label.wide select { width: 100%; max-width: min(100%, 26em); } /* Compress PDF: long option names wrap this label, not the page */
 .options input[type=checkbox] { width: 22px; height: 22px; margin: 0; }
-.options input[type=range] { height: 44px; margin: 0; }
+.options input[type=range] { height: 48px; margin: 0; } /* a finger's 48 px like the other controls (was 44: Raw PCM to WAV's Play from, 2026-12-16); 40 px with a mouse below */
 .options label:has(input:disabled) { opacity: .55; } /* Quality while a target size is set */
 .options input[type=number], .options input[type=text] { width: 7em; }
 /* with a mouse on a wide screen (the query of the buttons above; 2026-12-15, third pass) the rows of options are 40 px
@@ -461,7 +461,7 @@ html:has(.organizer:not([hidden])) .run-bar { border-top-color: var(--line); }
 .pg-box canvas { display: block; max-width: 112px; max-height: 112px; box-shadow: 0 0 0 1px var(--line); transition: transform .15s; }
 .pg-num, .pg-state { font-size: var(--fs-xs); color: var(--muted); }
 .pg-state { min-height: 1.6em; margin: -4px 0; text-align: center; line-height: 1.6; }
-.pg-acts { display: flex; justify-content: center; gap: 4px; }
+.pg-acts { display: flex; justify-content: center; gap: 8px; } /* ↻ and ✕ 8 px apart (were 4: a press meant for one could take the other) */
 .pg-acts .btn.small { min-width: 44px; min-height: 44px; padding: 0 8px; font-size: var(--fs-h3); line-height: 1; }
 .pages > li.removed .pg-box { opacity: .3; }
 .pages > li.removed .pg-num, .pages > li.removed .pg-state { color: var(--err); }
@@ -1326,3 +1326,14 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
   .options .pcm label, .options .pcm :is(select, input[type=number]) { min-height: 40px; }
 }
 .output .pcm-audio { display: block; width: 100%; max-width: 360px; height: 48px; margin: 6px 0 0; } .output .pcm-audio[hidden] { display: none; } .output .pcm-noplay { margin: 6px 0 0; overflow-wrap: anywhere; } .output .pcm-noplay:empty { margin: 0; } .output .pcm-result { margin: 6px 0 0; overflow-wrap: anywhere; }
+/* home, with a mouse on a wide screen (2026-12-16, fourth pass; operator: buttons too large and old-looking): the short
+   list and the group cards denser, as the buttons became in the first pass. The short list's links 40 px (15 px words);
+   a card 12 px inside its edge (was 16), its name 15 px and its line 13 px at 1.5, the cards 10 px apart, an accent
+   edge and the soft face under the pointer. Touch screens and narrow windows keep the sizes above (48 px links, test E4) */
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) and (not (any-pointer: coarse)) {
+  .home-start a { min-height: 40px; padding: var(--s1) var(--s3); font-size: var(--fs-btn); }
+  .home-group .cards { gap: 10px; }
+  .home-group .card a { padding: var(--s3) 14px; font-size: var(--fs-btn); line-height: 1.4; }
+  .home-group .card a span { margin-top: 2px; font-size: var(--fs-xs); line-height: 1.5; }
+  .home-start a:hover, .home-group .card a:hover { border-color: var(--accent); background: var(--soft); }
+}

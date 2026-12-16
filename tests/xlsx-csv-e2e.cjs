@@ -149,9 +149,15 @@ async function xlsxCsvChecks({ browser, base, results, external, errors, axeJs }
     const s1 = await said(pg);
     filled(s1, 'filling, after saving');
     const c = wa.counts.keep;
-    for (const must of [`“North”: ${c.filled} cells inside merged ranges filled with the value of their range’s top-left cell.`, `“North”: ${c.kept} cells inside merged ranges, not their top-left cell, held a value of their own; it was kept, not written over.`, `“North”: filled cells whose text, copied from the top-left cell, starts with =, +, - or @: ${c.filledFormulaText} cell${c.filledFormulaText === 1 ? '' : 's'}.`, `“South”: ${c.filled} cells inside merged ranges filled`, 'values as saved in the file, merged ranges filled in every cell.'])
+    for (const must of [`“North”: ${c.filled} cells inside merged ranges filled with the value of their range’s top-left cell.`, `“North”: ${c.kept} cells inside merged ranges, not their top-left cell, held a value of their own; it was kept, not written over.`, `“North”: ${want.counts.formulaText} cell${want.counts.formulaText === 1 ? '' : 's'} of text starting with =, +, - or @, and ${c.filledFormulaText} cell${c.filledFormulaText === 1 ? '' : 's'} filled with such text from their range’s top-left cell; they are written as they are, not changed.`, `“South”: ${c.filled} cells inside merged ranges filled`, 'values as saved in the file, merged ranges filled in every cell.'])
       assert.ok(s1.includes(must), 'after saving: missing ' + must + ' in ' + s1.slice(0, 3000));
     assert.ok(!/inside merged ranges but not in their top-left cell, left out/.test(s1), 'nothing said as left out when filling');
+    // the sheet's own formula-like text and its filled copies in one line, its warning once (2026-12-16: two lines, the same
+    // warning twice)
+    // (the notes, one item each, in the list under the results: more than three here)
+    const items = await pg.$$eval('#output ul.notes li', (l) => l.map((e) => e.textContent));
+    const warned = items.filter((x) => x.startsWith('“North”') && x.includes('may read them as formulas'));
+    assert.ok(items.length > 3 && warned.length === 1 && !s1.includes('“North”: filled cells whose text'), `after saving: the formula warning for “North” in one line: ` + JSON.stringify(warned));
     // down, hidden rows and columns left out
     await pg.selectOption('#xc-fill', 'down'); await pg.selectOption('#xc-hidden', 'leave');
     t = await optsText(pg);

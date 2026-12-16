@@ -8,6 +8,7 @@
   "break-links-in-excel": ["break", "links", "excel"],
   "extract-hyperlinks-from-excel": ["extract", "hyperlinks", "excel", "url"],
   "raw-pcm-to-wav": ["raw", "pcm", "wav", "audio", "headerless", "play"],
+  "whatsapp-chat-to-excel": ["whatsapp", "chat", "excel", "csv", "export", "convert", "txt", "xlsx"],
   "guides/edit-mp3-without-re-encoding": ["edit", "mp3", "encoding", "cut", "join", "volume", "tag"],
   "guides/extract-pages-from-pdf": ["extract", "extraction", "pages", "pdf", "select", "take"],
   "guides/image-quality-vs-file-size": ["image", "quality", "size", "relationship"],

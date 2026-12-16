@@ -439,10 +439,11 @@ export async function writeSheet(input, index, { mode = 'stored', delim = ',', b
   // before the empty lines around it are written)
   const hiddenRowSet = new Set();
   const { rows: lines, cols: width, lastRow: height, lastCol } = sizeOf(scan, hidden, plan.boxes.length ? fill : 'top');
-  // a CSV that filling makes wider or longer is known before writing to need at least its delimiters and line ends (a
-  // range across a whole row over many rows): over the limit, refused now as it would be part way (2026-12-16 review:
-  // A1:XFD1 over 100,000 rows took about 49 s of processor time before the same refusal)
-  if (plan.boxes.length && Number.isFinite(limit)) {
+  // a CSV is known before writing to need at least its delimiters and line ends (every line has all its fields): over the
+  // limit, refused now as it would be part way. With ranges filled (a range across a whole row over many rows; 2026-12-16
+  // review: A1:XFD1 over 100,000 rows took about 49 s of processor time before the same refusal) and without (a sheet
+  // whose last column is XFD over 40,960 rows: about 30 s before the refusal, research/xlsx-to-csv/early-refusal.csv)
+  if (Number.isFinite(limit)) {
     const least = (bom ? 3 : 0) + lines * (width > 0 ? width + 1 : 2);
     if (least > limit) throw new WriteError('too-big', { what: 'bytes', limit, got: least });
   }

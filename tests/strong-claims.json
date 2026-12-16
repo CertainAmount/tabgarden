@@ -8570,5 +8570,115 @@
    "s": "Integer samples of more than 16 bits (24- and 32-bit), and any sample type with more than two channels, get the extensible header (WAVE_FORMAT_EXTENSIBLE), which Microsoft documents for those cases; 32-bit float with one or two channels keeps format code 3 without it.",
    "basis": "tests/raw-pcm.mjs B WAV: (check.py checks the format code and extensible header of 51 WAVs against src/raw-pcm.js wavFormat) and research/raw-pcm-to-wav/SOURCES.md:24 (the table)"
   }
+ ],
+ "whatsapp-chat-to-excel": [
+  {
+   "s": "Your chat is read in this tab and not sent anywhere, and nothing of it is stored: closing the tab ends it.",
+   "basis": "tests/wa-chat-e2e.cjs requests while working: (no request but the page's own files while c01 is read and saved)"
+  },
+  {
+   "s": "Read the lines above the table: how many messages from how many senders, the first and last date, the form of the lines the page found, the messages per sender, and anything it did not put in the table.",
+   "basis": "tests/wa-chat-e2e.cjs missing ' + must: (the counts, the span, the form, the order and the notes of c01 checked on the page)"
+  },
+  {
+   "s": "When some first numbers are over 12 (a 13/01), only day first gives real dates, and the page says so and uses it; when some second numbers are over 12, month first.",
+   "basis": "tests/wa-chat.mjs B. the page's: (c01 and c02 read day first and month first, each with its reason) and research/whatsapp-chat-to-excel/make_samples.mjs:76"
+  },
+  {
+   "s": "When every number is 12 or under, both orders give real dates, and the page does not choose for you: it shows the question with no answer picked, keeps the Date column empty, and Start says to choose first.",
+   "basis": "tests/wa-chat-e2e.cjs no order picked: (none picked, empty Date column, Start refused with the question)"
+  },
+  {
+   "s": "If the numbers fit neither order for every message, it asks as well, says how many dates each order leaves without a calendar date, and those messages get an empty Date cell, counted on the page and on the Summary sheet.",
+   "basis": "tests/wa-chat-e2e.cjs neither order: (r04: the counts of each order said, the empty Date cell said before and after saving)"
+  },
+  {
+   "s": "AM and PM count in any case, with dots (a.m.) and after a space, a no-break space or a narrow no-break space.",
+   "basis": "tests/wa-chat.mjs F. day and: (a space, a no-break space, a narrow no-break space, no space, p. m., pm read)"
+  },
+  {
+   "s": "The page looks at the whole file first and takes the one form most lines start with; a line in another form inside a message (a message pasted from another chat) stays in that message, and the page counts such lines.",
+   "basis": "tests/wa-chat.mjs B. the page's: (c01: the pasted line of another form stays in its message, counted 1) and research/whatsapp-chat-to-excel/make_samples.mjs:70"
+  },
+  {
+   "s": "A name with a colon and no space after it (Dr:Bo) or with a dash in it stays whole; a name that itself contains : is cut at it.",
+   "basis": "tests/wa-chat-e2e.cjs names with: (Dr:Bo and Ann - Work in the preview) and research/whatsapp-chat-to-excel/make_samples.mjs:68"
+  },
+  {
+   "s": "When a message's first line is <attached: name>, name (file attached) or <Media omitted>, that line goes to the Attachment column and any caption after it stays in Message.",
+   "basis": "tests/wa-chat.mjs B. the page's: (c01, c02: the three attachment lines in the Attachment column, the caption kept) and research/whatsapp-chat-to-excel/make_samples.mjs:67"
+  },
+  {
+   "s": "A line pasted into a message in the very same form as the file's own lines cannot be told apart from a real message, so it becomes a message of its own.",
+   "basis": "tests/wa-chat.mjs B. the page's: (c09: a pasted line in the file's own form read as a message of its own) and research/whatsapp-chat-to-excel/make_samples.mjs:135"
+  },
+  {
+   "s": "Dates and times are as the file writes them; the file holds no time zone, so none is added.",
+   "basis": "tests/wa-chat.mjs D. ${k} copies: (the date and time cells equal the numbers of the file, read by check.py with no time zone)"
+  },
+  {
+   "s": "Every text is a text cell, so a message such as =SUM(A1) or +1 555 0100 stays words in Excel.",
+   "basis": "tests/wa-chat.mjs D. ${k} copies: (cell kinds: text, date, time only; 0 formulas) and research/whatsapp-chat-to-excel/make_samples.mjs:64"
+  },
+  {
+   "s": "The CSV is UTF-8 with a byte order mark and holds the messages only; after saving, the page counts the cells a spreadsheet may take as a formula.",
+   "basis": "tests/wa-chat-e2e.cjs formula count after CSV: (and BOM checked in tests/wa-chat.mjs D)"
+  },
+  {
+   "s": "The page lists the first 20 lines that come before the first message and counts all of them, and the Summary sheet names up to 10,000 other files of an export .zip and counts the rest.",
+   "basis": "research/whatsapp-chat-to-excel/limits.csv:8 and :9 (tests/hostile-seeds/whatsapp-chat-to-excel.mjs: 22 counted, 20 listed; 10,002 other files counted, 10,000 named) (22 counted, 20 listed; 10,002 other files counted, 10,000 named)"
+  },
+  {
+   "s": "Is my chat sent anywhere?",
+   "basis": "tests/wa-chat-e2e.cjs requests while working: (no request but the page's own files)"
+  },
+  {
+   "s": "We are not affiliated with WhatsApp or Meta; WhatsApp's name appears here only to say whose export files this tool reads.",
+   "basis": "tests/wa-chat-e2e.cjs not affiliated with WhatsApp: (required on the page)"
+  },
+  {
+   "s": "Saving stopped; nothing was saved.",
+   "basis": "tests/wa-chat-heavy.cjs Saving stopped: (heavy-e2e: Stop during saving, no link)"
+  },
+  {
+   "s": "Neither order gives a calendar date for every message.",
+   "basis": "tests/wa-chat-e2e.cjs neither order: (r04)"
+  },
+  {
+   "s": "All {n} messages, as they will be saved",
+   "basis": "tests/wa-chat.mjs B. the page's: (every preview row equals the expected row) and tests/wa-chat.mjs D. ${k} copies"
+  },
+  {
+   "s": "The table is wider than the screen: scroll it sideways to see every column.",
+   "basis": "tests/wa-chat-e2e.cjs the sideways-scroll line: (shown exactly when the table is wider than its box at 360, 320 and 1280 px)"
+  },
+  {
+   "s": "Date cells are dates and Time cells times; every text is a text cell.",
+   "basis": "tests/wa-chat.mjs D. ${k} copies: (a date cell and a time cell for each message, cell kinds checked by check.py)"
+  },
+  {
+   "s": "The CSV holds the messages only.",
+   "basis": "tests/wa-chat-e2e.cjs CSV: said what it leaves out: (c06) and tests/wa-chat.mjs D. ${k} copies"
+  },
+  {
+   "s": "Short answer: it converts the whole chat, up to 2,000,000 messages, with no account (an .xlsx sheet holds 1,048,575 of them, so a longer chat is saved as CSV); when the dates could be read two ways (is 03/04 the 3rd of April or March 4?), it asks instead of guessing.",
+   "basis": "research/whatsapp-chat-to-excel/limits.csv:3 and :10 (2,000,000 messages, tried; 1,048,575 rows of an .xlsx sheet, the page asks for CSV over it: src/tools/whatsapp-chat-to-excel.js, not tried) and tests/wa-chat-e2e.cjs no order picked"
+  },
+  {
+   "s": "The Sender is the text before the first : after the time, or all of it when the line ends with : (then the message's first line is empty).",
+   "basis": "tests/wa-chat.mjs G. 10,001 senders: (a line ending with \":\" is that sender's message with an empty first line)"
+  },
+  {
+   "s": "When a .zip holds several .txt files, the page reads the one named _chat.txt (in any folder, any case), or else the largest, and names the others.",
+   "basis": "tests/wa-chat.mjs B. the page's: (z2-two-txt.zip: WhatsApp Chat - Ann/_CHAT.txt read, not the larger notes.txt) and research/whatsapp-chat-to-excel/make_samples.mjs:158"
+  },
+  {
+   "s": "A second reader, written in Python from the rules on this page with its own expressions, read the 15 files the same way as the script wrote them; the page's reader agreed with both on every file; and every cell of 24 copies (.xlsx and CSV of the 12 readable files) matched the second reader.",
+   "basis": "tests/wa-chat.mjs A. check.py reads: (15 of 15; D: 24 copies) and research/whatsapp-chat-to-excel/check.py:1"
+  },
+  {
+   "s": "If your phone writes another form (a month name, another word for AM or PM), the page says it found no line it reads, and nothing is guessed.",
+   "basis": "tests/wa-chat.mjs F. day and: (a month name and another word for PM are not read: no head, so no line is taken as a message) and research/whatsapp-chat-to-excel/SOURCES.md:24"
+  }
  ]
 }

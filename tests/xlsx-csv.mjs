@@ -83,6 +83,9 @@ try {
         record.push([f, sh.name, c.hidden, c.delim, c.bom ? 'yes' : 'no', j.rows, j.cols, j.fields, j.same ? 'yes' : 'no']);
         eq([r.rows, r.cols], [want[c.hidden].length, want[c.hidden].length ? want[c.hidden][0].length : 0], `${f} ${sh.name} ${c.hidden}: lines and fields said`);
         eq(X.sizeOf(sh, c.hidden).rows, r.rows, `${f} ${sh.name} ${c.hidden}: the size before saving = the CSV`);
+        // the refusal before writing (from lines and fields) never takes a CSV that fits in exactly its own bytes
+        const tight = await X.writeSheet(file, sh.index, { hidden: c.hidden, delim: X.DELIMS[c.delim], bom: c.bom, scan: sh, limit: r.bytes });
+        eq(tight.bytes, r.bytes, `${f} ${sh.name} ${JSON.stringify(c)}: written with exactly its own ${r.bytes} bytes left`);
         if (c.hidden === 'keep' && c.delim === 'comma') {
           const k = sh.counts, e = want.counts;
           const got = { rows: k.rows, cols: k.cols, hiddenRows: k.hiddenRows, hiddenCols: k.hiddenCols, merges: k.merges, noValue: k.noValue, cells: k.all.cells, formulas: k.all.formulas, errors: k.all.errors, formulaText: k.all.formulaText, notDate: k.all.notDate, subSecond: k.all.subSecond, mergedLeft: r.mergedLeft };
@@ -316,6 +319,22 @@ try {
     try { await X.writeSheet(await fileOf(f), sh.index, { scan: sh, limit: 100000 }); } catch (e) { err = e; }
     ok(err instanceof X.WriteError && err.code === 'too-big' && err.info.limit === 100000 && err.info.got > 100000, 'over the output limit: ' + (err && err.message));
     lines.push('a CSV over the output limit stops with the limit (WriteError too-big)');
+    // without filling too, a CSV known from its lines and fields to need more than the bytes left is refused before a
+    // line is written: 20,000 lines of 4 fields need at least 3 delimiters and a line end each, and the byte order mark
+    // (100,003). One byte more and the writing starts (and stops at the limit as it goes); the CSV's own size fits.
+    // (research/xlsx-to-csv/early-refusal.csv: a sheet whose last column is XFD over 40,960 rows, about 30 s before)
+    const file = await fileOf(f), early = [];
+    err = null;
+    try { await X.writeSheet(file, sh.index, { scan: sh, limit: 100002 }, { onProgress: (p) => early.push(p) }); } catch (e) { err = e; }
+    eq([err && err.code, err && err.info && err.info.got, early.length], ['too-big', 100003, 0], `${f}: over the bytes left from its lines and fields, refused before a line is written`);
+    const later = [];
+    err = null;
+    try { await X.writeSheet(file, sh.index, { scan: sh, limit: 100003 }, { onProgress: (p) => later.push(p) }); } catch (e) { err = e; }
+    ok(err && err.code === 'too-big' && err.info.got > 100003 && later.length > 0, `${f}: at least its lines and fields left, the writing starts: ${err && err.message} (${later.length} progress reports)`);
+    const whole = await X.writeSheet(file, sh.index, { scan: sh });
+    const fits = await X.writeSheet(file, sh.index, { scan: sh, limit: whole.bytes });
+    eq([fits.bytes, fits.rows], [whole.bytes, 20000], `${f}: written in exactly its own ${whole.bytes} bytes`);
+    lines.push('without filling, a CSV whose lines and fields need more than the bytes left is refused before a line is written; its own size fits');
   }
 
   { // fields: the shortest decimal without an exponent; dates at the ends of each system; quoting
