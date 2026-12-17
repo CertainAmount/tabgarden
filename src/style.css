@@ -197,6 +197,7 @@ main > p.meta, main > p.measured, main > .measured > p { max-width: var(--measur
 }
 .status { min-height: 1.6em; font-size: var(--fs-sm); white-space: pre-line; overflow-wrap: anywhere; }
 .status.ok { color: var(--ok); } .status.err { color: var(--err); } .status.ok.notes { color: var(--fg); }
+.status > .ln { display: block; } .status > .ln + .ln { margin-top: 4px; } /* a run that ends with notes (src/common.js setStatus): "Done. Please note:", each note, "(+N more…)", the saving sentence, one line each */
 .notes { font-size: var(--fs-sm); margin: 8px 0; padding-left: 24px; } .status.notes { margin: 1em 0; } /* the status line takes the class too: keep its paragraph margin, or it moves up 6 px when a run ends with a note (layout shift 0.033 at 360 px after a 4 s HWP Viewer run, 2026-12-01) */ .tech { font-size: var(--fs-sm); color: var(--muted); margin: 8px 0; } .tech code { word-break: break-all; }
 summary { padding-block: 12px; cursor: pointer; }
 .output .dl-row { padding: 4px 0; } .output .sl-result { margin: 4px 0 8px; overflow-wrap: anywhere; } /* Remove Location: one line per file, long names wrap */

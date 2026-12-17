@@ -83,9 +83,20 @@ async function mkvChecks({ browser, base, results, external, errors, axeJs }) {
     const want = await expectedCopy(M, bytesOf('m04-void-after.mkv'), { 2: { default: false }, 3: { default: true, name: 'Comment FR' } });
     const line = await text(pg, '#mkt-line-0');
     assert.ok(line.startsWith(`3 changes fit: Save writes ${want.plan.written.toLocaleString('en-US')} bytes of the file’s headers and copies the rest as it is.`), 'the plan line: ' + line);
+    assert.equal(await pg.$$eval('.nx-line', (l) => l.length), 0, 'no Next line before Save');
     const [cls, st] = await start(pg);
     assert.ok(/ok/.test(cls), 'saved: ' + st);
     const l = await links(pg); assert.equal(l.length, 1, 'one link'); assert.equal(l[0][0], 'm04-void-after.mkv', 'the name of the copy');
+    // C1 (2026-12-16): "Next:" under the results, from tools.mjs `next` (the MP4 copy first), last in the results, shown;
+    // each page it names answers 200 with that tool's name as its heading; none before Save (looked for just before it).
+    { const { TOOLS, UI } = await import(pathToFileURL(path.join(ROOT, 'tools.mjs')).href);
+      const ids = TOOLS.find((x) => x.id === ID).next;
+      assert.ok(Array.isArray(ids) && ids[0] === 'mkv-to-mp4' && ids.length <= 2, 'tools.mjs mkv-default-track next: MKV to MP4 first, at most one more: ' + ids);
+      const wantNext = ids.map((id) => ({ href: `/en/${id}/`, text: TOOLS.find((x) => x.id === id).name.en }));
+      const nx = await pg.$$eval('#output .nx-line', (ls) => ls.map((x) => ({ label: x.firstElementChild.textContent, links: [...x.querySelectorAll('a')].map((a) => ({ href: a.getAttribute('href'), text: a.textContent })), last: x === x.parentElement.lastElementChild, shown: x.checkVisibility() })));
+      assert.deepEqual(nx, [{ label: UI.en.nextLabel, links: wantNext, last: true, shown: true }], 'the Next line after Save: ' + JSON.stringify(nx));
+      for (const w of wantNext) { const r = await fetch(base + w.href); assert.equal(r.status, 200, w.href); assert.equal(((await r.text()).match(/<h1>([^<]*)<\/h1>/) || [])[1], w.text, `${w.href}: its heading`); }
+      out.push(`Next line after Save: ${wantNext.map((w) => w.href).join(', ')} (200, its heading)`); }
     const got = await blobOf(pg, l[0][1]);
     assert.equal(sha(got), sha(want.out), 'the copy is the bytes worked out in Node');
     const p = path.join(tmp, 'm04.mkv'); fs.writeFileSync(p, got);

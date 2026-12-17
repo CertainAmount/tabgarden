@@ -123,7 +123,7 @@ async function wordChangesChecks({ browser, base, results, external, errors, axe
       assert.ok(c.same, `${fs_} ${JSON.stringify(o)}: ${JSON.stringify(c).slice(0, 1500)}`);
       assert.equal(pv.rows, Math.min(50, c.rows_expected), `${fs_} ${JSON.stringify(o)}: preview follows the choices`);
       if (name.endsWith('.csv')) assert.equal(c.bom, o.bom !== false, 'BOM as chosen');
-      if (o.only) assert.ok((await pg.$eval('#output', (e) => e.textContent)).includes('Formatting, table and other changes left out of the copy, as chosen'), 'only text: said');
+      if (o.only) assert.equal((st + ' ' + await pg.$eval('#output', (e) => e.textContent)).split('Formatting, table and other changes left out of the copy, as chosen').length - 1, 1, 'only text: said once: ' + st); // in the status line or the list under the results, once (src/common.js run)
     }
     await ctx.close(); out.push(`${k} copies with other choices (CSV with and without BOM, one row per mark, only insertions, deletions and moves): the same as check.py, preview follows the choices`);
   }

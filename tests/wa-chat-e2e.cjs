@@ -90,6 +90,39 @@ async function waChatChecks({ browser, base, results, external, errors, axeJs })
     await ctx.close();
     out.push(`${k} more copies (the export .zip, CSV of m/d/yy 12-hour with a narrow no-break space, UTF-16, ISO dates, BOM with CR LF and a line before the first message): the same as check.py; formula-like cells of a CSV counted`);
   }
+  { // each note once where the result is shown (src/common.js run): up to three in the status line, the rest, and only the
+    // rest, in the list under the result; none left out. Until 2026-12-16 the list held every note when there were more
+    // than three, so the first three were on the page twice (c06: four notes, most of a 360 px screen).
+    const { COPY_SAYS } = await import(require('url').pathToFileURL(path.join(ROOT, 'src/wa-chat-sheet.js')).href);
+    const [ctx, pg] = await open();
+    const area = () => pg.evaluate(() => document.getElementById('status').textContent + '\n' + document.getElementById('output').textContent);
+    const times = (hay, s) => hay.split(s).length - 1;
+    const said = [];
+    // c06 (xlsx): four notes, its line before the first message and the three every copy says; c03: the three alone
+    for (const [f, extra, again] of [['c06-bom-crlf.txt', ['Lines with text before the first message, which belong to no message and are not rows of the table: 1.'], true], ['c03-ask-dmy.txt', [], false]]) {
+      await pg.goto(URL_, { waitUntil: 'networkidle' });
+      await choose(pg, D(f));
+      const q = await pg.$('#wh-order-dmy'); if (q && await q.isVisible()) await pg.check('#wh-order-dmy');
+      const want = [...extra, ...COPY_SAYS];
+      for (const run of again ? [1, 2] : [1]) {
+        const [cls, st] = await start(pg); assert.ok(/\bok\b/.test(cls), `${f}: ` + st);
+        assert.ok(st.startsWith(run === 1 ? 'Done. Please note: ' : `Done again (run ${run}). Please note: `), `${f} run ${run}: ` + st.slice(0, 300));
+        const a = await area(), listed = await pg.$$eval('#output ul.notes li', (l) => l.map((x) => x.textContent));
+        const more = st.match(/\(\+(\d+) more, listed below\)/);
+        assert.equal(listed.length, more ? +more[1] : 0, `${f} run ${run}: the list holds the notes the status line counts as more: ` + st.slice(0, 600) + ' | ' + listed.join(' | '));
+        assert.equal(await pg.$$eval('#output ul.notes', (l) => l.length), want.length > 3 ? 1 : 0, `${f} run ${run}: a list only when there are more than three notes`);
+        for (const s of want) assert.equal(times(a, s), 1, `${f} run ${run}: said once in the status line and the result, not left out: ${s} | ` + a.slice(0, 2500));
+        for (const s of listed) assert.ok(times(a, s) === 1 && !st.includes(s), `${f} run ${run}: a listed note is not in the status line too: ${s}`);
+        assert.equal(listed.length + Math.min(3, want.length), want.length, `${f} run ${run}: three in the status line and the rest listed`);
+      }
+      said.push(`${f} ${want.length}`);
+    }
+    // a new file takes the notes of the one before away; its own notes come with its own result
+    await choose(pg, D('c06-bom-crlf.txt'));
+    assert.equal(await pg.$$eval('#output ul.notes li', (l) => l.length), 0, 'a new file: the notes of the one before gone');
+    await ctx.close();
+    out.push(`notes said once each where the result is shown (${said.join(', ')} notes): the first three in the status line, the rest only in the list, none left out; the same on a second run`);
+  }
   { // asked: no order picked, no dates in the preview, Start says to choose; the estimate said; a choice fills the dates
     const [ctx, pg] = await open();
     await choose(pg, D('c03-ask-dmy.txt'));

@@ -443,7 +443,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   note(fmt(all === 1 ? T.mkSavedOnly : done.length === 1 ? T.mkSaved1 : T.mkSaved, { n: num(done.length), all: num(all) }));
   for (const f of failed) note(f);
   note(inPlace ? T.mkKeepInPlace : T.mkKeepCopy);
-}));
+}, { next: T.next })); // "Next:" under the results (tools.mjs `next`), after a run that saved files as links
 // a file not changed in place, in words
 function savedWhy(e, name) {
   if (e instanceof MkvError && e.code === 'changed') return fmt(T.mkChanged, { file: name });

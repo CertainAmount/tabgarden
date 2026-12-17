@@ -37,7 +37,7 @@ function unitsOf(picked) {
   return units.sort((a, b) => w(b) - w(a));
 }
 
-async function main({ file, fixtures, chromium, chromeBin, ROOT }) {
+async function main({ file, fixtures, chromium, chromeBin, ROOT, refuse = null }) {
   const jobs = jobsAsked();
   const { sectionsOf, parseScope, picks, partPlan, partOkLine } = await import(path.join(__dirname, 'scope.mjs'));
   const scope = process.env.E2E_SCOPE || 'full';
@@ -50,6 +50,8 @@ async function main({ file, fixtures, chromium, chromeBin, ROOT }) {
   const picked = part ? part.picked : sc ? sectionsOf(fs.readFileSync(file, 'utf8')).filter((s) => picks(s, sc)).map((s) => s.name) : [];
   const skipped = all.filter((n) => !picked.includes(n));
   const first = await SLOTS.takeOrExit({ kind: 'e2e-job' }, 'E2E FAIL: '); // the first job's, also for the test files below
+  // a run e2e.cjs refuses before a browser opens (refuse(): uncommitted page sources, tests/dirty-sources.cjs)
+  { const no = refuse && refuse(); if (no) { console.error('E2E FAIL:', no); process.exitCode = 1; return; } }
   const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-e2e-jobs-'));
   const done = new Map(), fails = [], children = [];
   let ends = [], stop = false, halted = false;

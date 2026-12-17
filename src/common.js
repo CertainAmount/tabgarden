@@ -52,9 +52,14 @@ export function humanSize(n) {
   return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
 }
 
+// msg: a string, or a list of lines (run(): "Done. Please note:", each note, "(+N more…)", the saving sentence), each
+// drawn on its own line (span.ln, style.css) with one space between them as text: the line's text (textContent) is the
+// same as the list joined with spaces, as it was when it was one string (e2e reads it so), and it is put in at once,
+// so the live region reads it once. Text only (notes can hold file names).
 export function setStatus(msg, kind = '') {
   const s = document.getElementById('status');
-  s.textContent = msg;
+  if (Array.isArray(msg)) s.replaceChildren(...msg.flatMap((m, i) => (i ? [' ', el('span', { class: 'ln' }, m)] : [el('span', { class: 'ln' }, m)])));
+  else s.textContent = msg;
   s.className = 'status ' + kind;
 }
 
@@ -619,9 +624,17 @@ export async function run(fn, { autoSave = true, next = null } = {}) {
     if (res && res.say) setStatus(typeof res.say === 'function' ? res.say(nth) : res.say, res.kind || 'ok'); // say(n): its own words with the run number
     else if (!notes.length) setStatus(done + saving, 'ok');
     else {
-      const shown = notes.slice(0, 3).join(' ');
-      setStatus(`${doneNotes} ${shown}${notes.length > 3 ? ' ' + fmt(T.moreNotes, { n: notes.length - 3 }) : ''}${saving}`, 'ok notes');
-      if (notes.length > 3) output.append(el('ul', { class: 'notes' }, ...notes.map((m) => el('li', {}, m))));
+      // Each note once in the results: the first three in the status line (a live region, so they are read out with
+      // "Done"), the rest, and only the rest, in the list under the results that "(+N more, listed below)" points to.
+      // Until 2026-12-16 the list held every note, so the first three were on the page twice (WhatsApp Chat to Excel,
+      // four notes: most of a 360 px screen). The same sentence given twice is said once.
+      const said = [...new Set(notes)];
+      // Two notes or more: one line each (setStatus); until 2026-12-16 they ran on as one paragraph, more than ten lines at
+      // 360 px. One note: "Done. Please note:" and one sentence, nothing to split; the line stays text only (no element in
+      // it, as tests/e2e.cjs asserts for Compress Image's target notes).
+      const parts = [doneNotes, ...said.slice(0, 3), ...(said.length > 3 ? [fmt(T.moreNotes, { n: said.length - 3 })] : []), ...(saving ? [saving.slice(1)] : [])];
+      setStatus(said.length > 1 ? parts : parts.join(' '), 'ok notes');
+      if (said.length > 3) output.append(el('ul', { class: 'notes' }, ...said.slice(3).map((m) => el('li', {}, m))));
     }
     // last in the results, so the Tab order is the downloads, then these links; a plain list of links (no live region)
     if (next && next.links && next.links.length && hasResults) output.append(el('div', { class: 'nx-line' }, el('span', {}, next.label), el('ul', { role: 'list' }, ...next.links.map((l) => el('li', {}, el('a', { href: l.href }, l.text))))));
@@ -634,7 +647,7 @@ export async function run(fn, { autoSave = true, next = null } = {}) {
     if (zip) zip.click();
     const saving = zip ? ' ' + fmt(T.autoSavedZip, { file: zip.getAttribute('download'), n: output.querySelectorAll('a.dl').length - 1 }) : '';
     const msg = `${T.error} ${u.message}`;
-    setStatus((notes.length ? `${msg} ${notes.join(' ')}` : msg) + saving, 'err');
+    setStatus((notes.length ? `${msg} ${[...new Set(notes)].join(' ')}` : msg) + saving, 'err');
     if (u.link) output.append(el('p', { class: 'err-link' }, el('a', { href: u.link.href }, u.link.text)));
     if (u.detail) output.append(el('details', { class: 'tech' }, el('summary', {}, T.details), el('code', {}, u.detail)));
   } finally {

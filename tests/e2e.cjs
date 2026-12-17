@@ -65,7 +65,7 @@ const sha256 = (b) => require('crypto').createHash('sha256').update(b).digest('h
 const JOBS = process.env.E2E_CHILD === '1' ? null : require('./e2e-jobs.cjs');
 if (JOBS) {
   let n = 1; try { n = JOBS.jobsAsked(); } catch (e) { console.error('E2E FAIL:', e.message); process.exitCode = 1; return; }
-  if (n > 1) return void JOBS.main({ file: __filename, fixtures, chromium, chromeBin: require('./paths.cjs').chromeBin, ROOT });
+  if (n > 1) return void JOBS.main({ file: __filename, fixtures, chromium, chromeBin: require('./paths.cjs').chromeBin, ROOT, refuse: () => require('./dirty-sources.cjs').refuseDirty(process.env.E2E_SCOPE, ROOT) });
 }
 const JOB = process.env.E2E_CHILD === '1' ? require('./e2e-jobs.cjs').child() : null;
 if (!JOB) require('./machine-slots.cjs').takeSyncOrExit({ kind: 'e2e' }, 'E2E FAIL: '); // one machine slot for one process (a job runs in its parent's)
@@ -509,6 +509,8 @@ async function fixtures(browser) {
     const plan = PART.partPlan(process.env.E2E_SCOPE, PART.sectionsOf(fs.readFileSync(__filename, 'utf8')), (await import(path.join(ROOT, 'tools.mjs'))).TOOLS.map((t) => t.id));
     if (plan.error) { console.error('E2E FAIL:', plan.error); process.exitCode = 1; return; }
   }
+  // a wide run on uncommitted page sources: refused here, before a browser opens (tests/dirty-sources.cjs)
+  if (!JOB) { const no = require('./dirty-sources.cjs').refuseDirty(process.env.E2E_SCOPE, ROOT); if (no) { console.error('E2E FAIL:', no); process.exitCode = 1; return; } }
   const server = await serve(DIST, 0, { keepAlive: false }); // no idle sockets: the sync builds below block this process's server (tests/serve.cjs)
   const base = `http://127.0.0.1:${server.address().port}`;
   { // a failed fetch says only "fetch failed": add the address and the low-level cause (code, message) to the message
@@ -1965,7 +1967,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       results.push(`header menu: ${locs.length} sitemap pages with one aria-current each; at 360 px all ${PAGE_IDS.length} tool links + Guides on screen after one tap on Tools, with and without JavaScript, header one row <= 60 px; Tools panel 3 columns at 768, a column per group at 1280; Enter/Tab/Esc, Tab out and click outside close the group; 320 px with WCAG 1.4.12 spacing no sideways scroll; JavaScript off: focus in the page hides the panel; print hides the menu; dark panel edge 3.2:1`);
     }
     // a note and the automatic save in the same status line
-    await tool('en', 'compress-image', ['trunc.jpg'], null, async (b, st) => { assert.ok(/Done\. Please note: trunc\.jpg ends early.*Your browser usually starts saving trunc-small\.jpg now/.test(st), st); });
+    await tool('en', 'compress-image', ['trunc.jpg'], null, async (b, st) => { assert.ok(/Done\. Please note: trunc\.jpg ends early.*Your browser usually starts saving trunc-small\.jpg now/.test(st), st); assert.equal(st.split('trunc.jpg ends early').length, 2, 'one note, said once: ' + st); });
     // output names: characters that file systems refuse become _, long stems are cut to 100 characters
     { const buf = fs.readFileSync(path.join(FIX, 'two.pdf'));
       const ctx = await browser.newContext({ acceptDownloads: true }); const pg = await ctx.newPage();
@@ -6165,6 +6167,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       { name: 'crop-pdf', tools: ['crop-pdf'], run: () => require('./crop-pdf-e2e.cjs').cropPdfChecks({ browser, base, results, external, errors, axeJs: AXE, fix: FIX }) }, // Crop PDF (tests/crop-pdf-e2e.cjs)
       { name: 'split-pdf-size', tools: ['split-pdf'], run: () => require('./split-pdf-size-e2e.cjs').splitSizeChecks({ browser, base, results, external, errors, axeJs: AXE, fix: FIX }) }, // Split PDF by file size (tests/split-pdf-size-e2e.cjs)
       { name: 'split-pdf-next', tools: ['split-pdf', 'merge-pdf'], run: () => require('./split-pdf-next-e2e.cjs').splitNextChecks({ browser, base, results, external, errors, axeJs: AXE, FIX, ROOT }) }, // the "Next:" line under Split PDF's results (tests/split-pdf-next-e2e.cjs)
+      { name: 'status-lines', tools: ['whatsapp-chat-to-excel', 'merge-pdf', 'compress-image'], run: () => require('./status-lines-e2e.cjs').statusLineChecks({ browser, base, results, external, errors, FIX, ROOT }) }, // the status line at the end of a run: notes one per line, its text as before (tests/status-lines-e2e.cjs)
       { name: 'pdf-sig-notice', tools: ['merge-pdf', 'split-pdf', 'organize-pdf', 'compress-pdf', 'watermark-pdf', 'add-page-numbers', 'split-long-pdf-page', 'crop-pdf', 'unlock-pdf', 'protect-pdf', 'remove-pdf-metadata'], run: () => require('./pdf-sig-notice-e2e.cjs').sigNoticeChecks({ browser, base, results, external, errors, axeJs: AXE, runsTool }) }, // the line before Start about digital signatures in a chosen file
       { name: 'png', tools: ['compress-image'], run: () => require('./png-e2e.cjs').pngChecks({ browser, base, results, external, errors }) }, // Compress Image PNG formats
       { name: 'crop', tools: ['crop-image'], run: cropChecks },

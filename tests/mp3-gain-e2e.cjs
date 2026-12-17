@@ -130,10 +130,17 @@ async function mp3GainChecks({ browser, base, results, external, errors, axeJs }
     assert.ok(files.includes('333 bytes between frames are not MP3 frames; they are copied as they are.'), 'junk said');
     const [cls, st] = await start(pg);
     assert.ok(/ok/.test(cls) && st.includes(`Saved ${ok.length} of ${all} files`), 'saved: ' + st);
-    // (the first three notes in the status line, all of them in the list under the results: src/common.js run)
+    // (the first three notes in the status line, the rest, and only the rest, in the list under the results: src/common.js
+    // run; until 2026-12-16 the list held all of them, so the first three were said twice)
     const notes = await pg.$$eval('#output ul.notes li', (l) => l.map((x) => x.textContent));
-    for (const [f, s] of Object.entries(bad)) assert.ok(notes.some((n) => n.startsWith(`${f}: ${s.split(',')[0]}`)), `the notes name ${f}: ` + notes.join(' | ').slice(0, 2000));
-    assert.ok(st.includes(`(+${notes.length - 3} more, listed below)`), 'status: ' + st.slice(0, 500));
+    const area = await pg.evaluate(() => document.getElementById('status').textContent + '\n' + document.getElementById('output').textContent);
+    for (const [f, s] of Object.entries(bad)) {
+      const head = `${f}: ${s.split(',')[0]}`;
+      assert.ok(notes.some((n) => n.startsWith(head)) || st.includes(head), `the notes name ${f}: ` + st.slice(0, 1500) + ' | ' + notes.join(' | ').slice(0, 2000));
+      assert.equal(area.split(head).length - 1, 1, `${f}: said once in the status line and the results: ` + area.slice(0, 3000));
+    }
+    assert.ok(notes.length > 0 && st.includes(`(+${notes.length} more, listed below)`), 'status: ' + st.slice(0, 500));
+    for (const n of notes) assert.ok(!st.includes(n), 'a listed note is not in the status line too: ' + n);
     const l = await links(pg);
     assert.deepEqual(l.map((x) => x[0]), ['mp3-volume-changed.zip', ...ok.map((f) => f.replace('.mp3', ' (+4.5 dB).mp3'))], 'ZIP first, then a link per copy');
     for (const [i, [, href]] of l.slice(1).entries()) {

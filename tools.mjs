@@ -3182,6 +3182,7 @@ export const TOOLS = [
     guides: ['online-file-converters-and-privacy', 'wav-files-over-4-gb'], // the second: another file whose header alone is rewritten, the audio left as it is
     // the reader and writer of the track header and the segment information (read in slices, changed in place, read back)
     uses: ['src/mkv-tracks.js', 'src/heavy.js', 'src/safe-out.js', 'src/csv-excel.js'],
+    next: ['mkv-to-mp4'], // "Next:" under its results (src/common.js run option next; test C1 2026-12-16): only the MP4 copy is a next step on this site
     limit: { en: 'Changes that do not fit in the track header, or for the title in the segment information, and the empty space after it are refused with the sizes; this page does not move them or remux. A player may still pick another track (RFC 9559 lets it override the Default flag).' },
     run: { en: 'Save' }, runAgain: { en: 'Save again' }, startDisabled: { en: 'Choose MKV files first, change their tracks, then press Save.' },
     strings: { en: {

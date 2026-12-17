@@ -154,10 +154,12 @@ async function xlsxCsvChecks({ browser, base, results, external, errors, axeJs }
     assert.ok(!/inside merged ranges but not in their top-left cell, left out/.test(s1), 'nothing said as left out when filling');
     // the sheet's own formula-like text and its filled copies in one line, its warning once (2026-12-16: two lines, the same
     // warning twice)
-    // (the notes, one item each, in the list under the results: more than three here)
+    // (more than three notes here: the first three in the status line, the rest, one item each, in the list under the
+    // results; src/common.js run. Each once: until 2026-12-16 the list held all of them, the first three twice)
     const items = await pg.$$eval('#output ul.notes li', (l) => l.map((e) => e.textContent));
-    const warned = items.filter((x) => x.startsWith('“North”') && x.includes('may read them as formulas'));
-    assert.ok(items.length > 3 && warned.length === 1 && !s1.includes('“North”: filled cells whose text'), `after saving: the formula warning for “North” in one line: ` + JSON.stringify(warned));
+    const area = await pg.evaluate(() => document.getElementById('status').textContent + '\n' + document.getElementById('output').textContent);
+    const warned = `“North”: ${want.counts.formulaText} cell${want.counts.formulaText === 1 ? '' : 's'} of text starting with =, +, - or @, and ${c.filledFormulaText} cell${c.filledFormulaText === 1 ? '' : 's'} filled with such text from their range’s top-left cell; they are written as they are, not changed. A spreadsheet that opens the CSV may read them as formulas`;
+    assert.ok(items.length > 0 && st.includes(`(+${items.length} more, listed below)`) && area.split(warned).length === 2 && !s1.includes('“North”: filled cells whose text'), `after saving: the formula warning for “North” in one line, said once: ` + area.slice(0, 3000));
     // down, hidden rows and columns left out
     await pg.selectOption('#xc-fill', 'down'); await pg.selectOption('#xc-hidden', 'leave');
     t = await optsText(pg);

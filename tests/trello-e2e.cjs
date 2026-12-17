@@ -84,7 +84,7 @@ async function trelloChecks({ browser, base, results, external, errors, axeJs })
       assert.ok(c.same, `${fs_} ${JSON.stringify(o)}: ${JSON.stringify(c).slice(0, 1500)}`);
       assert.equal(pv.rows, Math.min(50, c.rows_expected), `${fs_} ${JSON.stringify(o)}: preview follows the choices`);
       if (name.endsWith('.csv')) assert.equal(c.bom, o.bom !== false, 'BOM as chosen');
-      if (o.archived === false) assert.ok((await pg.$eval('#output', (e) => e.textContent)).includes('Archived cards and cards of archived lists left out, as chosen'), 'archived left out: said');
+      if (o.archived === false) assert.equal((st + ' ' + await pg.$eval('#output', (e) => e.textContent)).split('Archived cards and cards of archived lists left out, as chosen').length - 1, 1, 'archived left out: said once: ' + st); // in the status line or the list under the results, once (src/common.js run)
     }
     await ctx.close(); out.push(`${k} copies with other choices (CSV with and without BOM, archived cards left out): the same as check.py, preview follows the choices`);
   }
