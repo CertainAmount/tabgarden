@@ -163,13 +163,16 @@ function draw() {
   if (!c) { opts.replaceChildren(pasteBox); return; }
   if (c.reading) { opts.replaceChildren(pasteBox); busy(fmt(T.jeProgressStart, { file: c.file.name })); return; }
   if (c.error) { opts.replaceChildren(pasteBox, el('p', { class: 'cx-err', id: 'je-error' }, c.error)); return; }
+  // the count of values and the table first, the choices under them (2026-12-17: with the three choices above it, the
+  // table's header row was at 1,039 px on a 1440 x 900 screen, out of view); changing the way redraws the table just
+  // above the choices
   const s = c.scan, kids = [pasteBox, el('p', { class: 'hint je-wide-row', id: 'je-summary' }, summary(c.file.name, s))];
+  kids.push(el('div', { class: 'cx-list je-wide-row', id: 'je-view', 'aria-live': 'polite' }));
   if (s.tables.length) {
     kids.push(pickOne('je-mode', T.jeModeLegend, [['sheets', T.jeModeSheets], ['one', T.jeModeOne], ['cell', T.jeModeCell]], c.mode || 'sheets'));
     kids.push(el('div', { id: 'je-lists', class: 'je-lists je-wide-row' }));
   }
   kids.push(pickOne('je-out', T.jeOutLegend, [['xlsx', T.jeOutXlsx], ['csv', T.jeOutCsv]], c.out || 'xlsx'));
-  kids.push(el('div', { class: 'cx-list je-wide-row', id: 'je-view', 'aria-live': 'polite' }));
   opts.replaceChildren(...kids);
   listsDraw();
   plan();

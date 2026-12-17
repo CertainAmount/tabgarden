@@ -249,7 +249,7 @@ export async function xlsxBlob(t, sum, { fflate, name = '', pace = noPace } = {}
 // entry; a mark without text under it, and a note, text box, shape, stamp or drawing, only when someone typed a comment
 // on it, a reply to it or set a status. Replies and the status go under the entry they answer, and under each the
 // sentences of the table's Notes cell (the hyphen one is the notes' own). Left out: marks with nothing to say (counted
-// and said, on the page and at the top of each file's notes). Two marks over the same text in the same place (the same
+// and said, on the page and at the end of each file's notes). Two marks over the same text in the same place (the same
 // first letter) are both listed and counted. Order (notesOrder): by page, then by the page's bands and columns
 // (pageLayout in src/pdf-comments-read.js: left column first), then by the page's line (of its first letter, or for a
 // note the line nearest its middle), then from the left, then the order in the file. A hyphen at a line end is kept as
@@ -259,7 +259,7 @@ export async function xlsxBlob(t, sum, { fflate, name = '', pace = noPace } = {}
 // names are put on one line (a line break there would end a Markdown heading or entry).
 export const NOTE_KINDS = ['Highlight', 'Underline', 'StrikeOut', 'Squiggly'];
 export const NOTE_HYPHEN = 'A hyphen at a line end is kept as printed';
-// said at the top of a file's notes and on the page: [field of said, sentence ({n}: how many), string key in tools.mjs
+// said at the end of a file's notes (About these notes) and on the page: [field of said, sentence ({n}: how many), string key in tools.mjs
 // (the same sentence: tests/pdf-comments.mjs), said first on the page (the notes leave something out or show it
 // differently from the table)]
 export const NOTE_SAY = [
@@ -274,6 +274,8 @@ export const NOTE_SAY = [
 // a sentence of NOTE_SAY with its numbers ({g}: LIMITS.layoutLetters of src/pdf-comments-read.js)
 export const noteSaid = (s, n) => s.replace('{n}', n.toLocaleString('en-US')).replace('{g}', READ_LIMITS.layoutLetters.toLocaleString('en-US'));
 export const NOTE_EMPTY = 'No highlighted text and no typed comments in this file.';
+// the heading of the sentences of NOTE_SAY, at the end of each file's notes
+export const NOTE_ABOUT = 'About these notes';
 
 // Markdown (CommonMark, with the GitHub table and strikethrough marks and the == and %% of some note apps): a backslash
 // before \ ` * _ [ ] < > | ~ $ #, before & when it starts an entity (&amp;), before == and %%; at the start of a line
@@ -375,9 +377,7 @@ export async function notesText(plan, { md = true, pace = noPace, limit = Infini
   outer: for (let fi = 0; fi < plan.length; fi++) {
     const f = plan[fi];
     put((fi ? '\n' : '') + (md ? '# ' + esc(oneLine(f.title)) : oneLine(f.title)) + '\n\n');
-    const top = NOTE_SAY.filter(([k]) => f.said[k]).map(([k, s]) => noteSaid(s, f.said[k]));
-    if (!f.pages.length) top.push(NOTE_EMPTY);
-    for (const s of top) put(line(s) + '\n\n');
+    if (!f.pages.length) put(line(NOTE_EMPTY) + '\n\n');
     for (const p of f.pages) {
       const label = oneLine(p.label || '');
       put((md ? '## ' : '') + 'Page ' + p.page + (label && label !== String(p.page) ? ' (' + esc(label) + ')' : '') + '\n\n');
@@ -398,6 +398,12 @@ export async function notesText(plan, { md = true, pace = noPace, limit = Infini
         put(out.join(md ? '\\\n' : '\n') + '\n\n');
       }
     }
+    // what the notes leave out or show differently, every count of NOTE_SAY: after the file's last entry, under a
+    // heading of its own, so the first page's passages follow the title (2026-12-17: these lines came first and pushed
+    // the first highlight down)
+    const about = NOTE_SAY.filter(([k]) => f.said[k]).map(([k, s]) => noteSaid(s, f.said[k]));
+    if (about.length) put((md ? '## ' : '') + NOTE_ABOUT + '\n\n');
+    for (const s of about) put(line(s) + '\n\n');
   }
   // (plain text: one line break at the end, not two)
   if (!md && parts.length) parts[parts.length - 1] = parts[parts.length - 1].replace(/\n\n$/, '\n');

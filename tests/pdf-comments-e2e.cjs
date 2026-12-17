@@ -143,7 +143,8 @@ async function pdfCommentsChecks({ browser, base, results, external, errors, axe
           const text = fs.readFileSync(files[ext], 'utf8');
           if (text.length > 20000) assert.ok(shown.endsWith('…') && text.startsWith(shown.slice(0, -1)) && shown.length <= 20001, names + ' ' + out + ': the preview is the start of the saved notes');
           else assert.equal(shown, text, names + ' ' + out + ': the preview is the saved notes');
-          assert.ok(text.startsWith(out === 'md' ? '# ' + names[0] + '\n' : names[0] + '\n'), names + ' ' + out + ': the title first');
+          // the title, then at once the first page's passages; what is left out at the end (2026-12-17)
+          assert.ok(text.startsWith(out === 'md' ? '# ' + names[0] + '\n\n## Page ' : names[0] + '\n\nPage '), names + ' ' + out + ': the title, then the first page: ' + JSON.stringify(text.slice(0, 120)));
           // Copy highlights: the same text on the clipboard, said with its count
           await pg.click('#pc-copy');
           await until(pg, () => !!document.getElementById('pc-copied').textContent, 'the copy sentence');

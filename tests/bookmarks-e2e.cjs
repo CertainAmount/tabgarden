@@ -200,12 +200,35 @@ async function bookmarksChecks({ browser, base, results, external, errors, axeJs
     const lying = path.join(tmp, 'case-size-larger.jsonlz4'); fs.writeFileSync(lying, Buffer.from(FXP.cases['size-larger'].hex, 'hex'));
     await choose(pg, lying);
     assert.ok(/case-size-larger\.jsonlz4 looks like a compressed Firefox file \(\.jsonlz4\), but its data does not unpack to the size its header gives/.test(await pg.$eval('#options .cx-err', (e) => e.textContent)), 'a header that lies: said');
+    { // 2026-12-17: a Firefox backup that is not JSON all through: said with the line and column where it stops (Python's
+      // json module places each copy here too), by JSON to Excel's reader, which the page fetches only for such a file
+      const reader = []; pg.on('request', (r) => { if (/\/json-read[.\w]*\.js/.test(r.url())) reader.push(r.url()); });
+      await choose(pg, path.join(FX, 'bookmarks-2025-12-01_14_backup.json'));
+      assert.deepEqual(reader, [], 'a backup that reads: JSON to Excel\'s reader not fetched');
+      const plain = fs.readFileSync(path.join(FX, 'bookmarks-2025-12-01_14_backup.json'), 'utf8');
+      const le = (k) => [k & 255, (k >>> 8) & 255, (k >>> 16) & 255, k >>> 24];
+      const pack = (t) => { const u = Buffer.from(t), lit = [0xf0]; for (let k = u.length - 15; k >= 0; k -= 255) lit.push(k >= 255 ? 255 : k); return Buffer.concat([Buffer.from('mozLz40\0'), Buffer.from(le(u.length)), Buffer.from(lit), u]); };
+      const pyAt = (t) => { const f = path.join(tmp, 'py-broken.json'); fs.writeFileSync(f, t); return JSON.parse(execFileSync('python3', ['-I', '-c', 'import json,sys\ntry:\n  json.loads(open(sys.argv[1],encoding="utf-8").read()); print("null")\nexcept json.JSONDecodeError as e:\n  print(json.dumps([e.lineno,e.colno]))', f], { encoding: 'utf8' })); };
+      const n = (x) => x.toLocaleString('en-US');
+      const cases = [
+        ['cut.json', plain.slice(0, -2), false, (l, c) => `cut.json is not complete JSON: it ends at line ${l}, column ${c} inside a list or object that is not closed, as a copy cut short does, so its bookmarks or tabs could not be read.`],
+        ['comma.json', plain.replace(/\}\n(\s*)\]/, '},\n$1]'), false, (l, c) => `comma.json is not valid JSON: it stops being JSON at line ${l}, column ${c}, so its bookmarks or tabs could not be read.`],
+        ['quote.jsonlz4', plain.slice(0, plain.indexOf('"title": "toolbar') + 13), true, (l, c) => `quote.jsonlz4 is not valid JSON after unpacking: the text in quotes that starts at line ${l}, column ${c} is not closed, so its bookmarks or tabs could not be read.`],
+      ];
+      for (const [name, text, packed, want] of cases) {
+        const [l, c] = pyAt(text);
+        await pg.goto(URL_, { waitUntil: 'networkidle' });
+        await pg.setInputFiles('#file', [{ name, mimeType: packed ? 'application/x-jsonlz4' : 'application/json', buffer: packed ? pack(text) : Buffer.from(text) }]); await ready(pg);
+        assert.equal(await pg.$eval('#options .cx-err', (e) => e.textContent), want(n(l), n(c)), name + ': said with the place Python gives');
+      }
+      assert.ok(reader.length >= 1, 'the reader fetched for a broken file');
+    }
     await ctx.close();
     const [c2, p2] = await open({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true });
     await choose(p2, path.join(FX, 'recovery-default.jsonlz4'));
     assert.equal(await p2.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth), 0, '320 px with the tabs preview: no sideways scroll');
     await c2.close();
-    out.push('Firefox files: a session file said as open tabs (summary, closed windows and tabs, Window/Tab headings, recovery-hc-open-tabs.xlsx); a .jsonlz4 backup read as bookmarks with its note, " =1+1" counted after CSV; a session file next to a backup said; a header that lies said; 320 px without sideways scroll');
+    out.push('Firefox files: a session file said as open tabs (summary, closed windows and tabs, Window/Tab headings, recovery-hc-open-tabs.xlsx); a .jsonlz4 backup read as bookmarks with its note, " =1+1" counted after CSV; a session file next to a backup said; a header that lies said; broken backups said with the line and column Python gives (the reader fetched only then); 320 px without sideways scroll');
   }
   { // 50,000 bookmarks with icons (58 MiB): the preview shows 50 rows, the copy holds all
     const [ctx, pg] = await open();

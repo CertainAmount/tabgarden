@@ -101,12 +101,16 @@ function screenCells(d, r, cols) {
   if (r.state === 'hidden' || r.state === 'veryHidden') all[0] = fmt(r.state === 'hidden' ? T.dvHiddenSheet : T.dvVeryHiddenSheet, { name: all[0] });
   return cols.map(([, f]) => f(all, r));
 }
+// a Rule this short is kept on one line on a wide screen (style.css .dv-line): about 16em, the width of
+// "Decimal between =D2 and =F2". 2026-12-17: wrapped as "Text length greater / than 0", a 1440 px screen showed 7 rules
+// in the box instead of 11, while an empty Notes column took about 390 px
+const RULE_LINE = 34;
 function tableOf(id, caption, d, rows, bad) {
   const cols = COLS(bad);
   return el('div', { class: 'cx-table dv-table' + (bad ? ' dv-has-bad' : ''), role: 'region', 'aria-labelledby': id, tabindex: '0', 'data-result-preview': 'table' }, el('table', {},
     el('caption', { id }, caption),
     el('thead', {}, el('tr', {}, ...cols.map(([h]) => el('th', { scope: 'col' }, h)))),
-    el('tbody', {}, ...rows.map((r) => el('tr', broken(r, sourceOf(d, r)) ? { class: 'dv-bad' } : {}, ...screenCells(d, r, cols).map((v, i) => el('td', { 'data-h': cols[i][0], ...(v === '' ? { class: 'dv-blank' } : {}) }, cellText(v))))))));
+    el('tbody', {}, ...rows.map((r) => el('tr', broken(r, sourceOf(d, r)) ? { class: 'dv-bad' } : {}, ...screenCells(d, r, cols).map((v, i) => el('td', { 'data-h': cols[i][0], ...(v === '' ? { class: 'dv-blank' } : cols[i][0] === 'Rule' && cellText(v).length <= RULE_LINE ? { class: 'dv-line' } : {}) }, cellText(v))))))));
 }
 
 // a read file's sentences about what it did not keep or read, in the order the section shows them: the rules past the

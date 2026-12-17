@@ -280,10 +280,21 @@ print(json.dumps({'sheets':len(s),'cells':len(c),'text':sum(1 for x in c if 't="
       const boxes = await pg.$$eval('.dv-table', (l) => l.map((e) => {
         const b = e.getBoundingClientRect(), row = e.querySelector('tbody tr');
         const cell = (h) => { const c = row && row.querySelector(`td[data-h="${h}"]`); if (!c) return null; const r = c.getBoundingClientRect(); return { l: r.left, r: r.right, w: r.width, h: r.height, cut: c.scrollWidth > c.clientWidth + 1 }; };
-        return { sw: e.scrollWidth, cw: e.clientWidth, l: b.left, r: b.right, sheet: cell('Sheet'), range: cell('Range'), items: cell('Items'), problem: cell('Problem') };
+        const cut = [...e.querySelectorAll('td')].filter((c) => c.scrollWidth > c.clientWidth + 1 || c.getBoundingClientRect().right > b.right + 1).map((c) => c.dataset.h);
+        // a word broken inside (Sheet / 1, B10:B1 / 6): a letter on another line than the letter before it in one word
+        // (after a hyphen is a place the browser may break any text, as in 2024-03- / 15: not counted)
+        const rg = document.createRange();
+        for (const td of e.querySelectorAll('td')) { const tn = td.firstChild; if (!tn || tn.nodeType !== 3) continue; let top = null; for (let i = 0; i < tn.data.length; i++) { if (/\s/.test(tn.data[i])) { top = null; continue; } rg.setStart(tn, i); rg.setEnd(tn, i + 1); const y = Math.round(rg.getBoundingClientRect().top); if (top !== null && y !== top && tn.data[i - 1] !== '-') { cut.push(td.dataset.h + ' split: ' + tn.data.slice(0, 40)); break; } top = y; } }
+        // a short Rule (34 letters or fewer, as "Decimal between =D2 and =F2") on one line: wrapped as "Text length
+        // greater / than 0" it showed 7 rules in the box instead of 11 at 1440 px (2026-12-17)
+        const wrapped = [...e.querySelectorAll('td[data-h="Rule"]')].filter((c) => { if (c.textContent.length > 34) return false; const g = document.createRange(); g.selectNodeContents(c); const lh = parseFloat(getComputedStyle(c).lineHeight); return g.getBoundingClientRect().height > lh * 1.5; }).map((c) => c.textContent);
+        return { sw: e.scrollWidth, cw: e.clientWidth, l: b.left, r: b.right, sheet: cell('Sheet'), range: cell('Range'), items: cell('Items'), problem: cell('Problem'), cut, wrapped };
       }));
       for (const [i, b] of boxes.entries()) {
-        if (w < 1000) assert.ok(b.sw <= b.cw + 1, `${w} px table ${i + 1}: no sideways scroll in its box (${b.sw} > ${b.cw})`);
+        // (2026-12-17: also on a wide screen: the columns fit the box, the long ones wrapped; Notes was cut at 1440 px)
+        assert.ok(b.sw <= b.cw + 1, `${w} px table ${i + 1}: no sideways scroll in its box (${b.sw} > ${b.cw})`);
+        if (w >= 1000) assert.deepEqual(b.wrapped, [], `${w} px table ${i + 1}: short rules on more than one line`);
+        if (w >= 1000) assert.deepEqual(b.cut, [], `${w} px table ${i + 1}: cells cut or words broken inside: ${JSON.stringify(b.cut).slice(0, 300)}`);
         for (const k of ['sheet', 'range', ...(b.problem ? ['problem'] : ['items'])]) {
           const c = b[k];
           if (k === 'items' && c && c.h === 0) continue; // (a rule with no items: its empty line is left out on a phone)

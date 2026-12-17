@@ -193,7 +193,7 @@ async function listNotes(c, s, mine) {
   const at = document.getElementById('pc-list');
   if (!at) return;
   // the count and the pages whose order to check in view; the other sentences (what is left out, kept as printed,
-  // ordered by columns) folded under them: the same sentences head the saved notes
+  // ordered by columns) folded under them: the same sentences end the saved notes (About these notes)
   const kids = [];
   const { first, rest, check } = notesFor(c, null, s);
   // (nothing to put in: that sentence in place of the count of nothing)

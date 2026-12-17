@@ -206,10 +206,26 @@ export function readFirefox(b, { source, limits = FX_LIMITS } = {}) {
     if (!/text\/x-moz-place|"windows"\s*:/.test(head)) return null; // other JSON: the engine says what it is
   }
   let data;
-  try { data = JSON.parse(new TextDecoder('utf-8').decode(bytes)); } catch { throw new FirefoxError('json-broken', { packed }); }
+  const text = new TextDecoder('utf-8').decode(bytes);
+  // (text: the page finds the line and column where it stops with placeOf below, then lets it go)
+  try { data = JSON.parse(text); } catch { throw new FirefoxError('json-broken', { packed, text }); }
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new FirefoxError('firefox-unknown', { packed });
   if (isFolder(data) && Array.isArray(data.children)) return bookmarksOf(data, { source, limits, bytes: bytes.length });
   if (Array.isArray(data.windows)) return sessionOf(data, { limits, bytes: bytes.length });
   throw new FirefoxError('firefox-unknown', { packed });
+}
+
+// Where text that JSON.parse refused stops being JSON: { line, col, code, atEnd } (code: the reader's, 'string' for text
+// in quotes not closed, said at its opening quote; atEnd: the text ends inside an object or array, as a copy cut short
+// does), or null. read: the module src/json-read.js (JSON to Excel's reader,
+// RFC 8259, lines and columns as Python's json module gives them), passed in so the page loads it only for such a file.
+// No limit of that reader on depth or length applies here: JSON.parse has read the text that far already.
+export function placeOf(text, read) {
+  const none = () => {}, lx = new read.Lexer({ begin: none, end: none, key: none, scalar: none }, { limits: { depth: Infinity, value: Infinity } });
+  try { lx.push(text); lx.end(); } catch (e) {
+    if (e instanceof read.JsonError && e.info.line) return { line: e.info.line, col: e.info.col, code: e.code, atEnd: !!e.info.atEnd };
+    throw e;
+  }
+  return null;
 }
 export { LimitError };

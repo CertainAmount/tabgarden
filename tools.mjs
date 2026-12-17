@@ -2346,7 +2346,7 @@ export const TOOLS = [
     title: { en: 'Bookmarks to CSV & Excel: Browser Bookmarks as a Table' },
     description: { en: 'Turn the bookmarks.html file a browser exports into Excel or CSV: title, URL, folder path and date added in their own columns, with a preview. No upload.' },
     guides: ['online-file-converters-and-privacy'],
-    uses: ['src/csv-excel.js', 'src/bookmarks-sheet.js', 'src/bookmarks/index.js', 'src/bookmarks/guess.js', 'src/bookmarks/entities.js', 'src/bookmarks-firefox.js', 'src/heavy.js'], // Excel's limits, the sheet name and the formula count (Fix CSV's engine, not changed); the table and its .xlsx and CSV; the bookmarks reader (a copy of bets/webtools/engines/bookmarks/src); Firefox's .jsonlz4 and .json files and the limit on what they unpack to
+    uses: ['src/csv-excel.js', 'src/bookmarks-sheet.js', 'src/bookmarks/index.js', 'src/bookmarks/guess.js', 'src/bookmarks/entities.js', 'src/bookmarks-firefox.js', 'src/heavy.js', 'src/json-read.js'], // Excel's limits, the sheet name and the formula count (Fix CSV's engine, not changed); the table and its .xlsx and CSV; the bookmarks reader (a copy of bets/webtools/engines/bookmarks/src); Firefox's .jsonlz4 and .json files and the limit on what they unpack to; JSON to Excel's reader, loaded only to say where a broken Firefox JSON file stops
     limit: { en: 'It reads the bookmarks .html file a browser exports and Firefox’s own backup and session files (.jsonlz4), not PDF bookmarks and not the browser itself. Look over the preview before you save.' }, // one line above the tool
     jsKeys: ['cxFormula', 'cxNoEngine'], // shared with Fix CSV for Excel
     measured: 'toolMeasuredBookmarks', // measured on a local copy before it was published (research/bookmarks-to-csv)
@@ -2394,6 +2394,11 @@ export const TOOLS = [
       bmLz4Size: '{file} looks like a compressed Firefox file (.jsonlz4), but its data does not unpack to the size its header gives, so it is damaged or not from Firefox.',
       bmLz4Broken: '{file} looks like a compressed Firefox file (.jsonlz4), but its data could not be unpacked (it is cut short or damaged).',
       bmJsonBroken: '{file} is not complete JSON after unpacking, so its bookmarks or tabs could not be read.',
+      // (the place: found only for such a file, by JSON to Excel's reader, src/json-read.js; {after}: bmJsonUnpacked or nothing)
+      bmJsonAt: '{file} is not valid JSON{after}: it stops being JSON at line {line}, column {col}, so its bookmarks or tabs could not be read.',
+      bmJsonEnds: '{file} is not complete JSON{after}: it ends at line {line}, column {col} inside a list or object that is not closed, as a copy cut short does, so its bookmarks or tabs could not be read.',
+      bmJsonQuote: '{file} is not valid JSON{after}: the text in quotes that starts at line {line}, column {col} is not closed, so its bookmarks or tabs could not be read.',
+      bmJsonUnpacked: ' after unpacking',
       bmFxUnknown: '{file} is JSON, but neither a Firefox bookmark backup nor a Firefox session file.',
       bmManyTabs: '{file} holds more than this page reads (1,000,000 tabs).',
       bmSessionAlone: '{file} is a Firefox session file (the tabs that were open), which this page reads only when it is the one file chosen.',

@@ -70,6 +70,21 @@ async function jsonChecks({ browser, base, results, external, errors, axeJs }) {
       assert.ok(r[1] < r[3] && r[2] < r[3], 'the paste box and the file chooser on the first screen: ' + r.join(','));
       await ctx.close(); out.push('the paste box and the file chooser on the first screen (1280 x 800)');
     }
+    { // 2026-12-17: a file with lists of objects, 1440 x 900: the count of values and the table on the first screen, the
+      // choices (the way, the lists, Save as) under the table; a change of the way redraws the table above them
+      const [ctx, pg] = await open({ viewport: { width: 1440, height: 900 } });
+      await pg.setInputFiles('#file', D('d02-orders.json')); await ready(pg);
+      const at = () => pg.evaluate(() => { const y = (s) => document.querySelector(s).getBoundingClientRect().top; return { values: y('#je-values'), head: y('#je-table thead'), mode: y('#je-mode-box'), lists: y('#je-lists'), out: y('#je-out-box'), inner: innerHeight, scrolled: scrollY }; });
+      let p = await at();
+      assert.ok(p.scrolled === 0 && p.values < p.head && p.head + 30 < p.inner, 'the count of values and the table header on the first screen: ' + JSON.stringify(p));
+      assert.ok(p.head < p.mode && p.mode < p.lists && p.lists < p.out, 'the choices under the table: ' + JSON.stringify(p));
+      await pg.$eval('#je-mode-box', (e) => e.scrollIntoView({ block: 'end' }));
+      await setMode(pg, 'one');
+      p = await at();
+      assert.equal((await table(pg)).length, 4, 'the way changed: one sheet, 3 rows and the header');
+      assert.ok(p.head >= 0 && p.head < p.mode && p.mode < p.inner, 'after the change, the table header and the way in view together: ' + JSON.stringify(p));
+      await ctx.close(); out.push('1440 x 900: the count of values and the table on the first screen, the choices under it, a change of the way seen in the table above it');
+    }
     { // each made-up file alone: the saved .xlsx (and CSV for some) judged by check.py; refusals in words; 0 requests
       const [ctx, pg] = await open(); const reqs = []; pg.on('request', (r) => reqs.push(r.url()));
       let saved = 0, refused = 0, cells = 0;

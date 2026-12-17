@@ -1072,6 +1072,19 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .dv-table tr.dv-bad td:first-child { box-shadow: inset 3px 0 0 var(--err); }
 .dv-looked { margin: 8px 0 0; } .dv-notes { margin: 8px 0 0; padding-left: 1.2em; }
 .dv-table.dv-has-bad td:nth-child(4) { min-width: 16em; } /* Problem: a full sentence, wide enough to read whole on a wide screen */
+/* on a wide screen the table fits its box: each column as wide as its text asks, the long ones (Rule, Problem, Source,
+   Notes) wrapped between words, a short one (Sheet1, B10:B16) kept whole (2026-12-17: at a width set by the longest
+   text, 24em for each long column, a Rule column of short values was 281 px and Notes was cut at the box's right edge
+   on a 1440 px screen; with overflow-wrap: anywhere the columns could be squeezed inside words, Sheet / 1) */
+@media (min-width: 701px) {
+  .dv-table table { width: 100%; }
+  .dv-table th { white-space: nowrap; }
+  .dv-table td { max-width: none; overflow-wrap: break-word; }
+  .dv-table td.dv-line { white-space: nowrap; } /* a short Rule on one line (RULE_LINE in the page's script) */
+  /* Notes, a sentence on a few rules, does not take the room the table has left (2026-12-17: about 390 px of a mostly
+     empty column at 1440 px); 20em: 11 rules in view of v01-types, 10 of poi-DataValidationEvaluations */
+  .dv-table td[data-h="Notes"] { max-width: 20em; }
+}
 /* List Data Validation Rules: on a narrow screen each rule is a block of labelled lines, so the sheet, the range and
    the items (or the problem) show without scrolling sideways; the header row is kept for screen readers only */
 @media (max-width: 700px) {
@@ -1182,6 +1195,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .options .je-box textarea { display: block; width: 100%; box-sizing: border-box; min-height: 120px; padding: 8px; font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; border: 1px solid var(--control); border-radius: var(--r-sm); background: var(--raised); color: var(--fg); resize: vertical; }
 .options .je-box .hint { margin: 4px 0; }
 .options .je-box.je-small textarea { min-height: 48px; height: 48px; } .options .je-box.je-small .hint { display: none; }
+.options[data-tool=json-to-excel] fieldset.pick-one { flex-flow: row wrap; column-gap: 18px; } /* the way and Save as under the table: their choices on one line where they fit */
 .options[data-tool=json-to-excel] #je-view > * { flex: none; } /* in the column of #je-view the scrolling table box shrank to its caption (seen 2026-12-17) */
 .je-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .je-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
 .options .je-wide-row { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; } .options label.je-wide-row select { flex: 1 1 100%; min-width: 0; max-width: 100%; }

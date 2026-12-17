@@ -249,7 +249,13 @@ lines.push('limits: too many comments refused; letters per page and checks over 
   ok(n12.md.includes('> exam-ple\n') && n12.docs[0].read.comments.some((x) => x.marked === 'example'), 's12: the notes keep the hyphen at the line end, the table takes it out');
   ok(n12.txt.includes('# Not a heading * _x_ `c` [a](b) | <b> ~s~ $m$ ==h== %%c%% \\ &amp; end\n') && n12.txt.includes('\n    indented code\n'), 's12: the plain text keeps every letter, also the spaces of a comment');
   const n13 = await notesCheck(ND, ['s13-shapes-only.pdf']);
-  eq([n13.plan[0].pages.length, n13.plan[0].said.bare, n13.txt], [0, 2, 's13-shapes-only.pdf\n\nNotes, replies, shapes, stamps and drawings without typed text, not in the notes: 2.\n\n' + S.NOTE_EMPTY + '\n'], 's13: drawings only: nothing listed, said why');
+  eq([n13.plan[0].pages.length, n13.plan[0].said.bare, n13.txt], [0, 2, 's13-shapes-only.pdf\n\n' + S.NOTE_EMPTY + '\n\n' + S.NOTE_ABOUT + '\n\nNotes, replies, shapes, stamps and drawings without typed text, not in the notes: 2.\n'], 's13: drawings only: nothing listed, said why');
+  // 2026-12-17: the title, then at once the first page's first passage; what is left out at the end, under its heading
+  ok(n12.md.startsWith('# s12-notes.pdf\n\n## Page 1\n\n> ') && n12.txt.startsWith('s12-notes.pdf\n\nPage 1\n\n'), 's12: the first highlight right after the title: ' + JSON.stringify(n12.md.slice(0, 80)));
+  { const tail = n12.md.slice(n12.md.lastIndexOf('\n## ') + 1), said = S.NOTE_SAY.filter(([k]) => n12.plan[0].said[k]).map(([k, x]) => S.noteSaid(x, n12.plan[0].said[k]));
+    eq(tail, '## ' + S.NOTE_ABOUT + '\n\n' + said.map((x) => S.mdLine(x) + '\n\n').join(''), 's12: every sentence of what is left out, at the end under ' + S.NOTE_ABOUT);
+    eq(said.length, 5, 's12: five counts said');
+    ok(n12.txt.endsWith('\n' + S.NOTE_ABOUT + '\n\n' + said.join('\n\n') + '\n'), 's12: the same at the end of the plain text'); }
   // the new fields of the reader (where a row starts, its column, the text with the hyphen kept) do not reach the table
   { const bare = n12.docs.map((d) => ({ name: d.name, read: { ...d.read, columnPages: 0, comments: d.read.comments.map(({ at, base, h, first, band, col, keep, ...c }) => c) } })); eq(S.table(bare), S.table(n12.docs), 'the table does not read the fields of the notes'); }
   lines.push(`notes: ${all.length} sets of files (${entries} entries) as .md and .txt, judged by notes_check.py against the .xlsx; reading order as expected on the 3 pages of s12, the 30 of s14 and on s03`);
@@ -398,7 +404,11 @@ lines.push('limits: too many comments refused; letters per page and checks over 
     ['the hyphen joined as in the table', (m, t) => [m.replace('> exam-ple', '> example'), t.replace('\nexam-ple\n', '\nexample\n')]],
     ['an entry left out', (m, t) => [m.replace(/> メモの確認\n\n[^\n]*\n[^\n]*\n\n/, ''), t.replace(/メモの確認\n[^\n]*\n[^\n]*\n\n/, '')]],
     ['a reply one level up', (m, t) => [m.replace('↳ ↳ Ann', '↳ Ann'), t.replace('↳ ↳ Ann', '↳ Ann')]],
-    ['a count at the top off by one', (m, t) => [m.replace('each listed: 1.', 'each listed: 2.'), t.replace('each listed: 1.', 'each listed: 2.')]],
+    ['a count under About these notes off by one', (m, t) => [m.replace('each listed: 1.', 'each listed: 2.'), t.replace('each listed: 1.', 'each listed: 2.')]],
+    // (2026-12-17: the sentences of what is left out moved from under the title to the end)
+    ['the sentences back under the title', (m, t) => { const mv = (x, h) => { const at = x.lastIndexOf(h); const tail = x.slice(at + h.length); const nl = x.indexOf('\n\n') + 2; return x.slice(0, nl) + tail + x.slice(nl, at); }; return [mv(m, '## About these notes\n\n'), mv(t, '\nAbout these notes\n\n')]; }],
+    ['the heading About these notes left out', (m, t) => [m.replace('## About these notes\n\n', ''), t.replace('\nAbout these notes\n\n', '\n')]],
+    ['a sentence under About these notes left out', (m, t) => [m.replace(/Notes, replies, shapes[^\n]*\n\n/, ''), t.replace(/Notes, replies, shapes[^\n]*\n\n/, '')]],
     ['a backslash in the plain text', (m, t) => [m, t.replace('* _x_', '\\* _x_')]],
     ['a letter changed in a right-to-left quote', (m, t) => [m.replace('> שלום', '> שלוס'), t.replace('\nשלום\n(', '\nשלוס\n(')]],
     ['two spaces ending a line', (m, t) => [m.replace('Mina Park: 한국어 메모', 'Mina Park: 한국어 메모  '), t]],

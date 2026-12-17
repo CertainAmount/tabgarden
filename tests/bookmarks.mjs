@@ -280,6 +280,51 @@ let fxFiles = 0, fxRows = 0, fxCases = 0;
   // (repeated in one timed call, so that the smaller size takes more than the 20 ms tests/timing.mjs compares)
   await linear(ok, { name: 'a run of spaces inside a description and an address', sizes: [1000000, 3000000], make: (k) => { const b = page('a' + ' '.repeat(k) + 'a', 'a' + ' '.repeat(k) + 'a'); return () => { for (let i = 0; i < 32; i++) B.open(b); }; } });
 }
+// ---------- broken Firefox JSON: where it stops, as Python's json module says (2026-12-17) ----------
+// A backup or session file that JSON.parse refuses was refused with no place. The page now gives the line and column
+// from JSON to Excel's reader (src/json-read.js, placeOf in src/bookmarks-firefox.js); here each broken copy of the
+// sample backup (cut at several places, a comma before ], a control character in a title, the text in one line as
+// Firefox writes a .jsonlz4, packed, with a 4-byte character before the break) is placed by Python's json module too
+// (lineno and colno; another reader, nothing shared) and both must agree. The files that read keep their rows:
+// tests above; the sentence on the page: tests/bookmarks-e2e.cjs.
+let placedN = 0;
+{
+  const JR = await import(path.join(ROOT, 'src/json-read.js'));
+  const plain = fs.readFileSync(path.join(FX, 'bookmarks-2025-12-01_14_backup.json'), 'utf8');
+  const oneLine = JSON.stringify(JSON.parse(plain)).replace('"title":"menu"', '"title":"m😀enu"');
+  const at = (s, re) => { const m = re.exec(s); assert.ok(m, 'no ' + re); return m.index; };
+  const cases = [
+    ['cut at the half', plain.slice(0, plain.length >> 1), false],
+    ['cut before the last }', plain.slice(0, -2), false],
+    ['cut inside a title', plain.slice(0, at(plain, /"title": "[^"]{3}/) + 12), false],
+    ['a comma before ]', plain.replace(/\}\n(\s*)\]/, '},\n$1]'), false],
+    ['a tab in a title', plain.replace('"title": "menu"', '"title": "me\tnu"'), false],
+    ['one line, cut', oneLine.slice(0, oneLine.length - 40), false],
+    ['one line, a 4-byte character before the break, packed', oneLine.slice(0, at(oneLine, /"title":"toolbar"/) + 3), true],
+    ['one line, nothing after the key, packed', oneLine.slice(0, at(oneLine, /"children":/) + 11), true],
+  ];
+  const le = (k) => [k & 255, (k >>> 8) & 255, (k >>> 16) & 255, k >>> 24];
+  const packLiterals = (u8) => { const lit = [0xf0]; for (let k = u8.length - 15; k >= 0; k -= 255) lit.push(k >= 255 ? 255 : k); return Uint8Array.from([...Buffer.from('mozLz40\0'), ...le(u8.length), ...lit, ...u8]); };
+  const dir = path.join(tmp, 'broken-fx'); fs.mkdirSync(dir);
+  cases.forEach(([, text], i) => fs.writeFileSync(path.join(dir, `${i}.json`), text));
+  const py = JSON.parse(execFileSync('python3', ['-I', '-c', 'import json,sys,os\nout=[]\nfor i in range(int(sys.argv[2])):\n  t=open(os.path.join(sys.argv[1],"%d.json"%i),encoding="utf-8").read()\n  try:\n    json.loads(t); out.append(None)\n  except json.JSONDecodeError as e:\n    out.append([e.lineno,e.colno,e.msg])\nprint(json.dumps(out))', dir, String(cases.length)], { encoding: 'utf8' }));
+  cases.forEach(([what, text, packed], i) => {
+    ok(py[i], what + ': Python refuses it too');
+    const u8 = new TextEncoder().encode(text);
+    const r = S.openOne(packed ? packLiterals(u8) : u8);
+    eq([r.error && r.error.code, r.error && r.error.packed], ['json-broken', packed], what + ': refused as JSON that stops part way');
+    const p = F.placeOf(r.error.text, JR);
+    eq([p.line, p.col], [py[i][0], py[i][1]], `${what}: the place = Python's (${py[i][2]})`);
+    placedN++;
+  });
+  eq(F.placeOf(cases[1][1], JR).atEnd, true, 'cut before the last }: said as ending inside a list or object');
+  eq(F.placeOf(cases[2][1], JR).code, 'string', 'cut inside a title: said as text in quotes not closed');
+  eq(F.placeOf(cases[3][1], JR).atEnd, false, 'a comma before ]: a place, not the end');
+  eq(F.placeOf(plain, JR), null, 'the backup itself: no place (JSON)');
+  // the text goes no further than the refusal of that file; a file that reads holds none
+  ok(!('text' in S.openOne(bytesOf('bookmarks-2025-12-01_14_backup.json'))), 'a backup that reads keeps no copy of its text');
+}
 fs.rmSync(tmp, { recursive: true, force: true });
+console.log(`bookmarks (node): broken Firefox JSON: ${placedN} copies placed at the line and column Python's json module gives`);
 console.log(`bookmarks (node): Firefox files: ${fxFiles} read (${fxRows} rows the same as Python json reads, unpacked bytes = what liblz4 packed, CSV and .xlsx written with 4 choices), ${fxCases} broken or hostile blocks judged as liblz4 judges them, a header over the limit or over what its data can unpack to refused before memory is taken, a back-reference past the header's size stopped there`);
 console.log(`bookmarks (node): ${n} checks; reader = engine files; ${files} files x 4 choices + ${pairs.length} sets of several files = ${copiesN} copies, each the same as check.py (${rows} rows, ${dates} date cells with the defaults); ${refused} files refused with their reason; the judge reports 5 of 5 broken copies; 50,000 rows the same`);

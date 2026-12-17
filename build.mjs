@@ -10,6 +10,7 @@ import { LANGS as PUBLIC_LANGS, ALL_LANGS, TOOLS, TOOLS_KO, GROUPS, UI, MEASURED
 import * as notices from './scripts/notices.mjs';
 import { linesDate } from './scripts/line-dates.mjs';
 import { fileTypesJson } from './scripts/file-types.mjs';
+import { esc, inline } from './scripts/md-inline.mjs';
 import * as CALC from './src/car-residual.js'; // the calculator's first view is drawn here with the same code the page runs
 
 const RELEASE = process.argv.includes('--release');
@@ -190,14 +191,10 @@ function staticDeps(p, seen = new Set()) {
   }
   return seen;
 }
-const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-// --- tiny markdown: ## / ### headings, paragraphs, - lists, 1. lists, ``` blocks, **bold**, `code`, [text](url)
-// {ko:text} marks a few words of Korean inside an English page (WCAG 3.1.2, language of parts): <span lang="ko">
-function inline(s) {
-  return esc(s).replace(/\{ko:([^{}]+)\}/g, '<span lang="ko">$1</span>').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, u) => `<a href="${u}">${t}</a>`);
-}
+// --- tiny markdown: ## / ### headings, paragraphs, - lists, 1. lists, ``` blocks, **bold**, *emphasis*, `code`,
+// [text](url). {ko:text} marks a few words of Korean inside an English page (WCAG 3.1.2, language of parts):
+// <span lang="ko">. The inline part (and esc) is scripts/md-inline.mjs, tested without a build by tests/md-inline.test.mjs
 // Tables: GitHub-style pipe tables. A line "Table: …" right before a table becomes its <caption>; the first
 // row is the header (th scope=col), the first cell of each row is its row header (th scope=row), and cells that
 // are only a number (with an optional unit) are right-aligned. The wrapper scrolls sideways on narrow screens;

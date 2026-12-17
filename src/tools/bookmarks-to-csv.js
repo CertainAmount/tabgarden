@@ -1,5 +1,6 @@
 import { T, el, fmt, filePicker, run, addDownload, baseName, preloadZip, importAgain, UserError, humanSize } from '../common.js';
 import { readAll, table, cellText, csvBlob, xlsxBlob, longCells, MAX_BYTES, TYPE } from '../bookmarks-sheet.js';
+import { placeOf } from '../bookmarks-firefox.js';
 import { LIMITS } from '../csv-excel.js';
 
 // One or more bookmarks .html files exported by browsers, or Firefox's own backups (.jsonlz4, .json); or one Firefox
@@ -20,6 +21,8 @@ let current = null; // { files, reading, error, read: readAll() result, skipped:
 function refusal(name, e) {
   const k = { empty: 'bmEmpty', 'too-large': 'bmBig', 'too-deep': 'bmDeep', 'too-many-bookmarks': 'bmMany', 'too-many-folders': 'bmMany', 'too-many-tabs': 'bmManyTabs', 'json-chromium': 'bmJsonChromium', 'json-firefox': 'bmFxUnknown', jsonlz4: 'bmLz4Broken', json: 'bmJson', plist: 'bmPlist', zip: 'bmZip', sqlite: 'bmSqlite', 'not-bookmarks': 'bmNot', 'jsonlz4-too-large': 'bmLz4Big', 'lz4-size': 'bmLz4Size', 'lz4-broken': 'bmLz4Broken', 'json-broken': 'bmJsonBroken', 'firefox-unknown': 'bmFxUnknown', 'session-with-others': 'bmSessionAlone' }[e.code] || 'bmInternal';
   const mib = (n) => num(Math.ceil(n / 1048576));
+  // JSON that stops part way, with its line and column (placed()): where it stops, or that it ends inside a list or object
+  if (e.code === 'json-broken' && e.line) return fmt(T[e.atEnd ? 'bmJsonEnds' : e.why === 'string' ? 'bmJsonQuote' : 'bmJsonAt'], { file: name, line: num(e.line), col: num(e.col), after: e.packed ? T.bmJsonUnpacked : '' });
   return fmt(T[k], { file: name, mib: num(MAX_BYTES / 1048576), limit: e.limit ? mib(e.limit) : '', declared: e.declared ? mib(e.declared) : '' });
 }
 const settings = () => ({
@@ -120,6 +123,24 @@ function list() {
 }
 opts.addEventListener('change', (e) => { if (current && !current.reading && !current.error && /^bm-/.test(e.target.id)) list(); });
 
+// Firefox JSON that JSON.parse refused: the line and column where it stops, by JSON to Excel's reader (src/json-read.js,
+// 7 KB gzipped), loaded only when such a file is chosen. The text is let go once placed; without the reader (offline
+// before it was fetched) the sentence without a place is said.
+let readTries = 0, readLoad = null;
+const loadReader = () => (readLoad ||= importAgain('../json-read.js', import.meta, readTries++).catch((e) => { readLoad = null; throw e; }));
+async function placed(refused) {
+  for (const r of refused) {
+    const e = r.error;
+    if (e.code !== 'json-broken' || typeof e.text !== 'string') continue;
+    const text = e.text;
+    delete e.text;
+    try {
+      const at = placeOf(text, await loadReader());
+      if (at) { e.line = at.line; e.col = at.col; e.atEnd = at.atEnd; e.why = at.code; }
+    } catch (x) { console.warn(x); }
+  }
+}
+
 async function choose(files) {
   if (!files.length) { current = null; draw(); return; }
   const c = { files: files.slice(), reading: true, skipped: [] };
@@ -133,6 +154,7 @@ async function choose(files) {
         list.push({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) });
       }
       const read = readAll(list);
+      await placed(read.refused);
       for (const r of read.refused) errs.push(refusal(r.name, r.error));
       if (!read.docs.length && !read.session) throw new UserError(errs.join(' '));
       c.read = read; c.skipped = errs.map((x) => fmt(T.bmLeftOut, { why: x }));
