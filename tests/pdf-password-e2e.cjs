@@ -2,7 +2,7 @@
 // temporary folder). Every saved copy is read again by poppler's pdfinfo and pdftotext (not this site's library):
 // encrypted or not, its permission flags, its text. The boundary the pages keep is checked from the page:
 //   - a file that opens without a password but is locked: empty and wrong passwords give no copy, the permissions
-//     password gives a copy with no restrictions (RC4 and AES-128); AES-256 files keep their locks whatever is typed
+//     password gives a copy with no restrictions (RC4, AES-128 and AES-256); a near miss of it gives no copy
 //   - a file opened with its open password keeps its locks
 //   - the passwords are not in the console, the address, storage, the page's HTML or any message
 // Called from e2e.cjs (pdfpwChecks), or alone on a built site: node tests/pdf-password-e2e.cjs [dist folder]
@@ -66,16 +66,21 @@ async function pdfpwChecks({ browser, base, results, external, errors, axeJs }) 
     ['r4-o.pdf', 'owner-pw', /the permissions password matched, so the copy has no password and no restrictions/, { encrypted: false }],
     ['r2-o.pdf', 'owner-pw', /the permissions password matched/, { encrypted: false }],
     ['r3-o-low.pdf', 'owner-pw', /the permissions password matched/, { encrypted: false }],
-    ['r6-o.pdf', '', /It uses AES-256 encryption, and this version of the tool does not remove the locks of AES-256 files/, null],
-    ['r6-o.pdf', 'owner-pw', /It uses AES-256 encryption, and this version of the tool does not remove the locks of AES-256 files/, null],
+    ['r6-o.pdf', '', /r6-o\.pdf opens without a password but is locked against printing, changes, copying text and pictures.*Removing those locks needs the permissions \(owner\) password/, null],
+    ['r6-o.pdf', 'owner-pw', /r6-o\.pdf: the permissions password matched, so the copy has no password and no restrictions/, { encrypted: false }],
+    ['r6-o.pdf', 'Owner-pw', /That is not the permissions \(owner\) password of r6-o\.pdf/, null],
+    ['r6-o.pdf', 'owner-p', /That is not the permissions \(owner\) password of r6-o\.pdf/, null],
+    ['r6-ko-o.pdf', '권한-암호🔑', /r6-ko-o\.pdf: the permissions password matched/, { encrypted: false }],
+    ['r6-u.pdf', 'open-me', /r6-u\.pdf: this password opens the file and is also its permissions password/, { encrypted: false }],
     ['r4-u.pdf', 'open-me', /this password opens the file and is also its permissions password/, { encrypted: false }],
     ['r4-uo.pdf', '', /needs a password to open\. Type it in Password/, null],
     ['r4-uo.pdf', 'wrong-pw', /That password does not open r4-uo\.pdf\. This tool does not guess or recover passwords\./, null],
     ['r4-uo.pdf', 'open-me', /stays locked against changes, copying text and pictures/, { encrypted: true, flags: /print:yes copy:no change:no/ }],
     ['r4-uo.pdf', 'owner-pw', /the permissions password matched/, { encrypted: false }],
     ['r3-uo.pdf', 'open-me', /stays locked against changes, copying/, { encrypted: true, flags: /print:yes copy:no change:no/ }],
-    ['r6-uo.pdf', 'open-me', /With AES-256 files this tool keeps the restrictions whichever password you type/, { encrypted: true, flags: /print:yes copy:no change:no.*AES-256/ }],
-    ['r6-uo.pdf', 'owner-pw', /With AES-256 files this tool keeps the restrictions/, { encrypted: true, flags: /copy:no/ }],
+    ['r6-uo.pdf', 'open-me', /r6-uo\.pdf: the copy opens without a password but stays locked against changes, copying text and pictures.*it is not the permissions password/, { encrypted: true, flags: /print:yes copy:no change:no.*AES-256/ }],
+    ['r6-uo.pdf', 'owner-pw', /r6-uo\.pdf: the permissions password matched, so the copy has no password and no restrictions/, { encrypted: false }],
+    ['r6-uo.pdf', 'OWNER-PW', /That password does not open r6-uo\.pdf/, null],
     ['r6-ua.pdf', 'open-me', /the copy has no password; the file had no restrictions to keep/, { encrypted: false }],
     ['r6-ko.pdf', '열어 주세요', /stays locked against printing/, { encrypted: true, flags: /print:no/ }],
     ['r4-latin.pdf', 'Eigentümer-ß', /the permissions password matched/, { encrypted: false }],
@@ -98,6 +103,11 @@ async function pdfpwChecks({ browser, base, results, external, errors, axeJs }) 
   }
   // the line shown once a file is chosen
   { const r = await unlockRun('r4-o.pdf', ''); assert.ok(/opens without a password but is locked against .*\(AES-128\)\. Type its permissions \(owner\) password/.test(r.state), r.state); }
+  { // AES-256: the same lines as the other ciphers, and no line that says its locks stay
+    const a = await unlockRun('r6-o.pdf', ''); assert.ok(/r6-o\.pdf: opens without a password but is locked against .*\(AES-256\)\. Type its permissions \(owner\) password to remove those locks/.test(a.state), a.state);
+    const b = await unlockRun('r6-uo.pdf', ''); assert.ok(/r6-uo\.pdf: needs a password to open \(AES-256\) and is locked against .*the permissions password removes the locks too/.test(b.state), b.state);
+    for (const t of [a.state, b.state, a.st, b.st]) assert.ok(!/does not remove the locks|keeps the restrictions whichever|the locks stay/.test(t), t);
+  }
   // several files, one password: a ZIP plus each file, and the refused one named in a note
   {
     const [ctx, pg] = await open('unlock-pdf');

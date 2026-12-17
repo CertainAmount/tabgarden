@@ -168,7 +168,7 @@ const cell = (ref, v, head, wrap) => {
   const s = String(v);
   return `<c r="${ref}" t="inlineStr" s="${head ? 3 : wrap || s.includes('\n') ? 2 : 1}"><is><t${/^\s|\s$/.test(s) ? ' xml:space="preserve"' : ''}>${xlsxText(fit(s))}</t></is></c>`;
 };
-const WIDE = { [PAGE_HEAD]: 12, File: 24, Type: 22, Author: 18, 'Date (as stored)': 22, 'Date (UTC)': 19, 'Changed text': 50, 'Formatting before': 28, 'Formatting now': 28, 'Context before': 30, 'Context after': 30, Where: 14, 'Heading path': 28, Notes: 40 };
+const WIDE = { __proto__: null, [PAGE_HEAD]: 12, File: 24, Type: 22, Author: 18, 'Date (as stored)': 22, 'Date (UTC)': 19, 'Changed text': 50, 'Formatting before': 28, 'Formatting now': 28, 'Context before': 30, 'Context after': 30, Where: 14, 'Heading path': 28, Notes: 40 };
 const WRAP = new Set(['Changed text']);
 
 async function workbook(sheets, { fflate, pace }) {

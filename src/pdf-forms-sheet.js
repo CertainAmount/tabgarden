@@ -201,7 +201,7 @@ export async function xlsxBlob(t, sum, { fflate, pace = noPace } = {}) {
   };
   for (const [n, x] of Object.entries(statics)) { const f = new fflate.ZipDeflate(n, { level: 6 }); zip.add(f); f.push(enc.encode(x), true); }
   const sheet = new fflate.ZipDeflate('xl/worksheets/sheet1.xml', { level: 6 }); zip.add(sheet);
-  const WIDE = { File: 28, Notes: 50, Field: 30, Value: 30, 'Shown as': 20, Type: 14 };
+  const WIDE = { __proto__: null, File: 28, Notes: 50, Field: 30, Value: 30, 'Shown as': 20, Type: 14 };
   const cols = t.header.map((h, i) => (i < FIXED.length || t.view === 'field' ? `<col min="${i + 1}" max="${i + 1}" width="${WIDE[h] || 8}" customWidth="1"/>` : '')).join('');
   const letters = t.header.map((h, i) => colName(i));
   const rowXml = (cells, n, head) => {

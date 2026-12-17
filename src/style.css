@@ -1057,6 +1057,27 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .eh-file { margin: 16px 0 0; } .eh-file .eh-name { margin: 0 0 4px; font-size: 1em; overflow-wrap: anywhere; }
 .eh-file .eh-table { margin: 8px 0 0; } .eh-table td { max-width: 24em; overflow-wrap: anywhere; }
 .eh-looked { margin: 8px 0 0; } .eh-notes { margin: 8px 0 0; padding-left: 1.2em; }
+/* List Data Validation Rules in Excel: a broken rule's row is marked by a bar at its start (its text keeps the table's colours) */
+.dv-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.dv-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
+.dv-copy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .dv-copy p { margin: 0; flex: 1 1 14em; min-width: 0; }
+.dv-view { flex-basis: 100%; margin: 12px 0 0; min-width: 0; } .dv-view p, .dv-view li { overflow-wrap: anywhere; }
+.dv-file { margin: 16px 0 0; } .dv-file .dv-name { margin: 0 0 4px; font-size: 1em; overflow-wrap: anywhere; }
+.dv-file .dv-table { margin: 8px 0 0; } .dv-table td { max-width: 24em; overflow-wrap: anywhere; }
+.dv-table tr.dv-bad td:first-child { box-shadow: inset 3px 0 0 var(--err); }
+.dv-looked { margin: 8px 0 0; } .dv-notes { margin: 8px 0 0; padding-left: 1.2em; }
+.dv-table.dv-has-bad td:nth-child(4) { min-width: 16em; } /* Problem: a full sentence, wide enough to read whole on a wide screen */
+/* List Data Validation Rules: on a narrow screen each rule is a block of labelled lines, so the sheet, the range and
+   the items (or the problem) show without scrolling sideways; the header row is kept for screen readers only */
+@media (max-width: 700px) {
+  .dv-table table, .dv-table caption, .dv-table tbody, .dv-table tr, .dv-table td { display: block; width: auto; }
+  .dv-table thead tr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .dv-table tbody tr { padding: 6px 0; border-top: 1px solid var(--line); }
+  .dv-table td { max-width: none; padding: 1px 8px; border: 0; }
+  .dv-table td::before { content: attr(data-h) ": "; font-weight: 600; }
+  .dv-table td.dv-blank { display: none; }
+  .dv-table.dv-has-bad td:nth-child(4) { min-width: 0; }
+}
 /* Merge EPUB: the cover pictures in the list, the merged book's details, the contents tree, the read-back table */
 .filelist.thumbs .fthumb img.me-thumb { display: block; max-width: 56px; max-height: 56px; box-shadow: 0 0 0 1px var(--line); }
 .me-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }

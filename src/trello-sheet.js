@@ -130,7 +130,7 @@ const cell = (ref, v, head) => {
   const s = String(v);
   return `<c r="${ref}" t="inlineStr" s="${head ? 3 : s.includes('\n') ? 2 : 1}"><is><t${/^\s|\s$/.test(s) ? ' xml:space="preserve"' : ''}>${xlsxText(fit(s))}</t></is></c>`;
 };
-const WIDE = { Board: 20, List: 18, Card: 36, Labels: 20, Members: 20, Description: 50, Notes: 40, Comment: 50, Item: 36, Checklist: 20, Author: 20, URL: 30, File: 28 };
+const WIDE = { __proto__: null, Board: 20, List: 18, Card: 36, Labels: 20, Members: 20, Description: 50, Notes: 40, Comment: 50, Item: 36, Checklist: 20, Author: 20, URL: 30, File: 28 };
 
 // sheets: [{ name, header, rows }]; the first gets its header row and first column frozen
 async function workbook(sheets, { fflate, pace }) {

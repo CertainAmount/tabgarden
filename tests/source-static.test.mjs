@@ -45,6 +45,13 @@ eq([unwritten("import('../a.js'); importAgain(\"../b.js\", import.meta, 0);"), u
 const unread = TOOLS.filter((x) => { const t = fs.readFileSync(path.join(SRC, 'tools', `${x.id}.js`), 'utf8'); return importsOf(t).unread || unwritten(t); }).map((x) => x.id);
 eq(unread, [], 'tool scripts with an import() whose path is not written out (cannot check tools.mjs uses)');
 
+// 1b. column widths looked up by a heading: the heading can be a file's own text (a Trello custom field named
+// constructor gave width="function Object() …" in the .xlsx, 2026-12-17), so the table holds its own keys only:
+// `const WIDE = { __proto__: null, …`, or the lookup asks hasOwnProperty first
+const openWidths = (code) => [...code.matchAll(/const (WIDE|WIDTH) = \{(?! __proto__: null,)/g)].filter((w) => !code.includes(`hasOwnProperty.call(${w[1]}, h)`)).length;
+eq([openWidths('const WIDE = { A: 1 }; WIDE[h] || 8'), openWidths('const WIDE = { __proto__: null, A: 1 };'), openWidths('const WIDE = { A: 1 }; hasOwnProperty.call(WIDE, h) && WIDE[h]')], [1, 0, 0], 'the reader of width tables');
+eq(fs.readdirSync(SRC).filter((f) => f.endsWith('.js') && openWidths(fs.readFileSync(path.join(SRC, f), 'utf8'))), [], 'src files whose width table would answer constructor or __proto__');
+
 // 2. ASSET_FILES read from build.mjs (its text between `const ASSET_FILES = [` and the first `];` after it), run with
 // fs, path and ROOT, and a version for the npm files (those are not src/ files and are not counted)
 const build = fs.readFileSync(path.join(ROOT, 'build.mjs'), 'utf8');

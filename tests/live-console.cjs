@@ -11,6 +11,9 @@
 // visits. Chromium's console message about such a stopped request (ERR_BLOCKED_BY_CLIENT at a URL this context aborted,
 // ERR_NAME_NOT_RESOLVED for a listed host) is not an error of the page and is counted apart; every other console
 // error still fails the page.
+// A load that fails also says which requests had not finished, whether the response headers of each
+// had come, and the hosting network's place that answered (colo): 2026-12-16, loads timed out on two pages in
+// ten from one place and none from another, and the list is what told the two apart. It changes no verdict.
 // Usage: node tests/live-console.cjs [base URL] (RUNS=3 by default; test tool paths: tests/paths.cjs)
 const { chromium } = require(require('./paths.cjs').pwCore);
 const adBlock = require('./ad-block.cjs');
@@ -22,6 +25,7 @@ const RUNS = Number(process.env.RUNS || 3);
   const urls = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
   if (!urls.length) { console.log('no pages in the sitemap'); process.exit(1); }
   const b = await chromium.launch({ executablePath: require('./paths.cjs').chromeBin, args: ['--no-sandbox', ...adBlock.launchArgs()] });
+  const colo = async () => { try { return /^colo=(\w+)/m.exec(await (await fetch(origin + '/cdn-cgi/trace', { signal: AbortSignal.timeout(10000) })).text())[1]; } catch { return 'a place not read'; } };
   let bad = 0, loads = 0, adRequests = 0;
   for (const u of urls) {
     const msgs = [];
@@ -30,8 +34,11 @@ const RUNS = Number(process.env.RUNS || 3);
       p.on('console', (m) => { if (m.type() === 'error' && !ads.isBlockedConsole(m)) msgs.push(`load ${run}: ${m.text()}`); });
       p.on('pageerror', (e) => msgs.push(`load ${run}: pageerror: ${e.message}`));
       // header checks are collected and awaited before the context closes, so none is lost or left pending
-      const checks = [];
+      const checks = [], open = new Map();
+      p.on('request', (r) => open.set(r, 'not received'));
+      for (const done of ['requestfinished', 'requestfailed']) p.on(done, (r) => open.delete(r));
       p.on('response', (r) => {
+        if (open.has(r.request())) open.set(r.request(), 'received');
         if (!r.url().startsWith(origin)) return;
         checks.push(r.headerValue('link').then((link) => { if (link) msgs.push(`load ${run}: Link header on ${r.url()}: ${link.slice(0, 200)}`); }, (e) => msgs.push(`load ${run}: headers of ${r.url()} not readable: ${e.message}`)));
       });
@@ -40,7 +47,11 @@ const RUNS = Number(process.env.RUNS || 3);
         // every sitemap page must answer 200 itself (a redirect or a 404 page with no console error is still a failure)
         if (!res || res.status() !== 200 || res.url() !== u) msgs.push(`load ${run}: status ${res ? res.status() : 'none'}${res && res.url() !== u ? ' at ' + res.url() : ''}`);
         await p.waitForTimeout(1000);
-      } catch (e) { msgs.push(`load ${run}: ${String(e).slice(0, 200)}`); }
+      } catch (e) {
+        msgs.push(`load ${run}: ${String(e).slice(0, 200)}`);
+        const left = [...open].map(([r, head]) => `${r.url().slice(0, 160)} (response headers ${head})`);
+        msgs.push(`load ${run}: at ${await colo()}, requests not finished: ${left.length ? left.slice(0, 5).join('; ') + (left.length > 5 ? `; and ${left.length - 5} more` : '') : 'none'}`);
+      }
       await Promise.all(checks);
       loads++; adRequests += ads.blocked.length;
       await ctx.close();

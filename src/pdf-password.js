@@ -8,7 +8,8 @@
 //     For revisions 2 to 4 (RC4, AES-128) the check is Algorithm 7 of ISO 32000-1 (7.6.3.4).
 //   - AES-256 (revision 6): the file key is derived here (password check, then the key from /UE or /OE) and the
 //     permission copy in /Perms is decrypted and compared with /P and /EncryptMetadata; a file whose entries do not
-//     match is not opened. Restrictions of AES-256 files are kept, whichever password is typed. Sources: qpdf
+//     match is not opened, whatever is typed. Restrictions come off only when the typed (non-empty) password passes
+//     the owner check against /O and the key it gives from /OE passes that /Perms check too. Sources: qpdf
 //     libqpdf/QPDF_encryption.cc (hash_V5, recover_encryption_key_with_password, compute_Perms_value_V5_clear) and
 //     the PDF.js encryption code in @cantoo/pdf-lib (src/core/crypto.ts, PDF20), both Apache-2.0; ISO 32000-2 itself
 //     was not read. Revision 5 is refused.
@@ -88,7 +89,7 @@ export function readEncryption(PL, doc) {
 
 // What this tool does with a file's encryption:
 //   'standard'    revisions 2 to 4: open password and permissions (owner) password both checked here
-//   'standard-aes256'  revision 6: the password and the /Perms entry are checked here; restrictions stay whichever password is typed
+//   'standard-aes256'  revision 6: the password (open or permissions) and the /Perms entry are checked here
 //   'certificate' public-key security (encrypted for certificates, not with a password)
 //   'handler'     another security handler (such as a DRM plug-in)
 //   'unsupported' a standard handler version or method this tool does not read; why: the reason
@@ -265,13 +266,29 @@ async function hash6(pw, salt, udata) {
   return K.subarray(0, 32);
 }
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+// the typed password as revision 6 takes it: UTF-8, at most 127 bytes
+const pw6 = (password) => new TextEncoder().encode(password).subarray(0, 127);
+// The owner (permissions) password check against /O, then the file key from /OE; null when it is not the owner password
+async function ownerKey6(info, pw) {
+  const U48 = info.u.subarray(0, 48);
+  if (!same(await hash6(pw, info.o.subarray(32, 40), U48), info.o.subarray(0, 32))) return null;
+  return cbcDecrypt(await hash6(pw, info.o.subarray(40, 48), U48), info.oe.subarray(0, 32));
+}
+// The user (open) password check against /U, then the file key from /UE; null when it is not the open password
+async function userKey6(info, pw) {
+  if (!same(await hash6(pw, info.u.subarray(32, 40), new Uint8Array(0)), info.u.subarray(0, 32))) return null;
+  return cbcDecrypt(await hash6(pw, info.u.subarray(40, 48), new Uint8Array(0)), info.ue.subarray(0, 32));
+}
 // The file key from a typed password ('' for none): { role: 'owner' | 'user', key } or null when it is neither
 export async function aes256Key(info, password) {
-  const pw = new TextEncoder().encode(password).subarray(0, 127), U48 = info.u.subarray(0, 48);
-  if (await hash6(pw, info.o.subarray(32, 40), U48).then((h) => same(h, info.o.subarray(0, 32)))) return { role: 'owner', key: await cbcDecrypt(await hash6(pw, info.o.subarray(40, 48), U48), info.oe.subarray(0, 32)) };
-  if (await hash6(pw, info.u.subarray(32, 40), new Uint8Array(0)).then((h) => same(h, info.u.subarray(0, 32)))) return { role: 'user', key: await cbcDecrypt(await hash6(pw, info.u.subarray(40, 48), new Uint8Array(0)), info.ue.subarray(0, 32)) };
-  return null;
+  const pw = pw6(password), ko = await ownerKey6(info, pw);
+  if (ko) return { role: 'owner', key: ko };
+  const ku = await userKey6(info, pw);
+  return ku ? { role: 'user', key: ku } : null;
 }
+// The owner check alone, for Unlock: the empty password is never taken as the owner password (as in whichPassword)
+export const aes256OwnerKey = (info, password) => (password === '' ? Promise.resolve(null) : ownerKey6(info, pw6(password)));
+export const aes256UserKey = (info, password) => userKey6(info, pw6(password));
 // /Perms decrypted with the file key must repeat /P (bytes 0 to 3, low byte first), say whether metadata is encrypted
 // (byte 8, T or F) and carry the letters adb (bytes 9 to 11)
 export async function permsMatch(info, key) {
@@ -307,8 +324,9 @@ export async function inspect(PL, bytes) {
 }
 
 // Unlock one file with a typed password (possibly ''). Returns one of
-//   { refuse: 'notEncrypted' | 'certificate' | 'handler' | 'unsupported' | 'needPassword' | 'wrong' | 'ownerNeeded' | 'notOwner' | 'aes256Restricted' | 'tampered', ... }
-//      tampered: an AES-256 file whose /Perms does not match /P or /EncryptMetadata: no copy
+//   { refuse: 'notEncrypted' | 'certificate' | 'handler' | 'unsupported' | 'needPassword' | 'wrong' | 'ownerNeeded' | 'notOwner' | 'tampered', ... }
+//      tampered: an AES-256 file whose /Perms does not match /P or /EncryptMetadata under the key the password gave,
+//      or whose keys from /UE and /OE differ: no copy
 //   { mode: 'full' | 'noRestrictions' | 'kept', bytes, restricted, cipher, aes256 }
 //      full: the permissions (owner) password was typed: no password, no restrictions
 //      noRestrictions: the file restricted nothing, so its copy has no encryption
@@ -335,15 +353,28 @@ export async function unlock(PL, bytes, password) {
     else if (opens) libPassword = ''; // opens without a password and restricts nothing: any typed text is ignored
     else return { refuse: 'wrong', cipher };
   } else {
-    // revision 6: the password is checked here, then /Perms against /P; whichever password it was, the restrictions stay
+    // revision 6. A file that opens without a password has its /Perms checked first, whatever is typed. Then the typed
+    // password is checked as the owner password (never the empty one), and the key it gives must pass /Perms (and be
+    // the key the empty open password gives) before anything is lifted; otherwise as the open password, and the
+    // restrictions stay.
     const k0 = await aes256Key(info, '');
     const opens = !!k0;
-    if (!opens && password === '') return { refuse: 'needPassword', cipher };
-    const k = k0 || await aes256Key(info, password);
-    if (!k) return { refuse: 'wrong', cipher };
-    if (!(await permsMatch(info, k.key))) return { refuse: 'tampered', cipher };
-    if (opens && restricted.length) return { refuse: 'aes256Restricted', restricted, cipher };
-    libPassword = opens ? '' : password;
+    if (k0 && !(await permsMatch(info, k0.key))) return { refuse: 'tampered', cipher };
+    const ko = await aes256OwnerKey(info, password);
+    if (ko) {
+      const ku = opens ? null : await aes256UserKey(info, password); // the same text may be the open password too
+      if (!(await permsMatch(info, ko)) || (k0 && !same(k0.key, ko)) || (ku && !same(ku, ko))) return { refuse: 'tampered', cipher };
+      full = true; alsoOpens = !!ku; libPassword = opens ? '' : password;
+    } else if (opens) {
+      if (restricted.length) return { refuse: password === '' ? 'ownerNeeded' : 'notOwner', restricted, cipher };
+      libPassword = ''; // opens without a password and restricts nothing: any typed text is ignored
+    } else {
+      if (password === '') return { refuse: 'needPassword', cipher };
+      const ku = await aes256UserKey(info, password);
+      if (!ku) return { refuse: 'wrong', cipher };
+      if (!(await permsMatch(info, ku))) return { refuse: 'tampered', cipher };
+      libPassword = password;
+    }
   }
   let doc;
   try { doc = await PL.PDFDocument.load(bytes, { password: libPassword, updateMetadata: false }); } catch (e) {

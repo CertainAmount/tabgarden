@@ -1429,10 +1429,6 @@
  ],
  "unlock-pdf": [
   {
-   "s": "Locks on printing, copying or editing come off only when you type the file's permissions password, and for files encrypted with AES-256 they stay on in this version whatever you type.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "In our test on November 30, 2026, all 36 copies it saved had the same pages, text and pictures as the original.",
    "basis": "old sentence, basis not checked"
   },
@@ -1445,15 +1441,7 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "The tool checks this password itself with Algorithm 7 of ISO 32000-1 before it removes anything.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "Nothing, or a wrong password, for a file that opens freely but is locked: no copy.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "This page checks the permissions password itself, with Algorithm 7 of ISO 32000-1, and keeps the restrictions when it cannot check them.",
    "basis": "old sentence, basis not checked"
   },
   {
@@ -1470,10 +1458,6 @@
   },
   {
    "s": "Most browsers start saving name-unlocked.pdf straight away; with several files you get one ZIP of all of them and a link per file.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A copy of an AES-256 file whose password you typed opens without it and keeps every restriction.",
    "basis": "old sentence, basis not checked"
   },
   {
@@ -1497,10 +1481,6 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "For the RC4 and AES-128 files, 105 checks, this page's answer was the same as qpdf's every time, including on files qpdf had encrypted itself.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "Offline, with the connection cut once the page was open, 3 of 3 runs finished and sent nothing over the network.",
    "basis": "old sentence, basis not checked"
   },
@@ -1510,10 +1490,6 @@
   },
   {
    "s": "Why does my copy still say it cannot be printed or copied?",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Restrictions come off here only with the permissions password of an RC4 or AES-128 file.",
    "basis": "old sentence, basis not checked"
   },
   {
@@ -1539,6 +1515,34 @@
   {
    "s": "It does not guess or recover passwords: a password you have forgotten cannot be removed here.",
    "basis": "old sentence, basis not checked"
+  },
+  {
+   "s": "Locks on printing, copying or editing come off only when the text you type matches the permissions password the file itself records, which the tool checks for files encrypted with RC4, AES-128 or AES-256; an empty field never counts as that password.",
+   "basis": "tests/pdf-password.mjs no restrictions only with the owner password (every sample, revisions 2 to 6); the empty password is not the owner password (whichPassword, aes256OwnerKey, and a file whose owner password is empty, section 7)"
+  },
+  {
+   "s": "The tool checks this password itself before it removes anything: with Algorithm 7 of ISO 32000-1 for RC4 and AES-128 files, and against the file's own hash of it for AES-256 files.",
+   "basis": "tests/pdf-password.mjs owner check gives the file key; near miss checks for both (whichPassword, aes256OwnerKey), and /O as Node works it out"
+  },
+  {
+   "s": "This page checks the permissions password itself and keeps the restrictions when it cannot check them.",
+   "basis": "tests/pdf-password.mjs edited AES-256 files: no copy with fewer restrictions without the permissions password (section 8), and the refusals of revision 5, certificates and other handlers"
+  },
+  {
+   "s": "With the permissions password, a copy of an AES-256 file has no password and no restrictions; with the open password alone, the copy opens without it and keeps every restriction.",
+   "basis": "tests/pdf-password.mjs no restrictions only with the owner password; kept: AES-256 with the same restrictions, poppler's flags (section 3); tests/pdf-password-e2e.cjs r6-o, r6-uo rows"
+  },
+  {
+   "s": "For the RC4 and AES-128 files, 105 checks, this page's answer was the same as qpdf's every time, including on files qpdf had encrypted itself; for the AES-256 files, 42 checks on December 1, 2026, it was the same too.",
+   "basis": "research/unlock-pdf/qpdf-check.csv:1 (the rows of revisions 2 to 4: 105, column ours_role against qpdf_owner and qpdf_user; revision 6: 42)"
+  },
+  {
+   "s": "On December 17, 2026, when this page began to lift restrictions from AES-256 files, we put the same question to Poppler 26.11.0 for the test files and typed texts, near misses such as the password in capitals included: 204 checks, 66 of them on AES-256 files, and Poppler's answer was the same as this page's in all 204.",
+   "basis": "research/unlock-pdf/owner-check-poppler.csv:1 (rows with compared yes: 204, of them revision 6: 66; column same true in all)"
+  },
+  {
+   "s": "Restrictions come off here only with the permissions password.",
+   "basis": "tests/pdf-password.mjs no restrictions only with the owner password (every sample, revisions 2 to 6); the empty password is not the owner password (whichPassword, aes256OwnerKey, and a file whose owner password is empty, section 7)"
   }
  ],
  "protect-pdf": [
@@ -7545,10 +7549,6 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "With AES-256 files this tool removes the password only; the locks stay.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "{file}: opens without a password and restricts nothing, but is encrypted ({cipher}); Unlock saves a copy without the encryption.",
    "basis": "old sentence, basis not checked"
   },
@@ -7585,8 +7585,8 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "Keep both passwords where you will find them again: the copy cannot be opened without the password to open, its restrictions cannot be lifted without the permissions password, and this site has a copy of neither.",
-   "basis": "old sentence, basis not checked"
+   "s": "Keep both passwords where you will find them again: the copy cannot be opened without the password to open, Unlock PDF on this site lifts its restrictions only with the permissions password, and this site has a copy of neither.",
+   "basis": "tests/pdf-password-e2e.cjs protected copy: poppler needs the password; tests/pdf-password.mjs no restrictions only with the owner password"
   },
   {
    "s": "A PDF whose fonts are not stored inside it makes the previews download font data from this site; offline, that text is missing from the previews only, and the tool says so.",
@@ -8679,6 +8679,158 @@
   {
    "s": "If your phone writes another form (a month name, another word for AM or PM), the page says it found no line it reads, and nothing is guessed.",
    "basis": "tests/wa-chat.mjs F. day and: (a month name and another word for PM are not read: no head, so no line is taken as a message) and research/whatsapp-chat-to-excel/SOURCES.md:24"
+  }
+ ],
+ "bibtex-to-csv": [
+  {
+   "s": "The files are read in this tab and not sent anywhere.",
+   "basis": "tests/bibtex-e2e.cjs requests while working: (no request but the page's own files while s01 is read and saved)"
+  },
+  {
+   "s": "Below it come the places to check and anything the table leaves out or shows otherwise.",
+   "basis": "tests/bibtex-e2e.cjs summary, table, list (no notes of listed kinds): (s02: the summary, then the table, then the list on the page) and tests/bibtex-e2e.cjs missing ' + must: (the notes of s01 checked on the page)"
+  },
+  {
+   "s": "The same citation key twice (in any case)",
+   "basis": "tests/bibtex.mjs E. the list: (Line 5 · DUP: Same citation key as an earlier entry (line 1)) and research/bibtex-to-csv/make_samples.mjs:95"
+  },
+  {
+   "s": "nothing is copied and it is listed",
+   "basis": "tests/bibtex.mjs B. the page's reader: (s03: 3 rings and 1 missing parent listed, cells as the generator wrote them) and tests/bibtex-e2e.cjs rings and a missing parent"
+  },
+  {
+   "s": "A year that is not only digits (in press, 2003a, 1999--2000)",
+   "basis": "tests/bibtex.mjs E. the list: (Year is not a number (in press)) and research/bibtex-to-csv/make_samples.mjs:97"
+  },
+  {
+   "s": "The CSV holds the Entries table only, as UTF-8 with a byte order mark and Windows line ends, so Excel reads accented letters and other scripts right.",
+   "basis": "tests/bibtex.mjs D. ${n} copies: (CSV with a byte order mark and CR LF, each cell the same as check.py)"
+  },
+  {
+   "s": "Is my bibliography sent anywhere?",
+   "basis": "tests/bibtex-e2e.cjs requests while working:"
+  },
+  {
+   "s": "Saving stopped; nothing was saved.",
+   "basis": "tests/bibtex-heavy.cjs Saving stopped: (heavy-e2e: Stop during saving, no link)"
+  },
+  {
+   "s": "nothing to check was found.",
+   "basis": "tests/bibtex-e2e.cjs nothing to check was found: (s01) and tests/bibtex-e2e.cjs no list when there is nothing to check"
+  },
+  {
+   "s": "All {n} entries, as they will be saved",
+   "basis": "tests/bibtex.mjs J. the page's view: (50 rows, columns as saved) and tests/bibtex.mjs C. the page's reader and check.py"
+  },
+  {
+   "s": "The table is wider than the screen: scroll it sideways to see every column.",
+   "basis": "tests/bibtex-e2e.cjs the sideways-scroll line: (shown exactly when the table is wider than its box at 360, 320 and 1280 px)"
+  }
+ ],
+ "list-data-validation-rules-in-excel": [
+  {
+   "s": "A progress line counts files, parts and megabytes as they go by, for example Reading file 1 of 2: form.xlsx · part 3 of 9, 1.2 of 4.8 MB, and Stop ends the reading at any point.",
+   "basis": "tests/xlsx-validation-e2e.cjs Stop while reading the second of two files, and Stop before the first rules (the counted progress line)"
+  },
+  {
+   "s": "A table column, such as Table1[Fruit]: the values of that column's data rows, leaving out its header and any totals row.",
+   "basis": "tests/xlsx-validation.mjs the made-up workbooks against the answers and against check.py (v01–v09, every column of every rule; research/list-data-validation-rules-in-excel/make_samples.py) (v02-sources.xlsx: Table1[Fruit] → Lists!A13:A15 without its header row)"
+  },
+  {
+   "s": "The Problem column holds a reason only when the file itself proves it:",
+   "basis": "tests/xlsx-validation.mjs the made-up workbooks against the answers (v03-broken.xlsx: every kind of broken and empty rule)"
+  },
+  {
+   "s": "a List rule with nothing in its list;",
+   "basis": "tests/xlsx-validation.mjs the made-up workbooks against the answers (v03-broken.xlsx: the rule holds no list)"
+  },
+  {
+   "s": "a source whose cells are all blank, or a table without data rows (shown as *Empty*).",
+   "basis": "tests/xlsx-validation.mjs the made-up workbooks against the answers (v03-broken.xlsx: Empty: none of the 5 source cells holds a value; Empty: the table has no data rows)"
+  },
+  {
+   "s": "Conditions of other types get the same tests, so Whole number less than =NoLimit is marked when no name NoLimit exists.",
+   "basis": "tests/xlsx-validation.mjs the made-up workbooks against the answers (v03-broken.xlsx: Whole number less than =NoLimit, Broken: no name “NoLimit”)"
+  },
+  {
+   "s": "To list the rules and formulas that point at other workbooks, of every kind and not only data validation, use Find External Links in Excel.",
+   "basis": "tests/xlsx-validation-e2e.cjs Find External Links in Excel (the page names the neighbour pages)"
+  },
+  {
+   "s": "An Any value rule that only sets an input message gets a note saying that it checks nothing.",
+   "basis": "tests/xlsx-validation-e2e.cjs Rules that check nothing and only show a message"
+  },
+  {
+   "s": "In the saved .xlsx, cells are written as text, so nothing starting with = turns into a live formula.",
+   "basis": "tests/xlsx-validation-e2e.cjs every cell text, no formula"
+  },
+  {
+   "s": "A sheet is read as a stream, in pieces, not held whole: first for its rules, and a second time only when a drop-down list takes its items from that sheet's cells.",
+   "basis": "research/list-data-validation-rules-in-excel/measure.csv:2 (read_mb over file_mb: the sheet of values read again for the items)"
+  },
+  {
+   "s": "Read only: the workbook is not changed.",
+   "basis": "tests/xlsx-validation-e2e.cjs requests while working (the reader only reads the bytes of the file; the file is not written)"
+  },
+  {
+   "s": "It lists the data validation rules on all sheets it reads, up to 100,000 per round, in one table: the sheet and range, the rule in words (such as Whole number between 1 and 10), and for a drop-down list the items it offers, read from the cells, the named range or the table column the list points to.",
+   "basis": "tests/xlsx-validation-e2e.cjs every made-up file at once (all sheets, the items, the broken rules marked); research/list-data-validation-rules-in-excel/limits.csv:11"
+  },
+  {
+   "s": "Read the result per workbook: how many rules it holds, with a count per type (Any value, Whole number, Decimal, List, Date, Time, Text length, Custom), how many are broken, and how many drop-down lists could not be listed in full.",
+   "basis": "tests/xlsx-validation-e2e.cjs every made-up file at once (Data validation rules found, By type, Broken rules, Drop-down lists whose items are not all listed)"
+  },
+  {
+   "s": "Ticking Show only broken rules keeps the rows that have a Problem, and a short list of counted notes closes each workbook.",
+   "basis": "tests/xlsx-validation-e2e.cjs only the broken rules: 15 rows"
+  },
+  {
+   "s": "A format code the page does not read gives the value in the General format, and a value that cannot be shown under its format gives #####.",
+   "basis": "tests/xlsx-validation.mjs a format code not read gives the value in General; a negative date gives #####"
+  },
+  {
+   "s": "A source cell holding a formula saved without its result (some programs leave the calculation to the spreadsheet) has no value the page can show: the note counts such cells, Item count is left empty, and a list made only of them is reported as unknown, not as empty.",
+   "basis": "tests/xlsx-validation.mjs two formula cells without a value: not Empty, said as not known"
+  },
+  {
+   "s": "For a broken list, the Source column shows the formula as the file holds it, #REF! and all.",
+   "basis": "tests/xlsx-validation-e2e.cjs v03: a broken list shows its formula as Source, #REF! and all"
+  },
+  {
+   "s": "The script wrote down the row each rule should give, and the page matched all 3,085 in eleven columns.",
+   "basis": "tests/xlsx-validation.mjs every rule as written down, in order (check.py: workbooks 10, rules 3085, differences 0)"
+  },
+  {
+   "s": "It shares no code with the page and was written from the file format alone; it produced identical rows in those eleven columns.",
+   "basis": "tests/xlsx-validation.mjs the judge sees a wrong list (and research/list-data-validation-rules-in-excel/check.py)"
+  },
+  {
+   "s": "A tag with more than 16 > characters inside its quoted values is refused; none of the 30 public test workbooks has one.",
+   "basis": "research/list-data-validation-rules-in-excel/gt-scan.json:1 (30 files, 0 > in quoted values); tests/xlsx-validation.mjs 17 > in one tag: refused"
+  },
+  {
+   "s": "Only made-up workbooks covered these, because none of the public test files has them: rules in a sheet's extension list, broken rules of each kind, lists in another workbook, INDIRECT and OFFSET lists, references without $ over several cells, formulas saved without a value, hidden sheets, the 1904 date system, two rules over one cell and source sheets with rows out of order.",
+   "basis": "tests/xlsx-validation.mjs workbooks saved by Excel and other programs (the public samples hold none of these)"
+  },
+  {
+   "s": "Find the data validation rules on all sheets of an Excel workbook: each rule’s range and type, the condition in plain words, the real items behind each drop-down list, and which rules are broken.",
+   "basis": "tests/xlsx-validation-e2e.cjs every made-up file at once (all sheets, the items, the broken rules marked) and tests/xlsx-validation.mjs"
+  },
+  {
+   "s": "Find data validation in an Excel file: the rules on all sheets in one table, with the items of each drop-down list and the broken rules marked.",
+   "basis": "tests/xlsx-validation-e2e.cjs every made-up file at once (all sheets, the items, the broken rules marked) and tests/xlsx-validation.mjs"
+  },
+  {
+   "s": "No data validation rule was found on any sheet this page reads.",
+   "basis": "tests/xlsx-validation.mjs read to the end: «no rule» only then"
+  },
+  {
+   "s": "{file} has a tag longer than {limit} characters (a rule over very many ranges writes them all in one tag), more than this page reads in one tag.",
+   "basis": "tests/xlsx-validation.mjs a rule over ranges longer than a tag: refused as a long tag with its limit, not as damaged"
+  },
+  {
+   "s": "One workbook may be up to 2,000 MB with up to 20,000 parts, and its sheets plus the parts its rules refer to may unpack to 2,048 MiB; the 2,000 MB and 2,048 MiB limits were not tried at that size, only set lower in a test.",
+   "basis": "research/list-data-validation-rules-in-excel/limits.csv:2 (2,000 MB lower; 20,000 parts yes at row 3; 2,048 MiB lower at rows 4 and 5)"
   }
  ]
 }

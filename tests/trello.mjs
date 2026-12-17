@@ -68,6 +68,18 @@ const boards = names.filter((f) => !EXP[f].refuse);
   lines.push(`${k} copies (.xlsx and CSV, archived kept and left out, all boards and some) the same as check.py (${cells} card cells); check.py reported ${m.reported} of ${m.mutants} broken copies`);
 }
 
+// ---------- custom fields named like an object's own members: names, values and column widths ----------
+{
+  const id = (n) => n.toString(16).padStart(24, '0'), names = ['__proto__', 'constructor', 'toString', 'Plain'];
+  const b = { id: id(1), name: 'b', lists: [{ id: id(2), name: 'l', closed: false }], labels: [], members: [], checklists: [], actions: [], customFields: names.map((n, i) => ({ id: id(20 + i), name: n, type: 'text' })),
+    cards: [{ id: id(3), name: 'c', idList: id(2), closed: false, labels: [], idMembers: [], idChecklists: [], customFieldItems: names.map((n, i) => ({ idCustomField: id(20 + i), value: { text: 'v' + i } })) }] };
+  const docs = [{ name: 'own-names.json', read: R.readBoard(Buffer.from(JSON.stringify(b))) }], t = await S.table(docs);
+  const xml = Buffer.from(fflate.unzipSync(new Uint8Array(await (await S.xlsxBlob(t, S.summary(docs), { fflate })).arrayBuffer()))['xl/worksheets/sheet1.xml']).toString();
+  eq([t.header.slice(-4), t.rows[0].slice(-4)], [names, ['v0', 'v1', 'v2', 'v3']], 'fields named __proto__, constructor, toString keep their names and values');
+  const widths = [...xml.matchAll(/<col [^>]*width="([^"]*)"/g)].map((m) => m[1]);
+  eq([widths.length, widths.filter((w) => !/^\d+$/.test(w))], [t.header.length, []], 'every column width is a number, whatever the field is called');
+}
+
 // ---------- every count of the reader is said; every string the page uses is in tools.mjs ----------
 {
   const r = R.readBoard(bytesOf('b03-odd-board.json'));

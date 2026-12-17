@@ -202,7 +202,7 @@ export async function xlsxBlob(t, sum, { fflate, name = '', pace = noPace } = {}
   };
   for (const [n, x] of Object.entries(statics)) { const f = new fflate.ZipDeflate(n, { level: 6 }); zip.add(f); f.push(enc.encode(x), true); }
   const sheet = new fflate.ZipDeflate('xl/worksheets/sheet1.xml', { level: 6 }); zip.add(sheet);
-  const WIDE = { Comment: 50, [MARKED_HEAD]: 45, Author: 18, File: 24, Type: 16, Notes: 40, Status: 22, 'Modified (as stored)': 25, 'Created (as stored)': 25, 'Position (pt from top left)': 14, 'Attached file': 20 };
+  const WIDE = { __proto__: null, Comment: 50, [MARKED_HEAD]: 45, Author: 18, File: 24, Type: 16, Notes: 40, Status: 22, 'Modified (as stored)': 25, 'Created (as stored)': 25, 'Position (pt from top left)': 14, 'Attached file': 20 };
   const widths = t.header.map((h, i) => (t.dateCols.includes(i) ? 19 : WIDE[h] || 0));
   const wrap = t.header.map((h) => h === 'Comment' || h === MARKED_HEAD);
   const cols = widths.map((w, i) => (w ? `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>` : '')).join('');

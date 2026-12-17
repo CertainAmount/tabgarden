@@ -151,7 +151,7 @@ export async function xlsxBlob(t, sum, { fflate, name = '', onProgress } = {}) {
   for (const [n, x] of Object.entries(statics)) { const f = new fflate.ZipDeflate(n, { level: 6 }); zip.add(f); f.push(enc.encode(x), true); }
   // the Comments sheet
   const sheet = new fflate.ZipDeflate('xl/worksheets/sheet1.xml', { level: 6 }); zip.add(sheet);
-  const WIDE = { Comment: 60, 'Commented text': 45, 'Heading path': 30, Author: 18, File: 24, Notes: 40, [PAGE_HEAD]: 12 };
+  const WIDE = { __proto__: null, Comment: 60, 'Commented text': 45, 'Heading path': 30, Author: 18, File: 24, Notes: 40, [PAGE_HEAD]: 12 };
   const widths = t.header.map((h, i) => (t.dateCols.includes(i) ? 19 : WIDE[h] || 0));
   const wrap = t.header.map((h) => h === 'Comment' || h === 'Commented text');
   const cols = widths.map((w, i) => (w ? `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>` : '')).join('');

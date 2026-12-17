@@ -179,7 +179,8 @@ export class Book {
     const k = this.names.push(name);
     this.part = new this.f.ZipDeflate(`xl/worksheets/sheet${k}.xml`, { level: 6 }); this.zip.add(this.part);
     this.n = 0;
-    const cols = header.map((h, i) => `<col min="${i + 1}" max="${i + 1}" width="${WIDE[h] || 18}" customWidth="1"/>`).join('');
+    // (own keys only: a header may be a file's text, such as a .bib field named __proto__)
+    const cols = header.map((h, i) => `<col min="${i + 1}" max="${i + 1}" width="${(Object.prototype.hasOwnProperty.call(WIDE, h) && WIDE[h]) || 18}" customWidth="1"/>`).join('');
     const view = frozen ? '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' : '';
     this.xml = `${XML_HEAD}<worksheet xmlns="${NS}">${view}<cols>${cols}</cols><sheetData>`;
     this.row(header, true);

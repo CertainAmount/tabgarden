@@ -19,13 +19,13 @@ const list = (keys) => keys.map((k) => T['ulR_' + k]).join(', ');
 function stateLine(name, s) {
   if (!s.encrypted) return fmt(T.ulStatePlain, { file: name });
   if (s.refuse) return refuseText(name, { refuse: s.refuse, name: s.name, why: s.why });
-  const k = s.opens ? (s.restricted.length ? (s.kind === 'standard' ? 'ulStateOwner' : 'ulStateOwner256') : 'ulStateNothing') : s.restricted.length ? 'ulStateOpenLocked' : 'ulStateOpen';
+  const k = s.opens ? (s.restricted.length ? 'ulStateOwner' : 'ulStateNothing') : s.restricted.length ? 'ulStateOpenLocked' : 'ulStateOpen';
   return fmt(T[k], { file: name, cipher: s.cipher, list: list(s.restricted) });
 }
 function refuseText(name, r) {
   const v = { file: name, list: r.restricted ? list(r.restricted) : '', cipher: r.cipher || '', name: r.name || '', why: r.why || '' };
   return fmt({ notEncrypted: T.ulNotEncrypted, certificate: T.ulCertificate, handler: T.ulHandler, unsupported: T.ulUnsupported, needPassword: T.ulNeedPassword, wrong: T.ulWrong,
-    ownerNeeded: T.ulOwnerNeeded, notOwner: T.ulNotOwner, aes256Restricted: T.ulAes256Restricted, tampered: T.ulTampered }[r.refuse], v);
+    ownerNeeded: T.ulOwnerNeeded, notOwner: T.ulNotOwner, tampered: T.ulTampered }[r.refuse], v);
 }
 
 let shown = 0;
@@ -50,7 +50,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
     if (r.refuse) { refused.push(refuseText(f.name, r)); continue; }
     const name = `${baseName(f.name)}-unlocked.pdf`;
     done.push({ name, blob: new Blob([r.bytes], { type: 'application/pdf' }) });
-    if (r.mode === 'kept') note(fmt(r.aes256 ? T.ulKept256 : T.ulKept, { file: f.name, list: list(r.restricted) }));
+    if (r.mode === 'kept') note(fmt(T.ulKept, { file: f.name, list: list(r.restricted) }));
     else note(fmt(r.mode === 'full' ? (r.alsoOpens ? T.ulFullBoth : T.ulFull) : T.ulNoRestrictions, { file: f.name, cipher: r.cipher }));
   }
   if (!done.length) throw new UserError(refused.join(' '));

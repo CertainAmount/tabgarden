@@ -182,7 +182,7 @@ export async function xlsxBlob(files, { fflate, pace = noPace } = {}) {
     'xl/styles.xml': STYLES,
   };
   for (const [n, x] of Object.entries(statics)) { const f = new fflate.ZipDeflate(n, { level: 6 }); zip.add(f); f.push(enc.encode(x), true); }
-  const WIDE = { File: 28, Sheet: 18, Cell: 10, Text: 32, Address: 50, 'Place in workbook': 22, Type: 18, From: 18, Tooltip: 24, Formula: 50, Notes: 50 };
+  const WIDE = { __proto__: null, File: 28, Sheet: 18, Cell: 10, Text: 32, Address: 50, 'Place in workbook': 22, Type: 18, From: 18, Tooltip: 24, Formula: 50, Notes: 50 };
   let k = 0;
   for (const t of [links, { header: null, rows: notes }]) {
     k++;
