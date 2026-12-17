@@ -4,7 +4,7 @@
 //
 // { kind: 'scan', file }  -> { scan } (src/unmerge-cells.js scanBook: the sheets and their merged ranges) or { error }
 //   progress { what: 'scan', sheet, sheets }
-// { kind: 'unmerge', file, mode, sheets, out: 'xlsx' | 'csv' } -> { blob, sheets, before, after } for .xlsx, or
+// { kind: 'unmerge', file, mode, sheets, cols, out: 'xlsx' | 'csv' } (cols: parseCols's spans, or null for every range) -> { blob, sheets, before, after } for .xlsx, or
 //   { csv: [{ blob, index, rows, cols }], sheets, before, after } for CSV, or { error: { code, detail } }
 //   progress { what: 'sheet', sheet, sheets, row } while a sheet is rewritten, { what: 'write' } while the file is put
 //   together, { what: 'csv', sheet, sheets, row, last } while a CSV is written
@@ -28,7 +28,7 @@ self.onmessage = async (e) => {
       return;
     }
     if (job.kind === 'unmerge') {
-      const r = await unmergeBook(job.file, { mode: job.mode, sheets: job.sheets }, { onProgress: tell });
+      const r = await unmergeBook(job.file, { mode: job.mode, sheets: job.sheets, cols: job.cols || null }, { onProgress: tell });
       if (r.error) { self.postMessage({ id, error: { code: r.error, detail: r.detail || '' } }); return; }
       const blob = new Blob(r.parts, { type: r.format === 'xlsm' ? 'application/vnd.ms-excel.sheet.macroEnabled.12' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
       let before = null, after = null;

@@ -4,7 +4,7 @@
 // stops on the page's Stop (pace, from src/pdf-comments-read.js). Every text cell of the .xlsx is a text cell (number format 49), so a
 // comment that starts with = stays text; the UTC dates are Excel date-and-time cells; nothing becomes a link or a formula.
 import { sheetName, LIMITS } from './csv-excel.js';
-import { noPace } from './pdf-comments-read.js';
+import { noPace, LIMITS as READ_LIMITS } from './pdf-comments-read.js';
 import { xlsxText, xlsxAttr, csvFormula } from './safe-out.js';
 
 export const cellText = (c) => (typeof c === 'string' ? c : typeof c === 'number' ? String(c) : c.text);
@@ -243,3 +243,164 @@ export async function xlsxBlob(t, sum, { fflate, name = '', pace = noPace } = {}
   if (failed) throw failed;
   return new Blob(chunks, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
+
+// ---------- notes: the highlighted text page by page, as Markdown (.md) or plain text (.txt) ----------
+// What goes in: each mark on text (highlight, underline, strikethrough, squiggle) with the text under it, as its own
+// entry; a mark without text under it, and a note, text box, shape, stamp or drawing, only when someone typed a comment
+// on it, a reply to it or set a status. Replies and the status go under the entry they answer, and under each the
+// sentences of the table's Notes cell (the hyphen one is the notes' own). Left out: marks with nothing to say (counted
+// and said, on the page and at the top of each file's notes). Two marks over the same text in the same place (the same
+// first letter) are both listed and counted. Order (notesOrder): by page, then by the page's bands and columns
+// (pageLayout in src/pdf-comments-read.js: left column first), then by the page's line (of its first letter, or for a
+// note the line nearest its middle), then from the left, then the order in the file. A hyphen at a line end is kept as
+// printed (the read's keep): the table's rule that takes it out also turns e-mail into email, and a page cannot tell the two
+// apart; a soft hyphen, which a PDF uses only for breaking a word, goes. The plain text keeps the letters of the
+// table's cells; Markdown escapes the letters that would turn into formatting (mdText). Names, statuses, labels and file
+// names are put on one line (a line break there would end a Markdown heading or entry).
+export const NOTE_KINDS = ['Highlight', 'Underline', 'StrikeOut', 'Squiggly'];
+export const NOTE_HYPHEN = 'A hyphen at a line end is kept as printed';
+// said at the top of a file's notes and on the page: [field of said, sentence ({n}: how many), string key in tools.mjs
+// (the same sentence: tests/pdf-comments.mjs), said first on the page (the notes leave something out or show it
+// differently from the table)]
+export const NOTE_SAY = [
+  ['textless', 'Marks on text with no text under them and no comment, not in the notes (a scan, a picture, or a blank part of the page): {n}.', 'pcNoteTextless', true],
+  ['bare', 'Notes, replies, shapes, stamps and drawings without typed text, not in the notes: {n}.', 'pcNoteBare', true],
+  ['hyphenKept', 'Marks over a line that ends in a hyphen, kept as printed (as in con-tinue), since a word broken at the line end looks like one such as e-mail: {n}.', 'pcNoteHyphen', true],
+  ['repeated', 'Marks over the same text in the same place as another mark, each listed: {n}.', 'pcNoteRepeated', false],
+  ['columnPages', 'Pages with more than one column, whose marks are listed down the left column first: {n}.', 'pcNoteColumns', false],
+  ['layoutCut', 'Pages of more than {g} letters, whose marks are listed from the top down without looking for columns: {n}.', 'pcNoteLayoutCut', false],
+  ['unsurePages', 'Pages read from top to bottom that may have columns (check their order): {n}.', 'pcNoteUnsure', true],
+];
+// a sentence of NOTE_SAY with its numbers ({g}: LIMITS.layoutLetters of src/pdf-comments-read.js)
+export const noteSaid = (s, n) => s.replace('{n}', n.toLocaleString('en-US')).replace('{g}', READ_LIMITS.layoutLetters.toLocaleString('en-US'));
+export const NOTE_EMPTY = 'No highlighted text and no typed comments in this file.';
+
+// Markdown (CommonMark, with the GitHub table and strikethrough marks and the == and %% of some note apps): a backslash
+// before \ ` * _ [ ] < > | ~ $ #, before & when it starts an entity (&amp;), before == and %%; at the start of a line
+// also before -, +, = and the . or ) of a number (a list item, a heading line). One pass, linear.
+const MD_ANY = /[\\`*_[\]<>|~$#]|&(?=#[0-9]{1,7};|#[xX][0-9a-fA-F]{1,6};|[A-Za-z][A-Za-z0-9]{0,31};)|=(?==)|(?<==)=|%(?=%)|(?<=%)%/g;
+export const mdText = (s) => s.replace(MD_ANY, (c) => '\\' + c);
+const mdStart = (s) => s.replace(/^(?:[-+=]|(\d{1,9})([.)]))/, (m, d, p) => (d ? d + '\\' + p : '\\' + m));
+export const mdLine = (s) => mdStart(mdText(s));
+// one line: line breaks of a name, a status, a label or a file name become a space
+export const oneLine = (s) => String(s).replace(/[\r\n\u2028\u2029\u0085\u000b\u000c]+/g, ' ');
+// the spaces Markdown takes off a line (space and tab, not a no-break or ideographic space); typed: more than those
+const strip = (s) => {
+  let a = 0, z = s.length;
+  while (a < z && (s[a] === ' ' || s[a] === '\t')) a++;
+  while (z > a && (s[z - 1] === ' ' || s[z - 1] === '\t')) z--;
+  return s.slice(a, z);
+};
+const typed = (s) => /[^ \t\r\n]/.test(s);
+// the sentences said under an entry: the table's Notes cell, in its words, with the notes' own sentence for a hyphen
+// and without the sentences about what the notes do not show: the dates, and an author name (a comment without one is
+// put without a name)
+export const NOTE_NOT_SAID = ['date-no-zone', 'date-unread', 'created-unread', 'no-author'];
+export const rowNotes = (c) => rowFlags(c).filter((k) => !NOTE_NOT_SAID.includes(k)).map((k) => (k === 'hyphen-joined' ? NOTE_HYPHEN : flagText(k, c)));
+
+// The reading order of the roots of one page (see above): one sort by keys that order every two rows the same way,
+// whatever order the file stores them in (band, column, line of the page, from the left, No.)
+const AT0 = [0, 0];
+export function notesOrder(list) {
+  const key = (c) => [c.band || 0, c.col || 0, c.line != null ? c.line : (c.at || AT0)[1], (c.at || AT0)[0], c.no];
+  return list.map((c) => [key(c), c]).sort(([p], [q]) => p[0] - q[0] || p[1] - q[1] || p[2] - q[2] || p[3] - q[3] || p[4] - q[4]).map((x) => x[1]);
+}
+
+// files: [{ name, read }] -> [{ name, title, pages: [{ page, label, entries: [{ c, quote, replies: [{ c, depth }] }] }],
+// said: { marks, other, textless, bare, repeated, hyphenKept, columnPages, layoutCut, unsurePages } }]. title: the name, with (file N) after it
+// when another file chosen has the same name (N: its place among the files chosen, as in the table's rows).
+export function notesPlan(files) {
+  const named = new Map();
+  for (const { name } of files) named.set(name, (named.get(name) || 0) + 1);
+  return files.map(({ name, read }, fileNo) => {
+    const list = read.comments, kids = new Map(), byNo = new Map(list.map((c) => [c.no, c]));
+    for (const c of list) if (c.parent != null && byNo.has(c.parent)) { if (!kids.has(c.parent)) kids.set(c.parent, []); kids.get(c.parent).push(c); }
+    const said = { marks: 0, other: 0, textless: 0, bare: 0, repeated: 0, hyphenKept: 0, columnPages: read.columnPages || 0, layoutCut: read.layoutCut || 0, unsurePages: read.unsurePages || 0 };
+    const byPage = new Map();
+    for (const c of list) if (c.parent == null || !byNo.has(c.parent)) { if (!byPage.has(c.page)) byPage.set(c.page, []); byPage.get(c.page).push(c); }
+    const pages = [];
+    for (const pageNo of [...byPage.keys()].sort((a, b) => a - b)) {
+      const seen = new Set();
+      let pg = null;
+      for (const c of notesOrder(byPage.get(pageNo))) {
+        const replies = [];
+        const stack = (kids.get(c.no) || []).map((k) => [k, 1]).reverse();
+        while (stack.length) {
+          const [r, d] = stack.pop();
+          if (typed(r.text) || r.status) replies.push({ c: r, depth: d }); else said.bare++;
+          const k = kids.get(r.no) || [];
+          for (let i = k.length - 1; i >= 0; i--) stack.push([k[i], d + 1]);
+        }
+        const onText = NOTE_KINDS.includes(c.kind);
+        const quote = onText ? (c.keep != null ? c.keep : c.marked || '') : '';
+        if (!quote && !typed(c.text) && !c.status && !replies.length) { if (onText) said.textless++; else said.bare++; continue; }
+        if (!pg) pages.push((pg = { page: pageNo, label: read.labels ? c.label : '', entries: [] }));
+        if (quote) {
+          said.marks++;
+          const where = (c.first != null ? c.first : 'no ' + c.no) + '\u0000' + quote;
+          if (seen.has(where)) said.repeated++; else seen.add(where);
+          if (c.keep != null) said.hyphenKept++;
+        } else said.other++;
+        pg.entries.push({ c, quote, replies });
+      }
+    }
+    return { name, title: named.get(name) > 1 ? `${name} (file ${fileNo + 1})` : name, pages, said };
+  });
+}
+
+// The notes as text pieces (joined, or made into a Blob, by the caller). md: Markdown, else plain text. limit: stop
+// after about this many characters (cut: true), for the preview. pace: given back every 256 entries (Stop, progress).
+export async function notesText(plan, { md = true, pace = noPace, limit = Infinity } = {}) {
+  const parts = [];
+  let length = 0, done = 0, cut = false;
+  let total = 0; for (const f of plan) for (const p of f.pages) total += p.entries.length;
+  const put = (s) => { parts.push(s); length += s.length; };
+  const esc = md ? mdText : (s) => s, line = md ? mdLine : (s) => s;
+  // a typed text over lines: Markdown joins its lines with a hard line break (\ at the end) and leaves out empty lines
+  // and the spaces and tabs around each line (Markdown would drop them, or take four spaces for code); plain text keeps
+  // it as it is
+  const typedLines = (out, lead, text) => {
+    const ls = text.split('\n');
+    if (!md) { out.push(lead + ls[0]); for (let i = 1; i < ls.length; i++) out.push(ls[i]); return; }
+    let first = true;
+    for (const x of ls) {
+      const y = strip(x);
+      if (!y) continue;
+      out.push(first ? mdStart(lead + mdText(y)) : mdLine(y));
+      first = false;
+    }
+  };
+  const who = (x) => { const a = strip(oneLine(x.author)); return a ? esc(a) + ': ' : ''; };
+  await pace({ what: 'save', done: 0, total });
+  outer: for (let fi = 0; fi < plan.length; fi++) {
+    const f = plan[fi];
+    put((fi ? '\n' : '') + (md ? '# ' + esc(oneLine(f.title)) : oneLine(f.title)) + '\n\n');
+    const top = NOTE_SAY.filter(([k]) => f.said[k]).map(([k, s]) => noteSaid(s, f.said[k]));
+    if (!f.pages.length) top.push(NOTE_EMPTY);
+    for (const s of top) put(line(s) + '\n\n');
+    for (const p of f.pages) {
+      const label = oneLine(p.label || '');
+      put((md ? '## ' : '') + 'Page ' + p.page + (label && label !== String(p.page) ? ' (' + esc(label) + ')' : '') + '\n\n');
+      for (const { c, quote, replies } of p.entries) {
+        if ((++done & 255) === 0) await pace({ what: 'save', done, total });
+        if (length > limit) { cut = true; break outer; }
+        if (quote) put((md ? '> ' + mdLine(quote) + '\n\n' : quote + '\n'));
+        const out = ['(' + esc(oneLine(typeOf(c)) + (c.color ? ', ' + c.color : '')) + ')'];
+        if (typed(c.text)) typedLines(out, who(c), c.text);
+        for (const { c: r, depth } of replies) {
+          const arrow = '↳ '.repeat(Math.min(depth, MARKS));
+          if (typed(r.text)) typedLines(out, arrow + who(r), r.text);
+          if (r.status) out.push(arrow + 'Status: ' + esc(oneLine(r.status)));
+          for (const s of rowNotes(r)) out.push(arrow + 'Note: ' + esc(s));
+        }
+        if (c.status) out.push('Status: ' + esc(oneLine(c.status)));
+        for (const s of rowNotes(c)) out.push('Note: ' + esc(s));
+        put(out.join(md ? '\\\n' : '\n') + '\n\n');
+      }
+    }
+  }
+  // (plain text: one line break at the end, not two)
+  if (!md && parts.length) parts[parts.length - 1] = parts[parts.length - 1].replace(/\n\n$/, '\n');
+  return { parts, length, cut, entries: done, total };
+}
+export const notesBlob = (t, md) => new Blob(t.parts, { type: md ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8' });

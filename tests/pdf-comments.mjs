@@ -17,6 +17,7 @@ const { loadReader } = await import(pathToFileURL(path.join(RES, 'dump.mjs')).hr
 const { pdfjs, read: R, sheet: S, opts } = await loadReader();
 const fflate = await import(pathToFileURL(path.join(ROOT, 'node_modules/fflate/esm/index.mjs')).href);
 const { TOOLS } = await import(pathToFileURL(path.join(ROOT, 'tools.mjs')).href);
+const { pageCode } = await import(pathToFileURL(path.join(ROOT, 'tests/hostile-seeds/limits.mjs')).href);
 const { linear, elapsed } = await import(pathToFileURL(path.join(ROOT, 'tests/timing.mjs')).href);
 let n = 0;
 const ok = (c, m) => { assert.ok(c, m); n++; };
@@ -204,6 +205,230 @@ lines.push('limits: too many comments refused; letters per page and checks over 
   eq(r.comments.length, 2000, 'big: 2,000 rows');
   eq(r.comments.filter((c, i) => c.marked === EXP['big-2000.pdf'].rows[i].marked).length, 2000, 'big: every highlighted text');
   lines.push(`2,000 marks on 100 pages read in ${(ms / 1000).toFixed(1)} s`);
+}
+
+// ---------- notes (.md and .txt): judged against the .xlsx of the same files by notes_check.py ----------
+// research/pdf-comments-to-excel/notes_check.py reads the .xlsx with zipfile and the notes line by line, the Markdown by
+// the rules of CommonMark written out there (nothing shared with the page). make_samples.py --notes adds a file of text
+// Markdown would take as formatting, Hangul, Japanese, Hebrew and Arabic, two columns under a title, a page with no
+// text, marks with nothing to say, and a file with drawings only; its expected.json gives the reading order.
+{
+  execFileSync('python3', ['-I', path.join(RES, 'make_samples.py'), path.join(tmp, 'n'), '--notes'], { stdio: 'ignore' });
+  const ND = path.join(tmp, 'n', 'notes'), NEXP = JSON.parse(fs.readFileSync(path.join(ND, 'expected.json'), 'utf8'));
+  let k = 0;
+  const notesCheck = async (dir, names, mutate = null) => {
+    const docs = [];
+    for (const f of names) docs.push({ name: f, read: await R.readComments(pdfjs, new Uint8Array(fs.readFileSync(path.join(dir, f))), opts) });
+    const t = S.table(docs), base = path.join(OUT, `notes-${k++}`);
+    fs.writeFileSync(base + '.xlsx', Buffer.from(await (await S.xlsxBlob(t, S.summary(docs), { fflate, name: 'c' })).arrayBuffer()));
+    const plan = S.notesPlan(docs);
+    let md = (await S.notesText(plan, { md: true })).parts.join(''), txt = (await S.notesText(plan, { md: false })).parts.join('');
+    if (mutate) [md, txt] = mutate(md, txt);
+    fs.writeFileSync(base + '.md', md); fs.writeFileSync(base + '.txt', txt);
+    const c = JSON.parse(execFileSync('python3', ['-I', path.join(RES, 'notes_check.py'), '--xlsx', base + '.xlsx', '--md', base + '.md', '--txt', base + '.txt', ...names], { cwd: dir, encoding: 'utf8', maxBuffer: 1 << 28 }));
+    return { c, plan, md, txt, docs };
+  };
+  // the sentences of the notes are the page's (tools.mjs) word for word, and each count has one
+  for (const [field, sentence, key] of S.NOTE_SAY) eq(STR[key], sentence, 'tools.mjs ' + key + ' = the notes\' sentence of ' + field);
+  eq(Object.keys(S.notesPlan([{ name: 'x.pdf', read: s01 }])[0].said).filter((x) => !['marks', 'other'].includes(x) && !S.NOTE_SAY.some(([f]) => f === x)), [], 'every count of the notes has a sentence');
+  // every made-up file, one at a time and three together
+  let entries = 0;
+  const all = [...Object.entries(EXP).filter(([, x]) => !x.refuse && x.rows.length).map(([f]) => [DEV, [f]]), [DEV, ['s01-kinds.pdf', 's07-odd.pdf', 's09-labels.pdf']], [ND, ['s12-notes.pdf']], [ND, ['s12-notes.pdf', 's13-shapes-only.pdf']], [ND, ['s14-layouts.pdf']]];
+  for (const [dir, names] of all) {
+    const { c } = await notesCheck(dir, names);
+    ok(c.same, `notes of ${names.join(', ')}: ${JSON.stringify(c).slice(0, 2500)}`);
+    entries += c.entries[2];
+    for (const f of names) {
+      const want = (dir === ND ? NEXP : EXP)[f].notes_order;
+      if (want) eq(c.order[f], Object.fromEntries(Object.entries(want).map(([p, l]) => [p, l.map((x) => x.slice(0, 60))])), f + ': reading order');
+    }
+  }
+  eq((await notesCheck(DEV, ['s03-columns.pdf'])).c.order['s03-columns.pdf'][1], ['starts here and goes on for a few short lines so', 'reader', 'must not mix with the left one when'], 's03: the left column first, though the file draws the columns line by line across the page');
+  const n12 = await notesCheck(ND, ['s12-notes.pdf']);
+  eq(n12.plan[0].said, { marks: 15, other: 3, textless: 2, bare: 3, repeated: 1, hyphenKept: 1, columnPages: 1, layoutCut: 0, unsurePages: 0 }, 's12: what the notes hold and leave out');
+  ok(n12.md.includes('> exam-ple\n') && n12.docs[0].read.comments.some((x) => x.marked === 'example'), 's12: the notes keep the hyphen at the line end, the table takes it out');
+  ok(n12.txt.includes('# Not a heading * _x_ `c` [a](b) | <b> ~s~ $m$ ==h== %%c%% \\ &amp; end\n') && n12.txt.includes('\n    indented code\n'), 's12: the plain text keeps every letter, also the spaces of a comment');
+  const n13 = await notesCheck(ND, ['s13-shapes-only.pdf']);
+  eq([n13.plan[0].pages.length, n13.plan[0].said.bare, n13.txt], [0, 2, 's13-shapes-only.pdf\n\nNotes, replies, shapes, stamps and drawings without typed text, not in the notes: 2.\n\n' + S.NOTE_EMPTY + '\n'], 's13: drawings only: nothing listed, said why');
+  // the new fields of the reader (where a row starts, its column, the text with the hyphen kept) do not reach the table
+  { const bare = n12.docs.map((d) => ({ name: d.name, read: { ...d.read, columnPages: 0, comments: d.read.comments.map(({ at, base, h, first, band, col, keep, ...c }) => c) } })); eq(S.table(bare), S.table(n12.docs), 'the table does not read the fields of the notes'); }
+  lines.push(`notes: ${all.length} sets of files (${entries} entries) as .md and .txt, judged by notes_check.py against the .xlsx; reading order as expected on the 3 pages of s12, the 30 of s14 and on s03`);
+
+  // the reading order does not hang on the order the file stores the marks in: each page's /Annots written as made,
+  // reversed and in three shuffled orders (the same bytes in other places, so the file's offsets hold) gives the same notes
+  { const orderOf = async (bytes) => S.notesPlan([{ name: 'a.pdf', read: await R.readComments(pdfjs, bytes, opts) }])[0].pages.map((p) => p.entries.map((e) => e.quote + '|' + e.no));
+    let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    // a shuffle that moves something on a page of more than one mark (else the page says nothing)
+    const shuffle = (a) => { const was = a.join(); for (let t = 0; t < 20 && (t === 0 || (a.length > 1 && a.join() === was)); t++) for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    const restore = (bytes, how) => { const s = Buffer.from(bytes).toString('latin1').replace(/\/Annots \[([^\]]*)\]/g, (m, inner) => { const refs = inner.match(/\d+ 0 R/g) || []; const out = how(refs.slice()).join(' '); return out.length === inner.length ? '/Annots [' + out + ']' : m; }); return new Uint8Array(Buffer.from(s, 'latin1')); };
+    let pages = 0;
+    for (const [dir, f] of [[ND, 's14-layouts.pdf'], [ND, 's12-notes.pdf'], [DEV, 's03-columns.pdf'], [DEV, 's01-kinds.pdf']]) {
+      const bytes = new Uint8Array(fs.readFileSync(path.join(dir, f))), want = (await orderOf(bytes)).map((p) => p.map((x) => x.split('|')[0]));
+      for (const [what, how] of [['reversed', (r) => r.reverse()], ['shuffled 1', shuffle], ['shuffled 2', shuffle], ['shuffled 3', shuffle]]) {
+        const moved = restore(bytes, how);
+        ok(Buffer.compare(Buffer.from(moved), Buffer.from(bytes)) !== 0, f + ': the marks stored ' + what + ' (the file changed)');
+        eq((await orderOf(moved)).map((p) => p.map((x) => x.split('|')[0])), want, f + ': the same reading order with the marks stored ' + what);
+      }
+      pages += want.length;
+    }
+    lines.push(`notes: the same reading order on ${pages} pages with the marks stored as made, reversed and shuffled three ways`); }
+  // the reading order on made-up pages in other sizes, gaps and fonts (layout_grid.py --small: 5 settings of 8 pages;
+  // the 24 settings are measured in research/pdf-comments-to-excel/layout_grid.mjs): the counts may only go down
+  { const dir = path.join(tmp, 'grid');
+    execFileSync('python3', ['-I', path.join(RES, 'layout_grid.py'), dir, '--small'], { stdio: 'ignore' });
+    const r = JSON.parse(execFileSync(process.execPath, [path.join(RES, 'layout_grid.mjs'), dir, '--json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+    const t = (k) => r.tally[k] || { pages: 0, wrong: 0 };
+    eq([t('columns').pages, t('row-drawn columns').pages, t('rows').pages, t('column-drawn rows').pages], [20, 5, 10, 5], 'grid: the pages made');
+    ok(t('columns').wrong <= 0 && t('rows').wrong <= 0, 'grid: columns drawn one after another and tables drawn row by row in their order: ' + JSON.stringify(r.wrong));
+    ok(t('row-drawn columns').wrong <= 2, 'grid: columns drawn line by line: at most 2 of 5 out of order (narrow gaps): ' + JSON.stringify(r.wrong));
+    ok(r.said >= t('row-drawn columns').wrong, 'grid: each page of columns drawn line by line read from the top down is said');
+    lines.push(`notes: reading order on ${40 - r.wrong.length} of 40 made-up pages in other sizes, gaps and fonts (out of order: ${r.wrong.join('; ')})`); }
+  // processor time of the layout of a page in two columns found (pageLayout on made-up letters: two columns of 100
+  // letters a line, a space after each five), at 100,000 and 200,000 letters: about twice, not more
+  { const glyphs = (lines) => {
+      const n = 2 * lines * 120, g = { n, u: new Array(n), sp: new Uint8Array(n) };
+      for (const k of ['cx', 'cy', 'ox', 'oy', 'ax', 'ay', 'vx', 'vy']) g[k] = new Float64Array(n);
+      let i = 0;
+      for (const x0 of [40, 330]) for (let l = 0; l < lines; l++) for (let c = 0; c < 120; c++, i++) {
+        const sp = c % 6 === 5;
+        g.u[i] = sp ? ' ' : 'a'; g.sp[i] = sp ? 1 : 0;
+        g.ox[i] = x0 + c * 2; g.oy[i] = 100000 - l * 3.6; g.ax[i] = 2; g.vy[i] = 3; g.cx[i] = g.ox[i] + 1; g.cy[i] = g.oy[i] + 1;
+      }
+      return g;
+    };
+    const cpu = async (g) => { let best = Infinity, r; for (let k = 0; k < 2; k++) { const a = process.cpuUsage(); r = await R.pageLayout(g, [1, 0, 0, -1, 0, 100100], 612, R.LIMITS.layoutLetters); const u = process.cpuUsage(a); best = Math.min(best, (u.user + u.system) / 1000); } return [best, r]; };
+    const [t1, r1] = await cpu(glyphs(500)), [t2, r2] = await cpu(glyphs(1000));
+    eq([r1.splits.length, r2.splits.length, r2.cut], [1, 1, undefined], 'layout of 100,000 and 200,000 letters: the two columns found');
+    ok(t2 < 3 * t1 + 20, `layout of 200,000 letters in about twice the time of 100,000: ${t1.toFixed(0)} and ${t2.toFixed(0)} ms`);
+    lines.push(`processor time: the layout of a page of two columns, 100,000 and 200,000 letters ${t1.toFixed(0)} and ${t2.toFixed(0)} ms`);
+    // letters of no height on one baseline (a broken font matrix): one line, not a line each
+    const flat = glyphs(10); for (let i = 0; i < flat.n; i++) { flat.oy[i] = 100000; flat.cy[i] = 100000; flat.vy[i] = 1e-30; }
+    const fr = await R.pageLayout(flat, [1, 0, 0, -1, 0, 100100], 612, R.LIMITS.layoutLetters);
+    eq([fr.line(0), fr.line(flat.n - 2)], [0, 0], 'letters of no height on one baseline: one line'); }
+  // the same name twice: told apart by their place among the files, in the notes and in what the page says
+  { const { c, plan } = await notesCheck(ND, ['s12-notes.pdf', 's12-notes.pdf']);
+    ok(c.same, 'notes of the same file twice: ' + JSON.stringify(c).slice(0, 1500));
+    eq(plan.map((f) => f.title), ['s12-notes.pdf (file 1)', 's12-notes.pdf (file 2)'], 'two files of one name: (file 1), (file 2)'); }
+  // where a row starts: the first letter's left end and baseline (s14's last page: words drawn at known x on one
+  // baseline, two of them a little off it), and pages over the letters laid out read from the top down, counted
+  { const s14 = await R.readComments(pdfjs, new Uint8Array(fs.readFileSync(path.join(ND, 's14-layouts.pdf'))), opts);
+    const last = s14.comments.filter((x) => x.page === 12 && /^[A-D]{4}$/.test(x.marked)).sort((a, b) => a.at[0] - b.at[0]);
+    eq(last.map((x) => [x.marked, Math.round(x.at[0] * 100) / 100, Math.round(x.at[1] * 100) / 100]), [['AAAA', 50, 92], ['BBBB', 110, 91.6], ['CCCC', 200, 92.3], ['DDDD', 260, 92]], 's14: a row starts at its first letter\'s left end, on its baseline');
+    eq(new Set(last.map((x) => x.line)).size, 1, 's14: words on one baseline in other sizes and fonts: one line of the page');
+    eq([s14.columnPages, s14.layoutCut, s14.unsurePages], [11, 0, 10], 's14: eleven pages of columns (three columns; under a text across, twice; a mark across two; a text across under them; short headings over them; lines alike; two narrow lists, a short column and a column of small text drawn one after the other; under a shadowed title); ten pages that may be columns but are drawn row by row (the tables, the dialog, the dotted contents, the margin numbers, pages 20 and 21, the tight lines of page 24, whose word spaces line up, and the cells of page 29), said');
+    { const plan = S.notesPlan([{ name: 's14-layouts.pdf', read: s14 }]), said = (await S.notesText(plan, { md: false })).parts.join('');
+      eq(plan[0].said.unsurePages, 10, 's14: the notes count the pages that may be columns (a page of one mark not among them)');
+      ok(said.includes('Pages read from top to bottom that may have columns (check their order): 10.'), 's14: the notes say so'); }
+    const few = await R.readComments(pdfjs, new Uint8Array(fs.readFileSync(path.join(ND, 's14-layouts.pdf'))), opts, { ...R.LIMITS, layoutLetters: 100 });
+    eq([few.columnPages, few.layoutCut], [0, 24], 'pages of more letters than are laid out: read from the top down, counted');
+    eq(S.notesPlan([{ name: 'a.pdf', read: few }])[0].pages[7].entries.map((e) => e.quote), ['C0_00', 'C1_00', 'C2_00', 'C0_19'], 'such a page: its marks from the top down');
+    const said = (await S.notesText(S.notesPlan([{ name: 'a.pdf', read: few }]), { md: false })).parts.join('');
+    ok(said.includes('Pages of more than 200,000 letters, whose marks are listed from the top down without looking for columns: 24.'), 'the notes say so, with the limit'); }
+
+  // the notes of made-up rows (the fields the reader gives)
+  const row = (no, o = {}) => ({ no, page: 1, label: '', kind: 'Highlight', author: 'A', text: '', marked: 'w' + no, parent: null, status: '', color: '', flags: [], at: [72, 100 + 20 * no], line: no, first: no, band: 0, col: 0, mod: null, created: null, ...o });
+  const docOf = (comments, o = {}) => ({ name: 'a.pdf', read: { pages: 1, labels: null, columnPages: 0, layoutCut: 0, comments, ...o } });
+  const notesOf = async (docs, md = true) => (await S.notesText(S.notesPlan(docs), { md })).parts.join('');
+  // marks over the same text: counted when they start on the same letter (the same place), not for the same words elsewhere
+  eq(S.notesPlan([docOf([row(1, { marked: 'lorem', first: 5 }), row(2, { marked: 'lorem', first: 5, kind: 'Underline' }), row(3, { marked: 'lorem', first: 40 })])])[0].said.repeated, 1, 'the same words in the same place: one repeated; in another place: none');
+  // names, statuses, labels and file names on one line; statuses escaped in Markdown, as they are in plain text
+  { const d = docOf([row(1, { author: 'Kim\nLee ', text: 'memo', status: 'Done\r\n# not a heading *', label: 'x\ny' }), row(2, { parent: 1, kind: 'Text', marked: null, author: 'B', text: 'r', status: '_r_ (A\nB)' })], { labels: ['x\ny'] });
+    d.name = 'n\nm.pdf';
+    const md = await notesOf([d]), txt = await notesOf([d], false);
+    eq(md, '# n m.pdf\n\n## Page 1 (x y)\n\n> w1\n\n(Highlight)\\\nKim Lee: memo\\\n↳ B: r\\\n↳ Status: \\_r\\_ (A B)\\\nStatus: Done # not a heading \\*\n\n'.replace('Done # not', 'Done \\# not'), 'Markdown: one line each, statuses escaped');
+    eq(txt, 'n m.pdf\n\nPage 1 (x y)\n\nw1\n(Highlight)\nKim Lee: memo\n↳ B: r\n↳ Status: _r_ (A B)\nStatus: Done # not a heading *\n', 'plain text: one line each, the letters as they are'); }
+  // a no-break space and an ideographic space are letters to keep (Markdown takes off spaces and tabs only)
+  eq(await notesOf([docOf([row(1, { marked: null, kind: 'Text', text: '\u00a0lead\u3000 \t' })])]), '# a.pdf\n\n## Page 1\n\n(Note)\\\nA: \u00a0lead\u3000\n\n', 'Markdown keeps a no-break and an ideographic space');
+  // the sentences of a row's Notes cell under its entry, in the cell's words (not the dates' or a missing author's)
+  { const md = await notesOf([docOf([row(1, { author: '', flags: ['hidden', 'rich-only'], text: 'rich', mod: { zone: 'none', text: 'x' } }), row(2, { flags: ['group'], group: 1, kind: 'Text', marked: null, text: '', status: 'Accepted' }), row(3, { flags: ['parent-missing'], kind: 'Text', marked: null, text: 'orphan' }), row(4, { parent: 3, kind: 'Text', marked: null, text: 'hidden reply', flags: ['hidden'] })])]);
+    ok(md.includes('↳ Note: ' + S.mdText(S.FLAG_TEXT.hidden)), 'under a reply: its Notes cell');
+    for (const k of ['hidden', 'rich-only', 'parent-missing']) ok(md.includes('Note: ' + S.mdText(S.FLAG_TEXT[k]) + '\n') || md.includes('Note: ' + S.mdText(S.FLAG_TEXT[k]) + '\\\n'), 'under its entry: ' + k);
+    ok(md.includes('Note: Grouped with No. 1; its note is the one of No. 1'), 'under its entry: group');
+    ok(!md.includes(S.FLAG_TEXT['no-author']) && !md.includes(S.FLAG_TEXT['date-no-zone']), 'not the sentences about what the notes do not show'); }
+  // a comment of 130,000 lines (more than a call can take as arguments)
+  { const d = [docOf([row(1, { text: 'x\n'.repeat(130000) })])];
+    eq([(await notesOf(d)).split('\\\n').length, (await notesOf(d, false)).split('\n').length], [130001, 130008], 'a comment of 130,000 lines: each line, in both'); }
+
+  // the page's own sentences for the Notes choices (src/tools/pdf-comments-to-excel.js, run by pageCode)
+  const PG = await pageCode('pdf-comments-to-excel', ['REFUSE', 'refusal', 'isNotes', 'COPY', 'NOTE_SKIP', 'NOTE_KEYS', 'notesFor', 'notesCopy', 'notesSummary', 'notesDone'],
+    { READ: R.LIMITS, SAY_FLAGS: S.SAY_FLAGS, SAY_COUNTS: S.SAY_COUNTS, longCells: S.longCells, notesPlan: S.notesPlan, notesText: S.notesText, NOTE_SAY: S.NOTE_SAY });
+  const fakeDocs = (m, o) => [docOf([...Array.from({ length: m }, (_, i) => row(i + 1)), ...Array.from({ length: o }, (_, i) => row(m + i + 1, { kind: 'Text', marked: null, text: 'memo' }))])];
+  const sum = (m, o) => PG.notesSummary(fakeDocs(m, o), S.notesPlan(fakeDocs(m, o)));
+  eq([sum(0, 0), sum(1, 2), sum(2, 1)], ['a.pdf: 0 marked passages and 0 other comments go into the notes, page by page.', 'a.pdf: 1 marked passage and 2 other comments go into the notes, page by page.', 'a.pdf: 2 marked passages and 1 other comment go into the notes, page by page.'], 'the summary of the notes: 0, 1, 2');
+  eq([PG.notesDone('a.md', 1, true), PG.notesDone('a.txt', 2, false)], ['a.md: 1 entry. ' + STR.pcDoneMd, 'a.txt: 2 entries, page by page. ' + STR.pcDoneTxt], 'what is said under the saved notes: 1, 2');
+  { const one = await PG.notesCopy(fakeDocs(1, 0), 'md'), two = await PG.notesCopy(fakeDocs(1, 1), 'txt'), none = await PG.notesCopy(fakeDocs(0, 0), 'md');
+    eq([one.say, one.text], [`Copied 1 entry as Markdown (${one.text.length} characters), the same as the saved notes.`, await notesOf(fakeDocs(1, 0))], 'Copy highlights, Notes: Markdown: 1 entry, the Markdown');
+    eq([two.say, two.text], [`Copied 2 entries as plain text (${two.text.length} characters), the same as the saved notes.`, await notesOf(fakeDocs(1, 1), false)], 'Copy highlights, otherwise: 2 entries, the plain text');
+    eq([none.say, none.text], ['Nothing to put in notes: a.pdf has no highlighted text and no typed comments.', undefined], 'Copy highlights with nothing to copy');
+    const long = await PG.notesCopy([docOf([row(1, { marked: 'x'.repeat(5000000) })])], 'txt'), fits = await PG.notesCopy([docOf([row(1, { marked: 'x'.repeat(4999000) })])], 'txt');
+    eq([long.say, long.text, fits.text && fits.text.length < 5000000], ['These notes are longer than the 5,000,000 characters Copy highlights takes at once; choose a Notes format and press Start to save them as a file.', undefined, true], 'Copy highlights takes 5,000,000 characters at once'); }
+  { const c = { docs: [{ name: 's01-kinds.pdf', read: s01 }], skipped: [], fonts: false };
+    const table = PG.notesFor(c, null, { out: 'csv' }), notes = PG.notesFor(c, null, { out: 'md' }), all = (x) => [...x.first, ...x.rest];
+    ok(all(table).some((x) => x.includes('Status column')) && !all(notes).some((x) => /Status column|as rows|Highlighted text|\(Reply to|time zone|author name/.test(x)), 'Notes: no sentence of the table\'s columns and rows: ' + JSON.stringify(all(notes)));
+    ok(all(notes).includes(STR.pcNoteStates.replace('{n}', '2')), 'Notes: the status changes said as the notes show them');
+    for (const k of Object.values(PG.NOTE_KEYS)) ok(STR[k] && !/column|as rows|Highlighted text|\(Reply to/.test(STR[k]), 'a sentence of the notes in their own words: ' + k);
+    // the table's sentences that name its columns, and those about what the notes do not show
+    const fakeRead = (comments) => ({ ...docOf(comments).read, raw: true, stateRows: 0, counts: { cutPages: 0, rawMissed: 0, popups: 0, links: 0, fields: 0, other: 0, otherKinds: [], textPages: 1 } });
+    const fr = { docs: [{ name: 'a.pdf', read: fakeRead([row(1, { flags: ['hyphen-joined'], keep: 'ex-ample' }), row(2, { author: '' }), row(3, { mod: { zone: 'none', text: 'x' } }), row(4, { flags: ['no-text-page'], marked: '' }), row(5, { flags: ['no-text-under'], marked: '' }), row(6, { flags: ['unmapped'] }), row(7, { flags: ['parent-missing'] })]) }], skipped: [], fonts: false };
+    const ft = all(PG.notesFor(fr, null, { out: 'csv' })), fn = all(PG.notesFor(fr, null, { out: 'txt' }));
+    for (const k of ['pcSayHyphen', 'pcSayNoAuthor', 'pcSayNoZone', 'pcSayNoTextPage', 'pcSayNoTextUnder', 'pcSayUnmapped', 'pcSayParent']) ok(ft.includes(STR[k].replace('{n}', '1')) && !fn.includes(STR[k].replace('{n}', '1')), 'the table says, the notes do not: ' + k);
+    for (const k of ['pcNoteNoTextPage', 'pcNoteNoTextUnder', 'pcNoteUnmapped', 'pcNoteParent', 'pcNoteHyphen']) ok(fn.includes(STR[k].replace('{n}', '1')), 'the notes say in their words: ' + k);
+    const twice = PG.notesFor({ docs: [{ name: 'a.pdf', read: s01 }, { name: 'a.pdf', read: s01 }], skipped: [], fonts: false }, null, { out: 'md' });
+    ok(all(twice).some((x) => x.startsWith('a.pdf (file 1): ')) && all(twice).some((x) => x.startsWith('a.pdf (file 2): ')), 'two files of one name told apart in what the page says');
+    // …and on the page's way: the notes drawn under the choice (listNotes) show (file 1) and (file 2) as the saved file's titles
+    const made = (tag) => (props, ...kids) => ({ tag, props, kids });
+    const textOf = (x) => (x == null ? '' : typeof x === 'string' ? x : (x.kids || []).map(textOf).join('\n'));
+    const at = { kids: null, replaceChildren(...k) { this.kids = k; } };
+    const cTwice = { docs: [{ name: 'a.pdf', read: s01 }, { name: 'a.pdf', read: s01 }], skipped: [], fonts: false };
+    const LN = await pageCode('pdf-comments-to-excel', ['isNotes', 'NOTE_SKIP', 'NOTE_KEYS', 'notesFor', 'notesSummary', 'listNotes'],
+      { READ: R.LIMITS, SAY_FLAGS: S.SAY_FLAGS, SAY_COUNTS: S.SAY_COUNTS, longCells: S.longCells, notesPlan: S.notesPlan, notesText: S.notesText, NOTE_SAY: S.NOTE_SAY, NOTES: 20000, clip: (t) => ({ text: t, cut: false }), el: (tag, props, ...kids) => made(tag)(props, ...kids), notesShown: 1, current: cTwice, document: { getElementById: (id) => (id === 'pc-list' ? at : null) } });
+    for (const out of ['md', 'txt']) {
+      await LN.listNotes(cTwice, { out }, 1);
+      const shown = (at.kids || []).map(textOf).join('\n');
+      ok(shown.includes('a.pdf (file 1)') && shown.includes('a.pdf (file 2)') && shown.includes('a.pdf (file 1): '), 'the notes on the page (' + out + '): the titles and sentences of two files of one name told apart'); } }
+  lines.push('notes: reading order on 30 layouts (s14), the same file twice, one-line names and statuses, the Notes cell under each entry, the page\'s sentences 0/1/2, Copy highlights at 5,000,000 characters');
+
+  // the judge first: broken notes must each be reported
+  const MUT = [
+    ['an escape taken out', (m, t) => [m.replace('\\*', '*'), t]],
+    ['an entity left as markup', (m, t) => [m.replace('\\&amp;', '&amp;'), t]],
+    ['a list item: 1. at a line start', (m, t) => [m.replace('> 1\\. Starts', '> 1. Starts'), t]],
+    ['a hard line break taken out', (m, t) => [m.replace('reply one\\\n', 'reply one\n'), t]],
+    ['no blank line after a quote', (m, t) => [m.replace('> \\+ plus start = equals\n\n', '> \\+ plus start = equals\n'), t]],
+    ['the hyphen joined as in the table', (m, t) => [m.replace('> exam-ple', '> example'), t.replace('\nexam-ple\n', '\nexample\n')]],
+    ['an entry left out', (m, t) => [m.replace(/> メモの確認\n\n[^\n]*\n[^\n]*\n\n/, ''), t.replace(/メモの確認\n[^\n]*\n[^\n]*\n\n/, '')]],
+    ['a reply one level up', (m, t) => [m.replace('↳ ↳ Ann', '↳ Ann'), t.replace('↳ ↳ Ann', '↳ Ann')]],
+    ['a count at the top off by one', (m, t) => [m.replace('each listed: 1.', 'each listed: 2.'), t.replace('each listed: 1.', 'each listed: 2.')]],
+    ['a backslash in the plain text', (m, t) => [m, t.replace('* _x_', '\\* _x_')]],
+    ['a letter changed in a right-to-left quote', (m, t) => [m.replace('> שלום', '> שלוס'), t.replace('\nשלום\n(', '\nשלוס\n(')]],
+    ['two spaces ending a line', (m, t) => [m.replace('Mina Park: 한국어 메모', 'Mina Park: 한국어 메모  '), t]],
+  ];
+  for (const [what, f] of MUT) { const { c } = await notesCheck(ND, ['s12-notes.pdf'], f); ok(!c.same, 'notes_check.py misses broken notes: ' + what); }
+  lines.push(`notes_check.py reported each of ${MUT.length} broken notes (${MUT.map((m) => m[0]).join(', ')})`);
+
+  // Markdown escapes: what the notes write for text that looks like Markdown, and plain text left as it is
+  const ESC = [['# a', '\\# a'], ['1. b', '1\\. b'], ['12) c', '12\\) c'], ['- d', '\\- d'], ['+ e', '\\+ e'], ['= f', '\\= f'], ['> g', '\\> g'], ['*h*', '\\*h\\*'], ['`i`', '\\`i\\`'],
+    ['[j](k)', '\\[j\\](k)'], ['<l>', '\\<l\\>'], ['m | n', 'm \\| n'], ['~o~', '\\~o\\~'], ['$p$', '\\$p\\$'], ['q &amp; &#38; &#x26; & r', 'q \\&amp; \\&\\#38; \\&\\#x26; & r'], ['s == t', 's \\=\\= t'], ['u %% v %', 'u \\%\\% v %'],
+    ['w\\x', 'w\\\\x'], ['a_b', 'a\\_b'], ['2026. y', '2026\\. y'], ['1234567890. z', '1234567890. z'], ['plain, words: (yes) 1.5 - 2 + 3 = 6!', 'plain, words: (yes) 1.5 - 2 + 3 = 6!'], ['한글 # 제목', '한글 \\# 제목']];
+  for (const [i, o] of ESC) eq(S.mdLine(i), o, 'Markdown escape of ' + JSON.stringify(i));
+  { const t = await linear((c, m) => ok(c, m), { name: 'Markdown lines of tabs inside', make: (n) => { const p = S.notesPlan([{ name: 'a.pdf', read: { pages: 1, labels: null, comments: [{ no: 1, page: 1, label: '', kind: 'Text', author: 'A', text: 'x' + '\t'.repeat(n) + '\tx', marked: null, parent: null, status: '', color: '', flags: [], mod: null, created: null }] } }]); return () => S.notesText(p, { md: true }); }, sizes: [100000, 300000] }); lines.push(`processor time: a comment line of 100,000 and 300,000 tabs inside ${t.a.toFixed(0)} and ${t.b.toFixed(0)} ms`); }
+  const big = 'a*_`[<|~$#&amp;==%%\\'.repeat(5000);
+  { const t = await linear((c, m) => ok(c, m), { name: 'Markdown escapes', make: (n) => { const x = '*'.repeat(n); return () => S.mdLine(x); }, sizes: [100000, 300000] }); lines.push(`processor time: Markdown escapes of 100,000 and 300,000 * ${t.a.toFixed(0)} and ${t.b.toFixed(0)} ms`); }
+  ok(S.mdLine(big).length > big.length, 'escapes of a long mixed text');
+
+  // many entries: built a slice at a time; progress counts entries; Stop ends it
+  const fake = (n) => ({ name: 'many.pdf', read: { pages: 1, labels: null, columnPages: 0, comments: Array.from({ length: n }, (_, i) => ({ no: i + 1, page: 1 + (i >> 10), label: '', kind: 'Highlight', author: 'A', text: i % 3 ? '' : 'note ' + i, marked: 'words under mark ' + i, parent: null, status: '', color: '#FFFF00', flags: [], at: [72, i % 700], col: 0, mod: null, created: null })) } });
+  { const t = await linear((c, m) => ok(c, m), { name: 'notes of many marks', make: (n) => { const p = S.notesPlan([fake(n / 10)]); return () => S.notesText(p, { md: true }); }, sizes: [100000, 300000] }); lines.push(`processor time: notes of 10,000 and 30,000 marks ${t.a.toFixed(0)} and ${t.b.toFixed(0)} ms`); }
+  { const p = S.notesPlan([fake(200000)]), seen = [];
+    const t = await S.notesText(p, { md: false, pace: async (x) => { seen.push(x.done); } });
+    eq([t.total, t.entries, p[0].pages.length], [200000, 200000, 196], '200,000 marks: every entry, on their pages');
+    ok(seen.length > 700 && seen.every((x, i) => !i || x >= seen[i - 1]) && seen[seen.length - 1] > 199000, `progress counts entries: ${seen.length} reports`);
+    const ctrl = new AbortController(); ctrl.abort();
+    let err = null; try { await S.notesText(p, { md: true, pace: R.pacer(ctrl.signal, null, 0) }); } catch (e) { err = e; }
+    ok(err instanceof R.StopError, 'Stop while saving notes: ' + err);
+    const cut = await S.notesText(p, { md: true, limit: 20000 });
+    ok(cut.cut && cut.length < 21000, 'the preview stops at its limit: ' + cut.length);
+    lines.push('notes of 200,000 marks: every entry, progress by entries, Stop, preview cut at 20,000 characters'); }
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

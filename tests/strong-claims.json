@@ -4401,6 +4401,10 @@
   {
    "s": "The PDF reader of this page could not be loaded, so nothing was read.",
    "basis": "old sentence, basis not checked"
+  },
+  {
+   "s": "Nothing to put in notes: {file} has no highlighted text and no typed comments.",
+   "basis": "tests/pdf-comments-e2e.cjs drawings only: nothing to put in notes, said on the screen, by Start and by Copy highlights (s13-shapes-only.pdf)"
   }
  ],
  "pdf-form-data-to-excel": [
@@ -8056,7 +8060,75 @@
  "unmerge-cells-and-fill": [
   {
    "s": "A Python script that shares no code with the page (zipfile and xml.etree) read each result next to its input and checked that no merged range was left, that each covered cell holds its top-left cell's value and style or kept what it had, that every other cell, element and part is unchanged (the parts not rewritten in their compressed bytes too), and that the page's counts match its own.",
-   "basis": "research/unmerge-cells-and-fill/check.py:279 (a cell outside the ranges changed; line 218 the other elements of the worksheet, lines 288 and 290 the other parts and their compressed bytes, run on every result by tests/unmerge-cells.mjs)"
+   "basis": "research/unmerge-cells-and-fill/check.py:370 (a cell outside the ranges changed; line 309 the other elements of the worksheet, lines 385 and 387 the other parts and their compressed bytes, run on every result by tests/unmerge-cells.mjs)"
+  },
+  {
+   "s": "To leave some ranges merged, such as a title over the table, type columns in Only these columns (optional, such as A:C or B, D).",
+   "basis": "tests/unmerge-e2e.cjs the line before Start, A:A (the title A1:F1 stays merged with A:A: research/unmerge-cells-and-fill/check.py judges the saved files)"
+  },
+  {
+   "s": "Only ranges that lie wholly inside those columns are unmerged and filled, on every ticked sheet of every file; with A:A, labels merged down column A are filled and a title merged across A1:F1 stays merged.",
+   "basis": "tests/unmerge-e2e.cjs the line before Start, A:A (two files with the same columns; check.py on the saved files, the title not filled)"
+  },
+  {
+   "s": "Left empty, every range is unmerged.",
+   "basis": "tests/unmerge-e2e.cjs clearing the box is every range again"
+  },
+  {
+   "s": "With columns typed, the list of merged ranges in the sheet keeps the ranges not wholly inside them, in their order, and everything else the list held.",
+   "basis": "research/unmerge-cells-and-fill/check.py:297 (the list is the input's less the ranges inside, in order; line 300 its attributes; run on 28 results by tests/unmerge-cells.mjs)"
+  },
+  {
+   "s": "When no entry is left in it (no range, and no entry that is not a range), the list is taken out with anything else it held, because the file format's schema (ECMA-376 Part 1, 5th edition, 18.3.1.55) has a list hold at least one entry.",
+   "basis": "research/unmerge-cells-and-fill/SOURCES.md:23 (CT_MergeCells: mergeCell minOccurs=1; tests/unmerge-cells.mjs $A:$F on the prefixed list: every range inside, no list left, its element of another namespace with it; A:A on Odd: the entry that is not a range keeps the list)"
+  },
+  {
+   "s": "A sheet with no range inside the columns is not written again, and a file with none on its ticked sheets is left out, with no new file made for it.",
+   "basis": "tests/unmerge-e2e.cjs E: a range inside on columns.xlsx (the file left out; a sheet not written again: research/unmerge-cells-and-fill/check.py line 270)"
+  },
+  {
+   "s": "Only these columns (December 17, 2026, the same Node and Python).",
+   "basis": "research/unmerge-cells-and-fill/SOURCES.md:65 (the bullet's heading; the results in the section of December 17, 2026)"
+  },
+  {
+   "s": "A ninth made-up workbook of five sheets (a title merged across a table, the same ranges on a second sheet, a prefixed list holding another attribute, an element of another namespace and a comment inside a range, a count that does not match its list, a sheet with nothing in the columns) was unmerged with 7 column texts (A:A, c:a, B, D, B,C, $A:$F, E, AA) in the four modes: 28 results.",
+   "basis": "research/unmerge-cells-and-fill/make_samples.py:281 (columns(), COLS; 28 results judged by check.py in tests/unmerge-cells.mjs)"
+  },
+  {
+   "s": "With the box empty, and with columns that hold every range (A:XFD), the report and prefixed workbooks come out as the same bytes as with no columns, in the four modes.",
+   "basis": "tests/unmerge-cells.mjs the same answer with no columns"
+  },
+  {
+   "s": "With columns typed, only the ranges inside them count toward these two limits.",
+   "basis": "tests/unmerge-cells.mjs the limits count only the ranges unmerged"
+  },
+  {
+   "s": "Only these columns (optional, such as A:C or B, D)",
+   "basis": "tests/unmerge-e2e.cjs the label of the box"
+  },
+  {
+   "s": "Empty: every merged range on the ticked sheets is unmerged.",
+   "basis": "tests/unmerge-e2e.cjs clearing the box is every range again"
+  },
+  {
+   "s": "Filled in: only the ranges that lie wholly inside these columns; a range that reaches past them, such as a title merged across a wider table, stays merged.",
+   "basis": "tests/unmerge-cells.mjs the page's count before Start (sheetCols, the same rule as the worker's; check.py on 28 results)"
+  },
+  {
+   "s": "The same columns apply to every ticked sheet of every file.",
+   "basis": "tests/unmerge-e2e.cjs the same columns for every sheet and file"
+  },
+  {
+   "s": "Fix the columns above, or clear them to unmerge every range on the ticked sheets.",
+   "basis": "tests/unmerge-e2e.cjs refused in words, the files kept"
+  },
+  {
+   "s": "No merged range on the ticked sheets lies wholly inside {cols}, so there is nothing to unmerge.",
+   "basis": "tests/unmerge-e2e.cjs AA: nothing inside, said before Start"
+  },
+  {
+   "s": "Change the columns, or clear them to unmerge every range.",
+   "basis": "tests/unmerge-e2e.cjs AA: nothing inside, said before Start"
   }
  ],
  "pdf-signature-check": [
@@ -8831,6 +8903,12 @@
   {
    "s": "One workbook may be up to 2,000 MB with up to 20,000 parts, and its sheets plus the parts its rules refer to may unpack to 2,048 MiB; the 2,000 MB and 2,048 MiB limits were not tried at that size, only set lower in a test.",
    "basis": "research/list-data-validation-rules-in-excel/limits.csv:2 (2,000 MB lower; 20,000 parts yes at row 3; 2,048 MiB lower at rows 4 and 5)"
+  }
+ ],
+ "json-to-excel": [
+  {
+   "s": "RFC 8259 asks that the names in one object differ, and notes that \"Many implementations report the last name/value pair only.\"",
+   "basis": "research/json-to-excel/SOURCES.md:9 (a quotation of RFC 8259, section 4)"
   }
  ]
 }

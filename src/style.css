@@ -372,6 +372,10 @@ main:focus { outline: none; }
 [data-tool=resize-image] { --o: 98px; }
 [data-tool=repair-wav] { --o: 48px; }
 [data-tool=xml-to-excel] { --o: 48px; } /* the closed paste box (a 48 px summary), drawn at load; measured 48 px at 360, 768, 1280 and 1920 px */
+[data-tool=json-to-excel] { --o: 205.51px; } /* the open paste box, drawn at load: #options measured at every width from 280 to 1920 px in 1 px steps (touch, and mouse from 768), Chromium, 2026-12-17, rounded down to 0.01 px */
+@media (max-width: 794px) { [data-tool=json-to-excel] { --o: 227.9px; } }
+@media (max-width: 432px) { [data-tool=json-to-excel] { --o: 250.29px; } }
+@media (max-width: 319px) { [data-tool=json-to-excel] { --o: 272.68px; } }
 @media (max-width: 394px) { [data-tool=repair-wav] { --o: 76.4px; } } /* measured again 2026-11-30: 76.39 px from 300 to 394 px */
 /* Split PDF with its One file per range button and its split by size row (2026-12-10): heights drawn in Chromium at every width from 290 to 1920 px */
 @media (max-width: 681px) { [data-tool=split-pdf] { --o: 299px; } }
@@ -657,6 +661,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .options label.cx-wrap { flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .options label.cx-check { flex-wrap: nowrap; min-width: 0; max-width: 100%; } /* the box stays beside its words, which wrap */
 .options label.cx-check > span { min-width: 0; }
+.options label.cx-check > input[type=checkbox] { flex: none; min-width: 22px; } /* the box keeps its 22 px beside words that wrap (review 2026-12-17: 13 px wide at 360 px beside a long sheet line) */
 .options label.pf-check > input { flex: none; width: 24px; height: 24px; } /* PDF Form Data to Excel: the box keeps its size beside words that wrap on a narrow screen */
 .options label.tr-check > input { flex: none; width: 24px; height: 24px; } /* Trello JSON to Excel: the same for its two boxes */
 .options label.wt-check > input { flex: none; width: 24px; height: 24px; } /* Word Tracked Changes to Excel: the same for its two boxes */
@@ -1172,6 +1177,19 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .options .xe-said { margin: 0; font-weight: 600; overflow-wrap: anywhere; } .options .xe-said.xe-short { color: var(--fg); }
 .xe-notes { font-size: var(--fs-sm); margin: 4px 0; padding-left: 24px; overflow-wrap: anywhere; } .xe-notes li { margin: 2px 0; } .xe-notes li.xe-out { font-weight: 600; }
 .xe-table td { max-width: 20em; }
+.je-box { flex-basis: 100%; min-width: 0; }
+.options .je-box .je-label { display: flex; align-items: center; min-height: 48px; margin: 0; font-weight: 600; } /* it focuses the box when pressed: a 48 px target like the other labels */
+.options .je-box textarea { display: block; width: 100%; box-sizing: border-box; min-height: 120px; padding: 8px; font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; border: 1px solid var(--control); border-radius: var(--r-sm); background: var(--raised); color: var(--fg); resize: vertical; }
+.options .je-box .hint { margin: 4px 0; }
+.options .je-box.je-small textarea { min-height: 48px; height: 48px; } .options .je-box.je-small .hint { display: none; }
+.options[data-tool=json-to-excel] #je-view > * { flex: none; } /* in the column of #je-view the scrolling table box shrank to its caption (seen 2026-12-17) */
+.je-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .je-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
+.options .je-wide-row { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; } .options label.je-wide-row select { flex: 1 1 100%; min-width: 0; max-width: 100%; }
+.options .je-said { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.je-lists { display: flex; flex-wrap: wrap; gap: 0 18px; } .je-lists .je-legend { flex-basis: 100%; margin: 4px 0 0; } .je-lists[hidden] { display: none; }
+.je-notes { font-size: var(--fs-sm); margin: 4px 0; padding-left: 24px; overflow-wrap: anywhere; } .je-notes li { margin: 2px 0; } .je-notes li.je-out { font-weight: 600; }
+.je-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; } .je-tabs .je-tab { min-height: 48px; } .je-tabs .je-tab[aria-pressed=true] { font-weight: 600; outline: 2px solid var(--control); }
+.je-table td { max-width: 20em; }
 /* MP3 Volume Without Re-encoding: the change (dB box, slider, step line, buttons and boxes one under another), then a
    block per file; the progress line with its Stop beside it */
 .mg-view { flex-basis: 100%; min-width: 0; } .mg-view p, .mg-view li { overflow-wrap: anywhere; }
@@ -1211,6 +1229,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .options[data-tool=unmerge-cells-and-fill] .um-modes input[type=radio] { -webkit-appearance: none; appearance: none; width: 48px; height: 48px; min-width: 48px; flex: none; margin: 0 -8px 0 -12px; border-radius: 50%; background: radial-gradient(circle, var(--bg) 0 9px, var(--control) 9.5px 11px, transparent 11.5px); } /* each way to fill: the round button a 48 px target on a phone, as Merge EPUB's */
 .options[data-tool=unmerge-cells-and-fill] .um-modes input[type=radio]:checked { background: radial-gradient(circle, var(--accent) 0 5.5px, var(--bg) 6px 9px, var(--accent) 9.5px 11px, transparent 11.5px); }
 @media (forced-colors: active) { .options[data-tool=unmerge-cells-and-fill] .um-modes input[type=radio] { -webkit-appearance: auto; appearance: auto; background: none; } }
+.options[data-tool=unmerge-cells-and-fill] .um-cols { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; gap: 4px; margin-top: 8px; } /* (8 px: its label as far from the box of sheets above as one box of choices is from the next, whose border runs through the middle of its legend; review 2026-12-17) */ .options[data-tool=unmerge-cells-and-fill] .um-cols label { overflow-wrap: anywhere; } /* (the shared label height kept: a 48 px target, 40 with a mouse) */ .options[data-tool=unmerge-cells-and-fill] .um-cols input[type=text] { width: 100%; max-width: 20em; box-sizing: border-box; } .options[data-tool=unmerge-cells-and-fill] .um-cols p { margin: 0; overflow-wrap: anywhere; } /* Only these columns: its label over the box, the hint and a sentence when the columns cannot be read under it */
 /* src/common.js pickOne: one choice of two or three as round buttons under a legend, the whole width of the box, each
    label's words wrapping (a select there cut them on a 360 px phone, 2026-12-13); the same face as Unmerge Cells and Fill's */
 .options fieldset.pick-one { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; margin: 0; padding: 4px 12px 8px; border: 1px solid var(--control); border-radius: var(--r-sm); }
@@ -1359,3 +1378,8 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
   .home-group .card a span { margin-top: 2px; font-size: var(--fs-xs); line-height: 1.5; }
   .home-start a:hover, .home-group .card a:hover { border-color: var(--accent); background: var(--soft); }
 }
+/* PDF Comments to Excel: Copy highlights and the notes before Start */
+.pc-copy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .pc-copy p { margin: 0; flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
+.pc-more { margin: 8px 0 0; font-size: var(--fs-sm); color: var(--muted); } .pc-more summary { cursor: pointer; } .pc-check { color: var(--fg); }
+.pc-notes { margin: 8px 0 0; min-width: 0; } .pc-notes p { margin: 0 0 4px; }
+.pc-notes pre { margin: 0; max-height: 24em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; border: 1px solid var(--control); border-radius: var(--r-sm); background: var(--raised); font-size: .9em; }

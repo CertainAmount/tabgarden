@@ -329,6 +329,7 @@ export function makeCell(doc, raw, type, s, formula, display) {
 // merges and dims as they are found (merges come after the cells in the file, so they are complete at the end).
 export async function* xlsxRows(doc, sh, opts, info) {
   const display = opts.display !== false;
+  const sparse = opts.sparse === true;
   const L = doc.limits;
   const e = doc.zip.entries.get(sh.path.toLowerCase());
   if (!e) throw new ReadError('damaged', `sheet part ${sh.path} is missing`);
@@ -390,7 +391,9 @@ export async function* xlsxRows(doc, sh, opts, info) {
     },
     endRow() {
       const c = row.cells;
-      for (let i = 0; i < c.length; i++) if (c[i] === undefined) c[i] = null;
+      // sparse: the cells a row has, with holes between (a reader that visits the cells only: no cost for the empty
+      // columns before a far one); otherwise each empty column is null
+      if (!sparse) for (let i = 0; i < c.length; i++) if (c[i] === undefined) c[i] = null;
       if (!rowSkip && (c.length || row.hidden)) out.push(row);
       row = null; rowSkip = false;
       if ((++rowsSeen & 63) === 0 && performance.now() - t0 > L.ms) throw new ReadError('too-big', `reading the sheet took more than ${L.ms} ms`);

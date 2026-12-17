@@ -32,7 +32,7 @@ export const TEXT_MARKUP = ['Highlight', 'Underline', 'Squiggly', 'StrikeOut'];
 // text: 8 MiB (measured: research/pdf-comments-to-excel/memory.csv, Node 24, the whole run with the .xlsx: 8 MiB of
 // /Contents 656 MB at most, 16 MiB 1,244 MB, 30 MiB 1,459 MB; a file with a false cross-reference of 8 MiB, 552 MB).
 // unsafeBytes: the largest file read when its own structure cannot be walked before PDF.js (see readComments).
-export const LIMITS = { comments: 200000, text: 8 << 20, unsafeBytes: 8 << 20, letters: 100000000, glyphsPerPage: 2000000, checks: 200000000 };
+export const LIMITS = { comments: 200000, text: 8 << 20, unsafeBytes: 8 << 20, letters: 100000000, glyphsPerPage: 2000000, checks: 200000000, layoutLetters: 200000 };
 const IDENT = [1, 0, 0, 1, 0, 0];
 
 // ---------- dates (7.9.4: D:YYYYMMDDHHmmSSOHH'mm) ----------
@@ -259,6 +259,9 @@ export async function markedText(index, quads, budget, pace = noPace) {
   const usual = sorted.length ? Math.max(0, sorted[sorted.length >> 1]) : 0;
   // 3. the text
   const parts = [];
+  // the hyphens taken out above, by the piece they were taken from (for keep: the same text with them left in, the
+  // way the notes of src/pdf-comments-sheet.js give it; the table keeps `text`)
+  const cutAt = new Map();
   for (let k = 0; k < K; k++) {
     if ((k & 16383) === 16383) await pace({ what: 'text', done: k });
     const i = kept[k], u = keptU[k];
@@ -272,17 +275,223 @@ export async function markedText(index, quads, budget, pace = noPace) {
         // (only the last two pieces are looked at: joining all of them at each line would be quadratic)
         const lastPiece = last, tail = (parts[parts.length - 2] || '') + lastPiece;
         if (/\u00ad$/.test(tail)) parts[parts.length - 1] = lastPiece.slice(0, -1);
-        else if (/\p{L}[-\u2010]$/u.test(tail) && /^\p{Ll}/u.test(u)) { parts[parts.length - 1] = lastPiece.slice(0, -1); hyphen = true; }
+        else if (/\p{L}[-\u2010]$/u.test(tail) && /^\p{Ll}/u.test(u)) { parts[parts.length - 1] = lastPiece.slice(0, -1); hyphen = true; if (lastPiece) cutAt.set(parts.length - 1, lastPiece.slice(-1)); }
         else if (!/\s$/.test(tail) && !g.sp[i]) parts.push(' ');
       }
     }
     parts.push(u);
   }
-  const text = parts.join('').replace(/\u00ad/g, '').replace(/\s+/g, ' ').trim();
+  const tidy = (s) => s.replace(/\u00ad/g, '').replace(/\s+/g, ' ').trim();
+  const text = tidy(parts.join(''));
+  // keep: only when a hyphen was taken out (else it is text); the hyphen that ended a piece goes back after it
+  let keep = text;
+  if (cutAt.size) { for (const [at, h] of cutAt) parts[at] += h; keep = tidy(parts.join('')); }
   if (hyphen) flags.push('hyphen-joined');
   if (unmapped) flags.push('unmapped');
   if (slanted && quads.some((q) => !q.poly)) flags.push('slanted');
-  return { text, quads: quads.length, empty, flags };
+  // first: the first glyph kept (where the text starts, for the reading order of the notes), -1 when none
+  return { text, keep, first: K ? kept[0] : -1, quads: quads.length, empty, flags };
+}
+
+// The layout of a page for the reading order of the notes, in the page as shown (viewport; t: its transform). h: the
+// usual (median) letter height of the page; a letter's box: from 0.8 of its height above its baseline to 0.2 below.
+// 1. lines: the page's letters (not spaces) from the top; a letter is on the line above it when its box overlaps the
+//    line by half the height of the smaller (a superscript, a subscript, words in other sizes and fonts, a line that
+//    rises a little: one line); the line grows with its letters up to 1.5 times its first letter's height (a drop cap
+//    or a line that rises across the page does not join the lines under it together). Lines are numbered from the top.
+// 2. gaps: runs of vertical strips (512 across the page) at least LAYOUT.gapMin h wide in which fewer than half as many
+//    lines have a letter's box as in the usual strip with letters, with letters of at least LAYOUT.sideMin of the page
+//    on each side; the split is the middle of the first run of strips under the fewest lines in it with letters enough
+//    on each side (a ragged column's line ends, or a short last column, stay on their side). A line with a letter's
+//    box over the split, or with the two letters either side of it drawn one after the other no more than 1.5h and no
+//    more than 1.2 times the line's widest other space apart, runs across it (a title, an abstract): it is read where
+//    it stands; a side with one line (not across) is words on a line, not a column.
+// 3. the order the PDF draws the letters in decides: going through the letters as drawn (lines across left out), the
+//    times they pass from one side of the split to the other, against the lines on the side with fewer:
+//    - few (at most LAYOUT.crossFew, or LAYOUT.crossShare of those lines): the PDF draws one column after the other:
+//      the split parts columns, however narrow the gap and however short the last column (two splits less than 8h
+//      apart: the wider gap is kept);
+//    - about once a line or more (LAYOUT.crossLine of those lines): the drawing order says nothing (a page drawn line
+//      by line across the columns, or a table drawn row by row): columns when each side reads as running text (the
+//      strict test: the gap at least 2% of the width; each side at least 3 lines, its usual line of 3 words or more
+//      and without a space wider than 1.5h; a side that fails takes away the split next to it and the rest is looked at
+//      again);
+//    - in between (blocks of lines drawn in turn, as in a table of paragraphs side by side): the PDF draws the page in
+//      rows, and it is read from the top down.
+// 4. bands: from the top, one band for each run of lines that run across a split and for each run that do not.
+// Gives { splits, unsure (a split with two lines or more a side was found but not taken), line(i) (the line of letter
+// i of g, -1 for none), place(x, y, i) -> { band, col, line } (by letter i when it has a line, else the line nearest
+// to y) }. A page with more than limit letters is not laid out (cut: true; line null); fewer than 40 letters: lines,
+// no columns. The values were chosen by the counts of research/pdf-comments-to-excel/layout_grid.mjs.
+export const LAYOUT = { gapMin: 0.3, sideMin: 0.02, crossFew: 2, crossShare: 0.25, crossLine: 0.8 };
+export async function pageLayout(g, t, width, limit = LIMITS.layoutLetters, pace = noPace, P = LAYOUT) {
+  const flat = { splits: [], unsure: false, line: () => -1, place: () => ({ band: 0, col: 0, line: null }) };
+  if (!(width > 0) || !okMatrix(t)) return flat;
+  const ids = [];
+  for (let i = 0; i < g.n; i++) {
+    if ((i & 65535) === 65535) await pace({ what: 'letters', done: i });
+    if (g.sp[i] || BAD.test(g.u[i]) || !g.u[i].trim()) continue;
+    const x = t[0] * g.cx[i] + t[2] * g.cy[i] + t[4];
+    if (!(x >= 0 && x < width)) continue;
+    if (ids.length >= limit) return { ...flat, cut: true };
+    ids.push(i);
+  }
+  const n = ids.length;
+  if (!n) return flat;
+  const X = new Float64Array(n), L = new Float64Array(n), R = new Float64Array(n), C = new Float64Array(n), H = new Float64Array(n);
+  for (let k = 0; k < n; k++) {
+    const i = ids[k], ox = g.ox[i], oy = g.oy[i], ex = ox + g.ax[i], ey = oy + g.ay[i];
+    X[k] = t[0] * g.cx[i] + t[2] * g.cy[i] + t[4];
+    const a = t[0] * ox + t[2] * oy + t[4], b = t[0] * ex + t[2] * ey + t[4];
+    L[k] = Math.min(a, b); R[k] = Math.max(a, b);
+    H[k] = Math.max(0.1, Math.hypot(t[0] * g.vx[i] + t[2] * g.vy[i], t[1] * g.vx[i] + t[3] * g.vy[i]) || 1); // (a letter under 0.1 pt tall: 0.1)
+    C[k] = t[1] * ox + t[3] * oy + t[5] - 0.3 * H[k]; // the middle of the box (y grows down the page as shown)
+  }
+  const h = Float64Array.from(H).sort()[n >> 1];
+  // 1. lines: the letters by the middle of their box (one sort of numbers: the middle in 1/64 of a unit, then the
+  // letter's number), each joining the line before when it overlaps it enough
+  let lo = Infinity; for (let k = 0; k < n; k++) if (C[k] < lo) lo = C[k];
+  const keys = new Float64Array(n);
+  for (let k = 0; k < n; k++) keys[k] = Math.round((C[k] - lo) * 64) * 4194304 + k;
+  keys.sort();
+  await pace({ what: 'letters', done: n });
+  const lines = [], mid = [], lineOf = new Int32Array(n);
+  let top = 0, bot = 0, first = 0;
+  for (let j = 0; j < n; j++) {
+    const k = keys[j] % 4194304, a = C[k] - 0.5 * H[k], b = C[k] + 0.5 * H[k];
+    if (!lines.length || Math.min(b, bot) - Math.max(a, top) < 0.5 * Math.min(H[k], first)) { lines.push([]); top = a; bot = b; first = H[k]; }
+    else if (H[k] <= 1.5 * first && Math.max(b, bot) - Math.min(a, top) <= 1.5 * first) { if (a < top) top = a; if (b > bot) bot = b; }
+    lineOf[k] = lines.length - 1; lines[lines.length - 1].push(k);
+    mid[lines.length - 1] = (top + bot) / 2;
+  }
+  for (const l of lines) l.sort((a, b) => L[a] - L[b]);
+  await pace({ what: 'letters', done: n });
+  const NL = lines.length, byGlyph = new Map();
+  for (let k = 0; k < n; k++) byGlyph.set(ids[k], lineOf[k]);
+  const nearest = (y) => {
+    let a = 0, b = NL - 1;
+    while (a < b) { const m = (a + b) >> 1; if (mid[m] < y) a = m + 1; else b = m; }
+    return a > 0 && Math.abs(mid[a - 1] - y) <= Math.abs(mid[a] - y) ? a - 1 : a;
+  };
+  const lineOfAt = (y, i) => { const l = i != null && byGlyph.has(i) ? byGlyph.get(i) : -1; return l >= 0 ? l : nearest(y); };
+  const rows = { splits: [], unsure: false, line: (i) => (byGlyph.has(i) ? byGlyph.get(i) : -1), place: (x, y, i) => ({ band: 0, col: 0, line: lineOfAt(y, i) }) };
+  if (n < 40) return rows;
+  // 2. gaps: in how many lines each strip is under a letter's box
+  const B = 512, bin = (x) => Math.max(0, Math.min(B - 1, Math.floor((x / width) * B)));
+  const cover = new Int32Array(B), mass = new Float64Array(B), seen = new Int32Array(B).fill(-1);
+  for (let l = 0; l < NL; l++) for (const k of lines[l]) { mass[bin(X[k])]++; for (let b = bin(L[k]), e = bin(R[k]); b <= e; b++) if (seen[b] !== l) { seen[b] = l; cover[b]++; } }
+  const full = Array.from(cover).filter((v) => v > 0).sort((a, b) => a - b);
+  if (!full.length) return rows;
+  const low = full[full.length >> 1] / 2, wide = Math.max(1, Math.ceil(((P.gapMin * h) / width) * B));
+  // the split in the strips b..e (before: the letters left of b): the middle of the first run of strips under the
+  // fewest lines (cov) with letters enough on each side (a ragged column's line ends, or a short last column, stay on
+  // their side)
+  const splitIn = (b, e, before, cov) => {
+    let m = Infinity; for (let q = b; q < e; q++) if (cov[q] < m) m = cov[q];
+    let best = null, got = before;
+    for (let a = b; a < e;) {
+      if (cov[a] !== m) { got += mass[a++]; continue; }
+      let z = a, at = 0; while (z < e && cov[z] === m) at += mass[z++];
+      if (got >= n * P.sideMin && n - got - at >= n * P.sideMin && !best) best = [a, z];
+      got += at; a = z;
+    }
+    return best ? ((best[0] + best[1]) / 2 / B) * width : null;
+  };
+  const cand = [];
+  let before = 0;
+  for (let b = 0; b < B;) {
+    if (cover[b] > low) { before += mass[b]; b++; continue; }
+    let e = b, inside = 0;
+    while (e < B && cover[e] <= low) inside += mass[e++];
+    if (e - b >= wide) { const x = splitIn(b, e, before, cover); if (x != null) cand.push({ b, e, before, x }); }
+    before += inside; b = e;
+  }
+  if (!cand.length) return rows;
+  // the lines that run across a split: a letter's box over it, or the two letters either side of it drawn one after
+  // the other with no more than 1.5h between them and no wider than the line's widest other space (a title, an
+  // abstract); the parts of two columns on one baseline are drawn apart, or further apart than their words
+  const wide1 = new Float64Array(NL), wide1At = new Int32Array(NL).fill(-1), wide2 = new Float64Array(NL);
+  for (let l = 0; l < NL; l++) {
+    const ks = lines[l];
+    for (let j = 1; j < ks.length; j++) {
+      const d = L[ks[j]] - R[ks[j - 1]];
+      if (d > wide1[l]) { wide2[l] = wide1[l]; wide1[l] = d; wide1At[l] = j; } else if (d > wide2[l]) wide2[l] = d;
+    }
+  }
+  const spanOf = (xs) => {
+    const span = new Uint8Array(NL);
+    for (let l = 0; l < NL; l++) {
+      const ks = lines[l];
+      for (const x of xs) {
+        let j = 0; while (j < ks.length && X[ks[j]] < x) j++;
+        if (ks.some((k) => L[k] < x && R[k] > x)) { span[l] = 1; break; }
+        if (j > 0 && j < ks.length) { const p = ks[j - 1], q = ks[j], d = L[q] - R[p], other = wide1At[l] === j ? wide2[l] : wide1[l]; if (Math.abs(ids[q] - ids[p]) <= 3 && d <= 1.5 * h && d <= 1.2 * other) { span[l] = 1; break; } }
+      }
+    }
+    return span;
+  };
+  // 3. the drawing order across each split
+  const take = [], strict = [];
+  let maybe = false;
+  for (const gap of cand) {
+    await pace({ what: 'letters', done: n });
+    const span = spanOf([gap.x]);
+    const onL = new Uint8Array(NL), onR = new Uint8Array(NL);
+    let side = -1, cross = 0;
+    for (let k = 0; k < n; k++) {
+      const l = lineOf[k];
+      if (span[l]) continue;
+      const s2 = X[k] < gap.x ? 0 : 1;
+      if (s2) onR[l] = 1; else onL[l] = 1;
+      if (side >= 0 && s2 !== side) cross++;
+      side = s2;
+    }
+    let nl = 0, nr = 0; for (let l = 0; l < NL; l++) { nl += onL[l]; nr += onR[l]; }
+    const fewer = Math.min(nl, nr);
+    if (fewer < 2) continue; // one line beside the rest: words on a line, not a column
+    maybe = true;
+    if (cross <= Math.max(P.crossFew, P.crossShare * fewer)) take.push(gap);
+    else if (cross >= P.crossLine * fewer) strict.push(gap);
+  }
+  const laid = (gaps) => {
+    const splits = gaps.map((g2) => g2.x), span = spanOf(splits);
+    const segOf = (x) => { let c = 0; while (c < splits.length && splits[c] < x) c++; return c; };
+    const band = new Int32Array(NL);
+    for (let l = 1; l < NL; l++) band[l] = band[l - 1] + (span[l] !== span[l - 1] ? 1 : 0);
+    return { splits, unsure: false, line: rows.line, place: (x, y, i) => { const l = lineOfAt(y, i); return { band: band[l], col: span[l] ? 0 : segOf(x), line: l }; } };
+  };
+  // two splits less than 8h apart leave no room for a column between them: the wider gap is kept
+  for (let c = 1; c < take.length;) {
+    if (take[c].x - take[c - 1].x >= 8 * h) { c++; continue; }
+    take.splice(take[c].e - take[c].b > take[c - 1].e - take[c - 1].b ? c - 1 : c, 1);
+  }
+  if (take.length) return laid(take);
+  // the strict test, for the gaps the drawing order says nothing about
+  const gaps = strict.filter((g2) => g2.e - g2.b >= Math.ceil(B * 0.02));
+  for (;;) {
+    if (!gaps.length) return { ...rows, unsure: maybe };
+    const splits = gaps.map((g2) => g2.x), span = spanOf(splits), S = splits.length + 1;
+    const segOf = (x) => { let c = 0; while (c < splits.length && splits[c] < x) c++; return c; };
+    // each side's lines (not across): its widest space and its words (parts more than 0.2h apart)
+    const spaces = Array.from({ length: S }, () => []), words = Array.from({ length: S }, () => []);
+    for (let l = 0; l < NL; l++) {
+      if (span[l]) continue;
+      const z = new Float64Array(S).fill(NaN), sp = new Float64Array(S), w = new Int32Array(S);
+      for (const k of lines[l]) {
+        const c = segOf(X[k]);
+        if (Number.isNaN(z[c])) { z[c] = R[k]; w[c] = 1; continue; }
+        if (L[k] - z[c] > sp[c]) sp[c] = L[k] - z[c];
+        if (L[k] - z[c] > 0.2 * h) w[c]++;
+        if (R[k] > z[c]) z[c] = R[k];
+      }
+      for (let c = 0; c < S; c++) if (!Number.isNaN(z[c])) { spaces[c].push(sp[c]); words[c].push(w[c]); }
+    }
+    const md = (v) => v.sort((p, q) => p - q)[v.length >> 1];
+    let bad = -1;
+    for (let c = 0; c < S && bad < 0; c++) if (words[c].length < 3 || md(spaces[c]) > 1.5 * h || md(words[c]) < 3) bad = c;
+    if (bad < 0) return laid(gaps);
+    gaps.splice(Math.min(bad, gaps.length - 1), 1);
+  }
 }
 
 // ---------- rich text (12.7.3.4) as PDF.js gives it (an XHTML tree) ----------
@@ -548,7 +757,7 @@ async function readDoc(pdfjs, doc, limits, raw, pace, where) {
   const counts = { popups: 0, links: 0, fields: 0, other: 0, otherKinds: new Map(), textPages: 0, noTextPages: 0, cutPages: 0, rawMissed: 0, text: 0, letters: 0 };
   const rows = [], byId = new Map();
   const budget = { checks: limits.checks };
-  let total = 0;
+  let total = 0, columnPages = 0, layoutCut = 0, unsurePages = 0;
   for (let p = 1; p <= n; p++) {
     where.page = p;
     if (pace.tell) pace.tell({ what: 'page' });
@@ -571,7 +780,8 @@ async function readDoc(pdfjs, doc, limits, raw, pace, where) {
       mine.push(a);
     }
     // the page's text, only on pages with a highlight, underline, strikethrough or squiggle
-    let index = null, noText = false, cut = false;
+    let index = null, noText = false, cut = false, layout = null, unsureNow = false, onText = 0;
+    const T = vp.transform, view = (x, y) => [T[0] * x + T[2] * y + T[4], T[1] * x + T[3] * y + T[5]];
     if (mine.some((a) => TEXT_MARKUP.includes(a.subtype))) {
       try {
         const ops = await pace.wait(page.getOperatorList({ annotationMode: pdfjs.AnnotationMode.DISABLE }));
@@ -592,6 +802,14 @@ async function readDoc(pdfjs, doc, limits, raw, pace, where) {
         for (let i = 0; i < r.glyphs.n && noText; i++) { const u = r.glyphs.u[i]; if (!BAD.test(u) && u.trim()) noText = false; }
       } catch (e) { if (e instanceof StopError) throw e; index = null; noText = true; }
       counts.textPages++; if (noText) counts.noTextPages++;
+      // the page's layout, for the reading order of the notes only (a failure leaves the page read from the top down and
+      // the text under the marks as it is)
+      if (index) {
+        try { layout = await pageLayout(index.g, T, vp.width, limits.layoutLetters || LIMITS.layoutLetters, pace); } catch (e) { if (e instanceof StopError) throw e; console.warn(e); layout = null; }
+        if (layout && layout.splits.length) columnPages++;
+        if (layout && layout.cut) layoutCut++;
+        unsureNow = !!(layout && layout.unsure);
+      }
     }
     for (const a of mine) {
       await pace({ what: 'page' });
@@ -621,6 +839,10 @@ async function readDoc(pdfjs, doc, limits, raw, pace, where) {
         else {
           const m = await markedText(index, quads, budget, pace);
           row.marked = m.text;
+          if (m.keep !== m.text) row.keep = m.keep;
+          // where its text starts: the first letter's left end and baseline, its height; first: that letter (two marks
+          // that start on the same letter start at the same place)
+          if (m.first >= 0) { const g = index.g, f = m.first, o = view(g.ox[f], g.oy[f]); row.at = [o[0], o[1]]; row.first = f; }
           flags.push(...m.flags);
           if (!m.flags.includes('text-limit')) {
             if (m.empty === m.quads) flags.push('no-text-under');
@@ -629,12 +851,27 @@ async function readDoc(pdfjs, doc, limits, raw, pace, where) {
           if (cut) flags.push('page-cut');
         }
       }
+      // where the row starts on the page as shown, for the reading order of the notes: the first letter under a mark
+      // (left end and baseline: at; first: that letter) or the annotation's rectangle (at: top left corner, y: its
+      // middle); band, col and line: its place in the page's layout (pageLayout: the line of its first letter, else
+      // the line nearest to y; a page not laid out: line is y)
+      let y = null;
+      if (!row.at && a.rect) { const [x1, y1] = vp.convertToViewportPoint(a.rect[0], a.rect[1]), [x2, y2] = vp.convertToViewportPoint(a.rect[2], a.rect[3]); row.at = [Math.min(x1, x2), Math.min(y1, y2)]; y = (y1 + y2) / 2; }
+      if (!row.at) row.at = [0, 0];
+      if (y == null) y = row.at[1];
+      const pl = layout ? layout.place(row.at[0], y, row.first) : { band: 0, col: 0, line: null };
+      row.band = pl.band; row.col = pl.col; row.line = pl.line == null ? y : pl.line;
+      if (row.first != null) onText++;
       rows.push(row);
       if (row.id) { if (byId.has(row.id)) flags.push('duplicate-id'); else byId.set(row.id, row); }
     }
+    if (unsureNow && onText >= 2) unsurePages++;
     page.cleanup();
   }
-  return { pages: n, labels: labels && labels.some((l, i) => l != null && String(l) !== String(i + 1)) ? labels.map(String) : null, raw: !!raw, ...arrange(rows, byId), counts: { ...counts, otherKinds: [...counts.otherKinds] } };
+  // columnPages: pages with marks on text found to have more than one column; layoutCut: such pages of more letters than
+  // LIMITS.layoutLetters, read from the top down; unsurePages: pages with two or more marks on text and a gap that may
+  // part columns but was not taken, read from the top down (the notes say each; not counts of rows)
+  return { columnPages, layoutCut, unsurePages, pages: n, labels: labels && labels.some((l, i) => l != null && String(l) !== String(i + 1)) ? labels.map(String) : null, raw: !!raw, ...arrange(rows, byId), counts: { ...counts, otherKinds: [...counts.otherKinds] } };
 }
 
 // Replies, groups and states: a state change (12.5.6.3) is not a row of its own but the Status of what it answers;

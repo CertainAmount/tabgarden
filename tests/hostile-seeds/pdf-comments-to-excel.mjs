@@ -4,7 +4,7 @@ import { te, cat } from './common.mjs';
 import { pageCode } from './limits.mjs';
 import { pdfOf } from './pdf-to-text.mjs';
 import { LIMITS as READ } from '../../src/pdf-comments-read.js';
-import { SAY_FLAGS, SAY_COUNTS, longCells } from '../../src/pdf-comments-sheet.js';
+import { SAY_FLAGS, SAY_COUNTS, longCells, notesPlan, NOTE_SAY } from '../../src/pdf-comments-sheet.js';
 // PDF with a highlight: one page whose content stream is the body and a highlight over the whole page, so a reader of
 // marked text goes through the body's text (PDF Comments to Excel)
 export function pdfMarked(body) {
@@ -32,14 +32,26 @@ const small = '<< /Type /Annot /Subtype /Highlight /Rect [0 95 20 115] /QuadPoin
 const line = (n) => cat('BT /F1 10 Tf 0 100 Td (', new Uint8Array(n).fill(97), ') Tj ET');
 // a highlight whose areas (k of them) each cover the whole page
 const highlight = (k) => `<< /Type /Annot /Subtype /Highlight /Rect [0 0 ${W} 200] /QuadPoints [${` 0 200 ${W} 200 0 0 ${W} 0`.repeat(k)} ] /Contents (a) >>`;
-// the page's own sentences (src/tools/pdf-comments-to-excel.js): a refusal, and the notes said about a file read
-const page = () => pageCode('pdf-comments-to-excel', ['REFUSE', 'refusal', 'notesFor'], { READ, SAY_FLAGS, SAY_COUNTS, longCells });
+// the page's own sentences (src/tools/pdf-comments-to-excel.js): a refusal, and the notes said about a file read (with
+// the pieces notesFor uses for the Notes choices of Save as)
+const page = () => pageCode('pdf-comments-to-excel', ['REFUSE', 'refusal', 'isNotes', 'NOTE_SKIP', 'NOTE_KEYS', 'notesFor'], { READ, SAY_FLAGS, SAY_COUNTS, longCells, notesPlan, NOTE_SAY });
 const refused = async (o) => (o.refused ? (await page()).refusal('a.pdf', o.error.code) : null);
 const notes = async (o) => {
   if (o.refused || !o.value || !o.value.comments) return null;
   const n = (await page()).notesFor({ docs: [{ name: 'a.pdf', read: o.value }], skipped: [], fonts: false }, null, { out: 'csv' });
   return n.first.join(' ');
 };
+// the same with Save as on Notes: Markdown (the sentences of the notes' reading order)
+const notesMd = async (o) => {
+  if (o.refused || !o.value || !o.value.comments) return null;
+  const n = (await page()).notesFor({ docs: [{ name: 'a.pdf', read: o.value }], skipped: [], fonts: false }, null, { out: 'md' });
+  return [...n.first, ...n.rest].join(' ');
+};
+// two such pages, each with a highlight of a small area at the start of its line (their own annotation objects)
+const twoPages = (content) => pdfOf([
+  '<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+  ...[7, 8].map((a) => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} 200] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R /Annots [${a} 0 R] >>`),
+  '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>', ['<< >>', content], small, small]);
 export const over = {
   limits: ['src/pdf-comments-read.js#LIMITS'],
   cases: {
@@ -58,5 +70,9 @@ export const over = {
     // text not read, said (two such highlights; under: one of as many areas as the limit takes)
     'LIMITS.checks': { cut: true, what: 'letter-to-mark comparisons', count: 2, make: () => marked(line(20000), [highlight(Math.ceil(READ.checks / 20000) + 1), highlight(Math.ceil(READ.checks / 20000) + 1)]),
       under: () => marked(line(20000), [highlight(Math.floor(READ.checks / 20000) - 1)]), says: notes },
+    // two pages of more letters than the notes' reading order lays out, each with a mark: their marks listed from the
+    // top down, said with Save as on Notes (under: as many letters as are laid out)
+    'LIMITS.layoutLetters': { cut: true, what: 'listed from the top down without looking for columns', count: 2,
+      make: () => twoPages(line(READ.layoutLetters + 1)), under: () => twoPages(line(READ.layoutLetters)), says: notesMd },
   },
 };

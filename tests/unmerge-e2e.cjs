@@ -202,12 +202,204 @@ z.close()`, D('basic.xlsx'), big], { stdio: 'ignore' });
       if (w < 1000) await pg.tap('#run'); else await pg.click('#run');
       await pg.waitForSelector('#status.ok', { timeout: 30000 });
       assert.equal(await m(), 0, `${w} px after the run`);
+      // (the page shows or hides the line in the frame after the tables are drawn: two frames waited, so this reads its answer)
+      await pg.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       const [wide, hintShown] = await pg.evaluate(() => [[...document.querySelectorAll('#um-before, #um-after')].some((t) => t.scrollWidth > t.clientWidth + 1), !document.getElementById('um-scroll').hidden]);
       assert.equal(hintShown, wide, `${w} px: the sideways-scroll line shown exactly when a table is wider than its box`);
       if (shots) await pg.locator('main > .tool').screenshot({ path: path.join(shots, `${ID}-${w}-result.png`) }); // the tool box only: a whole page is too long to read
       await ctx.close();
     }
     out.push('360, 320 and 1440 px: no sideways page scroll with the sheets and the result; choices and their round buttons 48 px or more (40 px or more with a mouse at 1440 px, 48 at 1440 px with touch); no choice\'s words cut (selects and labels); the rows of each box of choices apart, none cut, the legend above them');
+  }
+  { // Only these columns: the lines counted again as it is typed (the files not read again), refusals in words with the
+    // files kept, two files with the same columns, check.py on what the page saves, the ranges left merged named; a sheet
+    // of 30,000 ranges typed into fast; 360 and 1440 px; axe with the sentence under the box and with a result
+    const CD = path.join(tmp, 'cols-dev');
+    execFileSync('python3', ['-I', path.join(RES, 'make_samples.py'), CD, '--cols'], { stdio: 'ignore' });
+    fs.copyFileSync(D('basic.xlsx'), path.join(CD, 'basic.xlsx'));
+    execFileSync(process.execPath, [path.join(RES, 'run.mjs'), CD, path.join(tmp, 'cols-node'), 'all', 'A:A'], { stdio: 'ignore' });
+    const CC = JSON.parse(fs.readFileSync(path.join(tmp, 'cols-node', 'counts.json'), 'utf8'));
+    const C = (f) => path.join(CD, f);
+    const [ctx, pg] = await open();
+    await pg.setInputFiles('#file', [C('columns.xlsx'), C('basic.xlsx')]); await ready(pg);
+    // a progress line is drawn whenever a file is read: typing columns must draw none
+    await pg.evaluate(() => { window.__umProgress = 0; new MutationObserver(() => { if (document.getElementById('um-progress')) window.__umProgress++; }).observe(document.getElementById('options'), { childList: true, subtree: true }); });
+    const line = (pg, d, s) => pg.$eval(`#um-l-${d}-${s}`, (e) => e.textContent);
+    const typeCols = async (t) => { await pg.fill('#um-cols', t); await pg.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); };
+    const chosenText = () => pg.$eval('#um-chosen', (e) => [e.className, e.textContent]);
+    assert.ok((await line(pg, 0, 0)).startsWith('Report: 8 merged ranges') && !(await line(pg, 0, 0)).includes('in columns'), 'Report, before columns: ' + await line(pg, 0, 0));
+    const label = await pg.$eval('label[for="um-cols"]', (e) => e.textContent);
+    assert.equal(label, 'Only these columns (optional, such as A:C or B, D)', 'the label of the box: ' + label);
+    assert.ok((await pg.$eval('#um-cols-hint', (e) => e.textContent)).includes('The same columns apply to every ticked sheet of every file.'), 'the same columns for every sheet and file, said');
+    await typeCols('A:A');
+    // with columns, each sheet's line is the short one (review 2026-12-17: four lines a sheet at 360 px)
+    assert.equal(await line(pg, 0, 0), 'Report: 1 of 8 merged ranges to unmerge (A3:A5); 7 to stay merged', 'Report, A:A: ' + await line(pg, 0, 0));
+    assert.equal(await line(pg, 0, 1), 'Second: 1 of 2 merged ranges to unmerge (A3:A5); 1 to stay merged', 'Second, the same refs on another sheet, A:A: ' + await line(pg, 0, 1));
+    assert.equal(await line(pg, 0, 2), 'Prefixed: 0 of 3 merged ranges to unmerge; 3 to stay merged', 'Prefixed, none inside, A:A: ' + await line(pg, 0, 2));
+    assert.equal(await line(pg, 1, 0), 'Sales: 3 of 8 merged ranges to unmerge (A3:A6, A7:A9, A10:A13); 5 to stay merged', 'basic.xlsx, the second file: the same columns: ' + await line(pg, 1, 0));
+    // (Report, Second, Prefixed, Odd, Far of columns.xlsx and Sales, Second of basic.xlsx, all ticked; A:A: 1+1+0+1+0+3+2 = 8 inside)
+    const [ccls, ctext] = await chosenText();
+    assert.ok(/hint/.test(ccls) && ctext === '7 sheets chosen: 8 merged ranges wholly inside column A to unmerge; 18 to stay merged.', 'the line before Start, A:A: ' + ctext);
+    await typeCols('c:a');
+    assert.equal(await line(pg, 0, 0), 'Report: 3 of 8 merged ranges to unmerge (A3:A5, B3:C3, A10:B10); 5 to stay merged', 'c:a is A:C (A3:A5, B3:C3, A10:B10): ' + await line(pg, 0, 0));
+    assert.ok((await chosenText())[1].includes(' wholly inside columns A:C to unmerge;'), 'more than one column: columns A:C');
+    // refused in words, the files kept
+    for (const [t, want] of [['A1', '“A1” is not a column or a span of columns. Write column letters, such as A:C or B, D.'], ['B, XFE', '“XFE” goes past column XFD, the last column of an Excel sheet.'], ['1:3', '“1:3” is not a column or a span of columns. Write column letters, such as A:C or B, D.']]) {
+      await typeCols(t);
+      const [shown, text, inv, desc] = await pg.$eval('#um-cols-error', (e) => [!e.hidden, e.textContent, document.getElementById('um-cols').getAttribute('aria-invalid'), document.getElementById('um-cols').getAttribute('aria-describedby')]);
+      assert.deepEqual([shown, text, inv, desc], [true, want, 'true', 'um-cols-hint um-cols-error'], `${t}: the sentence under the box`);
+      assert.deepEqual(await chosenText(), ['cx-err', 'Fix the columns above, or clear them to unmerge every range on the ticked sheets.'], `${t}: the line before Start`);
+      const [cls, st] = await start(pg);
+      assert.ok(/\berr\b/.test(cls) && st.includes(want), `${t}: Start says why: ` + st);
+      assert.deepEqual(await links(pg), [], `${t}: no file made`);
+      assert.ok((await line(pg, 0, 0)).startsWith('Report: 8 merged ranges'), `${t}: the files are still there`);
+    }
+    await typeCols('AA');
+    assert.equal(await pg.$eval('#um-cols-error', (e) => e.hidden), true, 'AA reads: no sentence under the box');
+    const none = 'No merged range on the ticked sheets lies wholly inside column AA, so there is nothing to unmerge. Change the columns, or clear them to unmerge every range.';
+    assert.deepEqual(await chosenText(), ['cx-err', none], 'AA: nothing inside, said before Start');
+    { const [cls, st] = await start(pg); assert.ok(/\berr\b/.test(cls) && st.includes(none), 'AA: Start says nothing was unmerged: ' + st); assert.deepEqual(await links(pg), [], 'AA: no file "fixed"'); }
+    assert.equal(await pg.evaluate(() => window.__umProgress), 0, 'typing columns read no file again (no progress line drawn): A:A, c:a, three refused, AA');
+    // E: a range inside on columns.xlsx (E3:E5), none on basic.xlsx's ticked sheets: that file left out, no new file for it
+    await typeCols('E');
+    { const [cls, st] = await start(pg); assert.ok(/\bok\b/.test(cls), st);
+      assert.deepEqual((await links(pg)).map((x) => x[0]), ['columns-unmerged.xlsx'], 'E: one new file, for columns.xlsx only');
+      const t = await said(pg);
+      assert.ok(t.includes('basic.xlsx: no merged range of its ticked sheets lies wholly inside column E, so it was left out and no new file was made for it.') && t.includes('columns-unmerged.xlsx: 1 merged range unmerged on 1 sheet,'), 'E: the file left out said: ' + t.slice(0, 3000)); }
+    // clearing the box is every range again (Start drew a progress line while saving: counted from here)
+    await pg.evaluate(() => { window.__umProgress = 0; });
+    await typeCols('');
+    assert.deepEqual(await chosenText(), ['hint', '7 sheets chosen, 26 merged ranges to unmerge.'], 'empty: every range');
+    // A:A on both files: what the page saves, judged by check.py with the same columns; the ranges left merged named
+    await typeCols('A:A');
+    assert.equal(await pg.evaluate(() => window.__umProgress), 0, 'typing columns read no file again (no progress line drawn): empty, A:A');
+    const [cls, st] = await start(pg);
+    assert.ok(/\bok\b/.test(cls), st);
+    const l = await links(pg);
+    assert.deepEqual(l.map((x) => x[0]), ['workbooks-unmerged.zip', 'columns-unmerged.xlsx', 'basic-unmerged.xlsx'], 'a ZIP and the two workbooks');
+    const d = fs.mkdtempSync(path.join(tmp, 'jc-'));
+    fs.writeFileSync(path.join(d, 'columns.all.c0.xlsx'), await blobOf(pg, l[1][1])); fs.writeFileSync(path.join(d, 'basic.all.c0.xlsx'), await blobOf(pg, l[2][1]));
+    fs.writeFileSync(path.join(d, 'counts.json'), JSON.stringify({ 'columns.all.c0.xlsx': CC['columns.all.c0.xlsx'], 'basic.all.c0.xlsx': CC['basic.all.c0.xlsx'] }));
+    const j = spawnSync('python3', ['-I', path.join(RES, 'check.py'), CD, d], { encoding: 'utf8', timeout: 600000 });
+    assert.equal(j.status, 0, 'check.py on the page’s workbooks with columns A:A:\n' + j.stdout + j.stderr);
+    // the page's file holds the parts of the Node engine's, unpacked (the browser's deflate writes other compressed bytes)
+    for (const f of ['columns.all.c0.xlsx', 'basic.all.c0.xlsx']) {
+      const same = spawnSync('python3', ['-I', '-c', 'import zipfile,sys\na,b=zipfile.ZipFile(sys.argv[1]),zipfile.ZipFile(sys.argv[2])\nsys.exit(0 if a.namelist()==b.namelist() and all(a.read(n)==b.read(n) for n in a.namelist()) else 1)', path.join(d, f), path.join(tmp, 'cols-node', f)], { encoding: 'utf8' });
+      assert.equal(same.status, 0, `${f}: the page's parts are the Node engine's: ${same.stderr}`);
+    }
+    const s = await said(pg);
+    filled(s, 'after Start with columns');
+    for (const must of ['columns-unmerged.xlsx: 3 merged ranges unmerged on 3 sheets,', 'basic-unmerged.xlsx: 5 merged ranges unmerged on 2 sheets,',
+      'columns.xlsx, sheet “Report”: 7 merged ranges left merged, not wholly inside column A: A1:F1, B3:C3, D3:D5, E3:E5, F3:F5 and 2 more.',
+      'columns.xlsx, sheet “Second”: 1 merged range left merged, not wholly inside column A: A1:F1.',
+      'columns.xlsx, sheet “Far”: 1 merged range left merged, not wholly inside column A: H1:I1.',
+      'columns.xlsx, sheet “Odd”: entries in the list of merged ranges that were not a cell range: 1 entry; they were left in the list as they were.'])
+      assert.ok(s.includes(must), 'after Start with columns: missing ' + must + ' in ' + s.slice(0, 4000));
+    // the entries that are not a range said once after Start, not again in the words of before Start (review 2026-12-17)
+    assert.equal(s.split('columns.xlsx, sheet “Odd”: entries in the list of merged ranges').length - 1, 1, 'after Start: the entries that are not a range said once: ' + s.slice(0, 4000));
+    const after = await pg.$$eval('#um-after tbody tr', (r) => r.map((x) => [...x.querySelectorAll('td')].map((e) => e.textContent)));
+    // (the tables start a row above the first range unmerged, A3:A5; the title stays merged, as check.py read above)
+    assert.deepEqual(after.slice(0, 4).map((r) => r[0]), ['Region', 'North', 'North', 'North'], 'after: A3:A5 filled down: ' + JSON.stringify(after));
+    assert.deepEqual(after[1].slice(1, 3), ['Elm & Co', ''], 'after: B3:C3 reaches past A:A, C3 not filled: ' + JSON.stringify(after));
+    // other columns typed after a result: the result made with A:A goes
+    await typeCols('B');
+    assert.deepEqual([await links(pg), (await pg.$eval('#output', (e) => e.textContent)).trim()], [[], ''], 'results of other columns taken away when the columns change');
+    await ctx.close();
+    out.push(`only these columns: lines counted again as typed (no file read again), A:A and c:a, refusals of A1, XFE and 1:3 with the files kept, AA nothing inside and no file, two files with the same columns: check.py ${j.stdout.trim().split('\n').pop()}, the same parts as Node, the ranges left merged named, the title not filled`);
+  }
+  { // a sheet of 30,000 ranges: typing fast into the columns box, no task of the page longer than 200 ms
+    const BD = path.join(tmp, 'cols-big');
+    execFileSync('python3', ['-I', path.join(RES, 'make_samples.py'), BD, '--big', '60000', '30000'], { stdio: 'ignore' });
+    const [ctx, pg] = await open();
+    await pg.setInputFiles('#file', path.join(BD, 'big-60000-30000.xlsx')); await ready(pg);
+    await pg.evaluate(() => { window.__long = []; new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__long.push(Math.round(e.duration)); }).observe({ type: 'longtask' }); });
+    await pg.click('#um-cols');
+    await pg.keyboard.type('A:C, E, b:f, A', { delay: 0 });
+    await until(pg, () => /: 30,000 of 30,000 merged ranges to unmerge \([^;]* and 29,997 more\)$/.test(document.getElementById('um-l-0-0').textContent), 'the line for A:F over 30,000 ranges', 30000);
+    for (let k = 0; k < 14; k++) await pg.keyboard.press('Backspace');
+    await pg.keyboard.type('B', { delay: 0 });
+    await until(pg, () => /: 0 of 30,000 merged ranges to unmerge; 30,000 to stay merged$/.test(document.getElementById('um-l-0-0').textContent), 'the line for B over 30,000 ranges', 30000);
+    const long = await pg.evaluate(() => window.__long);
+    assert.ok(long.every((x) => x < 200), 'typing columns over 30,000 ranges: tasks of the page in ms: ' + long.join(', '));
+    // while saving, the choices are locked and a change draws nothing again: the progress line and Stop stay (review
+    // 2026-12-17: a round button or a sheet's box changed then took them away). A:F: all 30,000 ranges unmerged.
+    await pg.fill('#um-cols', 'A:F');
+    await until(pg, () => /: 30,000 of 30,000 merged ranges to unmerge/.test(document.getElementById('um-l-0-0').textContent), 'the line for A:F', 30000);
+    await pg.click('#run');
+    await until(pg, () => !!document.getElementById('um-progress'), 'the progress line of saving', 60000);
+    const during = await pg.evaluate(() => {
+      if (!document.getElementById('um-progress')) return 'saved before the check';
+      const open = [...document.querySelectorAll('#options input')].filter((x) => !x.disabled).map((x) => x.id);
+      for (const [q, set] of [['#um-mode-down', (x) => { x.checked = true; }], ['#um-out-csv', (x) => { x.checked = true; }], ['.um-sheets input[type=checkbox]', (x) => { x.checked = !x.checked; }]]) {
+        const x = document.querySelector(q); set(x); x.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      return { open, progress: !!document.getElementById('um-progress'), stop: !!document.getElementById('um-stop') };
+    });
+    assert.deepEqual(during, { open: [], progress: true, stop: true }, 'while saving: every choice locked, and changes draw nothing again (the progress line and Stop stay): ' + JSON.stringify(during));
+    await pg.waitForSelector('#status.ok, #status.err', { timeout: 300000 });
+    assert.equal(await pg.evaluate(() => [...document.querySelectorAll('#options input')].filter((x) => x.disabled).length), 0, 'after saving: the choices given back');
+    await ctx.close();
+    out.push(`only these columns, 30,000 ranges: typed fast, the line follows; ${long.length ? `longest task ${Math.max(...long)} ms (none 200 or over)` : 'no task of 50 ms or more'}; while saving the choices locked and the progress line and Stop kept through changes`);
+  }
+  { // 360 and 1440 px with columns typed and ranges left merged: no sideways scroll, the box tall enough; axe light and dark
+    // with the sentence under the box and with a result; screenshots (UM_SHOTS)
+    const shots = process.env.UM_SHOTS || null;
+    const CD = path.join(tmp, 'cols-dev');
+    for (const [w, h] of [[360, 740], [1440, 900]]) {
+      const [ctx, pg] = await open(w < 1000 ? { viewport: { width: w, height: h }, isMobile: true, hasTouch: true } : { viewport: { width: w, height: h } });
+      await choose(pg, [path.join(CD, 'columns.xlsx')]);
+      // each sheet's box keeps its 22 px beside its long line (before columns are typed) (review 2026-12-17: 13 px wide at 360 px; the shared
+      // .options label.cx-check rule)
+      const ticks = await pg.$$eval('.um-sheets input[type=checkbox]', (l) => l.map((e) => { const r = e.getBoundingClientRect(); return [r.width, r.height]; }));
+      assert.ok(ticks.length === 5 && ticks.every(([a, b]) => a >= 21.5 && Math.abs(a - b) < 0.5), `${w} px: the sheets' boxes ${JSON.stringify(ticks)}`);
+      await pg.fill('#um-cols', 'A:A');
+      await until(pg, () => /wholly inside column A to unmerge/.test(document.getElementById('um-chosen').textContent), 'the line before Start with A:A', 30000);
+      const m = () => pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth);
+      assert.equal(await m(), 0, `${w} px with columns typed`);
+      // the box and its label both targets of 48 px (40 with a mouse): the shared target check counts .options label too
+      // (2026-12-17: the label set to min-height 0 passed here and stopped the wide run's options-offline section)
+      const [boxH, labelH] = await pg.evaluate(() => ['#um-cols', 'label[for="um-cols"]'].map((q) => document.querySelector(q).getBoundingClientRect().height));
+      assert.ok(boxH >= (w < 1000 ? 47.5 : 39.5) && labelH >= (w < 1000 ? 47.5 : 39.5), `${w} px: the columns box ${boxH} px and its label ${labelH} px high`);
+      // the label of the columns as far below the box of sheets as one box of choices is below the other (from a box's
+      // bottom to the next box's border, which runs through the middle of its legend); review 2026-12-17: 7 px against 15
+      const [colsGap, boxGap] = await pg.evaluate(() => {
+        const r = (e) => e.getBoundingClientRect(), text = (e) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect(); };
+        const sheets = [...document.querySelectorAll('fieldset.um-sheets')].pop(), modes = document.querySelectorAll('fieldset.um-modes');
+        const leg = r(modes[1].querySelector('legend'));
+        return [text(document.querySelector('label[for="um-cols"]')).top - r(sheets).bottom, (leg.top + leg.height / 2) - r(modes[0]).bottom];
+      });
+      assert.ok(colsGap >= boxGap - 2, `${w} px: the columns' label ${colsGap} px below the sheets, boxes of choices ${boxGap} px apart`);
+      if (w === 360) {
+        await pg.fill('#um-cols', 'A1');
+        await until(pg, () => !document.getElementById('um-cols-error').hidden, 'the sentence under the box', 30000);
+        const axeSrc = fs.readFileSync(axeJs, 'utf8');
+        for (const scheme of ['light', 'dark']) {
+          await pg.emulateMedia({ colorScheme: scheme }); await pg.evaluate(axeSrc);
+          const v = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
+          assert.deepEqual(v, [], `axe ${scheme} ${ID} with columns that cannot be read: ${v.join(' | ')}`);
+        }
+        await pg.emulateMedia({ colorScheme: 'light' });
+        await pg.fill('#um-cols', 'A:A');
+        await until(pg, () => document.getElementById('um-cols-error').hidden, 'the sentence under the box gone', 30000);
+      }
+      if (shots) { fs.mkdirSync(shots, { recursive: true }); await pg.locator('main > .tool').screenshot({ path: path.join(shots, `${ID}-cols-${w}-options.png`) }); }
+      if (w < 1000) await pg.tap('#run'); else await pg.click('#run');
+      await pg.waitForSelector('#status.ok', { timeout: 30000 });
+      assert.equal(await m(), 0, `${w} px after the run with columns`);
+      assert.ok((await said(pg)).includes('left merged, not wholly inside column A:'), `${w} px: the ranges left merged said`);
+      if (w === 1440) {
+        const axeSrc = fs.readFileSync(axeJs, 'utf8');
+        for (const scheme of ['light', 'dark']) {
+          await pg.emulateMedia({ colorScheme: scheme }); await pg.evaluate(axeSrc);
+          const v = await pg.evaluate(() => axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)));
+          assert.deepEqual(v, [], `axe ${scheme} ${ID} with columns and a result: ${v.join(' | ')}`);
+        }
+        await pg.emulateMedia({ colorScheme: 'light' });
+      }
+      if (shots) await pg.locator('main > .tool').screenshot({ path: path.join(shots, `${ID}-cols-${w}-result.png`) });
+      await ctx.close();
+    }
+    out.push('only these columns at 360 and 1440 px: no sideways scroll before and after the run, the box 48 px (40 with a mouse), the ranges left merged said; axe 0 light/dark with the sentence under the box (360) and with a result (1440)');
   }
   { // axe light and dark with the sheets, the notes and a result
     const [ctx, pg] = await open();

@@ -12,9 +12,9 @@ const ID = 'pdf-comments-to-excel';
 const REFUSE = { empty: /is empty \(0 bytes\)/, 'not-pdf': /does not start like a PDF/, encrypted: /is encrypted \(it has a password/ };
 const KNOWN = /s02-lines\.pdf No\. 2 Highlighted text: expected 'e-mail', copy 'email'/; // the one known miss (tests/pdf-comments.mjs)
 
-function samples(big, heavy) {
+function samples(big, heavy, notes) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-pc-e2e-'));
-  execFileSync('python3', ['-I', path.join(RES, 'make_samples.py'), dir, ...(big ? ['--big', String(big)] : []), ...(heavy ? ['--heavy'] : [])], { stdio: 'ignore' });
+  execFileSync('python3', ['-I', path.join(RES, 'make_samples.py'), dir, ...(big ? ['--big', String(big)] : []), ...(heavy ? ['--heavy'] : []), ...(notes ? ['--notes'] : [])], { stdio: 'ignore' });
   return dir;
 }
 
@@ -26,7 +26,7 @@ function pdfCommentsNodeChecks({ results }) {
 
 async function pdfCommentsChecks({ browser, base, results, external, errors, axeJs }) {
   const { elapsed } = await import('./timing.mjs');
-  const DEV = samples(20000, true), EXP = JSON.parse(fs.readFileSync(path.join(DEV, 'expected.json'), 'utf8'));
+  const DEV = samples(20000, true, true), EXP = JSON.parse(fs.readFileSync(path.join(DEV, 'expected.json'), 'utf8'));
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-pc-out-'));
   const URL_ = `${base}/en/${ID}/`;
   const out = [];
@@ -109,6 +109,96 @@ async function pdfCommentsChecks({ browser, base, results, external, errors, axe
       if (fs_.length > 1) assert.equal(c.header[0], 'File', 'File column first');
     }
     await ctx.close(); out.push(`${k} copies with other choices (CSV with/without BOM, replies under their comment, three files in one table with File first): same as check.py, preview follows the choices`);
+  }
+  { // notes (.md and .txt) and Copy highlights: the page's own copies judged by notes_check.py against the page's .xlsx
+    const [ctx, pg] = await open({ permissions: ['clipboard-read', 'clipboard-write'] });
+    const N = (f) => path.join(DEV, 'notes', f);
+    const notesShown = (pg_) => until(pg_, () => !!document.querySelector('#pc-notes') || !!document.querySelector('#pc-list .cx-err'), 'the notes');
+    const notesCheck = (names, files) => JSON.parse(execFileSync('python3', ['-I', path.join(RES, 'notes_check.py'), '--xlsx', files.xlsx, '--md', files.md, '--txt', files.txt, ...names], { encoding: 'utf8', maxBuffer: 1 << 28 }));
+    let k = 0;
+    const NEXP = JSON.parse(fs.readFileSync(N('expected.json'), 'utf8'));
+    for (const [names, stem] of [[['s12-notes.pdf'], 's12-notes'], [['s12-notes.pdf', 's13-shapes-only.pdf'], 'pdf'], [['s01-kinds.pdf', 's03-columns.pdf', 's07-odd.pdf'], 'pdf'], [['s14-layouts.pdf'], 's14-layouts']]) {
+      await choose(pg, names.map((f) => (EXP[f] ? D(f) : N(f))));
+      const files = {};
+      for (const [out, ext] of [['md', 'md'], ['txt', 'txt'], ['xlsx', 'xlsx']]) {
+        await pg.selectOption('#pc-out', out);
+        if (out !== 'xlsx') {
+          await notesShown(pg);
+          assert.deepEqual(await pg.evaluate(() => ['pc-view-label', 'pc-bom-label'].map((id) => document.getElementById(id).hidden)), [true, true], names + ' ' + out + ': Replies and the byte order mark hidden');
+          assert.equal(await pg.$$eval('#pc-list .cx-table', (l) => l.length), 0, names + ': no table under the notes');
+          assert.equal(await pg.$eval('#pc-notes', (e) => e.closest('[data-result-preview]').dataset.resultPreview), 'text', 'the notes are marked as the result preview');
+          // the sentences above the notes (the notes themselves carry each mark's own Note: lines, judged by notes_check.py)
+          const said = await pg.$eval('#pc-list', (e) => [...e.children].filter((k) => !k.classList.contains('pc-notes')).map((k) => k.textContent).join(' '));
+          assert.ok(said.length > 0 && !/Status column|not as rows|Highlighted text left empty|\(Reply to/.test(said), names + ' ' + out + ': no sentence of the table\'s columns and rows: ' + said.slice(0, 600));
+        } else {
+          await until(pg, () => !!document.querySelector('#pc-list .cx-table'), 'the table again');
+          assert.deepEqual(await pg.evaluate(() => ['pc-view-label', 'pc-bom-label'].map((id) => document.getElementById(id).hidden)), [false, false], 'Replies and the byte order mark back with the table');
+        }
+        const shown = out === 'xlsx' ? '' : await pg.$eval('#pc-notes', (e) => e.textContent);
+        const [cls, st] = await start(pg); assert.ok(/\bok\b/.test(cls), names + ' ' + out + ': ' + st);
+        const name = out === 'xlsx' ? (names.length === 1 ? stem + '-comments.xlsx' : 'pdf-comments.xlsx') : `${stem}-highlights.${ext}`;
+        assert.deepEqual(await pg.$$eval('#output a.dl', (l) => l.map((a) => a.getAttribute('download'))), [name], 'name ' + name);
+        files[ext] = await saved(pg, `n${k++}-${name}`);
+        if (out !== 'xlsx') {
+          const text = fs.readFileSync(files[ext], 'utf8');
+          if (text.length > 20000) assert.ok(shown.endsWith('…') && text.startsWith(shown.slice(0, -1)) && shown.length <= 20001, names + ' ' + out + ': the preview is the start of the saved notes');
+          else assert.equal(shown, text, names + ' ' + out + ': the preview is the saved notes');
+          assert.ok(text.startsWith(out === 'md' ? '# ' + names[0] + '\n' : names[0] + '\n'), names + ' ' + out + ': the title first');
+          // Copy highlights: the same text on the clipboard, said with its count
+          await pg.click('#pc-copy');
+          await until(pg, () => !!document.getElementById('pc-copied').textContent, 'the copy sentence');
+          const copiedSaid = await pg.$eval('#pc-copied', (e) => e.textContent);
+          assert.ok(new RegExp('^Copied [\\d,]+ entr(y|ies) as ' + (out === 'md' ? 'Markdown' : 'plain text')).test(copiedSaid), 'copy said: ' + copiedSaid);
+          assert.equal(await pg.evaluate(() => navigator.clipboard.readText()), text, names + ' ' + out + ': the clipboard holds the saved notes');
+        }
+      }
+      const c = notesCheck(names, files);
+      assert.ok(c.same, `${names} notes made by the page: ${JSON.stringify(c).slice(0, 2000)}`);
+      for (const f of names) if (NEXP[f] && Object.keys(NEXP[f].notes_order).length) assert.deepEqual(c.order[f], Object.fromEntries(Object.entries(NEXP[f].notes_order).map(([p_, l]) => [p_, l.map((x) => x.slice(0, 60))])), f + ': the reading order of the notes made by the page');
+      if (names[0] === 's12-notes.pdf' && names.length === 1) {
+        await pg.selectOption('#pc-out', 'md'); await notesShown(pg);
+        const first = await pg.$eval('#pc-first', (e) => e.textContent);
+        for (const must of ['Marks on text with no text under them and no comment, not in the notes (a scan, a picture, or a blank part of the page): 2.', 'Notes, replies, shapes, stamps and drawings without typed text, not in the notes: 3.', 'kept as printed (as in con-tinue)'])
+          assert.ok(first.includes(must), 's12 notes: said first: missing ' + must + ' in ' + first);
+        assert.ok(!first.includes('a hyphen was taken out'), 's12 notes: the table\'s hyphen sentence is not said for the notes');
+        const rest = await listText(pg);
+        assert.ok(rest.includes('Pages with more than one column, whose marks are listed down the left column first: 1.') && rest.includes('Marks over the same text in the same place as another mark, each listed: 1.'), 's12 notes: columns and repeated marks said');
+        assert.ok(rest.includes('s12-notes.pdf: 15 marked passages and 3 other comments go into the notes, page by page.'), 's12 notes: summary ' + rest.slice(0, 300));
+        assert.deepEqual(c.order['s12-notes.pdf']['2'], ['A title line that runs across both of the columns on this pa', 'Left 2 holds the words of the first column', 'Left 8 holds the words of the first column', 'Right 1 holds the words of the other one'], 's12 page 2: the title, then the left column, then the right');
+        assert.equal(await pg.$$eval('#options script, #options b, #options div div div', (l) => l.length), 0, 'no element made from the notes');
+      }
+    }
+    // the notes' sentences: the count and the pages whose order to check in view, the rest folded (closed) under them
+    { await choose(pg, N('s14-layouts.pdf')); await pg.selectOption('#pc-out', 'md'); await notesShown(pg);
+      const v = await pg.evaluate(() => ({ kids: [...document.getElementById('pc-list').children].map((e) => e.id || e.className), check: [...document.querySelectorAll('#pc-list > .pc-check')].map((e) => e.textContent), open: document.getElementById('pc-more').open, more: document.querySelector('#pc-more summary').textContent }));
+      assert.deepEqual(v.kids.slice(0, 3), ['pc-summary', 'hint pc-check', 'pc-more'], 'notes: the summary, the order to check, the rest folded: ' + v.kids);
+      assert.deepEqual(v.check, ['Pages read from top to bottom that may have columns (check their order): 10.'], 'notes: the pages whose order to check, in view');
+      assert.ok(!v.open && /^More about these notes \(\d+\)$/.test(v.more), 'notes: the other sentences folded: ' + v.more); }
+    // two files of one name (the second from another folder): (file 1) and (file 2) in the notes on the screen, in what
+    // is said and in the saved notes
+    { const twin = path.join(tmp, 'twin'); fs.mkdirSync(twin, { recursive: true }); fs.copyFileSync(N('s12-notes.pdf'), path.join(twin, 's12-notes.pdf'));
+      await choose(pg, [N('s12-notes.pdf'), path.join(twin, 's12-notes.pdf')]);
+      await pg.selectOption('#pc-out', 'txt'); await notesShown(pg);
+      const shown = await pg.$eval('#pc-notes', (e) => e.textContent), said = await listText(pg);
+      assert.ok(shown.startsWith('s12-notes.pdf (file 1)\n') && shown.includes('\ns12-notes.pdf (file 2)\n'), 'two files of one name on the screen: ' + shown.slice(0, 200));
+      assert.ok(said.includes('s12-notes.pdf (file 1): ') && said.includes('s12-notes.pdf (file 2): '), 'two files of one name in what is said: ' + said.slice(0, 600));
+      const [cls, st] = await start(pg); assert.ok(/\bok\b/.test(cls), 'two files of one name, Start: ' + st);
+      const text = fs.readFileSync(await saved(pg, `n${k++}-twins.txt`), 'utf8');
+      assert.equal(text, shown, 'two files of one name: the saved notes are those shown'); }
+    // drawings only: nothing to put in notes, said on the screen, by Start and by Copy highlights
+    await choose(pg, N('s13-shapes-only.pdf'));
+    await pg.selectOption('#pc-out', 'md'); await notesShown(pg);
+    const none = 'Nothing to put in notes: s13-shapes-only.pdf has no highlighted text and no typed comments.';
+    assert.ok((await listText(pg)).includes(none), 's13: said on the screen');
+    assert.ok(!(await pg.$('#pc-summary')) && (await pg.$eval('#pc-list', (e) => e.firstElementChild.textContent)) === none, 's13: said first, in place of a count of nothing');
+    await pg.click('#pc-copy'); await until(pg, () => !!document.getElementById('pc-copied').textContent, 'the copy sentence');
+    assert.equal(await pg.$eval('#pc-copied', (e) => e.textContent), none, 's13: said by Copy highlights');
+    { const [cls, st] = await start(pg); assert.ok(/\berr\b/.test(cls) && st.includes(none) && !(await pg.$('#output a.dl')), 's13 Start: ' + st); }
+    // other files chosen while the notes are shown: no notes, sentence or link of the files before stays
+    await choose(pg, D('s01-kinds.pdf'));
+    assert.deepEqual(await pg.evaluate(() => [!!document.getElementById('pc-notes'), document.getElementById('pc-copied').textContent, document.getElementById('pc-out').value]), [false, '', 'xlsx'], 'other files: the table with the defaults');
+    await ctx.close();
+    out.push(`notes: ${k} copies made by the page (.md, .txt and .xlsx of 4 sets of files): notes_check.py same; preview = saved notes; Copy highlights puts the saved text on the clipboard; s12 said first, columns order, drawings only said three ways; other files reset`);
   }
   { // what is said: what the copy leaves out first, then the rest; markup as text; hostile name; other types skipped; axe
     const [ctx, pg] = await open();
@@ -239,7 +329,7 @@ async function pdfCommentsChecks({ browser, base, results, external, errors, axe
     await choose(pg, D('big-20000.pdf'));
     const cdp = await ctx.newCDPSession(pg);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 20 });
-    const stopSave = await WAIT.pressWhen(pg, '#pc-save-stop', WAIT.phaseText, ['#pc-save-progress', '[\\s\\S]'], { what: 'Stop while saving' }); // (tests/wait.cjs)
+    const stopSave = await WAIT.pressWhen(pg, '#pc-save-stop', WAIT.phaseText, ['#pc-save-progress', 'row [1-9]'], { what: 'Stop while saving (the counted row past 0)' }); // (tests/wait.cjs)
     await pg.click('#run');
     const saveLine = await stopSave.done();
     await pg.waitForSelector('#status.ok, #status.err', { timeout: 120000 });
@@ -247,8 +337,18 @@ async function pdfCommentsChecks({ browser, base, results, external, errors, axe
     const st = await said('#status');
     assert.ok(/Saving stopped; nothing was saved\./.test(st) && !(await pg.$('#output a.dl')), 'Stop while saving: ' + st);
     assert.ok(/^Saving: row [\d,]+ of 20,000$/.test(saveLine), 'saving line: ' + saveLine);
+    // the same for the notes (20,000 entries)
+    await pg.selectOption('#pc-out', 'md'); await until(pg, () => !!document.querySelector('#pc-notes'), 'the notes');
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 20 });
+    const stopNotes = await WAIT.pressWhen(pg, '#pc-save-stop', WAIT.phaseText, ['#pc-save-progress', 'entry [1-9]'], { what: 'Stop while saving notes (the counted entry past 0)' });
+    await pg.click('#run');
+    const notesLine = await stopNotes.done();
+    await pg.waitForSelector('#status.ok, #status.err', { timeout: 120000 });
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    assert.ok(/Saving stopped; nothing was saved\./.test(await said('#status')) && !(await pg.$('#output a.dl')), 'Stop while saving notes: ' + await said('#status'));
+    assert.ok(/^Saving: entry [\d,]+ of 20,000$/.test(notesLine), 'notes saving line: ' + notesLine);
     await ctx.close();
-    out.push(`heavy files: a looping page tree and comment text over 8 MiB left out in words while the good file is read; longest gap between frames while reading ${Object.entries(gaps).map(([f, g]) => f + ' ' + g + ' ms').join(', ')} (limit 1000); a page cut past 2,000,000 letters said as cut; the progress line changed ${seen.length} times over 300 pages at a tenth of the speed (unchanged ${still} ms at most); Stop ends reading, choosing other files ends the reading before, Stop ends saving without a file`);
+    out.push(`heavy files (also Stop while saving the notes of 20,000 marks): a looping page tree and comment text over 8 MiB left out in words while the good file is read; longest gap between frames while reading ${Object.entries(gaps).map(([f, g]) => f + ' ' + g + ' ms').join(', ')} (limit 1000); a page cut past 2,000,000 letters said as cut; the progress line changed ${seen.length} times over 300 pages at a tenth of the speed (unchanged ${still} ms at most); Stop ends reading, choosing other files ends the reading before, Stop ends saving without a file`);
   }
   { // keyboard only: picker, the choices, Start, then the download
     const [ctx, pg] = await open();
@@ -281,6 +381,9 @@ async function pdfCommentsChecks({ browser, base, results, external, errors, axe
       if (w < 1000) await pg.tap('#run'); else await pg.click('#run');
       await pg.waitForSelector('#status.ok', { timeout: 30000 });
       assert.equal(await m(), 0, `${w} px after the run`);
+      await pg.selectOption('#pc-out', 'md'); await until(pg, () => !!document.querySelector('#pc-notes'), 'the notes');
+      assert.equal(await m(), 0, `${w} px with the notes`);
+      assert.ok(await pg.$eval('#pc-notes', (e) => e.scrollWidth <= e.clientWidth + 1), `${w} px: the notes wrap inside their box`);
       await ctx.close();
     }
     out.push('360, 320 and 1280 px: no sideways page scroll with the preview and the result; the table scrolls in its box and says so when wider (always at 360 and 320)');

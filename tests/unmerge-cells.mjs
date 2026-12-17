@@ -71,6 +71,168 @@ try {
     lines.push('dimension: widened to the cells written (every cell, down, with a prefix), unchanged when nothing is written, none added');
   }
 
+  // ---------- Only these columns ----------
+  {
+    const z0 = (f) => bytesOf(D('in', f)), z0c = (f) => bytesOf(D('cols-in', f));
+    // the column text read: spans, either way round, lower case, joined where they touch; refused in words otherwise
+    const P = E.parseCols;
+    eq([P(''), P('   '), P(null)], [null, null, null], 'columns: empty is every range');
+    eq(P('A:C'), [[0, 2]], 'A:C');
+    eq(P('B, D'), [[1, 1], [3, 3]], 'B, D');
+    eq(P('b;d'), [[1, 1], [3, 3]], 'lower case, a semicolon');
+    eq(P('B D'), [[1, 1], [3, 3]], 'apart by a space');
+    eq(P('C:A'), [[0, 2]], 'C:A is A:C');
+    eq(P('c : a'), [[0, 2]], 'spaces around the colon');
+    eq(P('AA'), [[26, 26]], 'AA');
+    eq(P('$A:$F'), [[0, 5]], '$A:$F');
+    eq(P('A, B, C'), [[0, 2]], 'columns that touch are one span');
+    eq(P('A:C, B:D, F'), [[0, 3], [5, 5]], 'spans that overlap are joined, F apart');
+    eq(P('A,'), [[0, 0]], 'a comma at the end');
+    eq(P('XFD'), [[16383, 16383]], 'XFD, the last column');
+    eq(P('XFE'), { error: 'cols-over', detail: 'XFE' }, 'past XFD');
+    eq(P('A:AAAA'), { error: 'cols-over', detail: 'A:AAAA' }, 'four letters');
+    eq(P('A1:C3'), { error: 'cols-bad', detail: 'A1:C3' }, 'a cell range is not columns');
+    eq(P('A:'), { error: 'cols-bad', detail: 'A:' }, 'a span without its end');
+    eq(P('1:3'), { error: 'cols-bad', detail: '1:3' }, 'rows');
+    eq(P(','), { error: 'cols-bad', detail: ',' }, 'only commas');
+    eq(P('Ä'), { error: 'cols-bad', detail: 'Ä' }, 'a letter outside A to Z');
+    eq(P('A'.repeat(201)), { error: 'cols-long', detail: '200' }, 'over 200 characters');
+    eq(E.colsText(P('c:a, e, F')), 'A:C, E:F', 'the spans in words');
+    lines.push('columns read: A:C, B, D, lower case, C:A, AA, $A:$F, joined spans, XFD; refused: past XFD, a cell range, rows, a span without its end, only commas, over 200 characters');
+
+    // columns.xlsx with each column text of make_samples.py in the four modes, judged by check.py
+    execFileSync('python3', ['-I', path.join(RES, 'make_samples.py'), D('cols-in'), '--cols'], { stdio: 'ignore' });
+    const COLS = ['A:A', 'c:a', 'B, D', 'B,C', '$A:$F', 'E', 'AA'];
+    execFileSync(process.execPath, [path.join(RES, 'run.mjs'), D('cols-in'), D('cols-out'), '', COLS.join('|')], { stdio: 'ignore' });
+    const r = py([path.join(RES, 'check.py'), D('cols-in'), D('cols-out')]);
+    ok(r.status === 0, `check.py with columns:\n${r.stdout}${r.stderr}`);
+    lines.push(`columns, columns.xlsx: ${r.stdout.trim().split('\n').pop()}`);
+    const cc = JSON.parse(fs.readFileSync(D('cols-out', 'counts.json'), 'utf8'));
+    const at = (k, mode, s) => cc[`columns.${mode}.c${k}.xlsx`].sheets.find((x) => x.name === s).counts;
+    // the answers known by heart: A:A unmerges the table's A3:A5 and leaves the title A1:F1 merged
+    const rep = at(0, 'all', 'Report');
+    eq([rep.ranges, rep.filled, rep.outside, rep.outsideFirst], [1, 2, 7, ['A1:F1', 'B3:C3', 'D3:D5', 'E3:E5', 'F3:F5']], 'A:A on Report: A3:A5 unmerged (A4, A5), 7 left, the first 5 named');
+    eq([at(0, 'all', 'Second').ranges, at(0, 'all', 'Second').outsideFirst], [1, ['A1:F1']], 'A:A on Second, the same refs on another sheet: its own A3:A5 and A1:F1');
+    eq([at(3, 'all', 'Report').ranges, at(3, 'all', 'Report').outside], [1, 7], 'B,C: B3:C3 lies inside the two columns that touch');
+    eq([at(5, 'all', 'Report').ranges, at(5, 'all', 'Report').kept], [1, 1], 'E: E3:E5, the value of E4 kept');
+    eq([at(4, 'all', 'Odd').ranges, at(4, 'all', 'Odd').badKept, at(4, 'all', 'Odd').badRefs], [2, 1, 0], '$A:$F on Odd: both ranges, the entry that is not a range kept');
+    ok(cc['columns.all.c6.xlsx'].changed.length === 0 && cc['columns.all.c6.xlsx'].sheets.every((s) => s.counts.ranges === 0), 'AA: no range inside, no part written again');
+    eq(fs.readFileSync(D('cols-out', 'columns.all.c6.xlsx')).equals(fs.readFileSync(D('cols-in', 'columns.xlsx'))), true, 'AA: the file the same, byte for byte');
+    const sheetXml = (f, n) => py(['-c', 'import zipfile,sys;sys.stdout.write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]).decode())', D('cols-out', f), `xl/worksheets/sheet${n}.xml`]).stdout;
+    const mcOf = (t) => (/<(?:\w+:)?mergeCells\b[\s\S]*?<\/(?:\w+:)?mergeCells>/.exec(t) || [null])[0];
+    eq(mcOf(sheetXml('columns.all.c2.xlsx', 3)), '<x:mergeCells count="1" xmlns:t="urn:x-sample-test" t:keep="1"><x:mergeCell ref="A1:C1"/>\n  <t:note>kept as it is</t:note></x:mergeCells>', 'B, D on the prefixed list: B2:B4 (with its closing tag) and D2:D3 out, count 3 to 1, the other attribute and element kept');
+    eq(mcOf(sheetXml('columns.all.c0.xlsx', 4)), '<mergeCells count="9"><mergeCell ref="not-a-range"/><mergeCell ref="B5:C5"/></mergeCells>', 'A:A on Odd: a count that was not the number of entries left as it was');
+    eq(mcOf(sheetXml('columns.all.c4.xlsx', 3)), null, '$A:$F on the prefixed list: every range inside, no list left');
+
+    // check.py catches column results broken on purpose: the title taken out of the list, a count not set, a range
+    // inside left in the list
+    for (const [what, from, to, sheet] of [['the title A1:F1 taken out', '<mergeCell ref="A1:F1"/>', '', 1], ['the count left at 8', '<mergeCells count="7">', '<mergeCells count="8">', 1], ['A3:A5 left in the list', '<mergeCells count="1"><mergeCell ref="A1:F1"/>', '<mergeCells count="2"><mergeCell ref="A1:F1"/><mergeCell ref="A3:A5"/>', 2]]) {
+      const d = D('broken-cols-' + sheet + what.length);
+      fs.mkdirSync(d, { recursive: true });
+      const res = py(['-c', `import zipfile,sys
+src,dst,part,a,b=sys.argv[1:6]
+zi=zipfile.ZipFile(src);zo=zipfile.ZipFile(dst,'w',zipfile.ZIP_DEFLATED)
+for i in zi.infolist():
+  x=zi.read(i.filename)
+  if i.filename==part:
+    assert a.encode() in x, a
+    x=x.replace(a.encode(),b.encode(),1)
+  zo.writestr(i,x)
+zo.close()`, D('cols-out', 'columns.all.c0.xlsx'), path.join(d, 'columns.all.c0.xlsx'), `xl/worksheets/sheet${sheet}.xml`, from, to]);
+      ok(res.status === 0, 'broken copy made: ' + res.stderr);
+      fs.writeFileSync(path.join(d, 'counts.json'), JSON.stringify({ 'columns.all.c0.xlsx': cc['columns.all.c0.xlsx'] }));
+      const j = py([path.join(RES, 'check.py'), D('cols-in'), d]);
+      ok(j.status === 1 && / differ:/.test(j.stdout), `check.py must report the broken copy (${what}): ${j.stdout}`);
+    }
+    lines.push('check.py reports 3 of 3 column results broken on purpose (a range outside taken out, a count not set, a range inside left)');
+
+    // the same answer with no columns, empty text, an empty list, and columns that hold every range: byte for byte
+    const basicB = z0('basic.xlsx'), prefB = z0('prefixed.xlsx');
+    for (const [nm, b] of [['basic', basicB], ['prefixed', prefB]]) for (const mode of E.MODES) {
+      const ref = joined(await E.unmergeBook(b, { mode, sheets: [0, 1, 2] }));
+      for (const cols of [null, '', '  ', [], 'A:XFD']) eq(Buffer.from(joined(await E.unmergeBook(b, { mode, sheets: [0, 1, 2], cols }))).equals(Buffer.from(ref)), true, `${nm}, ${mode}, columns ${JSON.stringify(cols)}: the same bytes as without columns`);
+    }
+    lines.push('columns: none, empty, [] and A:XFD give the bytes of no columns (basic and prefixed, four modes)');
+
+    // a range taken out of a list that stays goes whole, whatever stands between its tags (review 2026-12-17: with a
+    // comment there, its closing tag was left behind and the sheet was not well-formed XML); a closing tag that cannot be
+    // found: the sheet is not changed. Each result is read by Python's xml.etree.
+    {
+      const ws = (mc) => `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>T</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>a</t></is></c></row></sheetData>${mc}</worksheet>`;
+      const wellFormed = (t) => spawnSync('python3', ['-I', '-c', 'import sys,xml.etree.ElementTree as ET;ET.fromstring(sys.stdin.buffer.read())'], { input: t }).status === 0;
+      const title = '<mergeCell ref="A1:F1"/>';
+      for (const [what, inner] of [['a comment', '<!--x-->'], ['an element', '<extLst/>'], ['a space', ' '], ['text', 'x'], ['nothing', '']]) {
+        const e = E.editSheet(ws(`<mergeCells count="2">${title}<mergeCell ref="A2:A4">${inner}</mergeCell></mergeCells>`), 'all', { cols: E.parseCols('A') });
+        ok(!e.skip && wellFormed(e.text), `columns, ${what} inside a range taken out: the sheet well-formed`);
+        eq(/<mergeCells\b[\s\S]*<\/mergeCells>/.exec(e.text)[0], `<mergeCells count="1">${title}</mergeCells>`, `columns, ${what} inside a range taken out: the range goes whole`);
+      }
+      for (const [what, mc] of [['no closing tag before the next entry', `<mergeCells count="2"><mergeCell ref="A2:A4">${title}</mergeCells>`], ['no closing tag in the list', `<mergeCells count="2">${title}<mergeCell ref="A2:A4"></mergeCells>`]]) {
+        const e = E.editSheet(ws(mc), 'all', { cols: E.parseCols('A') });
+        eq(e.skip, 'damaged', `columns, ${what}: the sheet not changed (said as damaged)`);
+      }
+      lines.push('columns: a range taken out with a comment, an element, a space, text or nothing between its tags goes whole and the sheet is well-formed XML; with no closing tag the sheet is not changed');
+    }
+
+    // refused in words, the file kept: columns that cannot be read
+    eq([(await E.unmergeBook(basicB, { mode: 'all', sheets: [0], cols: 'A1' })).error, (await E.unmergeBook(basicB, { mode: 'all', sheets: [0], cols: 'A1' })).detail], ['bad-input', 'cols-bad:A1'], 'columns that cannot be read: refused');
+    eq((await E.unmergeBook(basicB, { mode: 'all', sheets: [0], cols: [[3, 1]] })).error, undefined, 'spans given either way round');
+    eq((await E.unmergeBook(basicB, { mode: 'all', sheets: [0], cols: [[0, 16384]] })).detail, 'cols', 'a span past XFD given as numbers: refused');
+
+    // the limits count only the ranges unmerged: basic's Sales, column A holds A3:A6, A7:A9, A10:A13 (8 cells besides
+    // their top-left cells); the 5 others reach past it
+    const keep = { ...E.LIMITS };
+    try {
+      E.LIMITS.merges = 3;
+      ok(!(await E.unmergeBook(basicB, { mode: 'all', sheets: [0], cols: 'A' })).error, 'columns: 3 ranges inside at a limit of 3 (8 on the sheet)');
+      eq((await E.unmergeBook(basicB, { mode: 'all', sheets: [0] })).detail, 'merges:3', 'without columns: 8 over 3');
+      E.LIMITS.merges = 2;
+      eq((await E.unmergeBook(basicB, { mode: 'all', sheets: [0], cols: 'A' })).detail, 'merges:2', 'columns: 3 over 2');
+      E.LIMITS.merges = keep.merges; E.LIMITS.cells = 8;
+      ok(!(await E.unmergeBook(basicB, { mode: 'all', sheets: [0], cols: 'A' })).error, 'columns: 8 cells at 8');
+      E.LIMITS.cells = 7;
+      eq((await E.unmergeBook(basicB, { mode: 'all', sheets: [0], cols: 'A' })).detail, 'cells:7', 'columns: 8 cells over 7');
+    } finally { Object.assign(E.LIMITS, keep); }
+    lines.push('columns: the limits count the ranges inside them only (3 ranges and 8 cells, at and one over)');
+
+    // the page's count before Start (sheetCols, from the ranges read) is the worker's (editSheet) for every sheet and text
+    const colsBook = z0c('columns.xlsx'), protB = z0('protected.xlsx');
+    let pairs = 0;
+    for (const [b, texts] of [[colsBook, COLS], [basicB, ['A', 'A:C', 'D, E:F']], [protB, ['A', 'D:E', 'B']]]) {
+      const sc = await E.scanBook(b);
+      const idx = sc.sheets.filter((s) => s.kind === 'worksheet').map((s) => s.index);
+      for (const t of texts) {
+        const cols = E.parseCols(t), res = await E.unmergeBook(b, { mode: 'all', sheets: idx, cols });
+        for (const s of res.sheets) {
+          const v = E.sheetCols(sc.sheets[s.index], cols), k = s.counts;
+          eq([v.ranges, v.outside, v.outsideFirst], [k.ranges, k.outside, k.outsideFirst], `${t}, ${s.name}: the page's count is the worker's`);
+          pairs++;
+        }
+      }
+      if (b === protB) {
+        const v = E.sheetCols(sc.sheets[0], E.parseCols('B'));
+        eq([v.tables, v.pivots, v.ranges], [0, 0, 0], 'protected, column B: no range inside, none in the table or the PivotTable');
+        const w = E.sheetCols(sc.sheets[0], E.parseCols('A'));
+        eq([w.tables, w.pivots, w.ranges], [1, 1, 2], 'protected, column A: the range in the table and the one in the PivotTable');
+      }
+    }
+    {
+      const rep = (await E.scanBook(colsBook)).sheets[0];
+      eq([E.sheetCols(rep, E.parseCols('c:a')).insideFirst, E.sheetCols(rep, E.parseCols('A')).insideFirst, E.sheetCols(rep, E.parseCols('AA')).insideFirst], [['A3:A5', 'B3:C3', 'A10:B10'], ['A3:A5'], []], 'the first 3 ranges inside the columns, in the order of the sheet, for the sheet\'s line');
+    }
+    lines.push(`columns: the page's counts (sheetCols) are the worker's for ${pairs} sheets and texts; tables and PivotTables counted inside the columns; the first ranges inside named`);
+
+    // many ranges: counting them again for a new text takes processor time in step with their number, small at 30,000
+    py([path.join(RES, 'make_samples.py'), D('t'), '--big', '60000', '30000']);
+    const bigSc = await E.scanBook(bytesOf(D('t', 'big-60000-30000.xlsx')));
+    const bigSheet = bigSc.sheets[0];
+    eq(bigSheet.boxes.length, 30000 * 4, '30,000 ranges as 4 numbers each');
+    const t0 = process.cpuUsage();
+    for (const t of ['A', 'B', 'A:C', 'C:A', 'A, C', 'B:F', 'A', 'AA', 'A:XFD', 'B']) E.sheetCols(bigSheet, E.parseCols(t));
+    const used = process.cpuUsage(t0), cpuMs = (used.user + used.system) / 1000;
+    ok(cpuMs < 1000, `ten texts over 30,000 ranges: ${cpuMs.toFixed(0)} ms of processor time`);
+    lines.push(`columns: ten texts counted over 30,000 ranges in ${cpuMs.toFixed(0)} ms of processor time`);
+  }
+
   // ---------- check.py catches results broken on purpose ----------
   {
     const one = (name, edit) => {

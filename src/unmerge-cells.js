@@ -62,6 +62,74 @@ export function parseRange(t) {
 const rangeText = (m) => (m.r1 === m.r2 && m.c1 === m.c2 ? cellRef(m.r1, m.c1) : `${cellRef(m.r1, m.c1)}:${cellRef(m.r2, m.c2)}`);
 const overlaps = (a, b) => a.r1 <= b.r2 && b.r1 <= a.r2 && a.c1 <= b.c2 && b.c1 <= a.c2;
 
+// ---------- the columns chosen ("Only these columns") ----------
+// the most characters of the column text read, and the ranges named in words when some stay merged
+export const COLS_TEXT = 200, OUTSIDE_NAMED = 5;
+// 'A' -> 0, 'xfd' -> 16383; -1 past XFD (the last column: ECMA-376 Part 1 18.17.5.1, cell references range to column XFD)
+function colIndex(letters) {
+  if (letters.length > 3) return -1;
+  let c = 0;
+  for (const ch of letters.toUpperCase()) c = c * 26 + ch.charCodeAt(0) - 64;
+  return c > MAX_COL ? -1 : c - 1;
+}
+// parseCols('A:C, e') -> [[0, 2], [4, 4]]: 0-based column spans, in order, joined where they touch or overlap.
+// '' or only spaces -> null (every range). Columns are letters, one or a span written either way round (C:A is A:C),
+// apart by commas, semicolons or spaces; a $ before letters is let through. Otherwise { error, detail }:
+// 'cols-long' (over COLS_TEXT characters), 'cols-bad' (a piece that is not a column; detail: that piece),
+// 'cols-over' (a column past XFD; detail: that piece).
+export function parseCols(text) {
+  const t = String(text ?? '').trim();
+  if (!t) return null;
+  if (t.length > COLS_TEXT) return { error: 'cols-long', detail: String(COLS_TEXT) };
+  const list = [];
+  // (spaces around a colon taken out piece by piece, not by a pattern with a repeat on each side of it)
+  for (const p of t.split(':').map((x) => x.trim()).join(':').split(/[\s,;]+/)) {
+    if (!p) continue;
+    const m = /^\$?([A-Za-z]+)(?::\$?([A-Za-z]+))?$/.exec(p);
+    if (!m) return { error: 'cols-bad', detail: p };
+    const a = colIndex(m[1]), b = m[2] === undefined ? a : colIndex(m[2]);
+    if (a < 0 || b < 0) return { error: 'cols-over', detail: p };
+    list.push([a, b]);
+  }
+  if (!list.length) return { error: 'cols-bad', detail: t };
+  return joinCols(list);
+}
+// spans sorted and joined (A:B and C are A:C: a range over B:C lies inside them)
+function joinCols(list) {
+  const s = list.map(([a, b]) => [Math.min(a, b), Math.max(a, b)]).sort((x, y) => x[0] - y[0]), out = [];
+  for (const x of s) { const last = out[out.length - 1]; if (last && x[0] <= last[1] + 1) last[1] = Math.max(last[1], x[1]); else out.push(x.slice()); }
+  return out;
+}
+// the spans in words: [[0, 2], [4, 4]] -> 'A:C, E'
+export const colsText = (cols) => cols.map(([a, b]) => (a === b ? colName(a) : `${colName(a)}:${colName(b)}`)).join(', ');
+// a range lies wholly inside the chosen columns: one span holds its first and last column (spans sorted, apart)
+function inCols(c1, c2, cols) {
+  let lo = 0, hi = cols.length - 1, at = -1;
+  while (lo <= hi) { const mid = (lo + hi) >> 1; if (cols[mid][0] <= c1) { at = mid; lo = mid + 1; } else hi = mid - 1; }
+  return at >= 0 && c2 <= cols[at][1];
+}
+// a sheet's ranges split by the columns, each list in the order of the file
+export function splitCols(merges, cols) {
+  const inside = [], outside = [];
+  for (const m of merges) (inCols(m.c1, m.c2, cols) ? inside : outside).push(m);
+  return { inside, outside };
+}
+// the first ranges in the order of the sheet (rows, then columns), as text
+const firstRefs = (list, n) => list.slice().sort((a, b) => a.r1 - b.r1 || a.c1 - b.c1).slice(0, n).map(rangeText);
+// What the page says about one scanned sheet for the columns chosen, without reading the file again: from the
+// sheet's boxes (scanBook) — { ranges, insideFirst (the first 3), stats, outside, outsideFirst, tables, pivots }.
+// The worker's count (editSheet) is the same rule on the same ranges.
+export function sheetCols(sheet, cols) {
+  const b = sheet.boxes, n = b ? b.length / 4 : 0, inside = [], outside = [];
+  for (let k = 0; k < n; k++) { const m = { r1: b[4 * k], c1: b[4 * k + 1], r2: b[4 * k + 2], c2: b[4 * k + 3] }; (inCols(m.c1, m.c2, cols) ? inside : outside).push(m); }
+  const a = sheet.areas || { tables: [], pivots: [] };
+  return {
+    ranges: inside.length, insideFirst: firstRefs(inside, 3), stats: statsOf(inside), outside: outside.length, outsideFirst: firstRefs(outside, OUTSIDE_NAMED),
+    tables: a.tables.length ? inside.filter((m) => a.tables.some((x) => overlaps(m, x))).length : 0,
+    pivots: a.pivots.length ? inside.filter((m) => a.pivots.some((x) => overlaps(m, x))).length : 0,
+  };
+}
+
 // ---------- the ZIP package ----------
 async function readDirectory(src) {
   const size = src.size;
@@ -257,9 +325,37 @@ function mergeBlock(s, P) {
   one.lastIndex = m.index;
   for (let x; (x = one.exec(s)) && x.index < to;) {
     const r = parseRange(attr(x[0], 'ref') || '');
-    if (r) merges.push(r); else bad++;
+    // (at, end: where its tag starts and ends, for a list written again with some ranges left in: keptBlock)
+    if (r) { r.at = x.index; r.end = one.lastIndex; merges.push(r); } else bad++;
   }
   return { from: m.index, to, merges, bad };
+}
+// The mergeCells element with the ranges in `gone` taken out (in the order of the file) and every other byte of it as it
+// was: its attributes, the ranges left, entries that are not a range, anything else inside it. A count attribute
+// (ECMA-376 Part 1 18.3.1.55, optional) that gave the number of entries of the list is set to the number left; one that
+// gave another number is left as it was. A range taken out goes with its closing tag and whatever stands before it
+// (ECMA-376 Part 1 18.3.1.54 gives mergeCell no content, but a file may hold a comment or an element there); a closing
+// tag that cannot be found before the next entry or the end of the list: null (the sheet is not changed).
+function keptBlock(s, block, P, gone) {
+  const parts = [], close = `</${P}mergeCell>`, entry = new RegExp(`<${P}mergeCell\\b`, 'g');
+  let at = block.from;
+  for (const m of gone) {
+    parts.push(s.slice(at, m.at));
+    at = m.end;
+    if (s[m.end - 2] !== '/') {
+      const c = s.indexOf(close, m.end);
+      entry.lastIndex = m.end;
+      const next = entry.exec(s);
+      if (c < 0 || c + close.length > block.to || (next && next.index < c)) return null;
+      at = c + close.length;
+    }
+  }
+  parts.push(s.slice(at, block.to));
+  const text = parts.join(''), open = new RegExp(`^<${P}mergeCells\\b[^<>]*>`).exec(text);
+  const had = block.merges.length + block.bad, n = attr(open[0], 'count');
+  if (n === null || Number(n) !== had || !/^\s*\d+\s*$/.test(n)) return text;
+  const tag = open[0].replace(/(\scount\s*=\s*)(["'])[^"']*\2/, (_, a, q) => `${a}${q}${had - gone.length}${q}`);
+  return tag + text.slice(open[0].length);
 }
 export function statsOf(merges) {
   const st = { ranges: merges.length, vertical: 0, horizontal: 0, block: 0, single: 0, cells: 0, largest: null };
@@ -308,7 +404,9 @@ const opened = (tag) => (tag.endsWith('/>') ? tag.slice(0, -2).trimEnd() + '>' :
 // piece when they reach 1 MiB (a long value copied into several cells is then not joined into one string)
 const pieces = (cells) => { let n = 0; for (const c of cells) n += c.length; return n < 1048576 ? [cells.join('')] : cells; };
 // what one sheet's rewrite counts (each count is said on the page, src/tools/unmerge-cells-and-fill.js doneNotes)
-export const newCounts = () => ({ ranges: 0, filled: 0, kept: 0, noResult: 0, noResultCells: 0, emptyTop: 0, overlapping: 0, badRefs: 0, protected: false });
+// (with columns chosen: outside, the ranges that reach outside them and stay merged, outsideFirst the first of them by
+// name; badKept, entries that are not a cell range, left in the list as they were)
+export const newCounts = () => ({ ranges: 0, filled: 0, kept: 0, noResult: 0, noResultCells: 0, emptyTop: 0, overlapping: 0, badRefs: 0, protected: false, outside: 0, outsideFirst: [], badKept: 0 });
 // what a top-left cell gives the cells of its range: { t, inner } or { none: 'empty' | 'no-result' }
 function valueOf(cell, P) {
   if (!cell || isEmpty(cell, P)) return { none: 'empty' };
@@ -341,21 +439,33 @@ function widenSpans(tag, cols) {
 }
 
 // Rewrites one worksheet. Returns { text, counts } or { skip: reason, counts }.
-export function editSheet(s, mode, { onRow = null, onRanges = null } = {}) {
+// cols (parseCols): only the ranges that lie wholly inside those columns are unmerged and filled; the others stay in
+// the mergeCells element (keptBlock), and so do entries that are not a cell range. No range inside: nothing is written.
+export function editSheet(s, mode, { onRow = null, onRanges = null, cols = null } = {}) {
   const P = prefixOf(s);
   const block = mergeBlock(s, P);
   const counts = newCounts();
   counts.protected = new RegExp(`<${P}sheetProtection\\b`).test(s);
   if (!block) return { text: null, counts };
-  if (onRanges) onRanges(block.merges);
-  counts.ranges = block.merges.length; counts.badRefs = block.bad;
+  let take = block.merges;
+  if (cols) {
+    const sp = splitCols(block.merges, cols);
+    take = sp.inside;
+    counts.outside = sp.outside.length; counts.outsideFirst = firstRefs(sp.outside, OUTSIDE_NAMED); counts.badKept = block.bad;
+    if (!take.length) return { text: null, counts };
+  }
+  // with columns and a range left (or an entry that is not a range), the list written again with the others taken out
+  const keep = cols && (counts.outside || block.bad), kept = keep ? keptBlock(s, block, P, take) : null;
+  if (keep && kept === null) return { skip: 'damaged', counts };
+  if (onRanges) onRanges(take);
+  counts.ranges = take.length; counts.badRefs = cols ? 0 : block.bad;
   const sd = new RegExp(`<${P}sheetData\\b[^<>]*?(/?)>`).exec(s);
   if (!sd || sd.index > block.from) return { skip: 'layout', counts };
   const sdOpen = sd.index + sd[0].length;
   const sdClose = sd[1] ? sdOpen : s.indexOf(`</${P}sheetData>`, sdOpen);
   if (sdClose < 0 || sdClose > block.from) return { skip: 'layout', counts };
   // overlapping ranges (a damaged file): each cell is filled once, from the first range that reaches it
-  const merges = block.merges.map((m) => ({ ...m, val: null, cells: 0 })).sort((a, b) => a.r1 - b.r1 || a.c1 - b.c1);
+  const merges = take.map((m) => ({ ...m, val: null, cells: 0 })).sort((a, b) => a.r1 - b.r1 || a.c1 - b.c1);
   if (merges.length) counts.first = { r: merges[0].r1, c: merges[0].c1 }; // where the preview starts
   const out = [s.slice(0, sdOpen)];
   let k = 0, active = [], prev = -1, lastRowEnd = sdOpen;
@@ -442,7 +552,8 @@ export function editSheet(s, mode, { onRow = null, onRanges = null } = {}) {
     const added = out.slice(1).some((x) => x.length > 0);
     if (added) { out[0] = s.slice(0, sd.index) + opened(sd[0]); out.push(`</${P}sheetData>`); }
   }
-  out.push(s.slice(sdClose, block.from), s.slice(block.to));
+  if (kept !== null) out.push(s.slice(sdClose, block.from), kept, s.slice(block.to));
+  else out.push(s.slice(sdClose, block.from), s.slice(block.to));
   // the dimension (ECMA-376 Part 1, 18.3.1.35, the used range) widened to the cells written; a sheet without one gets none
   if (box) out[0] = widenDimension(out[0], box, P);
   // the pieces in order (not joined: a long text copied into many cells is one string in each piece until it is encoded)
@@ -514,18 +625,27 @@ export async function scanBook(input, { onProgress = null } = {}) {
         one.tables = areas.tables.length ? ms.filter((m) => areas.tables.some((a) => overlaps(m, a))).length : 0;
         one.pivots = areas.pivots.length ? ms.filter((m) => areas.pivots.some((a) => overlaps(m, a))).length : 0;
         one.firstRanges = ms.slice().sort((a, b) => a.r1 - b.r1 || a.c1 - b.c1).slice(0, 3).map(rangeText);
+        // every range as four numbers (r1, c1, r2, c2; 16 bytes each) and the tables' and PivotTables' ranges: the page
+        // counts the ranges inside the columns typed from them (sheetCols) without reading the file again
+        const boxes = new Int32Array(ms.length * 4);
+        ms.forEach((m, k) => { boxes[4 * k] = m.r1; boxes[4 * k + 1] = m.c1; boxes[4 * k + 2] = m.r2; boxes[4 * k + 3] = m.c2; });
+        one.boxes = boxes; one.areas = areas;
       } catch (err) { one.error = errOf(err); }
     }
     return { format: doc.format, date1904: doc.date1904, notes: doc.notes, sheets };
   } catch (err) { return errOf(err); }
 }
 
-// unmergeBook(input, { mode, sheets }) -> { parts, size, sheets: [{ index, name, counts, skip? }] } or { error, detail }
+// unmergeBook(input, { mode, sheets, cols }) -> { parts, size, sheets: [{ index, name, counts, skip? }] } or { error, detail }
 // Before anything is written, the merged ranges of the chosen sheets are counted against LIMITS.merges and
-// LIMITS.cells (over either: { error: 'too-big', detail: 'merges:N' | 'cells:N' }).
-export async function unmergeBook(input, { mode = 'all', sheets: chosen = [] } = {}, { onProgress = null } = {}) {
+// LIMITS.cells (over either: { error: 'too-big', detail: 'merges:N' | 'cells:N' }). cols: the columns (the text the
+// person typed, or parseCols's spans); empty or null: every range. Only the ranges unmerged count against the limits.
+export async function unmergeBook(input, { mode = 'all', sheets: chosen = [], cols: colsIn = null } = {}, { onProgress = null } = {}) {
   try {
     if (!MODES.includes(mode)) throw new UnmergeError('bad-input', 'mode');
+    const cols = Array.isArray(colsIn) ? (colsIn.length && colsIn.every((x) => Array.isArray(x) && x.length === 2 && x.every((c) => Number.isInteger(c) && c >= 0 && c < MAX_COL)) ? joinCols(colsIn) : null) : parseCols(colsIn);
+    if (Array.isArray(colsIn) && colsIn.length && !cols) throw new UnmergeError('bad-input', 'cols');
+    if (cols && cols.error) throw new UnmergeError('bad-input', `${cols.error}:${cols.detail}`);
     const { src, doc, dir, paths } = await openPackage(input);
     const texts = new Map(), done = [];
     let merges = 0, cells = 0;
@@ -543,7 +663,7 @@ export async function unmergeBook(input, { mode = 'all', sheets: chosen = [] } =
       const x = dir.byName.get(paths[i].path.toLowerCase());
       if (!x) { done.push({ index: i, name: doc.sheets[i].name, skip: 'damaged', counts: null }); continue; }
       if (onProgress) onProgress({ what: 'sheet', sheet: n, sheets: list.length, row: 0 });
-      let r = editSheet(sheetText(await sheetBytes(src, x, onProgress && ((done, total) => onProgress({ what: 'sheet', sheet: n, sheets: list.length, done, total })))), mode, { onRanges: sizes, onRow: (row) => onProgress && onProgress({ what: 'sheet', sheet: n, sheets: list.length, row }) });
+      let r = editSheet(sheetText(await sheetBytes(src, x, onProgress && ((done, total) => onProgress({ what: 'sheet', sheet: n, sheets: list.length, done, total })))), mode, { cols, onRanges: sizes, onRow: (row) => onProgress && onProgress({ what: 'sheet', sheet: n, sheets: list.length, row }) });
       done.push({ index: i, name: doc.sheets[i].name, counts: r.counts, skip: r.skip || null });
       if (r.parts && !r.skip) {
         const parts = r.parts;
