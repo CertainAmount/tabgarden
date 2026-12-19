@@ -39,6 +39,18 @@ export { PAPERS };
 const MM = 72 / 25.4;
 export const mmToPt = (mm) => mm * MM;
 export const ptToMm = (pt) => pt / MM;
+// A length typed on the page (Page height, Overlap): digits with one decimal point or one decimal comma ("5,5" is 5.5).
+// A comma followed by exactly three digits ("1,000") could be a thousands separator as well, and two or more commas are
+// one, so both are refused with code 'comma' rather than read one way without a word (review 2026-12-17: "1,000" was
+// read as 1). Returns { value } (null for an empty box) or { error: 'comma' | 'number' }.
+export function readLength(text) {
+  const t = String(text).trim();
+  if (!t) return { value: null };
+  const commas = t.split(',').length - 1;
+  if (commas > 1 || (commas === 1 && /,\d{3}$/.test(t))) return { error: 'comma' };
+  const d = t.replace(',', '.');
+  return /^(\d+(\.\d*)?|\.\d+)$/.test(d) ? { value: Number(d) } : { error: 'number' };
+}
 
 // ---------- content stream tokens ----------
 // One pass over the bytes: operators with the byte range of their operands, numbers parsed, names kept, strings
@@ -763,8 +775,11 @@ export function gridEdges(a, b, n) {
 // How the shown page maps to its own units (u to the right, v down, from the shown top left corner):
 //   rot 0: u = x - x0, v = y1 - y      rot 90: u = y - y0, v = x - x0
 //   rot 180: u = x1 - x, v = y - y0    rot 270: u = y1 - y, v = x1 - x
-// Returns [{ col, row, box: [x0 y0 x1 y1] }].
-export function gridCells(g, cols, rows) {
+// over: the overlap, in the page's own units (0: none). Two pieces side by side, or one above the other, then share a
+// strip that wide: each edge a piece shares with a neighbour moves half of it into that neighbour, and the edges on the
+// outside of the visible box stay where they are, so no piece reaches past the page. gridPlan keeps over under one cell.
+// Returns [{ col, row, box: [x0 y0 x1 y1], cell }]: box is the piece with its overlap, cell the same without it.
+export function gridCells(g, cols, rows, over = 0) {
   const [x0, y0, x1, y1] = g.box;
   let across, down, uIsX;
   switch (g.rot) {
@@ -773,12 +788,17 @@ export function gridCells(g, cols, rows) {
     case 270: across = gridEdges(y1, y0, cols); down = gridEdges(x1, x0, rows); uIsX = false; break;
     default: across = gridEdges(x0, x1, cols); down = gridEdges(y1, y0, rows); uIsX = true;
   }
+  const rect = (ua, ub, va, vb) => { const [xa, xb, ya, yb] = uIsX ? [ua, ub, va, vb] : [va, vb, ua, ub]; return [Math.min(xa, xb), Math.min(ya, yb), Math.max(xa, xb), Math.max(ya, yb)]; };
+  // edge k of n + 1 edges running from e[0] towards e[n], moved by half the overlap away from cell's own side: back for
+  // the cell's first edge, on for its last; the two outer edges never move
+  const half = over / 2;
+  const grow = (e, k, back) => { const n = e.length - 1; if (!half || k === 0 || k === n) return e[k]; return e[k] + (back ? -1 : 1) * Math.sign(e[n] - e[0]) * half; };
   const out = [];
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      const ua = across[c], ub = across[c + 1], va = down[r], vb = down[r + 1];
-      const [xa, xb, ya, yb] = uIsX ? [ua, ub, va, vb] : [va, vb, ua, ub];
-      out.push({ col: c, row: r, box: [Math.min(xa, xb), Math.min(ya, yb), Math.max(xa, xb), Math.max(ya, yb)] });
+      const cell = rect(across[c], across[c + 1], down[r], down[r + 1]);
+      const box = half ? rect(grow(across, c, true), grow(across, c + 1, false), grow(down, r, true), grow(down, r + 1, false)) : cell;
+      out.push({ col: c, row: r, box, cell });
     }
   }
   return out;
@@ -802,16 +822,20 @@ export function gridPages(text, n) {
   return [...on].sort((x, y) => x - y);
 }
 
-// The plan: for each chosen page { index, g, cells, w, h } with w × h the size of one piece as shown, in points.
-// opts: { cols, rows, pages: [indices] }. Throws GridError before anything changes:
-//   'one'    cols and rows are both 1 (nothing to cut)
-//   'side'   cols or rows outside 1..GRID_MAX_SIDE
-//   'none'   no page chosen
-//   'pieces' { got, limit } more than GRID_MAX_PIECES pieces in all
-//   'small'  { page, w, h } a piece would be under GRID_MIN_PIECE_PT points on a side
-export function gridPlan(L, doc, { cols, rows, pages }) {
+// The plan: for each chosen page { index, g, cells, w, h, over } with w × h the size of one cell as shown, in points,
+// and over the overlap in the page's own units. opts: { cols, rows, pages: [indices], overlap: points as shown (0) }.
+// Throws GridError before anything changes:
+//   'one'     cols and rows are both 1 (nothing to cut)
+//   'side'    cols or rows outside 1..GRID_MAX_SIDE
+//   'none'    no page chosen
+//   'pieces'  { got, limit } more than GRID_MAX_PIECES pieces in all
+//   'small'   { page, w, h } a piece would be under GRID_MIN_PIECE_PT points on a side
+//   'overlapValue' { overlap } the overlap is not a number of 0 or more
+//   'overlap' { page, overlap, w, h } the overlap is as wide as a cell or wider, across (cols > 1) or down (rows > 1)
+export function gridPlan(L, doc, { cols, rows, pages, overlap = 0 }) {
   if (!(Number.isInteger(cols) && Number.isInteger(rows)) || cols < 1 || rows < 1 || cols > GRID_MAX_SIDE || rows > GRID_MAX_SIDE) throw new GridError('side', { cols, rows });
   if (cols === 1 && rows === 1) throw new GridError('one');
+  if (!(typeof overlap === 'number' && Number.isFinite(overlap) && overlap >= 0)) throw new GridError('overlapValue', { overlap });
   if (!pages || !pages.length) throw new GridError('none');
   const got = pages.length * cols * rows;
   if (got > GRID_MAX_PIECES) throw new GridError('pieces', { got, limit: GRID_MAX_PIECES });
@@ -822,7 +846,9 @@ export function gridPlan(L, doc, { cols, rows, pages }) {
     const [sw, sh] = g.rot % 180 ? [bh, bw] : [bw, bh];
     const w = sw / cols, h = sh / rows;
     if (!(w >= GRID_MIN_PIECE_PT && h >= GRID_MIN_PIECE_PT)) throw new GridError('small', { page: index + 1, w, h });
-    return { index, g, cells: gridCells(g, cols, rows), w, h };
+    if (overlap && ((cols > 1 && overlap >= w) || (rows > 1 && overlap >= h))) throw new GridError('overlap', { page: index + 1, overlap, w, h });
+    const over = overlap ? overlap / g.uu : 0;
+    return { index, g, cells: gridCells(g, cols, rows, over), w, h, over };
   });
 }
 
@@ -833,8 +859,8 @@ function inheritedOf(L, node, key) {
   return undefined;
 }
 const inBox = (b, x, y) => (x === null || (x >= b[0] && x <= b[2])) && (y === null || (y >= b[1] && y <= b[3]));
-// the first piece, in reading order, whose box holds the point (null: any value); none: the first piece
-const pieceAt = (list, x, y) => { for (let j = 0; j < list.length; j++) if (inBox(list[j].box, x, y)) return j; return 0; };
+// the first piece, in reading order, whose cell (without the overlap) holds the point (null: any value); none: the first
+const pieceAt = (list, x, y) => { for (let j = 0; j < list.length; j++) if (inBox(list[j].cell, x, y)) return j; return 0; };
 
 // Cuts the pages of a plan in doc (pdf-lib), last page first so the earlier indices stay valid. Piece 1 of each page is
 // the original page object (links to it, its tags and its place in the page tree stay); pieces 2.. are new page
@@ -854,7 +880,7 @@ export async function applyGrid(L, doc, planned, pace = async () => {}) {
     const res = inheritedOf(L, node, 'Resources'), rot = ctx.lookup(inheritedOf(L, node, 'Rotate'));
     const resRef = res instanceof PDFDict ? ctx.register(res) : res; // shared by every piece (a direct one is made indirect)
     if (resRef !== undefined) node.set(N('Resources'), resRef);
-    const list = [{ ref: page.ref, node, box: p.cells[0].box }];
+    const list = [{ ref: page.ref, node, box: p.cells[0].box, cell: p.cells[0].cell }];
     for (let j = 1; j < p.cells.length; j++) {
       const c = node.clone(ctx);
       // what belongs to the first piece only: its place in the tree, annotations (given out below), the thumbnail of
@@ -863,21 +889,23 @@ export async function applyGrid(L, doc, planned, pace = async () => {}) {
       if (rot instanceof PDFNumber) c.set(N('Rotate'), rot);
       const ref = ctx.register(c);
       doc.insertPage(p.index + j, PDFPage.of(c, ref, doc));
-      list.push({ ref, node: c, box: p.cells[j].box });
+      list.push({ ref, node: c, box: p.cells[j].box, cell: p.cells[j].cell });
     }
     for (const it of list) {
       it.node.set(N('MediaBox'), ctx.obj(it.box));
       it.node.set(N('CropBox'), ctx.obj(it.box));
       for (const key of ['TrimBox', 'BleedBox', 'ArtBox']) it.node.delete(N(key));
     }
-    // annotations: each to the piece its rectangle's centre falls in (outside the visible box: the first piece, where it
-    // was not shown either); a pop-up goes with its parent. Coordinates stay: the pieces keep the page's own units.
+    // annotations: each to the piece whose cell (without the overlap) its rectangle's centre falls in (outside the visible
+    // box: the first piece, where it was not shown either); a pop-up goes with its parent. So with an overlap an
+    // annotation is still on one piece only, the same one as without: the neighbour that also shows the strip does not
+    // get it. Coordinates stay: the pieces keep the page's own units.
     const an = node.lookup(N('Annots'));
     if (an instanceof PDFArray) {
       const items = [];
       for (let i = 0; i < an.size(); i++) items.push([an.get(i), an.lookup(i)]);
       const rect = (a) => { const r = a.lookup(N('Rect')); if (!(r instanceof PDFArray) || r.size() !== 4) return null; const v = [0, 1, 2, 3].map((i) => r.lookup(i)); return v.every((x) => x instanceof PDFNumber) ? v.map((x) => x.asNumber()) : null; };
-      const at = (a) => { const r = rect(a); if (!r) return 0; const x = (r[0] + r[2]) / 2, y = (r[1] + r[3]) / 2; for (let j = 0; j < list.length; j++) if (inBox(list[j].box, x, y)) return j; return 0; };
+      const at = (a) => { const r = rect(a); if (!r) return 0; const x = (r[0] + r[2]) / 2, y = (r[1] + r[3]) / 2; for (let j = 0; j < list.length; j++) if (inBox(list[j].cell, x, y)) return j; return 0; };
       const where = new Map();
       const isPopup = (a) => a instanceof PDFDict && a.lookup(N('Subtype')) === N('Popup');
       for (const [, a] of items) if (a instanceof PDFDict && !isPopup(a)) where.set(a, at(a));
@@ -897,7 +925,7 @@ export async function applyGrid(L, doc, planned, pace = async () => {}) {
   return { pages: planned.length, pieces, annotations };
 }
 
-// Destinations into a cut page go to the piece that holds the place they name; a place left open (null, or /Fit) goes
+// Destinations into a cut page go to the piece whose cell (without the overlap) holds the place they name; a place left open (null, or /Fit) goes
 // to the first piece in reading order that matches the rest. The numbers stay (same units on every piece).
 function moveGridDestinations(L, doc, moved) {
   const { PDFArray, PDFDict, PDFName, PDFNumber, PDFRef } = L;

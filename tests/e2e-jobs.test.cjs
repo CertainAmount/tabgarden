@@ -2,7 +2,9 @@
 // skipped by the scope, the end of every process of a job (its process group) when the parent gets SIGTERM or is
 // killed outright, a job that ends early gives its machine slot back while another job still runs, a slots folder
 // that breaks while a job waits for a slot (a failure with a sentence that stops the other jobs), and E2E_JOBS values
-// refused before anything starts.   node tests/e2e-jobs.test.cjs
+// refused before anything starts; the no-progress watch (a job silent in a section past E2E_STALL_SECS, a job that never
+// reaches its first section while the others run every unit, E2E_IDLE_SECS) and second tries of test-file makers in the
+// log.   node tests/e2e-jobs.test.cjs
 require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), path = require('path'), os = require('os'), assert = require('assert');
 const { spawn, spawnSync, execFileSync } = require('child_process');
@@ -11,7 +13,9 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-e2e-jobs-test-'));
 const MARK = String(900000 + (process.pid % 90000)); // the made-up jobs' long sleeps carry this number: found and counted by it
 const NAMES = ['a', 'b', 'c', 'd', 'e', 'f'];
 // a made-up e2e.cjs: the SECTIONS table the parent reads, and a job that answers like e2e.cjs (FAKE: ok | fail | sleep |
-// cut | long-a: section a takes 6 s, the others none)
+// cut | long-a: section a takes 6 s, the others none | stall-2: job 2 never ends its first section, the others take
+// 0.5 s a section | stuck-start-2: job 2 never says hello, the others take 0.5 s a section | slow: 1 s a section |
+// retry-line: a line of a maker's second try, as tests/run-maker.cjs writes it)
 fs.writeFileSync(path.join(dir, 'fake.cjs'), `
 const SECTIONS = [ // SECTIONS-BEGIN
 ${NAMES.map((n) => `  { name: '${n}', tools: ['@pages'], run: x },`).join('\n')}
@@ -20,12 +24,18 @@ function x() {}
 const job = require(${JSON.stringify(JOBS)}).child();
 const { spawnSync } = require('child_process');
 (async () => {
+  const two = process.env.E2E_JOB === '2';
+  if (process.env.FAKE === 'stuck-start-2' && two) spawnSync('sleep', [${JSON.stringify(MARK)}]); // stuck before its first section
   job.hello(process.env.FAKE_PICKED ? process.env.FAKE_PICKED.split(',') : ${JSON.stringify(NAMES)}); // (a part run picks fewer)
   for (let u = await job.next(); u; u = await job.next()) for (const name of u) {
     const mode = process.env.FAKE;
     if (mode === 'fail' && name === 'c') { await job.end({ ok: false, section: 'c', message: 'section c: made-up failure' }); process.exit(1); }
     if (mode === 'sleep') spawnSync('sleep', [${JSON.stringify(MARK)}]);       // a synchronous call that outlives a SIGTERM
     if (mode === 'long-a' && name === 'a') spawnSync('sleep', ['6']);
+    if (mode === 'stall-2' && two) spawnSync('sleep', [${JSON.stringify(MARK)}]);   // stuck inside a section
+    if (mode === 'stall-2' || mode === 'stuck-start-2') spawnSync('sleep', ['0.5']);
+    if (mode === 'slow') spawnSync('sleep', ['1']);
+    if (mode === 'retry-line' && name === 'a') require('fs').appendFileSync(process.env.E2E_MAKER_RETRIES, 'samples: made-up maker gave no answer; ran it once more\\n');
     job.section(name, 0.1, [name + ': ok'], mode === 'cut' && name === 'b');
   }
   await job.end({ ok: true, copyPagesRuns: { 'merge-pdf': 1, 'split-pdf': 1, 'organize-pdf': 1 }, copyPagesWatched: 3, pageDebts: null });
@@ -66,6 +76,31 @@ let n = 0;
       // every picked section cut by ;tools: is not a pass
       const c = run({ FAKE: 'cut', E2E_SCOPE: 'only:b', FAKE_PICKED: 'b' });
       assert.equal(c.status, 1, c.stdout); assert.ok(/nothing ran/.test(c.stderr) && !/^E2E (PART )?OK/m.test(c.stdout), c.stderr); n++; }
+    { // the no-progress watch: job 2 silent inside a section past E2E_STALL_SECS=2 -> the run fails naming job 2, the unit
+      // and its processes (the made-up sleep), and no process of the jobs is left; without the watch the run would wait
+      // for the sleep (about 10 days) and this spawnSync would end at its 60 s
+      const r = run({ FAKE: 'stall-2', E2E_STALL_SECS: '2' });
+      assert.equal(r.status, 1, `status ${r.status} signal ${r.signal}: ${r.stdout}${r.stderr}`);
+      assert.ok(/^E2E FAIL: job 2: nothing from it for \d+ s \(limit E2E_STALL_SECS=2\), in [a-f]; its processes are listed above under "processes of job 2"$/m.test(r.stderr), `no watch sentence (status ${r.status}, signal ${r.signal}, error ${r.error && r.error.code}): ${r.stdout.slice(-1500)}${r.stderr}`);
+      assert.ok(/^processes of job 2 \(no progress\):$/m.test(r.stdout) && new RegExp(`^  pid \\d+ \\(parent \\d+\\): sleep ${MARK}$`, 'm').test(r.stdout), r.stdout);
+      assert.ok(/^failed section: [a-f] \(job 2, /m.test(r.stderr) && !/^E2E OK$/m.test(r.stdout), r.stderr);
+      assert.equal(sleepers(), 0, 'the stuck job\'s sleep was ended'); n++; }
+    { // job 2 never reaches its first section (deploy 120): the other jobs run all 6, then E2E_IDLE_SECS=1 later the run fails
+      const r = run({ FAKE: 'stuck-start-2', E2E_IDLE_SECS: '1' }); const l = lines(r.stdout);
+      assert.equal(r.status, 1, `status ${r.status} signal ${r.signal}: ${r.stdout}${r.stderr}`);
+      assert.ok(/^E2E FAIL: job 2: no section reported while the other jobs ran every unit \(they ended \d+ s ago, limit E2E_IDLE_SECS=1\); its processes are listed above under "processes of job 2"$/m.test(r.stderr), `no watch sentence (status ${r.status}, signal ${r.signal}, error ${r.error && r.error.code}): ${r.stdout.slice(-1500)}${r.stderr}`);
+      assert.ok(new RegExp(`^  pid \\d+ \\(parent \\d+\\): sleep ${MARK}$`, 'm').test(r.stdout), r.stdout);
+      assert.ok(/ · ran 6: a b c d e f · /.test(l.at(-1)) && !/^section .*\(job 2,/m.test(r.stdout), r.stdout);
+      assert.equal(sleepers(), 0, 'the stuck job\'s sleep was ended'); n++; }
+    { // jobs that report a section every second pass under E2E_STALL_SECS=4 (the watch counts from the last message)
+      const r = run({ FAKE: 'slow', E2E_STALL_SECS: '4', E2E_JOBS: '2' });
+      assert.equal(r.status, 0, r.stdout + r.stderr); assert.ok(lines(r.stdout).includes('E2E OK')); n++; }
+    for (const [k, v] of [['E2E_STALL_SECS', '0'], ['E2E_STALL_SECS', 'x'], ['E2E_IDLE_SECS', '']]) { // refused before any job
+      const r = run({ FAKE: 'ok', [k]: v });
+      assert.equal(r.status, 1, r.stdout + r.stderr); assert.ok(new RegExp(`^E2E FAIL: ${k}=.*use a number of seconds over 0`, 'm').test(r.stderr), r.stderr); assert.ok(!/^section /m.test(r.stdout)); n++; }
+    { // a second try of a test-file maker inside a job (tests/run-maker.cjs writes E2E_MAKER_RETRIES) is in the parent's log
+      const r = run({ FAKE: 'retry-line' });
+      assert.equal(r.status, 0, r.stdout + r.stderr); assert.ok(/^samples: made-up maker gave no answer; ran it once more \(in a job\)$/m.test(r.stdout), r.stdout); n++; }
     { const r = run({ FAKE: 'cut' }); const l = lines(r.stdout);
       assert.equal(r.status, 0, r.stderr); assert.ok(/ · ran 5: a c d e f · skipped 1: b · /.test(l.at(-1)), l.at(-1)); assert.ok(/^section b: skipped by the scope/m.test(r.stdout)); n++; }
     for (const [how, sig] of [['SIGTERM to the parent', 'SIGTERM'], ['the parent killed (SIGKILL)', 'SIGKILL']]) {
@@ -117,7 +152,7 @@ let n = 0;
       const r = spawnSync(process.execPath, [path.join(__dirname, 'e2e.cjs')], { encoding: 'utf8', env: { ...ENV, E2E_JOBS: v }, timeout: 30000 });
       assert.equal(r.status, 1, `E2E_JOBS=${JSON.stringify(v)}: ${r.stdout}${r.stderr}`); assert.ok(/^E2E FAIL: E2E_JOBS=.*use a whole number from 1 to \d+, or leave it unset for 4/m.test(r.stderr), r.stderr); assert.ok(!/^setup/m.test(r.stdout)); n++;
     }
-    console.log(`e2e-jobs: ${n} cases ok (made-up jobs: pass, one machine slot for 3 jobs, a failed section, a section skipped by the scope, SIGTERM and SIGKILL to the parent with jobs inside synchronous calls, a slot given back by a job that is done, a slots folder that breaks mid-run, 6 E2E_JOBS values refused)`);
+    console.log(`e2e-jobs: ${n} cases ok (made-up jobs: pass, one machine slot for 3 jobs, a failed section, a section skipped by the scope, SIGTERM and SIGKILL to the parent with jobs inside synchronous calls, a slot given back by a job that is done, a slots folder that breaks mid-run, 6 E2E_JOBS values refused, a job silent in a section, a job stuck before its first section, jobs that keep reporting, 3 watch values refused, a maker's second try in the log)`);
   } finally {
     try { execFileSync('pkill', ['-x', '-f', `sleep ${MARK}`]); } catch {}
     fs.rmSync(dir, { recursive: true, force: true });

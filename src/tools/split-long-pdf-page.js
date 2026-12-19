@@ -60,7 +60,13 @@ const count = (id) => el('select', { id }, ...Array.from({ length: LP.GRID_MAX_S
 const cols = count('lg-cols'), rows = count('lg-rows');
 cols.value = '2'; rows.value = '2';
 const gPages = el('input', { id: 'lg-pages', type: 'text', size: '10', autocomplete: 'off', 'aria-describedby': 'lg-pages-hint' });
-const gridRows = [el('label', { hidden: '' }, T.lgCols + ' ', cols), el('label', { hidden: '' }, T.lgRows + ' ', rows), el('label', { hidden: '' }, T.pages + ' ', gPages),
+// Overlap: how much two neighbouring pieces share, in mm as the custom height above; 0 (the start) cuts edge to edge.
+// Its refusal is the sentence right under it, tied to the box (aria-invalid, aria-describedby).
+const gOverlap = el('input', { id: 'lg-overlap', type: 'text', inputmode: 'decimal', value: '0', size: '6', autocomplete: 'off', 'aria-describedby': 'lg-overlap-hint' });
+const gOverlapHint = el('p', { id: 'lg-overlap-hint', class: 'hint', hidden: '' }, T.lgOverlapHint);
+const gOverlapErr = el('p', { id: 'lg-overlap-error', class: 'hint warn', hidden: '' });
+const gridRows = [el('label', { hidden: '' }, T.lgCols + ' ', cols), el('label', { hidden: '' }, T.lgRows + ' ', rows),
+  el('label', { hidden: '' }, T.lgOverlap + ' ', gOverlap), gOverlapHint, gOverlapErr, el('label', { hidden: '' }, T.pages + ' ', gPages),
   el('p', { id: 'lg-pages-hint', class: 'hint', hidden: '' }, T.lgPagesHint)];
 const gridPreview = el('div', { id: 'lg-preview', class: 'lp-preview', hidden: '' });
 opts.append(modeBox, sizeRow, heightRow, heightHint, enlargeRow, ...gridRows, previewNote, preview, gridPreview);
@@ -71,14 +77,28 @@ function showMode() {
   heightRow.hidden = heightHint.hidden = g || size.value !== 'custom';
   enlargeRow.hidden = g || size.value === 'custom';
   for (const e of [...gridRows, gridPreview]) e.hidden = !g;
+  gOverlapErr.hidden = !g || !gOverlapErr.textContent;
+}
+// the overlap typed, in points; a refusal is said under the box (and thrown, for Save PDF's status line)
+function overlapPt() {
+  const r = LP.readLength(gOverlap.value);
+  if (r.error) throw overlapSay(r.error === 'comma' ? fmt(T.lpComma, { field: T.lgOverlap, text: gOverlap.value.trim() }) : T.lgOverlapBad);
+  overlapSay('');
+  return LP.mmToPt(r.value || 0);
+}
+function overlapSay(msg) {
+  gOverlapErr.textContent = msg; gOverlapErr.hidden = !msg || !gridMode();
+  if (msg) { gOverlap.setAttribute('aria-invalid', 'true'); gOverlap.setAttribute('aria-describedby', 'lg-overlap-hint lg-overlap-error'); } else { gOverlap.removeAttribute('aria-invalid'); gOverlap.setAttribute('aria-describedby', 'lg-overlap-hint'); }
+  return new UserError(msg);
 }
 
 const MIN_MM = 50, MAX_MM = 5000;
 // the options as long-page.js takes them; throws UserError for a height it cannot use
 function chosen() {
   if (size.value !== 'custom') return { paper: size.value, noEnlarge: noEnlarge.checked };
-  const t = height.value.trim().replace(',', '.');
-  const mm = /^(\d+(\.\d*)?|\.\d+)$/.test(t) ? Number(t) : NaN;
+  const r = LP.readLength(height.value);
+  if (r.error === 'comma') throw new UserError(fmt(T.lpComma, { field: T.lpHeight, text: height.value.trim() }));
+  const mm = r.value === null || r.error ? NaN : r.value;
   if (!(mm >= MIN_MM && mm <= MAX_MM)) throw new UserError(fmt(T.errLpHeight, { min: MIN_MM, max: MAX_MM }));
   return { paper: 'custom', customHeight: LP.mmToPt(mm), noEnlarge: true };
 }
@@ -217,10 +237,12 @@ size.addEventListener('change', () => { showMode(); refresh(); });
 noEnlarge.addEventListener('change', () => refresh());
 let typing = 0;
 height.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => refresh(), 400); });
-for (const r of [modeHeight, modeGrid]) r.addEventListener('change', () => { showMode(); previewNote.textContent = ''; refresh(); });
+// a refusal of Overlap does not stay on the box once it is hidden or changed; the next preview says it again if it still holds
+for (const r of [modeHeight, modeGrid]) r.addEventListener('change', () => { overlapSay(''); showMode(); previewNote.textContent = ''; refresh(); });
 cols.addEventListener('change', () => refresh());
 rows.addEventListener('change', () => refresh());
 gPages.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => refresh(), 400); });
+gOverlap.addEventListener('input', () => { overlapSay(''); clearTimeout(typing); typing = setTimeout(() => refresh(), 400); });
 
 // ---------- cut into a grid ----------
 const mm1g = (pt) => (Math.round(LP.ptToMm(pt) * 10) / 10).toLocaleString('en-US', { maximumFractionDigits: 1 });
@@ -229,9 +251,10 @@ const nf = (n) => n.toLocaleString('en-US');
 function gridPlanFor(doc, name) {
   const c = Number(cols.value), r = Number(rows.value), n = doc.getPageCount();
   if (!n) throw new UserError(fmt(T.errNoPagesInPdf, { file: name }));
+  const overlap = overlapPt();
   try {
     const pages = LP.gridPages(gPages.value, n);
-    return { c, r, pages, list: LP.gridPlan(PL, doc, { cols: c, rows: r, pages }) };
+    return { c, r, pages, overlap, list: LP.gridPlan(PL, doc, { cols: c, rows: r, pages, overlap }) };
   } catch (e) {
     if (!(e instanceof LP.GridError)) throw e;
     const i = e.info;
@@ -240,6 +263,8 @@ function gridPlanFor(doc, name) {
     if (e.code === 'one') throw new UserError(T.lgOne);
     if (e.code === 'pieces') throw new UserError(fmt(T.lgTooMany, { pages: nf(i.got / (c * r)), cols: c, rows: r, got: nf(i.got), limit: nf(i.limit) }));
     if (e.code === 'small') throw new UserError(fmt(T.lgSmall, { page: i.page, cols: c, rows: r, w: mm1g(i.w), h: mm1g(i.h), min: mm1g(LP.GRID_MIN_PIECE_PT) }));
+    if (e.code === 'overlap') throw overlapSay(fmt(T.lgOverlapBig, { o: mm1g(i.overlap), page: i.page, w: mm1g(i.w), h: mm1g(i.h) }));
+    if (e.code === 'overlapValue') throw overlapSay(T.lgOverlapBad);
     throw new UserError(fmt(T.errNoPagesInPdf, { file: name })); // 'none' (a file without pages: readPdf refuses it first)
   }
 }
@@ -248,7 +273,8 @@ function gridPlanFor(doc, name) {
 const GRID_THUMB = 180, GRID_SHOWN = 4;
 async function drawGrid(st, current) {
   let g;
-  try { g = gridPlanFor(st.doc, st.file.name); } catch (e) { gridPreview.replaceChildren(); previewNote.textContent = e.message; return; }
+  // (an overlap that cannot be used is said under its box only; Save PDF says it again on the status line)
+  try { g = gridPlanFor(st.doc, st.file.name); } catch (e) { gridPreview.replaceChildren(); previewNote.textContent = gOverlap.hasAttribute('aria-invalid') ? '' : e.message; return; }
   const figs = [];
   for (const p of g.list.slice(0, GRID_SHOWN)) {
     if (!current()) return; // a newer preview owns the note line (review 2026-12-12)
@@ -263,6 +289,13 @@ async function drawGrid(st, current) {
       await page.render({ canvasContext: ctx, viewport: vp, annotationMode: 0, background: '#fff' }).promise;
     } finally { page.cleanup(); }
     if (!current()) { freeCanvas(c); return; }
+    // the strips two neighbours share, shaded across the cut line (half on each side), before the lines
+    if (g.overlap) {
+      const sx = c.width / (p.w * g.c), sy = c.height / (p.h * g.r);
+      ctx.fillStyle = 'rgba(221, 0, 0, 0.25)';
+      for (let k = 1; k < g.c; k++) { const x = (k * c.width) / g.c, d = Math.max(1, g.overlap * sx); ctx.fillRect(x - d / 2, 0, d, c.height); }
+      for (let k = 1; k < g.r; k++) { const y = (k * c.height) / g.r, d = Math.max(1, g.overlap * sy); ctx.fillRect(0, y - d / 2, c.width, d); }
+    }
     ctx.strokeStyle = '#d00'; ctx.lineWidth = 2;
     ctx.beginPath();
     for (let k = 1; k < g.c; k++) { const x = Math.round((k * c.width) / g.c) + 0.5; ctx.moveTo(x, 0); ctx.lineTo(x, c.height); }
@@ -274,6 +307,7 @@ async function drawGrid(st, current) {
     c.setAttribute('aria-hidden', 'true');
     const [sw, sh] = [p.w * g.c, p.h * g.r];
     const caption = [fmt(T.lgPlan, { page: p.index + 1, w: mm1g(sw), h: mm1g(sh), n: g.c * g.r, pw: mm1g(p.w), ph: mm1g(p.h) })];
+    if (g.overlap) caption.push(fmt(T.lgOverlapPlan, { o: mm1g(g.overlap), pw: mm1g(p.w + (g.overlap / 2) * Math.min(2, g.c - 1)), ph: mm1g(p.h + (g.overlap / 2) * Math.min(2, g.r - 1)) }));
     if (p.g.rot) caption.push(fmt(T.lgTurned, { deg: p.g.rot }));
     // the exact boxes, in the page's own units and in the order of the pieces, for tests
     figs.push(el('figure', { class: 'lp-page', 'data-page': String(p.index), 'data-cells': JSON.stringify(p.cells.map((x) => x.box)) },

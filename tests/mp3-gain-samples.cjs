@@ -4,10 +4,10 @@
 // in its own section: this helper is read when e2e.cjs starts (TOOL_TESTS samples), the other only by that section.
 require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), os = require('os'), path = require('path');
-const { execFileSync } = require('child_process');
+const { runMaker } = require('./run-maker.cjs'); // a time limit and one more try (tests/run-maker.cjs)
 function samples(heavy = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-mp3-gain-e2e-'));
-  execFileSync(process.execPath, [path.join(__dirname, 'mp3-gain-make.mjs'), dir, ...(heavy ? ['--heavy'] : [])], { stdio: 'ignore' });
+  runMaker(heavy ? 'mp3-gain heavy' : 'mp3-gain', process.execPath, [path.join(__dirname, 'mp3-gain-make.mjs'), dir, ...(heavy ? ['--heavy'] : [])], { clean: [dir] });
   return dir;
 }
 module.exports = { samples };

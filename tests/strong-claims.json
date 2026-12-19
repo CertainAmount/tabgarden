@@ -1257,6 +1257,10 @@
    "basis": "tests/pdf-grid.mjs over 10,000 pieces is refused before anything; a piece under 3 pt is refused"
   },
   {
+   "s": "An overlap as wide as a piece (before the overlap) or wider, across or down where the page is cut, is refused in a sentence under the box, and nothing is saved.",
+   "basis": "tests/pdf-grid.mjs an overlap as tall as a piece is refused; 2 across × 1 down: an overlap as wide as a piece is refused; 1 across: only the height of a piece bounds the overlap; tests/e2e.cjs the sentence under the box"
+  },
+  {
    "s": "While it cuts, a line under the button counts the pages done, and Stop beside it ends the run without saving anything.",
    "basis": "tests/e2e.cjs no file after Stop"
   },

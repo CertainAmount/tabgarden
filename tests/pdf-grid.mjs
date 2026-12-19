@@ -17,7 +17,7 @@ import './tmp-root.cjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -294,6 +294,123 @@ for (const cs of cases) {
   ok(back.getPages().every((p) => p.node.get(N('Contents')).toString() === pd), 'the four pieces share one content stream');
   ok(r.bytes.length - src.length < 1500, `the file grows by little: ${src.length} -> ${r.bytes.length}`);
   summary.push(`links: ${src.length} -> ${r.bytes.length} bytes`);
+}
+
+// ---------- 5. overlap: neighbours share a strip, the outside edges stay ----------
+// The boxes are judged by tests/pdf-grid-overlap.py (Python and Poppler's pdfinfo, nothing shared with the engine);
+// the strips by Poppler's drawing: every piece drawn at 72 dpi matches the original at its own place, and two
+// neighbours drawn alone give the same pixels in the strip they share.
+{
+  const code = (f) => { try { f(); return 'none'; } catch (e) { return e instanceof GR.GridError ? `${e.code}:${JSON.stringify(e.info)}` : 'other:' + e.message; } };
+  const cellsOf = (g, c, r, o) => JSON.stringify(GR.gridCells(g, c, r, o).map((x) => x.box));
+  const g0 = { box: [0, 0, 400, 300], rot: 0, uu: 1 };
+  ok(cellsOf(g0, 2, 2, 20) === JSON.stringify([[0, 140, 210, 300], [190, 140, 400, 300], [0, 0, 210, 160], [190, 0, 400, 160]]), 'cells 2 × 2 of 400 × 300 with 20 shared: each side that meets a neighbour moves 10, the outside stays: ' + cellsOf(g0, 2, 2, 20));
+  const c31 = GR.gridCells(g0, 3, 1, 30).map((x) => x.box), w31 = [[0, 0, 400 / 3 + 15, 300], [400 / 3 - 15, 0, 800 / 3 + 15, 300], [800 / 3 - 15, 0, 400, 300]];
+  ok(c31.every((b, k) => b.every((v, i) => close(v, w31[k][i], 1e-12))) && c31[0][0] === 0 && c31[2][2] === 400, 'cells 3 × 1 with 30 shared: the middle piece widens on both sides, the outer edges exactly 0 and 400: ' + JSON.stringify(c31));
+  ok(cellsOf(g0, 2, 2, 0) === cellsOf(g0, 2, 2), 'overlap 0: the cells without an overlap');
+  ok(GR.gridCells(g0, 2, 2, 20).every((x, k) => JSON.stringify(x.cell) === JSON.stringify(GR.gridCells(g0, 2, 2)[k].box)), 'each piece keeps its cell without the overlap (for annotations and destinations)');
+  const d = await oneFile({});
+  ok(code(() => GR.gridPlan(L, d, { cols: 2, rows: 2, pages: [0], overlap: 150 })) === 'overlap:{"page":1,"overlap":150,"w":200,"h":150}', 'an overlap as tall as a piece is refused: ' + code(() => GR.gridPlan(L, d, { cols: 2, rows: 2, pages: [0], overlap: 150 })));
+  ok(code(() => GR.gridPlan(L, d, { cols: 2, rows: 2, pages: [0], overlap: 149.99 })) === 'none', 'an overlap just under the piece is planned');
+  ok(code(() => GR.gridPlan(L, d, { cols: 1, rows: 2, pages: [0], overlap: 149.99 })) === 'none', '1 across: only the height of a piece bounds the overlap');
+  ok(code(() => GR.gridPlan(L, d, { cols: 2, rows: 1, pages: [0], overlap: 200 })).startsWith('overlap:'), '2 across × 1 down: an overlap as wide as a piece is refused');
+  for (const bad of [-1, NaN, Infinity, '5']) ok(code(() => GR.gridPlan(L, d, { cols: 2, rows: 2, pages: [0], overlap: bad })).startsWith('overlapValue:'), `overlap ${String(bad)} (${typeof bad}) is refused`);
+  // overlap 0 and no overlap: the same file, byte for byte
+  const src0 = await save(await oneFile({ rotate: 90 }));
+  const plain = await cut(src0, 3, 2), zero = await (async () => { const doc = await PDFDocument.load(src0, { updateMetadata: false }); await GR.applyGrid(L, doc, GR.gridPlan(L, doc, { cols: 3, rows: 2, pages: [0], overlap: 0 })); return save(doc); })();
+  ok(Buffer.from(plain.bytes).equals(Buffer.from(zero)), 'overlap 0 writes the same bytes as no overlap');
+
+  async function cutO(src, cols, rows, overlap) {
+    const doc = await PDFDocument.load(src, { updateMetadata: false });
+    const plan = GR.gridPlan(L, doc, { cols, rows, pages: GR.gridPages('', doc.getPageCount()), overlap });
+    await GR.applyGrid(L, doc, plan);
+    return save(doc);
+  }
+  // the pieces drawn alone at 72 dpi (1 px = 1 pt): each at its place in the original drawn, and the strip two
+  // neighbours share the same in both
+  function strips(name, srcFile, outFile, cols, rows, o) {
+    const og = ppm(srcFile, 1), cw = og.w / cols, ch = og.h / rows, h = o / 2;
+    const at = []; let off = 0, total = 0, sizeOk = true;
+    for (let k = 0; k < cols * rows; k++) {
+      const c = k % cols, r = Math.floor(k / cols), p = ppm(outFile, 1 + k);
+      const x0 = Math.round(c * cw - (c > 0 ? h : 0)), y0 = Math.round(r * ch - (r > 0 ? h : 0));
+      const w = Math.round((c + 1) * cw + (c < cols - 1 ? h : 0)) - x0, hh = Math.round((r + 1) * ch + (r < rows - 1 ? h : 0)) - y0;
+      if (p.w !== w || p.h !== hh) { sizeOk = false; at.push(null); continue; }
+      at.push({ p, x0, y0 });
+      for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
+        const a = ((y0 + y) * og.w + x0 + x) * 3, b = (y * p.w + x) * 3; total++;
+        if (Math.abs(og.px[a] - p.px[b]) > 48 || Math.abs(og.px[a + 1] - p.px[b + 1]) > 48 || Math.abs(og.px[a + 2] - p.px[b + 2]) > 48) off++;
+      }
+    }
+    ok(sizeOk, `${name}: each piece drawn at its size with the overlap`);
+    ok(total > 0 && off / total < 0.002, `${name}: ${off} of ${total} pixels of the pieces differ from the original at their place`);
+    // neighbours: the shared strip, pixel by pixel, from the two pieces drawn alone
+    let sOff = 0, sTotal = 0;
+    const same = (A, B, gx0, gy0, gx1, gy1) => {
+      for (let y = gy0; y < gy1; y++) for (let x = gx0; x < gx1; x++) {
+        const a = ((y - A.y0) * A.p.w + x - A.x0) * 3, b = ((y - B.y0) * B.p.w + x - B.x0) * 3; sTotal++;
+        if (Math.abs(A.p.px[a] - B.p.px[b]) > 48 || Math.abs(A.p.px[a + 1] - B.p.px[b + 1]) > 48 || Math.abs(A.p.px[a + 2] - B.p.px[b + 2]) > 48) sOff++;
+      }
+    };
+    for (let k = 0; k < cols * rows; k++) {
+      const A = at[k]; if (!A) continue;
+      const c = k % cols, r = Math.floor(k / cols);
+      if (c < cols - 1 && at[k + 1]) { const B = at[k + 1]; same(A, B, B.x0, A.y0, A.x0 + A.p.w, A.y0 + A.p.h); }
+      if (r < rows - 1 && at[k + cols]) { const B = at[k + cols]; same(A, B, A.x0, B.y0, A.x0 + A.p.w, A.y0 + A.p.h); }
+    }
+    ok(sTotal >= o * Math.min(cw, ch), `${name}: the shared strips hold ${sTotal} pixels`);
+    ok(sOff / Math.max(1, sTotal) < 0.002, `${name}: ${sOff} of ${sTotal} pixels of the shared strips differ between neighbours`);
+    return { off, sOff, sTotal };
+  }
+  const oCases = [
+    { name: 'overlap 20, turn 0, 2 × 2', opts: {}, cols: 2, rows: 2, o: 20 },
+    { name: 'overlap 10, turn 90, 2 × 2', opts: { rotate: 90 }, cols: 2, rows: 2, o: 10 },
+    { name: 'overlap 30, turn 180, 3 × 2', opts: { w: 600, h: 300, rotate: 180 }, cols: 3, rows: 2, o: 30 },
+    { name: 'overlap 20, turn 270, 2 × 3', opts: { w: 600, h: 300, rotate: 270 }, cols: 2, rows: 3, o: 20 },
+    { name: 'overlap 20, upside-down negative box turned 90, 2 × 2', opts: { box: [200, 150, -200, -150], rotate: 90 }, cols: 2, rows: 2, o: 20 },
+    { name: 'overlap 12, crop box inside the media box, turned 90, 2 × 2', opts: { w: 500, h: 400, rotate: 90 }, crop: [50, 50, 450, 350], cols: 2, rows: 2, o: 12 },
+    { name: 'overlap 20, 1 × 4 (only down)', opts: { w: 300, h: 400 }, cols: 1, rows: 4, o: 20 },
+    { name: 'overlap 20, UserUnit 2, 2 × 2', opts: { userUnit: 2 }, cols: 2, rows: 2, o: 20, picture: false },
+    { name: 'overlap 14.17 (5 mm), A4 2 × 2', opts: { w: 595.28, h: 841.89 }, cols: 2, rows: 2, o: 14.17, picture: false },
+  ];
+  const judge = [];
+  for (const cs of oCases) {
+    const dd = await oneFile(cs.opts);
+    if (cs.crop) dd.getPage(0).node.set(N('CropBox'), dd.context.obj(cs.crop));
+    const src = await save(dd), out = await cutO(src, cs.cols, cs.rows, cs.o);
+    const sf = write(`ov-s-${n}.pdf`, src), of = write(`ov-o-${n}.pdf`, out);
+    judge.push({ name: cs.name, src: sf, page: 1, out: of, first: 1, cols: cs.cols, rows: cs.rows, overlap: cs.o, uu: cs.opts.userUnit || 1 });
+    const back = await PDFDocument.load(out);
+    ok(back.getPageCount() === cs.cols * cs.rows, `${cs.name}: ${back.getPageCount()} pages`);
+    if (cs.picture !== false) { const r = strips(cs.name, sf, of, cs.cols, cs.rows, cs.o); summary.push(`${cs.name}: ${r.off} px off, strips ${r.sOff} of ${r.sTotal} px differ`); }
+  }
+  const pr = spawnSync('python3', ['-I', path.join(HERE, 'pdf-grid-overlap.py')], { input: JSON.stringify(judge), encoding: 'utf8' });
+  const py = (pr.stdout || '') + (pr.stderr || ''), pyLines = (pr.stdout || '').trim().split('\n');
+  ok(pr.status === 0 && pyLines.length === oCases.length && pyLines.every((l) => l.startsWith('ok ')), `the boxes of every piece as tests/pdf-grid-overlap.py works them out (exit ${pr.status}):\n` + py);
+  // a link whose centre lies in a shared strip: on one piece only, the one whose cell (without the overlap) holds it,
+  // the same piece as without an overlap; its destination likewise
+  const dl = await oneFile({});
+  const ctx = dl.context, page = dl.getPage(0);
+  const link = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: [195, 200, 215, 220], Dest: ctx.obj([page.ref, N('XYZ'), 205, 210, null]), P: page.ref }));
+  const widget = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', FT: 'Tx', T: PDFString.of('f'), Rect: [180, 145, 196, 152], P: page.ref }));
+  page.node.set(N('Annots'), ctx.obj([link, widget]));
+  dl.catalog.set(N('AcroForm'), ctx.obj({ Fields: [widget] }));
+  const srcL = await save(dl);
+  const on = async (bytes) => { const b = await PDFDocument.load(bytes); const refs = b.getPages().map((p) => p.ref.toString()); return { refs, subs: b.getPages().map((p) => { const a = p.node.lookup(N('Annots')); return a instanceof PDFArray ? a.asArray().map((x) => b.context.lookup(x).lookup(N('Subtype')).decodeText()).join(',') : ''; }), dest: (() => { for (const p of b.getPages()) { const a = p.node.lookup(N('Annots')); if (a instanceof PDFArray) for (const x of a.asArray()) { const o = b.context.lookup(x); if (o.lookup(N('Subtype')) === N('Link')) return refs.indexOf(o.lookup(N('Dest')).get(0).toString()); } } return -1; })() }; };
+  const a0 = await on((await cut(srcL, 2, 2)).bytes), a1 = await on(await cutO(srcL, 2, 2, 40));
+  ok(JSON.stringify(a1.subs) === JSON.stringify(a0.subs) && JSON.stringify(a1.subs) === JSON.stringify(['', 'Link', 'Widget', '']), 'a link and a form field in shared strips: each on one piece, the one without an overlap: ' + JSON.stringify(a1.subs));
+  ok(a1.dest === a0.dest && a0.dest === 1, `the link's destination in a shared strip: the same piece as without an overlap (${a0.dest} / ${a1.dest})`);
+  summary.push(`overlap: ${oCases.length} grids, boxes judged in Python from Poppler's reading`);
+}
+
+// ---------- 6. the lengths typed on the page (Overlap and Page height read the same way) ----------
+{
+  const R = (t) => JSON.stringify(GR.readLength(t));
+  const want = { '': { value: null }, '  ': { value: null }, 0: { value: 0 }, 5: { value: 5 }, ' 7.5 ': { value: 7.5 }, '5,5': { value: 5.5 }, '5,25': { value: 5.25 }, '1,0000': { value: 1 }, '.5': { value: 0.5 }, ',5': { value: 0.5 }, '5.': { value: 5 }, 1000: { value: 1000 },
+    '1,000': { error: 'comma' }, '12,345': { error: 'comma' }, '0,500': { error: 'comma' }, '1,000,5': { error: 'comma' }, '1,2,3': { error: 'comma' }, ',,5': { error: 'comma' },
+    '-3': { error: 'number' }, abc: { error: 'number' }, '1.000.5': { error: 'number' }, '1,5.2': { error: 'number' }, '1e3': { error: 'number' }, '5 mm': { error: 'number' } };
+  const off = Object.entries(want).filter(([t, w]) => R(t) !== JSON.stringify(w)).map(([t]) => `${t} -> ${R(t)}`);
+  ok(off.length === 0, 'lengths typed: a decimal comma read, a comma before exactly three digits or two commas refused, not read as a smaller number: ' + off.join('; '));
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

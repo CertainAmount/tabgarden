@@ -6,18 +6,18 @@
 // Node test.
 require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), os = require('os'), path = require('path');
-const { execFileSync } = require('child_process');
+const { runMaker } = require('./run-maker.cjs'); // a time limit and one more try (tests/run-maker.cjs)
 const RES = path.join(__dirname, '..', 'research/export-excel-comments');
 
 function samples(heavy) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-ec-e2e-'));
   // the folder goes when the process ends, also when the e2e harness made it for its loops over every tool
   process.on('exit', () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* gone */ } });
-  execFileSync('python3', ['-I', path.join(RES, 'make_samples.py'), dir], { stdio: 'ignore' });
+  runMaker('export-excel-comments', 'python3', ['-I', path.join(RES, 'make_samples.py'), dir], { clean: [dir] });
   if (heavy) {
     const H = path.join(dir, 'heavy');
-    execFileSync('python3', ['-I', path.join(RES, 'make_samples.py'), H, '--big', '60000'], { stdio: 'ignore' });
-    execFileSync('python3', ['-I', path.join(RES, 'make_samples.py'), H, '--items', '200001'], { stdio: 'ignore' });
+    runMaker('export-excel-comments big', 'python3', ['-I', path.join(RES, 'make_samples.py'), H, '--big', '60000'], { clean: [H] });
+    runMaker('export-excel-comments items', 'python3', ['-I', path.join(RES, 'make_samples.py'), H, '--items', '200001'], { clean: [path.join(H, 'items-200001.xlsx')] });
   }
   return dir;
 }

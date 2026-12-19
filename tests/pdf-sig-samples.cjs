@@ -7,7 +7,7 @@
 // tests/pdf-sig-heavy.cjs use it too.
 require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), os = require('os'), path = require('path');
-const { execFileSync } = require('child_process');
+const { runMaker } = require('./run-maker.cjs'); // a time limit and one more try (tests/run-maker.cjs)
 const RES = path.join(__dirname, '..', 'research/pdf-signature-check');
 
 function samples(heavy) {
@@ -19,8 +19,8 @@ function samples(heavy) {
   if (heavy) {
     const H = path.join(dir, 'heavy');
     fs.mkdirSync(H);
-    execFileSync(process.execPath, [path.join(RES, 'make_big.mjs'), path.join(H, 'big-90mib.pdf'), 'big', '90'], { stdio: 'ignore' });
-    execFileSync(process.execPath, [path.join(RES, 'make_big.mjs'), path.join(H, 'signatures-101.pdf'), 'many', '100'], { stdio: 'ignore' });
+    runMaker('pdf-sig big', process.execPath, [path.join(RES, 'make_big.mjs'), path.join(H, 'big-90mib.pdf'), 'big', '90'], { clean: [path.join(H, 'big-90mib.pdf')] });
+    runMaker('pdf-sig many', process.execPath, [path.join(RES, 'make_big.mjs'), path.join(H, 'signatures-101.pdf'), 'many', '100'], { clean: [path.join(H, 'signatures-101.pdf')] });
   }
   return dir;
 }

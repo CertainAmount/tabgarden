@@ -14,11 +14,17 @@
 // A load that fails also says which requests had not finished, whether the response headers of each
 // had come, and the hosting network's place that answered (colo): 2026-12-16, loads timed out on two pages in
 // ten from one place and none from another, and the list is what told the two apart. It changes no verdict.
+// Pages are checked LIVE_CONSOLE_JOBS at a time (4 by default; 2026-12-19: 96 pages x 3 loads one after another took
+// 19 of a deploy's 61 minutes), each page in its own fresh contexts of the one browser, its RUNS loads one after
+// another as before. The checks, what a failure records and the last line are the same at any number; a page's lines
+// are printed when that page is done, so pages may come out of sitemap order.
 // Usage: node tests/live-console.cjs [base URL] (RUNS=3 by default; test tool paths: tests/paths.cjs)
 const { chromium } = require(require('./paths.cjs').pwCore);
 const adBlock = require('./ad-block.cjs');
 const BASE = process.argv[2] || 'https://tabgarden.com';
 const RUNS = Number(process.env.RUNS || 3);
+const JOBS = process.env.LIVE_CONSOLE_JOBS === undefined ? 4 : Number(process.env.LIVE_CONSOLE_JOBS);
+if (!Number.isInteger(JOBS) || JOBS < 1 || JOBS > 8) { console.log(`LIVE_CONSOLE_JOBS=${JSON.stringify(process.env.LIVE_CONSOLE_JOBS)}: use a whole number from 1 to 8, or leave it unset for 4`); process.exit(1); }
 (async () => {
   const origin = new URL(BASE).origin;
   const sm = await (await fetch(BASE + '/sitemap.xml')).text();
@@ -27,7 +33,7 @@ const RUNS = Number(process.env.RUNS || 3);
   const b = await chromium.launch({ executablePath: require('./paths.cjs').chromeBin, args: ['--no-sandbox', ...adBlock.launchArgs()] });
   const colo = async () => { try { return /^colo=(\w+)/m.exec(await (await fetch(origin + '/cdn-cgi/trace', { signal: AbortSignal.timeout(10000) })).text())[1]; } catch { return 'a place not read'; } };
   let bad = 0, loads = 0, adRequests = 0;
-  for (const u of urls) {
+  const page = async (u) => {
     const msgs = [];
     for (let run = 1; run <= RUNS; run++) {
       const ctx = await b.newContext(); const ads = await adBlock.blockAds(ctx); const p = await ctx.newPage();
@@ -57,7 +63,10 @@ const RUNS = Number(process.env.RUNS || 3);
       await ctx.close();
     }
     if (msgs.length) { bad++; console.log('ERRORS', u, msgs); }
-  }
+  };
+  // JOBS workers take the next page of the sitemap until none is left
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(JOBS, urls.length) }, async () => { while (next < urls.length) await page(urls[next++]); }));
   await b.close();
   console.log(`${urls.length} pages x ${RUNS} loads (${loads}), ${bad} pages with console errors, page errors, Link headers or a status other than 200; ads blocked: ${adBlock.said()}, ${adRequests} requests stopped`);
   process.exit(bad ? 1 : 0);

@@ -164,8 +164,8 @@ for (const [what, list, want] of cases) {
     // (2026-12-10: tests/zpl-viewer.mjs and tests/mail-view.mjs import the helper itself, to run the page's own sentence
     // code with pageCode, so a folder it reads is in their scope too; before that no test outside the folder did: 'pages';
     // 2026-12-13: tests/export-excel-comments.mjs too, and tests/xlsx-break.mjs; 2026-12-17: tests/bibtex.mjs,
-    // tests/pdf-comments.mjs, for the sentences of the notes, and tests/json-to-excel.mjs)
-    const outsideUsers = ['email-file-viewer', 'zpl-viewer', 'pdf-comments-to-excel', 'export-excel-comments', 'break-links-in-excel', 'bibtex-to-csv', 'json-to-excel'];
+    // tests/pdf-comments.mjs, for the sentences of the notes, and tests/json-to-excel.mjs; 2026-12-19: tests/xlsx-date-system.mjs)
+    const outsideUsers = ['email-file-viewer', 'zpl-viewer', 'pdf-comments-to-excel', 'export-excel-comments', 'break-links-in-excel', 'bibtex-to-csv', 'json-to-excel', 'convert-excel-1904-date-system-to-1900'];
     assert.equal(scx(withRead()), T(...outsideUsers), 'a folder a seed helper reads: the seeds run in every scope, and the tests outside the folder that import the helper'); n++;
     assert.equal(scx(withRead({ 'tests/crop.mjs': read('tests/crop.mjs') + "\nimport './hostile-seeds/crop-image.mjs';\n" })), T('crop-image', ...outsideUsers), 'and a test outside the folder imports a seed that imports the helper: that test\'s scope'); n++;
     assert.equal(scx(withRead({ 'build.mjs': read('build.mjs') + "\nimport './tests/hostile-seeds/crop-image.mjs';\n" })), 'full', 'a seed reaching the helper named by build.mjs: full'); n++;
@@ -237,6 +237,47 @@ for (const [what, list, want] of cases) {
   assert.equal(lastDeployCommit('last deploy: 2026-11-30T09:37Z, commit 57fca24d3c32d9b60c87af7ded5949c0ad549e69, DEPLOYED to y, then STOPPED at stage f\n').commit, null);
   assert.equal(lastDeployCommit('last deploy: deploy started 2026, outcome unknown (x): commit 57fca24d3c32d9b60c87af7ded5949c0ad549e69; e2e exit 0\n').commit, null);
   assert.equal(lastDeployCommit('url x\n').commit, null); n += 4;
+  // 2026-12-19: a deploy that stopped at stage f or g after its commit was live (deploy.sh cleanup's line, e2e exit 0) is
+  // a base; a stop at stage e (live site not yet the same), another e2e exit, outcome unknown or a dry run is not
+  const C = '15087f532c0867eced0d12e8ebd109d7451645a4', L = 'logs bets/webtools/improve/data/deploys/20261218T130912Z';
+  const stopped = (rest) => `url x\nlast deploy: 2026-12-18T14:08Z, commit ${C}, DEPLOYED to https://d3891831.tabgarden.pages.dev, then STOPPED ${rest}\n`;
+  const baseCases = [
+    ['stage f live-console, as written on 2026-12-18', stopped(`at stage f live-console (exit 1); e2e exit 0; ${L}`), C],
+    ['stage f, stopped by a signal', stopped(`by SIGTERM at stage f live-console (exit 143); e2e exit 0; ${L}`), C],
+    ['stage g publish-engine', stopped(`at stage g publish-engine (exit 1); e2e exit 0; ${L}`), C],
+    ['stage e propagation (live site not seen to be the commit)', stopped(`at stage e propagation (exit 1); e2e exit 0; ${L}`), null],
+    ['stage f, e2e exit not 0', stopped(`at stage f live-console (exit 1); e2e exit 1; ${L}`), null],
+    ['stage f, e2e exit unknown', stopped(`at stage f live-console (exit 1); e2e exit -; ${L}`), null],
+    ['stage d, outcome unknown', `last deploy: deploy started 2026-12-18T14:00:00Z at stage d, outcome unknown (SIGTERM): check the live site and the Pages dashboard; commit ${C}; e2e exit 0; ${L}\n`, null],
+    ['a dry run line', stopped(`at stage f live-console (exit 1); e2e exit 0; ${L} (dry run)`), null],
+    ['a deployment address of another site', stopped(`at stage f live-console (exit 1); e2e exit 0; ${L}`).replace('tabgarden.pages.dev', 'example.pages.dev'), null],
+  ];
+  for (const [what, txt, want] of baseCases) { assert.equal(lastDeployCommit(txt).commit, want, 'last deploy line: ' + what); n++; }
+  assert.ok(/stopped at stage f after its commit was live/.test(lastDeployCommit(baseCases[0][1]).why), 'the reason names the stop'); n++;
+}
+{ // research/<guide>/ (2026-12-19, deploy 119: the guide's SOURCES.md and a CSV were full, because the folder's own scripts
+  // name it in their "Run:" lines and no test names those scripts)
+  const G = 'phone-photos-sideways-exif-orientation';
+  assert.ok(files.includes(`content/en/guides/${G}.md`) && !TOOLS.some((t) => t.id === G), `${G} is a guide, not a tool`); n++;
+  assert.ok(files.some((f) => f.startsWith(`research/${G}/`) && /\.(py|cjs|mjs)$/.test(f) && (read(f) || '').includes(`research/${G}`)), 'a script of the folder names the folder (the case of deploy 119)'); n++;
+  const one = (p, over) => scopeOf([{ path: S(p) }], ctx(over));
+  const r1 = one(`research/${G}/SOURCES.md`);
+  assert.equal(r1.scope, 'pages', 'a published file of a guide folder: ' + JSON.stringify(r1.why)); assert.equal(r1.why[0][1], 'pages'); n++;
+  assert.equal(one(`research/${G}/crosscheck-results.csv`).scope, 'pages', 'a published CSV of a guide folder'); n++;
+  assert.equal(one(`research/${G}/crosscheck.py`).scope, 'pages', 'a published script of a guide folder'); n++;
+  const r2 = one(`research/${G}/inputs/a.jpg`);
+  assert.equal(r2.why[0][1], 'none', 'a file the build leaves out, read by no test: nothing ' + JSON.stringify(r2.why)); n++;
+  assert.equal(one(`research/${G}/big.csv`, { headSize: () => 300 * 1024 }).why[0][1], 'none', 'a CSV over RESEARCH_MAX is left out: nothing'); n++;
+  // a test that names the folder: its scope (tests/crop.mjs runs in the crop section)
+  const withCrop = { headText: (p) => (p === 'tests/crop.mjs' ? read(p) + `\nconst Q = 'research/${G}/inputs';\n` : read(p)) };
+  assert.equal(one(`research/${G}/inputs/a.jpg`, withCrop).scope, 'tools:crop-image', 'a left-out file a test reads: that test\'s scope'); n++;
+  assert.equal(one(`research/${G}/SOURCES.md`, withCrop).scope, 'tools:crop-image', 'a published file a test also reads: that test\'s scope (pages run in every scope)'); n++;
+  // build.mjs naming the folder: full; a script of another folder naming it, run by no test: full (unknown)
+  assert.equal(one(`research/${G}/inputs/a.jpg`, { headText: (p) => (p === 'build.mjs' ? read(p) + `\nconst Q = 'research/${G}/inputs';\n` : read(p)) }).scope, 'full', 'named by build.mjs: full'); n++;
+  const other = 'research/site-measurements/zq-reads.py';
+  assert.equal(one(`research/${G}/inputs/a.jpg`, { headFiles: [...files, other], headText: (p) => (p === other ? `X = 'research/${G}/inputs'\n` : read(p)) }).scope, 'full', 'named by a script of another folder that no test runs: full'); n++;
+  // a guide whose page is gone (no content/en/guides/<id>.md): the rule above no longer applies (its own scripts count again)
+  assert.equal(one(`research/${G}/SOURCES.md`, { headFiles: files.filter((f) => f !== `content/en/guides/${G}.md`) }).scope, 'full', 'no guide page: as before (full)'); n++;
 }
 { // the full run goes apart (2026-12-02): a scoped run stays scoped, and says when the full run is missing or old
   const now = Date.parse('2026-12-01T12:00:00Z');

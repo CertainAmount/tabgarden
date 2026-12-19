@@ -3,10 +3,10 @@
 // starts (TOOL_TESTS samples), the other only by that section.
 require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), os = require('os'), path = require('path');
-const { execFileSync } = require('child_process');
+const { runMaker } = require('./run-maker.cjs'); // a time limit and one more try (tests/run-maker.cjs)
 function samples() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-msi-e2e-'));
-  execFileSync('python3', ['-I', path.join(__dirname, '..', 'research/merge-split-ics/make_samples.py'), dir], { stdio: 'ignore' });
+  runMaker('merge-split-ics', 'python3', ['-I', path.join(__dirname, '..', 'research/merge-split-ics/make_samples.py'), dir], { clean: [dir] });
   return dir;
 }
 module.exports = { samples };

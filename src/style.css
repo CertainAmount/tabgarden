@@ -1298,6 +1298,24 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .bl-places, .bl-more { margin: 8px 0 0; }
 .bl-table.bl-kinds table, .bl-table.bl-done table { width: 100%; } .bl-table.bl-kinds th, .bl-table.bl-kinds td, .bl-table.bl-done th, .bl-table.bl-done td { max-width: none; white-space: normal; overflow-wrap: normal; word-break: normal; } /* the two short tables fit the screen, lines broken between words only, never inside one (review 2026-12-13, 360 px: In the copy and Count were cut, then Pla/ces and Sparkli/ne); the table of places left still scrolls in its box */
 .output .bl-left-line { margin: 12px 0 0; font-weight: 600; overflow-wrap: anywhere; } .output .bl-report { margin: 8px 0 0; } .output .bl-report p { margin: 4px 0 0; }
+.options[data-tool=convert-excel-1904-date-system-to-1900] .ds-view, .options[data-tool=convert-excel-1904-date-system-to-1900] #ds-error, .options[data-tool=convert-excel-1904-date-system-to-1900] .ds-warn { flex-basis: 100%; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.options[data-tool=convert-excel-1904-date-system-to-1900] .ds-view p { overflow-wrap: anywhere; } .ds-table { margin: 8px 0 0; } .ds-table td { max-width: 24em; overflow-wrap: anywhere; vertical-align: top; }
+.options[data-tool=convert-excel-1904-date-system-to-1900] fieldset.ds-choices { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; margin: 0; padding: 4px 12px 8px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); }
+.options[data-tool=convert-excel-1904-date-system-to-1900] fieldset.ds-choices > * { flex: none; } .options[data-tool=convert-excel-1904-date-system-to-1900] fieldset.ds-choices label > span { min-width: 0; overflow-wrap: anywhere; }
+.ds-charts { margin: 8px 0 0; padding: 8px 12px; border-left: 3px solid var(--line); font-weight: 600; } .ds-left-head { margin: 12px 0 0; font-weight: 600; } .ds-more { margin: 8px 0 0; }
+.ds-table.ds-done table { width: 100%; } .ds-table.ds-done th, .ds-table.ds-done td { max-width: none; white-space: normal; overflow-wrap: normal; word-break: normal; } /* the short table after Convert fits the screen, lines broken between words only (as .bl-done) */
+.output .ds-done-line { margin: 12px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.options .ds-choices input[type=radio] { -webkit-appearance: none; appearance: none; width: 48px; height: 48px; min-width: 48px; flex: none; margin: 0 -8px 0 -12px; border-radius: 50%; background: radial-gradient(circle, var(--bg) 0 9px, var(--control) 9.5px 11px, transparent 11.5px); } /* a 48 px target on a phone, the ring drawn 22 px wide inside it (as .me-toc) */
+.options .ds-choices input[type=radio]:checked { background: radial-gradient(circle, var(--accent) 0 5.5px, var(--bg) 6px 9px, var(--accent) 9.5px 11px, transparent 11.5px); }
+@media (forced-colors: active) { .options .ds-choices input[type=radio] { -webkit-appearance: auto; appearance: auto; background: none; } }
+@media (max-width: 719px) { /* the dates read three ways: on a narrow screen each cell is one labelled line, so the three dates are seen without scrolling sideways */
+  .ds-table.ds-examples table, .ds-table.ds-examples tbody, .ds-table.ds-examples tr, .ds-table.ds-examples td { display: block; width: auto; max-width: none; }
+  .ds-table.ds-examples thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .ds-table.ds-examples tr { padding: 6px 0; border-top: 1px solid var(--line); } .ds-table.ds-examples td { border: 0; padding: 2px 8px; white-space: normal; }
+  .ds-table.ds-examples td::before { content: attr(data-h) ": "; font-weight: 600; }
+  .ds-table.ds-examples caption { display: block; } /* (a table caption in a block table shrinks to one letter a line) */
+  .ds-table.ds-examples td:nth-child(-n+2) { display: inline-block; } .ds-table.ds-examples td:nth-child(3) { display: none; } /* sheet and cell on one line; the stored number folded (the dates are the point here) */
+}
 /* PDF Signature Check: the box of what is not checked (always in the options), one card per signature with its two
    answers kept apart (document, signature value) and the facts under them; long names and hexadecimal wrap inside */
 .options[data-tool=pdf-signature-check] { display: block; }

@@ -8,7 +8,8 @@
 //   node tests/scope.mjs [--base <ref>] [--head <ref>] [--json]
 //       base defaults to the merge base with master; without --head the working tree (with untracked files) is compared
 //   node tests/scope.mjs decide --deploy-txt <file> --head <sha> --state <file> [--force full]
-//       for deploy.sh stage c: base = the commit of DEPLOY.txt's last successful deploy line; prints "<scope>\t<why>",
+//       for deploy.sh stage c: base = the commit of DEPLOY.txt's last successful deploy line, or of a deploy that stopped
+//       at stage f or g after its commit (e2e exit 0) was live (lastDeployCommit); prints "<scope>\t<why>",
 //       <why> ending in "영향받음: [tools] / 건너뜀: [tools] / 이유: <file> -> <result>; …"
 //       when the versions of Node, playwright-core or the Chromium build differ from the last record: full
 //   The full run apart from deploys (once a day, or when called): bets/webtools/e2e-full.sh (a clean copy of HEAD, a
@@ -26,6 +27,8 @@
 //   research/<id>/ of a tool: a file the build publishes (build.mjs RESEARCH_EXT, top level of the folder, at most
 //     RESEARCH_MAX bytes) -> that tool; any other file there (samples, pictures) -> that tool when a test names
 //     research/<id>, else nothing
+//   research/<id>/ of a guide (content/en/guides/<id>.md, no tool <id>; 2026-12-19): a published file -> pages; any
+//     other -> the scope of the tests that name research/<id> (the folder's own scripts are not readers), else nothing
 //   tools.mjs, compared part by part (not by diff lines; 2026-12-01):
 //     a tool's line in RESULTS             -> that tool
 //     a new tool's line in FILE_TYPES      -> that tool + the old tools whose script or entry writes one of its types
@@ -772,6 +775,16 @@ export function scopeOf(changes, ctx) {
         const named = ctx.headFiles.some((g) => /^tests\/.*\.(m?js|cjs)$/.test(g) && g !== 'tests/scope.mjs' && g !== 'tests/scope.test.mjs' && (ctx.headText(g) || '').includes(`research/${m[1]}`));
         add(p, named ? [m[1]] : NONE); continue;
       }
+      // a guide's folder (content/en/guides/<id>.md, no tool of that id; 2026-12-19, deploy 119 full): as a tool's above —
+      // a file the build publishes is on the guide's page (its link and size) -> pages; any other file -> the tests that
+      // name research/<id> (each in its scope, as test data), none -> nothing. The folder's own scripts name it in their
+      // usage lines ("Run: python3 research/<id>/x.py") and are run by no test: they do not count as readers (before,
+      // a reader no test names made it full). Build.mjs or src/ naming it stays full; unknown stays full.
+      if (ctx.headFiles.includes(`content/en/guides/${m[1]}.md`)) {
+        const own = `research/${m[1]}/`;
+        add(p, refOr(`research/${m[1]}`, published ? PAGES : NONE, false, { skip: (g) => g.startsWith(own) }));
+        continue;
+      }
       add(p, refOr(`research/${m[1]}`, published ? PAGES : NONE)); continue;
     }
     if (f.startsWith('research/')) { add(p, refOr(f, PAGES)); continue; }
@@ -988,7 +1001,8 @@ function e2eScope(ch, head, base, nw = { ids: [], files: [] }) {
 // section, in build.mjs or src/ -> full; used in another test helper or a research script -> where that file is used
 // (followed the same way; one the tests never name -> opts.deep, full unless told otherwise); used nowhere -> `nowhere`.
 // With `helper` a test helper's own file name (tests/x.mjs referenced as './x.mjs' or 'x.mjs'). opts.whole: only where
-// the name is a whole folder (not followed by /<more>): a parent folder of test data.
+// the name is a whole folder (not followed by /<more>): a parent folder of test data. opts.skip(file): files not read as
+// readers at this level (a guide folder's own scripts).
 function refScope(needle, info, ctx, nowhere, helper = false, opts = {}) {
   const deep = opts.deep || 'full', seen = opts.seen || new Set([needle]);
   const esc = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1003,7 +1017,7 @@ function refScope(needle, info, ctx, nowhere, helper = false, opts = {}) {
     rs.push(s ? sectionResult(s) : t && ctx.ids.includes(t) ? [t] : 'full');
   });
   const others = ctx.headFiles.filter((f) => (f.startsWith('tests/') && f !== 'tests/e2e.cjs' && f !== 'tests/scope.mjs' && f !== 'tests/scope.test.mjs' && !(helper && f === 'tests/' + needle))
-    || f === 'build.mjs' || /^src\/.*\.(m?js|cjs)$/.test(f) || /^research\/.*\.(m?js|cjs|py|sh)$/.test(f));
+    || f === 'build.mjs' || /^src\/.*\.(m?js|cjs)$/.test(f) || /^research\/.*\.(m?js|cjs|py|sh)$/.test(f)).filter((f) => !(opts.skip && opts.skip(f)));
   for (const f of others) {
     if (!/\.(m?js|cjs|py|sh)$/.test(f) || !re.test(code(ctx.headText(f) || ''))) continue;
     if (f === 'build.mjs' || f.startsWith('src/')) { rs.push('full'); break; }
@@ -1250,10 +1264,20 @@ function toolsModuleUrl(text) {
 }
 
 // ---------- deploy.sh: base commit, full-run state ----------
-// the commit of DEPLOY.txt's "last deploy:" line, only when that line records a finished deploy
+// the commit of DEPLOY.txt's "last deploy:" line, when that line records a finished deploy, or a deploy that stopped after
+// the live site was seen to be that commit (2026-12-19): deploy.sh writes "DEPLOYED to <url>, then STOPPED[ by SIG…] at
+// stage <stage> (exit n); e2e exit <n>; …" when it stops after stage d. At stage f (live-console) or g (publish-engine)
+// with e2e exit 0, the commit passed its e2e and stage e saw every file of its dist served live, so a diff from it holds
+// every change that has not passed an e2e and gone out. A stop at stage e (live site not yet the same), "outcome
+// unknown" (stage d), a dry run or any other STOPPED line gives no commit (full).
+const STOPPED_LIVE = /^last deploy: [^,]+, commit ([0-9a-f]{40}), DEPLOYED to https:\/\/[a-z0-9-]+\.tabgarden\.pages\.dev, then STOPPED(?: by SIG[A-Z]+)? at stage ([fg]) [a-z -]+ \(exit \d+\); e2e exit 0; logs \S+$/;
 export function lastDeployCommit(deployTxt) {
   const l = deployTxt.split('\n').find((x) => x.startsWith('last deploy:'));
   if (!l) return { commit: null, why: 'no "last deploy:" line in DEPLOY.txt' };
+  if (!/outcome unknown|DRY RUN|dry run/.test(l)) {
+    const s = STOPPED_LIVE.exec(l);
+    if (s) return { commit: s[1], why: `the last deploy stopped at stage ${s[2]} after its commit was live (e2e exit 0)` };
+  }
   if (/STOPPED|outcome unknown|DRY RUN|dry run/.test(l)) return { commit: null, why: 'the last deploy line is not a finished deploy' };
   const m = /^last deploy: [^,]+, commit ([0-9a-f]{40}), e2e exit 0\b/.exec(l);
   return m ? { commit: m[1], why: '' } : { commit: null, why: 'no commit with e2e exit 0 on the last deploy line' };
@@ -1345,7 +1369,7 @@ async function main(argv) {
     if (vc && e.scope !== 'full') e = { scope: 'full', why: `${vc} (full)` };
     const fulls = r.why.filter(([, x]) => x === 'full').map(([p]) => p);
     const reason = (r.scope === 'full' ? `${fulls.length} of ${changes.length} changed files need all: ${fulls.slice(0, 3).join(' ')}${fulls.length > 3 ? ' …' : ''}`
-      : `changed files since ${base.slice(0, 7)}: ${changes.length}`) + (e.why ? `; ${e.why}` : '');
+      : `changed files since ${base.slice(0, 7)}${why ? ` (${why})` : ''}: ${changes.length}`) + (e.why ? `; ${e.why}` : '');
     return say(e.scope, `${reason}; ${affectedLine(e.scope, ctx.ids, r.why)}`);
   }
   let base = opt('--base');

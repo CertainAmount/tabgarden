@@ -5,23 +5,23 @@
 // names no file that runs the Node test.
 require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), os = require('os'), path = require('path');
-const { execFileSync } = require('child_process');
+const { runMaker } = require('./run-maker.cjs'); // a time limit and one more try (tests/run-maker.cjs)
 const RES = path.join(__dirname, '..', 'research/unmerge-cells-and-fill');
 
 function samples(heavy) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-um-e2e-'));
   // the folder goes when the process ends, also when the e2e harness made it for its loops over every tool
   process.on('exit', () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* gone */ } });
-  execFileSync('python3', ['-I', path.join(RES, 'make_samples.py'), dir], { stdio: 'ignore' });
+  runMaker('unmerge', 'python3', ['-I', path.join(RES, 'make_samples.py'), dir], { clean: [dir] });
   if (heavy) {
     const H = path.join(dir, 'heavy');
-    execFileSync('python3', ['-I', path.join(RES, 'make_samples.py'), H, '--big', '400000', '100000'], { stdio: 'ignore' });
+    runMaker('unmerge big', 'python3', ['-I', path.join(RES, 'make_samples.py'), H, '--big', '400000', '100000'], { clean: [H] });
     // the basic workbook's parts and tiny parts after them, to 20,001 entries
-    execFileSync('python3', ['-I', '-c', `import zipfile,sys
+    runMaker('unmerge entries', 'python3', ['-I', '-c', `import zipfile,sys
 src=zipfile.ZipFile(sys.argv[1]); z=zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_DEFLATED)
 for i in src.infolist(): z.writestr(i, src.read(i.filename))
 for k in range(20001-len(src.infolist())): z.writestr('customXml/x%d.xml'%k,'<a/>')
-z.close()`, path.join(dir, 'basic.xlsx'), path.join(H, 'h-entries-20001.xlsx')], { stdio: 'ignore' });
+z.close()`, path.join(dir, 'basic.xlsx'), path.join(H, 'h-entries-20001.xlsx')], { clean: [path.join(H, 'h-entries-20001.xlsx')] });
   }
   return dir;
 }
