@@ -276,8 +276,12 @@ for (const [what, list, want] of cases) {
   assert.equal(one(`research/${G}/inputs/a.jpg`, { headText: (p) => (p === 'build.mjs' ? read(p) + `\nconst Q = 'research/${G}/inputs';\n` : read(p)) }).scope, 'full', 'named by build.mjs: full'); n++;
   const other = 'research/site-measurements/zq-reads.py';
   assert.equal(one(`research/${G}/inputs/a.jpg`, { headFiles: [...files, other], headText: (p) => (p === other ? `X = 'research/${G}/inputs'\n` : read(p)) }).scope, 'full', 'named by a script of another folder that no test runs: full'); n++;
-  // a guide whose page is gone (no content/en/guides/<id>.md): the rule above no longer applies (its own scripts count again)
-  assert.equal(one(`research/${G}/SOURCES.md`, { headFiles: files.filter((f) => f !== `content/en/guides/${G}.md`) }).scope, 'full', 'no guide page: as before (full)'); n++;
+  // a guide whose page is gone (no content/en/guides/<id>.md): the guide rule no longer applies; since 2026-12-19 the rule
+  // for names read only outside the e2e does (its own scripts, which nothing in the e2e runs, are not readers there either):
+  // pages. Its counterpart stays full: another folder's script naming it (above), build.mjs, src/, the deploy route (below)
+  const noGuide = files.filter((f) => f !== `content/en/guides/${G}.md`);
+  assert.equal(one(`research/${G}/SOURCES.md`, { headFiles: noGuide }).scope, 'pages', 'no guide page: own scripts read by nothing in the e2e: pages'); n++;
+  assert.equal(one(`research/${G}/SOURCES.md`, { headFiles: [...noGuide, 'research/site-measurements/zq-reads.py'], headText: (p) => (p === 'research/site-measurements/zq-reads.py' ? `X = 'research/${G}/inputs'\n` : read(p)) }).scope, 'full', 'no guide page, named by a script of another folder: full'); n++;
 }
 { // the full run goes apart (2026-12-02): a scoped run stays scoped, and says when the full run is missing or old
   const now = Date.parse('2026-12-01T12:00:00Z');
@@ -802,5 +806,106 @@ for (const [what, list, want] of cases) {
     assert.ok(!fs.existsSync(st + '.part'), 'no half-written state'); n++;
   }
   fs.rmSync(dir, { recursive: true, force: true });
+}
+// ---------- 2026-12-19: names only test files outside the e2e read (deploy 122 full: research/mkv-head/, tests/mkv-head.mjs) ----------
+{ const REPO = path.join(SITE, '..', '..', '..'), W = 'bets/webtools/';
+  const { TESTS_DIR_READERS } = await import('./scope.mjs');
+  const repoRead = (p) => { try { return fs.readFileSync(path.join(REPO, p), 'utf8'); } catch { return null; } };
+  const oc = (over = {}) => ctx({ headRepoText: (p) => (over.repo && p.startsWith(W) && p.slice(W.length) in over.repo ? over.repo[p.slice(W.length)] : repoRead(p)),
+    headText: (p) => (over.site && p in over.site ? over.site[p] : read(p)), headFiles: [...files, ...Object.keys(over.site || {}).filter((f) => !files.includes(f))] });
+  const one = (p, over) => scopeOf([{ path: S(p) }], oc(over));
+  // deploy-stats.py: after-deploy.sh (a deploy script) names it, yet it only rewrites DEPLOYS.md (a record) -> nothing;
+  // its test file, read by checks.sh only -> nothing; after-deploy.sh itself stays full
+  assert.ok(/deploy-stats\.py/.test(repoRead(W + 'after-deploy.sh') || ''), 'after-deploy.sh runs deploy-stats.py'); n++;
+  assert.equal(scopeOf([{ path: W + 'deploy-stats.py' }], oc()).scope, 'pages', 'deploy-stats.py: a record script'); n++;
+  assert.equal(scopeOf([{ path: W + 'deploy-stats.test.py' }], oc()).scope, 'pages', 'deploy-stats.test.py: read by checks.sh only'); n++;
+  assert.equal(scopeOf([{ path: W + 'after-deploy.sh' }], oc()).scope, 'full', 'after-deploy.sh: a deploy script'); n++;
+  const F = 'mkv-head';
+  assert.ok(!TOOLS.some((t) => t.id === F) && !files.includes(`content/en/guides/${F}.md`) && files.includes(`research/${F}/SOURCES.md`) && files.includes(`tests/${F}.mjs`), `${F}: a research folder of no tool and no guide, with a Node test`); n++;
+  assert.ok(!new RegExp(`${F}\\.mjs|research/${F}`).test(E2E), `tests/e2e.cjs does not name tests/${F}.mjs or research/${F}`); n++;
+  // narrowed: a file of the folder -> pages or nothing (the smallest scope either way); the Node test -> nothing
+  const r1 = one(`research/${F}/SOURCES.md`); assert.equal(r1.scope, 'pages', JSON.stringify(r1.why)); assert.ok(['pages', 'none'].includes(r1.why[0][1]), JSON.stringify(r1.why)); n++;
+  const r2 = one(`research/${F}/engine/${F}.js`); assert.equal(r2.why[0][1], 'none', JSON.stringify(r2.why)); n++;
+  const r3 = one(`tests/${F}.mjs`); assert.equal(r3.why[0][1], 'none', JSON.stringify(r3.why)); n++;
+  // a Node test that only checks.sh runs (not a gate of deploy.sh) -> nothing
+  assert.ok(!/measured-dates\.test/.test(E2E) && /measured-dates\.test\.mjs/.test(repoRead(W + 'checks.sh') || ''), 'measured-dates.test.mjs: run by checks.sh, not by the e2e'); n++;
+  assert.equal(one('tests/measured-dates.test.mjs').why[0][1], 'none', 'a test only checks.sh runs: nothing'); n++;
+  // still full (if any of these went wrong, a change the deploy route or the e2e reads would run a smaller scope):
+  // the deploy route runs the test (directly, or the test reaches the folder)
+  const viaDeploy = { repo: { 'deploy.sh': (repoRead(W + 'deploy.sh') || '') + `\nnode tests/${F}.mjs\n` } };
+  assert.equal(one(`tests/${F}.mjs`, viaDeploy).scope, 'full', 'a test deploy.sh runs: full'); n++;
+  assert.equal(one(`research/${F}/engine/${F}.js`, viaDeploy).scope, 'full', 'a folder a test deploy.sh runs reads: full'); n++;
+  assert.equal(one('tests/live-console.cjs').scope, 'full', 'tests/live-console.cjs (deploy.sh stage f): full'); n++;
+  // build.mjs or src/ names the folder; e2e.cjs names the test outside a section; a research script of another folder names it
+  assert.equal(one(`research/${F}/engine/${F}.js`, { site: { 'build.mjs': read('build.mjs') + `\nconst ZQ = 'research/${F}/engine';\n` } }).scope, 'full', 'named by build.mjs: full'); n++;
+  assert.equal(one(`research/${F}/engine/${F}.js`, { site: { 'src/zq-reads.js': `import('../research/${F}/engine/${F}.js');\n` } }).scope, 'full', 'named by src/: full'); n++;
+  assert.equal(one(`tests/${F}.mjs`, { site: { 'tests/e2e.cjs': E2E + `\nconst ZQ = '${F}.mjs';\n` } }).scope, 'full', 'named by e2e.cjs outside a section: full'); n++;
+  assert.equal(one(`research/${F}/engine/${F}.js`, { site: { 'tests/e2e.cjs': E2E + `\nconst ZQ = '${F}.mjs';\n` } }).scope, 'full', 'the folder, read by a test e2e.cjs names outside a section: full'); n++;
+  assert.equal(one(`research/${F}/engine/${F}.js`, { site: { 'research/site-measurements/zq-reads.py': `X = 'research/${F}/engine'\n` } }).scope, 'full', 'named by a research script of another folder: full (unknown)'); n++;
+  // a test a section runs keeps that section's scope (the rule looks again only at a full result)
+  assert.equal(one('tests/word-changes.mjs').scope, T('word-tracked-changes-to-excel'), 'a test the e2e runs: its section\'s tools, as before'); n++;
+  // the readers of the tests folder (readdir, a walk) run only in '@pages' sections or in none, and the list holds each one found
+  for (const f of TESTS_DIR_READERS) { assert.ok(files.includes('tests/' + f), `TESTS_DIR_READERS: tests/${f} is there`); assert.equal(one('tests/' + f).scope, 'pages', `tests/${f} reads the tests folder: it must run in '@pages' sections or in none`); n++; }
+  const found = files.filter((f) => /^tests\/[^/]+\.(m?js|cjs)$/.test(f) && !/^tests\/scope/.test(f) && /readdirSync\((?:here|__dirname|HERE)\b|readdirSync\(path\.join\(\w+, 'tests'\)\)/.test(read(f) || '')).map((f) => f.slice(6));
+  assert.deepEqual(found.filter((f) => !TESTS_DIR_READERS.includes(f)), [], 'tests that read the tests folder, missing from TESTS_DIR_READERS (tests/scope.mjs)'); n++;
+  // ---- 2026-12-20 (review of this rule): reads a name search cannot see keep full ----
+  const { GLUED_READS, READDIR_UNKNOWN, gluedReads, isGlued, readdirsOf, dirOf } = await import('./scope.mjs');
+  const PNG = read('tests/png-e2e.cjs'), PNG_T = T('compress-image');
+  assert.ok(/png-e2e\.cjs/.test(E2E) && one('tests/png-e2e.cjs').scope !== 'full', 'tests/png-e2e.cjs: run by an e2e section'); n++;
+  const notNarrow = (p, site, label) => { const r = one(p, { site }); assert.ok(!['pages', 'none'].includes(r.scope) && !['pages', 'none'].includes(r.why[0][1]), `${label}: ${JSON.stringify(r)}`); n++; };
+  // (a) the same name without its extension in a require/import, or in another case (this Mac's disk does not tell them apart)
+  notNarrow('tests/zq-y.js', { 'tests/zq-y.js': '1', 'tests/png-e2e.cjs': PNG + "\nrequire('./zq-y');\n" }, 'require without .js');
+  notNarrow('tests/zq-d.json', { 'tests/zq-d.json': '{}', 'tests/png-e2e.cjs': PNG + "\nrequire('./zq-d');\n" }, 'require without .json');
+  notNarrow('tests/zq-m.mjs', { 'tests/zq-m.mjs': '1', 'tests/png-e2e.cjs': PNG + "\nawait import('./zq-m');\n" }, 'import() without .mjs');
+  notNarrow('tests/zq-x.cjs', { 'tests/zq-x.cjs': '1', 'tests/png-e2e.cjs': PNG + "\nrequire('./ZQ-X.cjs');\n" }, 'another case');
+  notNarrow(`research/${F}/engine/${F}.js`, { 'tests/png-e2e.cjs': PNG + `\nrequire('../RESEARCH/${F.toUpperCase()}/engine/${F}.js');\n` }, 'a research folder in another case');
+  // and only those: a longer name that starts the same is another file (tests/zq-a-b.cjs is not tests/zq-a.cjs)
+  assert.equal(one('tests/zq-a.cjs', { site: { 'tests/zq-a.cjs': '1', 'tests/png-e2e.cjs': PNG + "\nrequire('./zq-a-b');\n" } }).why[0][1], 'none', 'zq-a-b is not zq-a'); n++;
+  // (b) a read by a name put together: in a test a section runs, or in e2e.cjs -> full while it is not in GLUED_READS
+  notNarrow('tests/zq-x.cjs', { 'tests/zq-x.cjs': '1', 'tests/png-e2e.cjs': PNG + "\nconst k = 'x'; require('./zq-' + k + '.cjs');\n" }, 'glued by +');
+  notNarrow('tests/zq-x.cjs', { 'tests/zq-x.cjs': '1', 'tests/png-e2e.cjs': PNG + "\nconst k = 'x'; require(`./zq-${k}.cjs`);\n" }, 'glued by a template');
+  notNarrow('tests/zq-x.cjs', { 'tests/zq-x.cjs': '1', 'tests/png-e2e.cjs': PNG + "\nrequire(require('path').join(__dirname, ['zq', 'x'].join('-') + '.cjs'));\n" }, 'glued by join');
+  notNarrow('tests/zq-x.cjs', { 'tests/zq-x.cjs': '1', 'tests/png-e2e.cjs': PNG + "\nconst nm = './zq-' + 'x.cjs';\nrequire(nm);\n" }, 'glued into a variable');
+  notNarrow('tests/zq-x.cjs', { 'tests/zq-x.cjs': '1', 'tests/e2e.cjs': E2E + "\nrequire('./zq-' + 'x.cjs');\n" }, 'glued in e2e.cjs');
+  notNarrow(`research/${F}/engine/${F}.js`, { 'tests/png-e2e.cjs': PNG + "\nconst k = 'mkv'; require(`../research/${k}-head/engine/x.js`);\n" }, 'a research folder, glued');
+  // a listed file whose glued reads may reach the name -> full (head-text.mjs reads content/en/<id>.md)
+  assert.ok(GLUED_READS['head-text.mjs'].may.test('content/en/zq.md') && !GLUED_READS['head-text.mjs'].may.test('tests/zq.cjs'), 'GLUED_READS may'); n++;
+  // what counts as glued: a string piece joined with no '/' between; whole names joined by '/' are seen by the name search
+  for (const x of ["'./zq-' + k", "k + '.cjs'", '`./${n}.cjs`', '`zq-${n}`', "['zq', 'x'].join('-')", "['zq', 'x'].join('')", "base + \"pdf-pages.js\""]) { assert.ok(isGlued(x), 'glued: ' + x); n++; }
+  for (const x of ["DIR + '/' + f", "path.join(ROOT, 'tests', 'zq.cjs')", '`${ROOT}/tests/zq.cjs`', "parts.join('/')", "__dirname + '/zq.json'", "'./zq.cjs'"]) { assert.ok(!isGlued(x), 'not glued: ' + x); n++; }
+  // the list holds exactly the glued reads there are now (it only shrinks: a new one fails here until it is listed with
+  // what it may read and why, and outsideE2E keeps full meanwhile)
+  const scripts = files.filter((f) => /^tests\/.*\.(m?js|cjs)$/.test(f) && !/^tests\/scope(\.test)?\.mjs$/.test(f));
+  const glued = Object.fromEntries(scripts.map((f) => [f.slice(6), gluedReads(read(f)).length]).filter(([, k]) => k));
+  assert.deepEqual(Object.keys(glued).filter((f) => !(f in GLUED_READS)), [], 'reads by a name put together in tests/, not in GLUED_READS (tests/scope.mjs): ' + JSON.stringify(Object.keys(glued).filter((f) => !(f in GLUED_READS)).map((f) => [f, gluedReads(read('tests/' + f))]))); n++;
+  for (const [f, e] of Object.entries(GLUED_READS)) { assert.equal(glued[f] || 0, e.n, `GLUED_READS['${f}'].n: the file holds ${glued[f] || 0} glued reads`); assert.ok(e.why && (e.may === null || e.may instanceof RegExp), f); n++; }
+  // P3: a folder read follows the names of the file (DIR, TESTS, path.join(ROOT, 'tests')) to the folder it names
+  const H0 = "const path = require('path'), fs = require('fs');\nconst ROOT = path.join(__dirname, '..'), TESTS = path.join(ROOT, 'tests');\nconst HERE = path.dirname(fileURLToPath(import.meta.url));\nconst DIR = __dirname;\n";
+  for (const a of ['DIR', 'TESTS', "path.join(ROOT, 'tests'), { withFileTypes: true }", '__dirname', 'HERE', "path.resolve(ROOT, 'tests')", "process.env.ZQ || DIR"]) {
+    assert.deepEqual(readdirsOf(H0 + `fs.readdirSync(${a});\n`, 'tests/zq.cjs').map((r) => r.dir), ['tests'], 'readdirSync(' + a + ')'); n++;
+  }
+  assert.equal(dirOf("path.join(ROOT, '../fixtures/x')", H0, 'tests/zq.cjs'), '../fixtures/x'); assert.equal(dirOf('os.tmpdir()', H0, 'tests/zq.cjs'), 'TMP'); assert.equal(dirOf('dir', H0, 'tests/zq.cjs'), null); n++;
+  notNarrow('tests/zq-c.cjs', { 'tests/zq-c.cjs': '1', 'tests/png-e2e.cjs': PNG + "\nrequire('fs').readdirSync(__dirname).forEach((f) => f);\n" }, 'a section test reads the tests folder');
+  notNarrow('tests/zq-c.cjs', { 'tests/zq-c.cjs': '1', 'tests/png-e2e.cjs': PNG + "\nconst DIR = __dirname; require('fs').readdirSync(DIR);\n" }, 'reads it through a name');
+  notNarrow('tests/zq-c.cjs', { 'tests/zq-c.cjs': '1', 'tests/png-e2e.cjs': PNG + "\nconst TESTS = require('path').join(__dirname, '..', 'tests'); require('fs').readdirSync(TESTS, { withFileTypes: true });\n" }, 'reads it by path.join');
+  notNarrow('tests/zq-c.cjs', { 'tests/zq-c.cjs': '1', 'tests/png-e2e.cjs': PNG + "\nconst q = (d) => require('fs').readdirSync(d);\n" }, 'a folder read it cannot follow');
+  // every folder read in tests/: the tests folder only by TESTS_DIR_READERS; one it cannot follow only by READDIR_UNKNOWN (exactly)
+  const dirs = scripts.flatMap((f) => readdirsOf(read(f), f).map((r) => [f.slice(6), r]));
+  assert.deepEqual([...new Set(dirs.filter(([f, r]) => r.dir === 'tests' && !TESTS_DIR_READERS.includes(f)).map(([f]) => f))], [], 'tests that read the tests folder (followed names), missing from TESTS_DIR_READERS'); n++;
+  const unk = [...new Set(dirs.filter(([f, r]) => r.dir === null && !TESTS_DIR_READERS.includes(f)).map(([f]) => f))].sort();
+  assert.deepEqual(unk, Object.keys(READDIR_UNKNOWN).sort(), 'folder reads in tests/ it cannot follow == READDIR_UNKNOWN (list a new one with what it reads; take away one that is gone)'); n++;
+  assert.ok(dirs.filter(([f, r]) => r.dir === 'tests').length >= 3, 'the followed names find the readers there are (harness.test, run-maker.test, tool-tests)'); n++;
+  // the real narrowing stays
+  assert.equal(one(`tests/${F}.mjs`).why[0][1], 'none', `tests/${F}.mjs stays narrowed`); n++;
+}
+{ // decide writes one JSON line per decision beside the state file (decide-log.jsonl, read by bets/webtools/deploy-stats.py)
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-decide-log-')), st = path.join(d, 'e2e-state.json'), dt = path.join(d, 'DEPLOY.txt');
+  fs.writeFileSync(dt, 'url https://example.invalid\n');
+  const run = (...extra) => execFileSync(process.execPath, [path.join(SITE, 'tests/scope.mjs'), 'decide', '--deploy-txt', dt, '--head', 'HEAD', '--state', st, ...extra], { encoding: 'utf8' });
+  assert.ok(/^full\tE2E_SCOPE=full asked$/m.test(run('--force', 'full'))); assert.ok(/^full\tno "last deploy:" line in DEPLOY\.txt$/m.test(run()));
+  const got = fs.readFileSync(path.join(d, 'decide-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(got.map((e) => [e.head, e.base, e.scope, e.why, e.fulls]), [['HEAD', null, 'full', 'E2E_SCOPE=full asked', []], ['HEAD', null, 'full', 'no "last deploy:" line in DEPLOY.txt', []]]);
+  assert.ok(got.every((e) => !Number.isNaN(Date.parse(e.at))), 'each line has its time'); n++;
+  fs.rmSync(d, { recursive: true, force: true });
 }
 console.log(`scope rules: ${n} cases ok`);

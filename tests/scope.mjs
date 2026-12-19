@@ -731,6 +731,39 @@ export function scopeOf(changes, ctx) {
     }
     return rs.length ? merge(rs) : NONE;
   };
+  // Outside the e2e (2026-12-19): a name whose readers are only test files that nothing in the e2e reaches (a Node test
+  // of an engine with no page yet, run by hand or by checks.sh, which is not a gate of deploy.sh) changes nothing the
+  // deploy e2e runs. `old` is the rule's result before; only a full result is looked at again, and it becomes `none`
+  // (or `nowhere`: pages for a published research file) when all of these hold, else it stays full:
+  //   - the deploy route does not read the name (routeReader: deploy scripts, the site's top scripts, package.json
+  //     scripts, a test file a deploy script runs that reaches it; unknown -> full)
+  //   - every file naming it (but itself, its own folder, the scope files and e2e.cjs) is under tests/: a research script
+  //     of another folder, build.mjs or src/ keeps full
+  //   - followed through those test files (refScope with deep 'none': a reader read by no one counts as none), no e2e
+  //     section line or line outside the sections reaches it (a line outside -> full, a section -> its scope)
+  // If wrong, what leaks: a test file that an e2e section runs by a name put together (readdir, a glob, adding strings)
+  // would be left out of the scope. Guarded by structure, not by a wider rule (2026-12-20): glued reads in tests/ and
+  // e2e.cjs are found (gluedReads) and held to GLUED_READS, folder reads are followed to the folder they name (dirOf) and
+  // held to TESTS_DIR_READERS / READDIR_UNKNOWN; anything new or unknown keeps full here and fails scope.test.mjs.
+  // Still unseen: a read whose whole name is built far from the call (a function's return value, a glob library).
+  // (2026-12-20, review) Names the search below cannot match keep full: a file that names it only in another case
+  // (./ZQ-X.cjs: one file on this Mac's disk) or only without its extension in a require/import (./zq-y for zq-y.js or
+  // .json); a read by a name put together or a folder read in tests/ that may reach it, or one not listed (hiddenReaders)
+  const outsideE2E = (needle, old, nowhere, own, helper = false, p = needle) => {
+    if (old !== FULL || !e2eHead()) return old;
+    const esc = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`(^|[^A-Za-z0-9_.-])${esc}($|[^A-Za-z0-9_-])`);
+    if (routeReader(re, needle, ctx, W)) return FULL;
+    const stem = /\.[A-Za-z0-9]+$/.test(path.posix.basename(needle)) ? esc.replace(/\\\.[A-Za-z0-9]+$/, '') : null;
+    const loose = [new RegExp(re.source, 'i'), ...(stem ? [new RegExp(`(?:require|import)\\s*\\(\\s*(['"\`])[^'"\`]*(?:^|/)${stem}\\1|\\bfrom\\s*(['"])[^'"]*/${stem}\\2`, 'i')] : [])];
+    const scripts = ctx.headFiles.filter((g) => /\.(m?js|cjs|py|sh)$/.test(g) && !own(g) && !['tests/scope.mjs', 'tests/scope.test.mjs'].includes(g));
+    if (scripts.some((g) => { const t = code(ctx.headText(g) || ''); return !re.test(t) && loose.some((l) => l.test(t)); })) return FULL;
+    if (hiddenReaders(ctx, p).length) return FULL;
+    const readers = scripts.filter((g) => g !== 'tests/e2e.cjs' && re.test(code(ctx.headText(g) || '')));
+    if (readers.some((g) => !g.startsWith('tests/'))) return FULL;
+    const r = refScope(needle, e2eHead(), ctx, nowhere, helper, { deep: NONE, skip: own });
+    return r === FULL ? FULL : r;
+  };
 
   for (const ch of changes) {
     const p = ch.path;
@@ -750,11 +783,13 @@ export function scopeOf(changes, ctx) {
         add(p, m.r); if (m.r === FULL) why.push([p, 'tool-meta.json: ' + m.why]); continue;
       }
       // the rest of bets/webtools/: notes and records (top-level .md, DEPLOY.txt, improve/ notes) and the search-console
-      // scripts are not in the build and read by no test (2026-12-02 review); any other path there: by who reads it
+      // scripts are not in the build and read by no test (2026-12-02 review); deploy-stats.py too (2026-12-19: after-deploy.sh
+      // runs it after the live check to rewrite DEPLOYS.md, a record; it reads the deploy logs and writes nothing the build,
+      // the e2e or a deploy stage reads); any other path there: by who reads it
       // (outsideScope, 2026-12-10)
       if (p.startsWith(W)) {
         const r = p.slice(W.length);
-        if (/^[^/]+\.md$/.test(r) || r === 'DEPLOY.txt' || /^improve\/[^/]+\.md$/.test(r) || /^improve\/(?!data\/)/.test(r) || ['gsc.py', 'gsc_submit.py', 'traffic.py'].includes(r)) { add(p, NONE); continue; }
+        if (/^[^/]+\.md$/.test(r) || r === 'DEPLOY.txt' || /^improve\/[^/]+\.md$/.test(r) || /^improve\/(?!data\/)/.test(r) || ['gsc.py', 'gsc_submit.py', 'traffic.py', 'deploy-stats.py'].includes(r)) { add(p, NONE); continue; }
         const o = outsideScope(r, ctx, W, e2eHead);
         add(p, o.r); if (o.r === FULL) why.push([p, 'outside the site: ' + o.why]); continue;
       }
@@ -785,7 +820,11 @@ export function scopeOf(changes, ctx) {
         add(p, refOr(`research/${m[1]}`, published ? PAGES : NONE, false, { skip: (g) => g.startsWith(own) }));
         continue;
       }
-      add(p, refOr(`research/${m[1]}`, published ? PAGES : NONE)); continue;
+      // a folder of no tool and no guide (2026-12-19, deploy 122 full: research/mkv-head/, the measurements of an engine no
+      // page uses yet, read only by its own scripts and by Node tests that nothing in the e2e runs): outsideE2E below
+      { const own = `research/${m[1]}/`;
+        add(p, outsideE2E(`research/${m[1]}`, refOr(`research/${m[1]}`, published ? PAGES : NONE, false, { skip: (g) => g.startsWith(own) }), published ? PAGES : NONE, (g) => g.startsWith(own), false, f));
+        continue; }
     }
     if (f.startsWith('research/')) { add(p, refOr(f, PAGES)); continue; }
     if (f === 'tools.mjs') { add(p, toolsMjsScope(ctx)); continue; }
@@ -807,7 +846,9 @@ export function scopeOf(changes, ctx) {
     // tool-harness, '@pages'). Another test that names the file adds its own scope (seedScope, 2026-12-10).
     if ((m = /^tests\/hostile-seeds\/([a-z0-9-]+)\.mjs$/.exec(f))) { add(p, seedScope(f, ctx, e2eHead)); continue; }
     if (f.startsWith('tests/') && f !== 'tests/serve.cjs' && f !== 'tests/paths.cjs' && f !== 'tests/scope.mjs') {
-      const d = /^tests\/[^/]+/.exec(f)[0]; const r = refOr(d.slice('tests/'.length), FULL, true);
+      const d = /^tests\/[^/]+/.exec(f)[0]; const name = d.slice('tests/'.length);
+      // a Node test or helper that nothing in the e2e reaches (2026-12-19): outsideE2E below
+      const r = d === f ? outsideE2E(name, refOr(name, FULL, true), NONE, (g) => g === f, true, f) : refOr(name, FULL, true);
       // a test file the new tool brought (it did not exist before): it tests the new tool; where e2e.cjs reads it outside a
       // section (making its samples at the start) that runs in every scope anyway
       if (r === FULL && (ctx.added || []).includes(f) && newOf(ctx).ids.length) { add(p, [...newOf(ctx).ids]); continue; }
@@ -1055,38 +1096,26 @@ export function outsideRe(top) {
   if (top.includes('.')) return new RegExp(`(^|[^A-Za-z0-9_.-])${e}($|[^A-Za-z0-9_-])`);
   return new RegExp(`(^|[^A-Za-z0-9_.$-])${e}/|/${e}(?![A-Za-z0-9_.-])|(['"\`])${e}\\2`);
 }
-// A path of bets/webtools/ outside the site that no other rule names: { r, why }. Readers are looked for by name (the
-// first part of the path), as test data is (refScope): a deploy script that names it, or a test file such a script runs
-// (tests/live-same.mjs, …, followed through the test files that name each other) -> full; build.mjs or src/ -> full;
-// e2e.cjs outside a section -> full; inside sections, or through the helpers they run -> those sections; read by none -> none.
-// Unknown stays full: a context that cannot read deploy.sh / publish-engine.sh or e2e.cjs
-// Only kinds of path named here are read this way (unknown -> full stays): the scripts at the top of bets/webtools/
-// (*.py, *.sh, *.mjs, *.cjs) and the folders of records kept beside the site (OUTSIDE_FOLDERS)
-export const OUTSIDE_FOLDERS = ['discovery', 'demand', 'process', 'research-growth'];
-export function outsideScope(r, ctx, W, e2eHead) {
-  if (DEPLOY_SCRIPTS.includes(r)) return { r: 'full', why: `${r} is a deploy script` };
-  if (!/^[^/]+\.(py|sh|mjs|cjs)$/.test(r) && !OUTSIDE_FOLDERS.some((d) => r.startsWith(d + '/'))) return { r: 'full', why: `${r.split('/')[0]} is not a known kind of path` };
-  const top = r.split('/')[0], re = outsideRe(top);
-  if (!ctx.headRepoText) return { r: 'full', why: 'the deploy scripts cannot be read here' };
+// Does the deploy route read a name (2026-12-10, from outsideScope; shared with the rules for files outside the e2e,
+// 2026-12-19)? A deploy script that names it, the site's top-level scripts, scripts/ or wrangler.jsonc, the scripts of
+// package.json, or a test file one of those deploy scripts runs that reaches the name (directly or through other test
+// files, by file name). Returns the reason (full) or null. Unknown is a reason: deploy.sh or publish-engine.sh unreadable.
+export function routeReader(re, top, ctx, W) {
+  if (!ctx.headRepoText) return 'the deploy scripts cannot be read here';
   const scripts = [];
   for (const s of DEPLOY_SCRIPTS) {
     const t = ctx.headRepoText(W + s);
-    if (t == null) { if (s === 'deploy.sh' || s === 'publish-engine.sh') return { r: 'full', why: `${s} cannot be read` }; continue; }
-    if (re.test(code(t))) return { r: 'full', why: `${s} names ${top}` };
+    if (t == null) { if (s === 'deploy.sh' || s === 'publish-engine.sh') return `${s} cannot be read`; continue; }
+    if (re.test(code(t))) return `${s} names ${top}`;
     scripts.push([s, code(t)]);
   }
-  // the site's own scripts at its top (tools.mjs, build.mjs, …: build.mjs imports tools.mjs; refScope below looks at
-  // build.mjs and src/ only)
   const top0 = ctx.headFiles.find((f) => (/^[^/]+\.(m?js|cjs)$/.test(f) || /^scripts\/.*\.(m?js|cjs)$/.test(f) || f === 'wrangler.jsonc') && re.test(code(ctx.headText(f) || '')));
-  if (top0) return { r: 'full', why: `site ${top0} names ${top}` };
-  // package.json: the commands of its scripts (npm run …)
+  if (top0) return `site ${top0} names ${top}`;
   { const t = ctx.headText('package.json');
     if (t != null) {
-      let cmds; try { cmds = Object.values(JSON.parse(t).scripts || {}).join('\n'); } catch { return { r: 'full', why: 'site package.json is not JSON' }; }
-      if (re.test(cmds)) return { r: 'full', why: `site package.json scripts name ${top}` };
+      let cmds; try { cmds = Object.values(JSON.parse(t).scripts || {}).join('\n'); } catch { return 'site package.json is not JSON'; }
+      if (re.test(cmds)) return `site package.json scripts name ${top}`;
     } }
-  // site test files that reach the name (directly, or through another test file that does, by its file name). e2e.cjs is
-  // read by its sections below (deploy.sh runs it by the scope); other files naming it do not reach what its sections read
   const tests = ctx.headFiles.filter((f) => /^tests\/.*\.(m?js|cjs|py|sh)$/.test(f) && !['tests/scope.mjs', 'tests/scope.test.mjs', 'tests/e2e.cjs'].includes(f));
   const reach = new Set(tests.filter((f) => re.test(code(ctx.headText(f) || ''))));
   for (let grew = true; grew;) {
@@ -1100,8 +1129,203 @@ export function outsideScope(r, ctx, W, e2eHead) {
   for (const f of reach) {
     const b = new RegExp(`(^|[^A-Za-z0-9_.-])${escRe(path.posix.basename(f))}($|[^A-Za-z0-9_-])`);
     const s = scripts.find(([, t]) => b.test(t));
-    if (s) return { r: 'full', why: `${s[0]} runs ${f}, which reaches ${top}` };
+    if (s) return `${s[0]} runs ${f}, which reaches ${top}`;
   }
+  return null;
+}
+// A path of bets/webtools/ outside the site that no other rule names: { r, why }. Readers are looked for by name (the
+// first part of the path), as test data is (refScope): a deploy script that names it, or a test file such a script runs
+// (tests/live-same.mjs, …, followed through the test files that name each other) -> full; build.mjs or src/ -> full;
+// e2e.cjs outside a section -> full; inside sections, or through the helpers they run -> those sections; read by none -> none.
+// Unknown stays full: a context that cannot read deploy.sh / publish-engine.sh or e2e.cjs
+// Only kinds of path named here are read this way (unknown -> full stays): the scripts at the top of bets/webtools/
+// (*.py, *.sh, *.mjs, *.cjs) and the folders of records kept beside the site (OUTSIDE_FOLDERS)
+export const OUTSIDE_FOLDERS = ['discovery', 'demand', 'process', 'research-growth'];
+// test files that read the tests folder itself (readdir, a walk): a name search cannot see what they read, so the rule
+// for files outside the e2e (outsideE2E in scopeOf) holds only while each of them runs in '@pages' sections or in none
+// (those run in every scope). scope.test.mjs checks both: the list holds every such reader it can find, each runs so.
+export const TESTS_DIR_READERS = ['harness.test.mjs', 'tool-tests.mjs', 'run-maker.test.cjs', 'wait.test.cjs', 'tmp-root.test.cjs', 'regex-scan.test.mjs'];
+// Reads by a name put together (2026-12-20, review of the rule for files outside the e2e): require( / import( /
+// readFileSync( whose path is glued from pieces -- a string piece joined to another with no '/' between ('./zq-' + x,
+// x + '.cjs', `./${n}.cjs`, ['zq', 'x'].join('-')), directly or through a variable assigned so in the same file. A name
+// search cannot see what such a read reads. Each such read in tests/ or e2e.cjs is listed in GLUED_READS (file -> what it
+// may read, as a RegExp over a site path, and why); outsideE2E keeps full for a name one of them may read, and for any
+// name while a file holds a glued read that is not listed (scope.test.mjs fails then too). The list only shrinks.
+export const GLUED_READS = {
+  // n: how many glued reads the file holds now; may: the site paths they can read (null: only files the test itself
+  // writes in a temporary folder)
+  'e2e.cjs': { n: 8, may: /^(fixtures\/leftout-[^/]+\.pdf|src\/tools\/[^/]+\.js)$/, why: 'PDFs it writes in temporary folders (pdftoppm output, saved copies), the leftout-<case>.pdf samples it writes into fixtures/ at the start, src/tools/<id>.js for every tool, and one string that tests importsOf' },
+  'source-static.test.mjs': { n: 3, may: /^src\/tools\/[^/]+\.js$/, why: 'src/tools/<id>.js for every tool; two strings that test importsOf / unwritten' },
+  'head-text.mjs': { n: 1, may: /^content\/en\/[^/]+\.md$/, why: 'content/en/<id>.md for every tool' },
+  'xlsx-date-system.mjs': { n: 2, may: /^(tests\/hostile-seeds\/[^/]+\.mjs|content\/en\/[^/]+\.md)$/, why: 'its own tool\'s seed file and page (ID)' },
+  'png-wasm.mjs': { n: 2, may: /^src\/png\/png-[^/]+\.wasm$/, why: 'the built src/png/png-<k>.wasm' },
+  'notices.test.mjs': { n: 1, may: /^fonts\/liberation-fonts-[^/]+\/LiberationSans-[^/]+\.ttf$/, why: 'the Liberation Sans files the notices declaration names' },
+  'crop-pdf.mjs': { n: 1, may: null, why: 'pdftoppm output in its temporary folder' },
+  'pdf-grid.mjs': { n: 1, may: null, why: 'pdftoppm output in its temporary folder' },
+  'export-excel-comments.mjs': { n: 1, may: null, why: 'files it saves in its output folder' },
+  'json-to-excel.mjs': { n: 2, may: null, why: 'files it writes in its temporary folder' },
+  'machine-slots.cjs': { n: 1, may: null, why: 'slot files in the slot folder' },
+  'page-numbers.mjs': { n: 3, may: null, why: 'files it saves in its temporary folder' },
+  'pdf-comments-e2e.cjs': { n: 1, may: null, why: 'downloads it saves' },
+  'raw-pcm.mjs': { n: 1, may: null, why: 'raw files it writes in its temporary folder' },
+  'vcard.mjs': { n: 1, may: null, why: 'files it saves in its temporary folder' },
+  'word-changes.mjs': { n: 2, may: null, why: 'files it saves in its output folder, big samples it makes in a temporary folder' },
+  'xlsx-break.mjs': { n: 1, may: null, why: 'samples it makes in its temporary folder' },
+  'xlsx-cfrules.mjs': { n: 1, may: null, why: 'samples it makes in its temporary folder' },
+  'xlsx-validation.mjs': { n: 1, may: null, why: 'samples it makes in its temporary folder' },
+};
+// readdirSync calls in tests/ whose folder dirOf cannot tell (a function's parameter, a folder made at run time, the
+// samples a maker writes), with what they read; none reads the tests folder or research/. The list only shrinks:
+// scope.test.mjs holds it to exactly the files with such a call (TESTS_DIR_READERS aside), and outsideE2E keeps full
+// while a file not listed here holds one.
+const MADE_SAMPLES = 'the samples its maker writes (a temporary folder)';
+export const READDIR_UNKNOWN = {
+  'e2e.cjs': 'folders it makes (mkdtemp), the made samples (DEV), content/<lang>/<sub>, src/png/rust',
+  'eml-e2e.cjs': MADE_SAMPLES, 'epub-e2e.cjs': MADE_SAMPLES, 'image-convert-e2e.cjs': MADE_SAMPLES, 'image-convert-heavy.cjs': MADE_SAMPLES, 'epub-heavy.cjs': MADE_SAMPLES, 'json-to-excel-e2e.cjs': MADE_SAMPLES,
+  'mkv-e2e.cjs': MADE_SAMPLES, 'mkv-heavy.cjs': MADE_SAMPLES, 'pdf-forms-e2e.cjs': MADE_SAMPLES, 'pdf-search-heavy.cjs': MADE_SAMPLES,
+  'pdf-text-heavy.cjs': MADE_SAMPLES, 'vcs-to-ics-e2e.cjs': MADE_SAMPLES, 'xml-to-excel-e2e.cjs': MADE_SAMPLES,
+  'mkv-head.mjs': 'the samples folder (MKV_SAMPLES or a temporary folder)',
+  'hwp-read.mjs': '../fixtures/public-samples/hwp and HWP_SAMPLES folders',
+  'json-to-excel.mjs': 'node_modules folders (the reference library)',
+  'live-same.mjs': 'dist/ (a walk)',
+  'machine-slots.cjs': 'the slot folder', 'machine-slots.test.cjs': 'the slot folder it is given',
+  'md-inline.test.mjs': 'content/ (a walk)',
+  'rename-photos.mjs': '../fixtures/public-samples/<set>',
+  'run-maker.cjs': 'an output folder it clears',
+  'safe-out.mjs': 'src/ (a walk)',
+  'tiff-e2e.cjs': 'folders it makes (mkdtemp)',
+  'tmp-root.cjs': 'the system temporary folder',
+  'word-changes.mjs': 'an app\'s Contents/Resources (a walk)',
+  'xlsx-break.mjs': '../fixtures/public-samples/xlsx-*', 'xlsx-cfrules.mjs': '../fixtures/public-samples/xlsx-*',
+  'xlsx-hyperlinks.mjs': '../fixtures/public-samples/xlsx-*', 'xlsx-validation.mjs': '../fixtures/public-samples/xlsx-*',
+};
+// What the name search cannot see in the test files (glued reads, folder reads), for outsideE2E: the reasons a name
+// must stay full, or [] when none ('tests/…' paths; p: the changed site path)
+const hiddenCache = new Map();   // file -> { t, gl, rd } (a file's text decides both; another text is read again)
+const hiddenOf = (t, g) => {
+  let h = hiddenCache.get(g);
+  if (!h || h.t !== t) { h = { t, gl: gluedReads(t), rd: /readdirSync/.test(t) ? readdirsOf(t, g) : [] }; hiddenCache.set(g, h); }
+  return h;
+};
+export function hiddenReaders(ctx, p) {
+  const why = [];
+  for (const g of ctx.headFiles) {
+    if (!/^tests\/.*\.(m?js|cjs)$/.test(g) || /^tests\/scope(\.test)?\.mjs$/.test(g)) continue;
+    const t = ctx.headText(g) || '', name = g.slice('tests/'.length), h = hiddenOf(t, g);
+    const gl = h.gl, e = GLUED_READS[name];
+    if (gl.length && (!e || gl.length > e.n)) why.push(`${g} reads by a name put together (${gl[0].call}(${gl[0].arg})), not in GLUED_READS`);
+    else if (gl.length && e && e.may && e.may.test(p)) why.push(`${g} may read ${p} by a name put together`);
+    if (TESTS_DIR_READERS.includes(name)) continue;
+    for (const r of h.rd) {
+      if (r.dir === null) { if (!(name in READDIR_UNKNOWN)) why.push(`${g} reads a folder it names by readdirSync(${r.arg}), unknown, not in READDIR_UNKNOWN`); }
+      else if (r.dir !== 'TMP' && (r.dir === '' || p.startsWith(r.dir + '/'))) why.push(`${g} reads ${r.dir || 'the site'} by readdirSync`);
+    }
+  }
+  return why;
+}
+const NAME_CH = /[A-Za-z0-9_.-]/;
+function argEnd(t, i, stmt = false) {
+  let depth = 0, q = null;
+  for (; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '\\') { i++; continue; } if (c === q) q = null; continue; }
+    if (c === '"' || c === "'" || c === '`') { q = c; continue; }
+    if ('([{'.includes(c)) depth++;
+    else if (')]}'.includes(c)) { if (depth === 0) return i; depth--; }
+    else if (depth === 0 && (c === ',' || (stmt && (c === ';' || c === '\n')))) return i;
+  }
+  return i;
+}
+// is an expression a name glued from pieces (see above)?
+export function isGlued(arg) {
+  // a string piece and '+' with a name character at the joint: 'zq-' + x, x + '.cjs' (not DIR + '/' + f)
+  if (/(['"`])(?:(?!\1)[^\\\n]|\\.)*[A-Za-z0-9_.-]\1\s*\+/.test(arg)) return true;
+  if (/\+\s*(['"`])[A-Za-z0-9_.-]/.test(arg)) return true;
+  // a template whose ${} touches a name character: `./${n}.cjs` (not `${ROOT}/x.cjs`)
+  for (const m of arg.matchAll(/`(?:[^`\\]|\\.)*`/g)) {
+    const s = m[0];
+    for (const x of s.matchAll(/\$\{/g)) {
+      const before = s[x.index - 1]; let i = x.index + 2, depth = 1;
+      for (; i < s.length && depth; i++) { if (s[i] === '{') depth++; else if (s[i] === '}') depth--; }
+      if ((before && NAME_CH.test(before)) || NAME_CH.test(s[i] || '')) return true;
+    }
+  }
+  // pieces of an array joined into one name: ['zq', 'x'].join('-') (not path.join, not .join('/'))
+  if (/\]\s*\.join\(\s*(?:\)|(['"`])(?!\/\1)[^'"`]*\1\s*\))/.test(arg)) return true;
+  return false;
+}
+// the glued reads of a script's text: [{ call, arg }]
+export function gluedReads(text) {
+  const t = code(text), out = [];
+  for (const m of t.matchAll(/(?<![A-Za-z0-9_$])(require|import|readFileSync)\s*\(/g)) {
+    const s = m.index + m[0].length, arg = t.slice(s, argEnd(t, s)).trim();
+    let glued = isGlued(arg);
+    // a bare variable: the expression it is declared with in this file (const/let/var x = ...)
+    if (!glued && /^[A-Za-z_$][\w$]*$/.test(arg)) {
+      for (const a of t.matchAll(new RegExp(`(?<![\\w$.])(?:const|let|var)\\s+${escRe(arg)}\\s*=(?!=)\\s*`, 'g'))) {
+        const b = a.index + a[0].length;
+        if (isGlued(t.slice(b, argEnd(t, b, true)))) { glued = true; break; }
+      }
+    }
+    if (glued) out.push({ call: m[1], arg: arg.replace(/\s+/g, ' ').slice(0, 120) });
+  }
+  return out;
+}
+// The folder a path expression of a script names, as a site path ('' = the site, 'tests', '../fixtures/x'), 'TMP' for a
+// temporary folder, or null (unknown): string pieces, __dirname and the folder of import.meta.url, path.join / resolve,
+// and names declared in the same file (const/let/var x = …, followed; a name declared more than once to different
+// folders: 'tests' if one of them is, else unknown). (2026-12-20: readdirSync(DIR), readdirSync(TESTS),
+// readdirSync(path.join(ROOT, 'tests'), {…}) were not seen as reads of the tests folder.)
+export function dirOf(expr, text, file, depth = 0) {
+  const e = expr.trim(), here = path.posix.dirname(file);
+  if (depth > 16) return null;
+  let m;
+  if ((m = /^(['"])((?:(?!\1)[^\\])*)\1$/.exec(e)) || (m = /^(`)([^`$\\]*)`$/.exec(e))) return m[2];
+  if (e === '__dirname' || /^(?:path\.)?dirname\(\s*(?:fileURLToPath|url\.fileURLToPath)\(\s*import\.meta\.url\s*\)\s*\)$/.test(e)
+    || /^(?:fileURLToPath|url\.fileURLToPath)\(\s*new URL\(\s*(['"])\.\/?\1\s*,\s*import\.meta\.url\s*\)\s*\)$/.test(e)
+    || /^(?:path\.)?dirname\(\s*new URL\(\s*import\.meta\.url\s*\)\.pathname\s*\)$/.test(e)) return here;
+  if (/^(?:os\.)?tmpdir\(\)$|^(?:fs\.)?mkdtempSync\(/.test(e)) return 'TMP';
+  // an environment value with a default (process.env.X || path): the default, the folder of a normal run
+  if ((m = /^process\.env\.\w+\s*\|\|\s*([\s\S]+)$/.exec(e))) return dirOf(m[1], text, file, depth + 1);
+  if ((m = /^(?:path\.)?(?:join|resolve)\(([\s\S]*)\)$/.exec(e))) {
+    const parts = []; let s = 0;
+    for (;;) {
+      const i = argEnd(m[1], s); parts.push(m[1].slice(s, i));
+      if (i >= m[1].length) break;
+      if (m[1][i] !== ',') return null;            // a ')' of its own: path.join(a).x(b) is not one call
+      s = i + 1;
+    }
+    const got = parts.filter((x) => x.trim()).map((x) => dirOf(x, text, file, depth + 1));
+    if (got.some((x) => x == null)) return null;
+    if (got[0] === 'TMP' || got.slice(1).includes('TMP')) return 'TMP';
+    const j = path.posix.normalize(path.posix.join(...got.map((x) => x || '.')));
+    return j === '.' ? '' : j.replace(/\/$/, '');
+  }
+  if (/^[A-Za-z_$][\w$]*$/.test(e)) {
+    const seen = new Set();
+    for (const a of text.matchAll(new RegExp(`(?:(?<![\\w$.])(?:const|let|var)\\s+|,\\s*)${escRe(e)}\\s*=(?![=>])\\s*`, 'g'))) {
+      const b = a.index + a[0].length; seen.add(dirOf(text.slice(b, argEnd(text, b, true)), text, file, depth + 1));
+    }
+    if (seen.has('tests')) return 'tests';
+    return seen.size === 1 ? [...seen][0] : null;
+  }
+  return null;
+}
+// the readdirSync calls of a script: [{ arg, dir }] (dir: dirOf, null when unknown)
+export function readdirsOf(text, file) {
+  const t = code(text), out = [];
+  for (const m of t.matchAll(/(?<![A-Za-z0-9_$])readdirSync\s*\(/g)) {
+    const s = m.index + m[0].length, arg = t.slice(s, argEnd(t, s)).trim();
+    out.push({ arg: arg.replace(/\s+/g, ' ').slice(0, 120), dir: dirOf(arg, t, file) });
+  }
+  return out;
+}
+export function outsideScope(r, ctx, W, e2eHead) {
+  if (DEPLOY_SCRIPTS.includes(r)) return { r: 'full', why: `${r} is a deploy script` };
+  if (!/^[^/]+\.(py|sh|mjs|cjs)$/.test(r) && !OUTSIDE_FOLDERS.some((d) => r.startsWith(d + '/'))) return { r: 'full', why: `${r.split('/')[0]} is not a known kind of path` };
+  const top = r.split('/')[0], re = outsideRe(top);
+  const route = routeReader(re, top, ctx, W);
+  if (route) return { r: 'full', why: route };
   const info = e2eHead();
   if (!info) return { r: 'full', why: 'tests/e2e.cjs has no readable section table' };
   const got = refScope(top, info, ctx, 'none', false, { re, deep: 'none' });
@@ -1357,9 +1581,17 @@ async function main(argv) {
   if (argv[0] === 'decide') {
     const head = opt('--head'), state = readState(opt('--state') || '/nonexistent');
     if (!head) throw new Error('decide needs --head');
-    const say = (scope, why) => console.log(`${gateScope(scope)}\t${why}`);
+    // each decision also goes as one JSON line into decide-log.jsonl beside the state file (the deploy logs' folder), for
+    // bets/webtools/deploy-stats.py: why a deploy ran full, counted (2026-12-19). A failure to write it is said, not fatal.
+    let base = null, fulls = [];
+    const say = (scope, why) => {
+      const st = opt('--state');
+      if (st) try { fs.appendFileSync(path.join(path.dirname(st), 'decide-log.jsonl'), JSON.stringify({ at: new Date().toISOString(), head, base, scope: gateScope(scope), why, fulls }) + '\n'); } catch (e) { console.error(`scope.mjs: decide-log.jsonl not written (${e.code || e.message})`); }
+      console.log(`${gateScope(scope)}\t${why}`);
+    };
     if (opt('--force') === 'full') return say('full', 'E2E_SCOPE=full asked');
-    const { commit: base, why } = lastDeployCommit(fs.readFileSync(opt('--deploy-txt'), 'utf8'));
+    const last = lastDeployCommit(fs.readFileSync(opt('--deploy-txt'), 'utf8')), why = last.why;
+    base = last.commit;
     if (!base) return say('full', why);
     try { git(repo, 'cat-file', '-e', base + '^{commit}'); git(repo, 'merge-base', '--is-ancestor', base, head); } catch { return say('full', `last deploy ${base.slice(0, 7)} is not an ancestor of ${head.slice(0, 7)}`); }
     const { changes, ctx } = await fromGit(base, head);
@@ -1367,7 +1599,7 @@ async function main(argv) {
     let e = escalate(r.scope, state);
     const vc = versionsChanged(state, testToolVersions());
     if (vc && e.scope !== 'full') e = { scope: 'full', why: `${vc} (full)` };
-    const fulls = r.why.filter(([, x]) => x === 'full').map(([p]) => p);
+    fulls = r.why.filter(([, x]) => x === 'full').map(([p]) => p);
     const reason = (r.scope === 'full' ? `${fulls.length} of ${changes.length} changed files need all: ${fulls.slice(0, 3).join(' ')}${fulls.length > 3 ? ' …' : ''}`
       : `changed files since ${base.slice(0, 7)}${why ? ` (${why})` : ''}: ${changes.length}`) + (e.why ? `; ${e.why}` : '');
     return say(e.scope, `${reason}; ${affectedLine(e.scope, ctx.ids, r.why)}`);

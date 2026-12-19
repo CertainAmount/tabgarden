@@ -1224,6 +1224,12 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .options .je-box .hint { margin: 4px 0; }
 .options .je-box.je-small textarea { min-height: 48px; height: 48px; } .options .je-box.je-small .hint { display: none; }
 .options[data-tool=json-to-excel] fieldset.pick-one { flex-flow: row wrap; column-gap: 18px; } /* the way and Save as under the table: their choices on one line where they fit */
+.ci-choices { flex-basis: 100%; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; } .ci-choices > :is(fieldset, .hint) { flex-basis: 100%; }
+.options[data-tool=convert-image] fieldset.pick-one { flex-flow: row wrap; column-gap: 18px; } /* Convert to and Exif: their choices on one line where they fit */
+.ci-quality, .ci-bg { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; } .ci-quality output { min-width: 2.5em; font-variant-numeric: tabular-nums; } .ci-bg input[type=color] { width: 48px; height: 48px; padding: 4px; }
+.ci-view { flex-basis: 100%; min-width: 0; } .ci-plan-head { margin: 12px 0 0; font-weight: 600; } .ci-plan { margin: 4px 0 0; padding-left: 1.2em; font-size: var(--fs-sm); } .ci-plan li { margin: 2px 0; overflow-wrap: anywhere; } .ci-plan li.warn { color: var(--err); } .ci-plan li.warn a { color: inherit; }
+.ci-more > summary { min-height: 48px; display: flex; align-items: center; gap: 0 4px; padding-block: 0; overflow-wrap: anywhere; } .ci-more > summary::marker { content: ''; } .ci-more > summary::before { content: '\25B8'; } .ci-more[open] > summary::before { content: '\25BE'; }
+.ci-did { margin: 4px 0 12px; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 .options[data-tool=json-to-excel] #je-view > * { flex: none; } /* in the column of #je-view the scrolling table box shrank to its caption (seen 2026-12-17) */
 .je-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .je-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
 .options .je-wide-row { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; } .options label.je-wide-row select { flex: 1 1 100%; min-width: 0; max-width: 100%; }

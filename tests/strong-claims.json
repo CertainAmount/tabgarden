@@ -8928,5 +8928,23 @@
    "s": "RFC 8259 asks that the names in one object differ, and notes that \"Many implementations report the last name/value pair only.\"",
    "basis": "research/json-to-excel/SOURCES.md:9 (a quotation of RFC 8259, section 4)"
   }
+ ],
+ "convert-image": [
+  {
+   "s": "When the pictures chosen are JPGs alone, PNG is picked for you, since converting a JPG to JPG does nothing; a format you pick yourself stays.",
+   "basis": "tests/image-convert-e2e.cjs JPGs alone: PNG chosen and said, WebP picked by hand kept (1b); src/image-plan.js planOf refuses the same format"
+  },
+  {
+   "s": "Under Exif (date, camera, location), keep Keep, without location, or choose Keep all or Leave out.",
+   "basis": "tests/image-convert-e2e.cjs Keep all, Leave out (section 2: the three choices by their names)"
+  },
+  {
+   "s": "A JPG with rotation tag 6 came out 320 × 480 px from 480 × 320 stored, with its tag set to 1, its 7 GPS fields taken out and its 9 other Exif fields as they were; with Keep all the 7 GPS fields stayed.",
+   "basis": "research/convert-image/results.csv:23 (Keep, without location) and research/convert-image/results.csv:47 (Keep all)"
+  },
+  {
+   "s": "With the browser's data saver on, the page fetches its converter only when you choose the first pictures, so that step needs the network.",
+   "basis": "tests/image-convert-e2e.cjs data saver on: the converter fetched only once pictures are chosen (1d)"
+  }
  ]
 }

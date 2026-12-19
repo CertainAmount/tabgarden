@@ -144,6 +144,8 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   // libjpeg's lossless transform, built by src/jpegtran/build.sh and committed (src/jpegtran/README.md)
   ['src/crop-engine.js', '/assets/crop-engine.js'], ['src/crop-worker.js', '/assets/crop-worker.js'], ['src/jpegtran/jpegtran.wasm', '/assets/jpegtran/jpegtran.wasm'],
   ['src/exif-orientation.js', '/assets/exif-orientation.js'], // Images to PDF and HEIC to JPG: the Exif orientation of a picture, read by Crop & Rotate Image's rule
+  ['src/image-meta.js', '/assets/image-meta.js'], // HEIC to JPG and Convert Image: the Exif and colour profile writers of a JPG or PNG (no DOM)
+  ['src/image-info.js', '/assets/image-info.js'], ['src/image-plan.js', '/assets/image-plan.js'], ['src/image-convert-worker.js', '/assets/image-convert-worker.js'], // Convert Image: the header reader, the plan shown before Convert, the worker that draws and writes
   // Compress Image's two PNG formats, fetched only when one is chosen: module, worker, and the WebAssembly files
   // built from src/png/ (Rust) by src/png/build.sh and committed, so this build needs no Rust (src/png/README.md)
   ['src/png-compress.js', '/assets/png-compress.js'], ['src/png-worker.js', '/assets/png-worker.js'],
