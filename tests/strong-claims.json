@@ -8905,6 +8905,20 @@
    "basis": "research/list-data-validation-rules-in-excel/limits.csv:2 (2,000 MB lower; 20,000 parts yes at row 3; 2,048 MiB lower at rows 4 and 5)"
   }
  ],
+ "list-conditional-formatting-rules-in-excel": [
+  {
+   "s": "INDIRECT, OFFSET, CELL and INFO build a reference from text; a table reference or @, a #, or a defined name whose range has no $ depends on where it is used (a name whose definition uses other names is followed to its end, and one that cannot be, such as two names defined by each other, is not compared); and in a rule over several areas, which cell a reference without $ counts from was not found in a primary source.",
+   "basis": "tests/xlsx-cfrules.mjs a name of a relative name: moves; a loop of names and a name of a table reference: not followed to the end"
+  },
+  {
+   "s": "Its test for that is to remove the rules, and its steps include \"Clear rules from the whole worksheet.\"",
+   "basis": "research/list-conditional-formatting-rules-in-excel/SOURCES.md:33 (Microsoft's words, quoted)"
+  },
+  {
+   "s": "A saved workbook cuts any cell at 32,767 characters and its Notes sheet counts the cells cut; the CSV keeps them whole.",
+   "basis": "tests/xlsx-cfrules.mjs .xlsx: the Notes sheet says how many cells were cut"
+  }
+ ],
  "json-to-excel": [
   {
    "s": "RFC 8259 asks that the names in one object differ, and notes that \"Many implementations report the last name/value pair only.\"",

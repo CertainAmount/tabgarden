@@ -187,6 +187,26 @@ const judge = (wb, p, { view = 'flat', hide = false, values = true, several = nu
   lines.push(`${all.length} sentences the page gives about odd.xlsx, mixed.xlsx and an .xls, each on the Summary sheet (the page's notesFor, run here)`);
 }
 
+// ---------- the page's example table: mixed.xlsx as this reader and table give it ----------
+{
+  const md = fs.readFileSync(path.join(ROOT, 'content/en/export-excel-comments.md'), 'utf8').split('\n');
+  const at = md.findIndex((l) => /^Table: The rows this page gives for a made-up test workbook/.test(l));
+  ok(at > 0 && md.slice(1, at).every((l) => !l.startsWith('## ')), 'the example table comes before the first heading');
+  const cells = (l) => l.replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+  const body = [];
+  for (let i = at + 1; i < md.length && md[i].startsWith('|'); i++) body.push(md[i]);
+  const [head, , ...rows] = body.map(cells);
+  const d = await readOf('mixed.xlsx'), t = S.table([d], {});
+  const pick = head.map((h) => t.header.indexOf(h));
+  eq(pick.filter((i) => i < 0), [], 'each column of the example is a column of the table: ' + head.join(', '));
+  eq(rows, t.rows.map((r) => pick.map((i) => S.cellText(r[i]))), 'the example rows are the rows of mixed.xlsx, value for value');
+  const k = d.read.counts, sheets = new Set(d.read.items.map((x) => x.sheet)).size;
+  ok(md[at].includes(`with ${k.notes} notes, ${k.threads} threaded comments and ${k.replies} replies on ${sheets === 1 ? 'one sheet' : sheets + ' sheets'}`), 'the caption gives the counts of mixed.xlsx: ' + JSON.stringify([k.notes, k.threads, k.replies, sheets]));
+  const left = t.header.filter((h) => !head.includes(h));
+  ok(md[at].includes(`the ${left.slice(0, -1).join(', ')} and ${left.at(-1)} columns are not shown`), 'the caption names the columns left out: ' + left.join(', '));
+  lines.push(`the page's example table: ${rows.length} rows of mixed.xlsx, ${head.length} of ${t.header.length} columns, the same as the table`);
+}
+
 // ---------- formula-like texts in a CSV ----------
 {
   const f = [await readOf('mixed.xlsx'), await readOf('odd.xlsx')];

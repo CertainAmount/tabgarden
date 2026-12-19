@@ -1096,6 +1096,34 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
   .dv-table td.dv-blank { display: none; }
   .dv-table.dv-has-bad td:nth-child(4) { min-width: 0; }
 }
+/* List Conditional Formatting Rules in Excel: the same layout as List Data Validation Rules; a rule that is one rule in
+   pieces or copies is marked by a bar at its start, and each #RRGGBB of a format has a swatch before it (with a line
+   around it, so a white or a background-coloured fill still shows) */
+.cfr-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.cfr-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
+.cfr-copy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .cfr-copy p { margin: 0; flex: 1 1 14em; min-width: 0; }
+.cfr-view { flex-basis: 100%; margin: 12px 0 0; min-width: 0; } .cfr-view p, .cfr-view li { overflow-wrap: anywhere; }
+.cfr-file { margin: 16px 0 0; } .cfr-file .cfr-name { margin: 0 0 4px; font-size: 1em; overflow-wrap: anywhere; }
+.cfr-file .cfr-table { margin: 8px 0 0; } .cfr-table td { max-width: 24em; overflow-wrap: anywhere; }
+.cfr-table tr.cfr-grouped td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.cfr-chip { display: inline-block; width: 0.9em; height: 0.9em; margin: 0 0.25em 0 0; vertical-align: -0.1em; border-radius: 2px; box-shadow: 0 0 0 1px var(--line-strong); }
+.cfr-groups { margin: 8px 0 0; } .cfr-groups ul { margin: 4px 0 0; padding-left: 1.2em; }
+.cfr-looked { margin: 8px 0 0; } .cfr-notes { margin: 8px 0 0; padding-left: 1.2em; }
+@media (min-width: 701px) {
+  .cfr-table table { width: 100%; }
+  .cfr-table th { white-space: nowrap; }
+  .cfr-table td { max-width: none; overflow-wrap: break-word; }
+  .cfr-table td.cfr-line { white-space: nowrap; } /* a short Rule, the group and the priority on one line (RULE_LINE in the page's script) */
+  .cfr-table td[data-h="Notes"] { max-width: 20em; }
+}
+@media (max-width: 700px) {
+  .cfr-table table, .cfr-table caption, .cfr-table tbody, .cfr-table tr, .cfr-table td { display: block; width: auto; }
+  .cfr-table thead tr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .cfr-table tbody tr { padding: 6px 0; border-top: 1px solid var(--line); }
+  .cfr-table td { max-width: none; padding: 1px 8px; border: 0; }
+  .cfr-table td::before { content: attr(data-h) ": "; font-weight: 600; }
+  .cfr-table td.cfr-blank { display: none; }
+}
 /* Merge EPUB: the cover pictures in the list, the merged book's details, the contents tree, the read-back table */
 .filelist.thumbs .fthumb img.me-thumb { display: block; max-width: 56px; max-height: 56px; box-shadow: 0 0 0 1px var(--line); }
 .me-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }

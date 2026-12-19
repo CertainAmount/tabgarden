@@ -8,6 +8,7 @@
   "break-links-in-excel": ["break", "links", "excel"],
   "extract-hyperlinks-from-excel": ["extract", "hyperlinks", "excel", "url"],
   "list-data-validation-rules-in-excel": ["find", "data", "validation", "excel"],
+  "list-conditional-formatting-rules-in-excel": ["list", "conditional", "formatting", "rules", "excel"],
   "raw-pcm-to-wav": ["raw", "pcm", "wav", "audio", "headerless", "play"],
   "whatsapp-chat-to-excel": ["whatsapp", "chat", "excel", "csv", "export", "convert", "txt", "xlsx"],
   "bibtex-to-csv": ["bibtex", "bib", "csv", "excel", "convert", "table", "xlsx"],
