@@ -568,6 +568,8 @@ export const TOOLS = [
       ciBiggerLossy: 'Larger than the original, which was saved more tightly than quality {q}; a lower Quality gives a smaller file.',
       ciNoneLeft: 'No picture of this choice can be converted to {to}.',
       ciStopped: 'Stopped after {k} of {n} pictures; those converted are above.', ciStoppedNone: 'Stopped before the first picture was converted.',
+      ciOutBig: 'Stopped after {k} of {n} pictures: with {file}, the converted pictures together would pass {limit} MiB, the most this page keeps from one Convert. Those converted are above; choose the others again, starting with {file}, and press Convert.',
+      ciOutBigFirst: '{file} converted would be larger than {limit} MiB, the most this page keeps from one Convert, so it was let go and no picture was converted.',
       ciOriginal: 'Your original files are not changed.',
     } },
     jsKeys: ['rpTitle', 'rpSome', 'rpFirst', 'rpMore', 'rpPx', 'rpOf', 'rpPageOf', 'rpPlay', 'rpStop', 'rpLength', 'rpNoScript', 'mgPages', 'mgPagesOne', 'mgNoPreview', 'mgOffline', 'mgNoEngine'], // the result preview (src/result-preview.js)
@@ -594,11 +596,12 @@ export const TOOLS = [
     title: { en: 'Compress JPG, PNG and WebP Images Without Uploading' },
     description: { en: 'Shrink JPG, PNG, WebP, GIF, BMP and AVIF images by saving them as JPG or WebP at a quality from 30 to 95 or under a target size in KB or MB. No upload.' },
     guides: ['image-quality-vs-file-size', 'shrink-photos-for-upload-limits', 'jpg-png-webp'],
-    uses: ['src/pdf-preview.js', 'src/reorder.js', 'src/png-compress.js', 'src/png-worker.js', 'src/png/rust/lib.rs', 'src/png/rust/png.rs', 'src/png/rust/enc.rs', 'src/png/rust/quant.rs', 'src/ssim.js', 'src/result-preview.js'], // the result preview's helpers; what the two PNG formats keep, drop and refuse; how a target-size result is chosen
+    uses: ['src/pdf-preview.js', 'src/reorder.js', 'src/png-compress.js', 'src/png-worker.js', 'src/png/rust/lib.rs', 'src/png/rust/png.rs', 'src/png/rust/enc.rs', 'src/png/rust/quant.rs', 'src/ssim.js', 'src/result-preview.js', 'src/image-plan.js'], // the result preview's helpers; what the two PNG formats keep, drop and refuse; how a target-size result is chosen; the largest WebP (image-plan.js overWebp)
     // the two PNG formats' labels and load error; their other sentences live in src/png-compress.js (loaded on choice)
     strings: { en: {
       pngSameLabel: 'PNG, same pixels', pngFewerLabel: 'PNG, fewer colours',
       errPngEngine: 'The PNG compressor could not be loaded, so nothing was changed. Check your connection, then try again.',
+      cmWebpSide: '{file} is {w} × {h} pixels, but a WebP holds at most {limit} pixels on a side, and the browser would write it smaller without saying so. Choose JPG under Format, or make it smaller first with Resize Image.',
     } },
     jsKeys: ['rpTitle', 'rpSome', 'rpFirst', 'rpMore', 'rpPx', 'rpOf', 'rpPageOf', 'rpPlay', 'rpStop', 'rpLength', 'rpNoScript', 'mgPages', 'mgPagesOne', 'mgNoPreview', 'mgOffline', 'mgNoEngine'], // the result preview (src/result-preview.js)
   },
@@ -610,14 +613,16 @@ export const TOOLS = [
     title: { en: 'Resize Images by Pixels or Percent, Without Uploading' },
     description: { en: 'Reduce or change the pixel size of JPG, PNG, WebP, GIF, BMP and AVIF images by pixels or percent, keeping the aspect ratio if you want. No upload.' },
     guides: ['resize-images-without-losing-quality', 'shrink-photos-for-upload-limits', 'phone-photos-sideways-exif-orientation'],
-    uses: ['src/exif-orientation.js'], // the size of each chosen picture from its first bytes (shownSize), shown before Start
+    uses: ['src/exif-orientation.js', 'src/image-plan.js'], // the size of each chosen picture from its first bytes (shownSize), shown before Start; the largest WebP (image-plan.js overWebp)
     strings: { // the size line of each chosen picture, before Start (src/tools/resize-image.js lineText)
-      en: { rsReading: 'Reading the size…', rsSize: '{w} × {h} → {tw} × {th} px', rsKept: '{w} × {h} px, kept: not enlarged', rsTooBig: '{w} × {h} → too large to draw',
+      en: { rsReading: 'Reading the size…', rsSize: '{w} × {h} → {tw} × {th} px', rsKept: '{w} × {h} px, kept: not enlarged', rsTooBig: '{w} × {h} → too large to draw', rsTooBigWebp: '{w} × {h} → too large for WebP',
         rsNoWidth: '{w} × {h} px → enter a width', rsNoPct: '{w} × {h} px → enter a percent', rsEmpty: 'Empty file (0 bytes)', rsBad: 'Size not read: not a picture this browser opens',
-        rsHead: 'Size not read in the first {mib} MiB', rsSlow: 'Size not read: no answer in {s} s' },
-      ko: { rsReading: '크기 읽는 중…', rsSize: '{w} × {h} → {tw} × {th} px', rsKept: '{w} × {h} px, 그대로(키우지 않음)', rsTooBig: '{w} × {h} → 너무 커서 못 그림',
+        rsHead: 'Size not read in the first {mib} MiB', rsSlow: 'Size not read: no answer in {s} s',
+        rsWebpTarget: 'The result for {file} would be {w} × {h} pixels, but a WebP holds at most {limit} pixels on a side, and the browser would write it smaller without saying so. Choose a smaller size.' },
+      ko: { rsReading: '크기 읽는 중…', rsSize: '{w} × {h} → {tw} × {th} px', rsKept: '{w} × {h} px, 그대로(키우지 않음)', rsTooBig: '{w} × {h} → 너무 커서 못 그림', rsTooBigWebp: '{w} × {h} → WebP로는 너무 큼',
         rsNoWidth: '{w} × {h} px → 가로를 넣으세요', rsNoPct: '{w} × {h} px → 퍼센트를 넣으세요', rsEmpty: '빈 파일(0바이트)', rsBad: '크기를 못 읽음: 이 브라우저가 여는 그림이 아님',
-        rsHead: '앞 {mib} MiB 안에서 크기를 못 읽음', rsSlow: '크기를 못 읽음: {s}초 동안 답이 없음' },
+        rsHead: '앞 {mib} MiB 안에서 크기를 못 읽음', rsSlow: '크기를 못 읽음: {s}초 동안 답이 없음',
+        rsWebpTarget: '{file} 파일의 결과가 {w} × {h} 픽셀이 되는데, WebP는 한 변이 최대 {limit}픽셀이고 브라우저는 그보다 큰 그림을 말없이 줄여 씁니다. 더 작은 크기를 고르세요.' },
     },
   },
   {

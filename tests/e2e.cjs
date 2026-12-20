@@ -69,8 +69,10 @@ if (JOBS) {
   try { JOBS.jobsAsked(); } catch (e) { console.error('E2E FAIL:', e.message); process.exitCode = 1; return; }
   return void JOBS.main({ file: __filename, fixtures, chromium, chromeBin: require('./paths.cjs').chromeBin, ROOT, refuse: () => require('./dirty-sources.cjs').refuseDirty(process.env.E2E_SCOPE, ROOT) });
 }
-const JOB = process.env.E2E_CHILD === '1' ? require('./e2e-jobs.cjs').child() : null;
-if (!JOB) require('./machine-slots.cjs').takeSyncOrExit({ kind: 'e2e' }, 'E2E FAIL: '); // one machine slot for one process (a job runs in its parent's)
+// only a job gets here (E2E_CHILD=1, set by tests/e2e-jobs.cjs alone; the parent returned above): the parent took the
+// machine slot, refused an unknown part or uncommitted sources, made the test files, and checks the totals at the end
+// (the one-process branches below were removed 2026-12-20: no caller since 2026-12-19)
+const JOB = require('./e2e-jobs.cjs').child();
 const AXE = require('./paths.cjs').axeJs;
 // What the loops over every file tool (360 px phone, offline, file chosen early, layout shift) need of each tool: one
 // line per tool in TOOL_IDS, data only, read by those loops. A new tool adds its line here (and its id to TOOL_IDS).
@@ -513,12 +515,6 @@ async function fixtures(browser) {
 (async () => {
   // a part run (E2E_SCOPE=only:…, tests/scope.mjs partPlan): unknown names are refused before anything starts
   const PART = /^only:/.test(process.env.E2E_SCOPE || '') ? await import(path.join(__dirname, 'scope.mjs')) : null;
-  if (PART && !JOB) {
-    const plan = PART.partPlan(process.env.E2E_SCOPE, PART.sectionsOf(fs.readFileSync(__filename, 'utf8')), (await import(path.join(ROOT, 'tools.mjs'))).TOOLS.map((t) => t.id));
-    if (plan.error) { console.error('E2E FAIL:', plan.error); process.exitCode = 1; return; }
-  }
-  // a wide run on uncommitted page sources: refused here, before a browser opens (tests/dirty-sources.cjs)
-  if (!JOB) { const no = require('./dirty-sources.cjs').refuseDirty(process.env.E2E_SCOPE, ROOT); if (no) { console.error('E2E FAIL:', no); process.exitCode = 1; return; } }
   const server = await serve(DIST, 0, { keepAlive: false }); // no idle sockets: the sync builds below block this process's server (tests/serve.cjs)
   const base = `http://127.0.0.1:${server.address().port}`;
   { // a failed fetch says only "fetch failed": add the address and the low-level cause (code, message) to the message
@@ -532,7 +528,6 @@ async function fixtures(browser) {
     };
   }
   const browser = await chromium.launch({ executablePath: require('./paths.cjs').chromeBin, args: ['--no-sandbox'] });
-  if (!JOB) await fixtures(browser); // a job reads the ones its parent made
   const { PDFDocument } = await import(path.join(ROOT, 'node_modules/pdf-lib/dist/pdf-lib.esm.js'));
   const { MEASURED, TOOLS, RESULTS } = await import(path.join(ROOT, 'tools.mjs')); // page-weight figures live in one place; RESULTS: what each tool gives back
   const results = [];
@@ -719,6 +714,33 @@ PDFDocument.prototype.copyPages = function (...a) {
       await pg.fill('#target', ''); assert.equal(await pg.$eval('#quality', (e) => e.disabled), false, 'empty target: Quality in use again');
       assert.equal(await pg.$eval('#quality', (e) => e.getAttribute('aria-describedby')), null);
       await ctx.close();
+    }
+    { // a picture wider than a WebP holds (2026-12-20: Auto wrote a 20,000 x 100 PNG as a 16,383 x 100 WebP without a word):
+      // Auto and WebP refuse it with the limit (src/image-plan.js overWebp), with and without a target; JPG keeps its size
+      const os = require('os'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-cmp-wide-')), wide = path.join(dir, 'wide-20000.png');
+      // noise from a fixed sequence (a flat picture came back as the original PNG under JPG: a JPG of it was not smaller)
+      const W = 20000, H = 100, raw = Buffer.alloc((W * 3 + 1) * H); for (let i = 0, v = 1; i < raw.length; i++) { v = (Math.imul(v, 1103515245) + 12345) >>> 0; raw[i] = i % (W * 3 + 1) === 0 ? 0 : v >>> 24; }
+      const chunk = (t, d) => { const tb = Buffer.from(t, 'latin1'), len = Buffer.alloc(4), crc = Buffer.alloc(4); len.writeUInt32BE(d.length); crc.writeUInt32BE(require('zlib').crc32(Buffer.concat([tb, d])) >>> 0); return Buffer.concat([len, tb, d, crc]); };
+      const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(W, 0); ihdr.writeUInt32BE(H, 4); ihdr[8] = 8; ihdr[9] = 2;
+      fs.writeFileSync(wide, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', require('zlib').deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
+      const said = 'wide-20000.png is 20000 × 100 pixels, but a WebP holds at most 16,383 pixels on a side';
+      for (const [format, target] of [['same', ''], ['image/webp', ''], ['same', '2']]) {
+        const ctx = await browser.newContext(); const pg = await ctx.newPage();
+        pg.on('pageerror', (e) => errors.push(`compress-image: ${e}`));
+        await pg.goto(`${base}/en/compress-image/`, { waitUntil: 'networkidle' });
+        await pg.selectOption('#format', format); if (target) await pg.fill('#target', target);
+        await pg.setInputFiles('#file', wide); await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 60000 });
+        const st = await pg.$eval('#status', (e) => e.className + ' | ' + e.textContent);
+        assert.ok(/\berr\b/.test(st) && st.includes(said), `${format} ${target || 'no target'}: a picture past the WebP limit: ${st}`);
+        assert.equal(await pg.$$eval('#output a.dl', (l) => l.length), 0, `${format}: no file for a picture past the WebP limit`);
+        await ctx.close();
+      }
+      await toolWith('compress-image', [path.relative(FIX, wide)], async (pg) => { await pg.selectOption('#format', 'image/jpeg'); }, null, async (b) => {
+        assert.ok(b[0].buf[0] === 0xff && b[0].buf[1] === 0xd8, `JPG chosen: a JPG came back (${b[0].buf.subarray(0, 4).toString('hex')})`);
+        assert.deepEqual(jpgDim(b[0].buf), [W, H], 'JPG of the wide picture keeps its size');
+      });
+      fs.rmSync(dir, { recursive: true, force: true });
+      results.push('en/compress-image: a picture past 16,383 px refused for Auto (WebP), WebP and a target, with the limit and no file; JPG at its own size');
     }
     results.push('en/compress-image target size: reached (full size at a lower quality when it looks closer, fewer pixels, quality only, MB unit, WebP), a lost-detail note, unreachable said with its size, original kept when within, bad entries refused');
   }
@@ -3602,6 +3624,44 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.ok(fs.readFileSync(p).equals(Buffer.from(want.bytes)), '64 MP: page result = engine');
       await c3.close();
       out.push(`64 MP (8000 × 8000${lock ? ', same SHA-256 as the round-16 lock' : ', generated here (SHA-256 differs from the lock: other tool versions)'}): status "${working}" while working, done in ${(ms / 1000).toFixed(1)} s from choosing to saving, no crash, result = engine`); }
+    { // the preview = the saved file, for Exif orientations 1 to 8 (2026-12-20: asked with imageOrientation 'none', Chromium
+      // 128 and Chrome 143 still turned a JPEG by its Exif, and the page turned it once more, so a photo tagged 3 was
+      // previewed upside down and a crop of its top-left corner saved the bottom-right one; Chrome 143 did the same to a
+      // PNG by an eXIf chunk before its data, whose saved file keeps the stored pixels). A picture of four colour quarters:
+      // the preview's corners are the corners of the picture as Pillow turns it (JPEG, ImageOps.exif_transpose) or as stored
+      // (PNG: this page leaves a PNG's eXIf out and does not turn it), and the saved file's corners are the same
+      const gen = path.join(tmp, 'orient'); fs.mkdirSync(gen);
+      const want = JSON.parse(python(['-I', '-c', [
+        'import sys, json', 'from PIL import Image, ImageOps', 'd = sys.argv[1]', 'im = Image.new("RGB", (300, 200)); px = im.load()',
+        'for y in range(200):', '  for x in range(300): px[x, y] = [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0)][(x >= 150) + 2 * (y >= 100)]',
+        'lab = lambda p: "Y" if p[0] > 128 and p[1] > 128 else "R" if p[0] > 128 else "G" if p[1] > 128 else "B"',
+        'corners = lambda i: "".join(lab(i.getpixel((int(i.size[0] * a), int(i.size[1] * b)))) for a, b in ((.1, .1), (.9, .1), (.1, .9), (.9, .9)))', 'out = {}',
+        'for o in range(1, 9):', '  ex = Image.Exif(); ex[0x0112] = o', '  im.save(f"{d}/o{o}.jpg", quality=95, exif=ex.tobytes()); out[f"o{o}.jpg"] = corners(ImageOps.exif_transpose(Image.open(f"{d}/o{o}.jpg")))',
+        '  if o in (3, 6): im.save(f"{d}/o{o}.png", exif=ex.tobytes()); out[f"o{o}.png"] = corners(im)', 'print(json.dumps(out))'].join('\n'), gen]));
+      const savedCorners = (p) => python(['-I', '-c', 'import sys\nfrom PIL import Image\ni = Image.open(sys.argv[1]).convert("RGB")\nlab = lambda p: "Y" if p[0] > 128 and p[1] > 128 else "R" if p[0] > 128 else "G" if p[1] > 128 else "B"\nprint("".join(lab(i.getpixel((int(i.size[0] * a), int(i.size[1] * b)))) for a, b in ((.1, .1), (.9, .1), (.1, .9), (.9, .9))))', p]).trim();
+      const co = await browser.newContext({ acceptDownloads: true }), po = await co.newPage(); // its own page (the one above is closed by now)
+      po.on('pageerror', (e) => errors.push(`crop-image orientations: ${e}`));
+      await po.goto(`${base}/en/crop-image/`, { waitUntil: 'networkidle' });
+      const rows = [];
+      for (const [name, corners] of Object.entries(want)) {
+        await po.setInputFiles('#file', path.join(gen, name)); await po.waitForSelector('#crop-info:has-text("whole picture")', { timeout: 30000 });
+        let pv = null;
+        for (let t = 0; t < 300 && !pv; t++) { // the preview, once decoded (drawn after the header's numbers)
+          pv = await po.evaluate(() => { const c = document.querySelector('.crop-canvas'), g = c.getContext('2d'), W = c.width, H = c.height; const d = g.getImageData(0, 0, W, H).data; if (!d.some((v, i) => i % 4 === 3 && v)) return null;
+            const at = (x, y) => { const p = g.getImageData(Math.floor(x), Math.floor(y), 1, 1).data; return p[3] < 128 ? '.' : p[0] > 128 ? (p[1] > 128 ? 'Y' : 'R') : p[1] > 128 ? 'G' : 'B'; };
+            return [W, H, at(W * 0.1, H * 0.1) + at(W * 0.9, H * 0.1) + at(W * 0.1, H * 0.9) + at(W * 0.9, H * 0.9)]; });
+          if (!pv) await new Promise((r) => setTimeout(r, 50));
+        }
+        assert.ok(pv, `${name}: the preview was drawn`);
+        await po.click('#run'); await po.waitForSelector('#status.ok, #status.err', { timeout: 60000 });
+        const st = await po.$eval('#status', (e) => e.className + ' ' + e.textContent); assert.ok(/\bok\b/.test(st), `${name}: ${st}`);
+        const saved = savedCorners(await linkBytes(po));
+        assert.deepEqual([pv[2], saved], [corners, corners], `${name}: preview corners ${pv[2]} (${pv[0]} × ${pv[1]}), saved ${saved}, want ${corners}`);
+        rows.push(`${name} ${corners}`);
+      }
+      await co.close();
+      out.push(`preview = saved file = Pillow, by the corners of a four-colour picture: ${rows.join(', ')}`);
+    }
     fs.rmSync(tmp, { recursive: true, force: true });
     results.push('crop-image: ' + out.join('; '));
   }
@@ -6321,30 +6381,21 @@ PDFDocument.prototype.copyPages = function (...a) {
       const cut = scopeUse.asked > 0 && scopeUse.kept === 0;                       // none of its runs is in the scope
       if (cut) { ran.pop(); skipped.push(s.name); console.log(`section ${s.name}: skipped by the scope (0 of its ${scopeUse.asked} per-tool runs in E2E_SCOPE=${scope})`); }
       else console.log(`section ${s.name}: ${secs.toFixed(1)} s (at ${process.uptime().toFixed(0)} s)`);
-      if (JOB) JOB.section(s.name, secs, results.slice(r0), cut);
+      JOB.section(s.name, secs, results.slice(r0), cut);
       current = null;
     };
-    if (JOB) { // a job: the sections its parent hands out, unit by unit (tests/e2e-jobs.cjs)
-      JOB.hello(SECTIONS.filter(picked).map((s) => s.name));
-      for (let u = await JOB.next(); u; u = await JOB.next()) for (const name of u) {
-        const s = SECTIONS.find((x) => x.name === name);
-        assert.ok(s && picked(s), `job ${process.env.E2E_JOB}: section ${name} is not picked by E2E_SCOPE=${scope}`);
-        await runOne(s);
-      }
-    } else for (const s of SECTIONS) {
-      if (!picked(s)) { skipped.push(s.name); continue; }
+    // the sections its parent hands out, unit by unit (tests/e2e-jobs.cjs)
+    JOB.hello(SECTIONS.filter(picked).map((s) => s.name));
+    for (let u = await JOB.next(); u; u = await JOB.next()) for (const name of u) {
+      const s = SECTIONS.find((x) => x.name === name);
+      assert.ok(s && picked(s), `job ${process.env.E2E_JOB}: section ${name} is not picked by E2E_SCOPE=${scope}`);
       await runOne(s);
     }
     assert.deepEqual(external, [], 'external requests: ' + external.join(', '));
     assert.deepEqual(errors, [], 'page errors: ' + errors.join(' | '));
     console.log(results.join('\n'));
-    // the copyPages watch must have seen each page-copying tool that was asked for (a section naming a tool may run only
-    // its refusals, toolErr(), which the watch does not count)
-    const tested = (id) => scope === 'full' || want.includes(id);
-    // (a job sees only its own sections: its parent adds up the jobs' counts and checks them)
-    if (!JOB) for (const id of ['merge-pdf', 'split-pdf', 'organize-pdf']) if (tested(id)) assert.ok(copyPagesRuns[id] > 0, `copyPages watch: no checked run of ${id}`);
-    // a part run: some section must have run (all cut by ;tools: is not a pass); the copyPages watch is over whole scopes
-    if (part && !JOB) assert.ok(ran.length > 0, `E2E_SCOPE=${scope}: every picked section was skipped by ;tools: (nothing ran)`);
+    // the copyPages watch (each page-copying tool asked for has a checked run) and a part run's "some section ran": a job
+    // sees only its own sections, so its parent adds up the jobs' counts and checks both (tests/e2e-jobs.cjs main)
     if (part) console.log(`copyPages at run time: ${copyPagesWatched} calls in checked runs (${Object.entries(copyPagesRuns).map(([k, v]) => `${k} ${v}`).join(', ')}); not checked per tool in a part run`);
     else console.log(`copyPages at run time: ${copyPagesWatched} calls in checked runs (${Object.entries(copyPagesRuns).map(([k, v]) => `${k} ${v}`).join(', ')}), each merge/split/organize run with at least one, all from src/pdf-pages.js`);
     console.log('external requests: 0 · page errors: 0');
@@ -6353,12 +6404,12 @@ PDFDocument.prototype.copyPages = function (...a) {
     console.log(`no result preview (결과 미리보기 없음): ${noPreview.length}${noPreview.length ? ' — ' + noPreview.join(', ') : ''}`);
     if (pageDebts) console.log(`page checklist debts (빚): ${pageDebts.length}${pageDebts.length ? ' — ' + pageDebts.join(' | ') : ''}`);
     console.log(part ? PART.partOkLine(part) : 'E2E OK');
-    if (JOB) await JOB.end({ ok: true, copyPagesRuns, copyPagesWatched, pageDebts });
+    await JOB.end({ ok: true, copyPagesRuns, copyPagesWatched, pageDebts });
   } catch (e) {
     console.log(results.join('\n'));
     console.error('E2E FAIL:', e.message);
     process.exitCode = 1;
-    if (JOB) await JOB.end({ ok: false, section: current, message: e.message });
+    await JOB.end({ ok: false, section: current, message: e.message });
   } finally {
     console.log(`E2E SCOPE ${scopeSaid} · ran ${ran.length}: ${ran.join(' ') || '-'} · skipped ${skipped.length}: ${skipped.join(' ') || '-'} · total ${(process.uptime() / 60).toFixed(1)} min${require('./machine-slots.cjs').said()}`);
     await browser.close(); server.close();

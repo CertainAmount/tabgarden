@@ -1,7 +1,7 @@
 import { T, el, fmt, filePicker, run, addDownload, afterLoad, humanSize, zipBlob, importAgain, pickOne, picked, UserError, clearOutput } from '../common.js';
-import { workerJobs, progressLine, begun, zipCounted } from '../heavy.js';
+import { workerJobs, progressLine, begun, zipCounted, tally } from '../heavy.js';
 import { fileStem, uniqueNames } from '../safe-out.js';
-import { planOf, EXT, LABEL } from '../image-plan.js';
+import { planOf, EXT, LABEL, OUT_LIMIT } from '../image-plan.js';
 import { LIMITS } from '../image-info.js';
 
 // Convert Image. The person picks pictures (JPG, PNG, WebP, GIF, BMP, AVIF); a worker (src/image-convert-worker.js)
@@ -195,6 +195,10 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   const line = progressLine({ id: 'ci-progress', stopId: 'ci-stop', stopLabel: T.ciStop, stopClass: 'btn small', onStop: () => { ctrl.abort(); jobs.stop(); } });
   document.getElementById('ci-view').append(line.box);
   const out = [], pairs = [], failed = [];
+  // the results together, counted as each is made (its size is known only then): one that would take them past OUT_LIMIT
+  // is let go, and the run stops there with a sentence that names the limit and the first picture not converted
+  const kept = tally({ out: { limit: OUT_LIMIT, code: 'outBig' } });
+  let outBig = null;
   let lineText = '', stepAt = 0, tick = 0;
   // a step that lasts: the seconds it has taken, on the line (the encoder of a large picture says nothing while it works)
   const secs = () => { const s = Math.floor((performance.now() - stepAt) / 1000); if (s >= 2) line.say(lineText + fmt(T.ciSecs, { s: num(s) }), true); };
@@ -207,6 +211,8 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       const r = await jobs.work({ mode: 'convert', file: f, ...o }, { onProgress: (p) => { if (p.what === 'step') say(p.step); } });
       clearInterval(tick);
       if (r.error) { if (r.error.code === 'stopped') break; failed.push(why(f.name, r.error, o.type)); continue; }
+      if (!kept.fits('out', r.blob.size)) { outBig = fmt(out.length ? T.ciOutBig : T.ciOutBigFirst, { k: num(out.length), n: num(todo.length), limit: num(OUT_LIMIT / MiB), file: f.name }); break; }
+      kept.add('out', r.blob.size);
       const name = names[k];
       out.push({ name, blob: r.blob }); pairs.push({ before: f, after: r.blob, name });
       const a = addDownload(r.blob, name);
@@ -229,6 +235,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   // other files chosen while converting: the run ends without a word of its own over what the page says of the new ones
   if (current !== c) return { say: document.getElementById('status').textContent, kind: '' };
   for (const s of [...refused, ...failed]) note(s);
+  if (outBig) { if (!out.length) throw new UserError(outBig); note(outBig); }
   if (ctrl.signal.aborted) {
     if (!out.length) throw new UserError(T.ciStoppedNone);
     note(fmt(T.ciStopped, { k: num(out.length), n: num(todo.length) }));

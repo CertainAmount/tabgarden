@@ -168,6 +168,34 @@ async function resizeChecks({ browser, base, results, external, errors, fix, axe
     }
     out.push('320, 360, 1440 px: no sideways scroll, every size line one line high (also "Reading the size…" and 65535-pixel sizes), axe 0');
   }
+  { // (6) a WebP made wider than a WebP holds (2026-12-20: 10,000 × 100 at 200 % said 20000 × 200 in its line and its file
+    // name, and the browser wrote it 16,383 × 200 without a word): the line says so before Start, Start refuses it with the
+    // limit, and one made just under the limit is saved at the size its line said
+    let [ctx, pg] = await open({ width: 320, height: 900 });
+    const webp = async (w) => Buffer.from(await pg.evaluate(async (w) => { const c = new OffscreenCanvas(w, 100), g = c.getContext('2d'); g.fillStyle = '#3080c0'; g.fillRect(0, 0, w, 100); g.fillStyle = '#c03030'; g.fillRect(w - 50, 0, 50, 100);
+      const b = new Uint8Array(await (await c.convertToBlob({ type: 'image/webp', quality: 1 })).arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); }, w), 'base64');
+    const LIMIT = 16383; // src/image-plan.js DRAW.webpSide
+    await pg.selectOption('#mode', 'pct'); await pg.fill('#pct', '200'); await pg.uncheck('#noup');
+    await pg.setInputFiles('#file', [file('wide-10000.webp', await webp(10000))]);
+    const [line] = await settled(pg, 1);
+    assert.equal(line, '10000 × 100 → too large for WebP', 'a WebP past the limit: its line (short, to stay one line at 320 px; the limit is in the Start sentence)');
+    const lh = await pg.$eval('.rsz-dims', (d) => [d.getBoundingClientRect().height, parseFloat(getComputedStyle(d).lineHeight)]);
+    assert.ok(lh[0] <= lh[1] + 0.5, `320 px: "${line}" takes ${lh[0]} px (one line is ${lh[1]})`);
+    await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 60000 });
+    const st = await pg.$eval('#status', (e) => e.className + ' | ' + e.textContent);
+    assert.ok(/\berr\b/.test(st) && st.includes(`The result for wide-10000.webp would be 20000 × 200 pixels, but a WebP holds at most ${LIMIT.toLocaleString('en-US')} pixels on a side`), 'Start on a WebP past the limit: ' + st);
+    assert.equal(await pg.$$eval('#output a.dl', (l) => l.length), 0, 'no file saved for a WebP past the limit');
+    const w8000 = await webp(8000); await ctx.close(); [ctx, pg] = await open({ width: 320, height: 900 }); // (a new choice adds to the list: a page of its own)
+    await pg.selectOption('#mode', 'pct'); await pg.fill('#pct', '200'); await pg.uncheck('#noup');
+    await pg.setInputFiles('#file', [file('wide-8000.webp', w8000)]);
+    const [line2] = await settled(pg, 1);
+    assert.equal(line2, '8000 × 100 → 16000 × 200 px', 'a WebP under the limit: its line');
+    await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 60000 });
+    const got = await pg.$$eval('#output a.dl', (l) => Promise.all(l.map(async (a) => { const bm = await createImageBitmap(await (await fetch(a.href)).blob()); const r = [bm.width, bm.height]; bm.close(); return [a.getAttribute('download'), r]; })));
+    assert.deepEqual(got, [['wide-8000-16000x200.webp', [16000, 200]]], 'a WebP under the limit: saved at the size its line said');
+    out.push(`WebP past ${LIMIT} px: said in its line (one line at 320 px) and refused by Start with the limit, none saved; 16000 px saved at 16000`);
+    await ctx.close();
+  }
   results.push('resize-image: ' + out.join('; '));
 }
 

@@ -1,5 +1,6 @@
 import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, baseName, loadImage, canvasToBlob, resizeCanvas, freeCanvas, canvasFits, isCutOff, isAnimated, withFile, progress, mimeOf, UserError } from '../common.js';
 import { shownSize, naturalSize, SHOWN_HEAD, NATURAL_WAIT_MS } from '../exif-orientation.js';
+import { overWebp } from '../image-plan.js';
 preloadZip(); // the ZIP writer, fetched when idle after load and used only for "Download all"
 
 const opts = document.getElementById('options');
@@ -19,6 +20,7 @@ mode.addEventListener('change', showMode);
 showMode();
 
 const EXT = { 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/png': 'png' };
+const outType = (f) => (EXT[mimeOf(f)] ? mimeOf(f) : 'image/png'); // GIF, BMP, AVIF come out as PNG (browsers cannot write those)
 
 // noUp: an image already smaller than the target (in either direction) keeps its own size
 export function targetSize(iw, ih, { mode, w, h, pct, keep, noUp }) {
@@ -35,14 +37,17 @@ function sizeFor(iw, ih, { mode, w, h, pct, keep }) {
 // both the size each row of the list shows before Start and the run itself (so the list cannot say one size and the
 // file come out at another; tests/resize-image-e2e.cjs compares the two on every sample)
 //   { bad: 'width' | 'pct' }   no usable width or percent (Start stops with errWidth / errPercent)
-//   { tw, th, kept, fits }     the size made; kept: Do not enlarge kept the picture's own size; fits: the browser can draw it
+//   { tw, th, kept, fits, webp }  the size made; kept: Do not enlarge kept the picture's own size; fits: the browser can
+//                              draw it; webp: null, or why a WebP cannot be that size (src/image-plan.js overWebp: the
+//                              browser writes a WebP wider than 16,383 px at 16,383 without a word, so it is refused)
 const wanted = () => ({ mode: mode.value, w: Number(w.value), h: Number(h.value), pct: Math.min(400, Number(pct.value)), keep: keep.checked });
-function sizePlan(iw, ih, want, enlargeOff) {
+function sizePlan(iw, ih, want, enlargeOff, type) {
   if (want.mode === 'px' && !(want.w >= 1)) return { bad: 'width' };
   if (want.mode === 'pct' && !(want.pct >= 1)) return { bad: 'pct' };
   const [tw, th] = targetSize(iw, ih, { ...want, noUp: enlargeOff });
   const [fw, fh] = targetSize(iw, ih, want);
-  return { tw, th, kept: fw !== tw || fh !== th, fits: canvasFits(tw, th) };
+  const fits = canvasFits(tw, th);
+  return { tw, th, kept: fw !== tw || fh !== th, fits, webp: fits && type === 'image/webp' ? overWebp(tw, th) : null };
 }
 
 // ---------- the size of each chosen picture, before Start ----------
@@ -78,15 +83,16 @@ function errText(err) {
   if (err === 'slow') return fmt(T.rsSlow, { s: NATURAL_WAIT_MS / 1000 });
   return T.rsBad;
 }
-function lineText(s) {
+function lineText(s, f) {
   if (!s) return T.rsReading;
   if (s.err) return errText(s.err);
-  const p = sizePlan(s.w, s.h, wanted(), noUp.checked), v = { w: s.w, h: s.h, tw: p.tw, th: p.th };
+  const p = sizePlan(s.w, s.h, wanted(), noUp.checked, outType(f)), v = { w: s.w, h: s.h, tw: p.tw, th: p.th };
   if (p.bad) return fmt(p.bad === 'width' ? T.rsNoWidth : T.rsNoPct, v);
   if (!p.fits) return fmt(T.rsTooBig, v); // (no target size here: with it the line took two lines at 320 px; Start names it)
+  if (p.webp) return fmt(T.rsTooBigWebp, v); // (no limit here either: one line at 320 px; Start names it, rsWebpTarget)
   return fmt(p.kept ? T.rsKept : T.rsSize, v);
 }
-const show = (f) => { const t = lineText(sizes.get(f)); for (const l of lines.get(f) || []) if (l.textContent !== t) l.textContent = t; };
+const show = (f) => { const t = lineText(sizes.get(f), f); for (const l of lines.get(f) || []) if (l.textContent !== t) l.textContent = t; };
 let reading = false;
 async function readAll() {
   if (reading) return;
@@ -115,7 +121,7 @@ function attach(recs) {
     const li = rows[i];
     if (rowFile.has(li)) { const f = rowFile.get(li), l = li.querySelector('.rsz-dims'); if (l && !lines.get(f)?.has(l)) { if (!lines.has(f)) lines.set(f, new Set()); lines.get(f).add(l); } continue; }
     const f = chosen[i]; if (!f) continue;
-    const l = el('span', { class: 'rsz-dims' }, lineText(sizes.get(f)));
+    const l = el('span', { class: 'rsz-dims' }, lineText(sizes.get(f), f));
     rowFile.set(li, f); li.append(l);
     if (!lines.has(f)) lines.set(f, new Set());
     lines.get(f).add(l);
@@ -146,12 +152,13 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       if (await isCutOff(f)) note(fmt(T.warnTruncated, { file: f.name }));
       if (await isAnimated(f)) note(fmt(T.warnAnimated, { file: f.name }));
       const img = await loadImage(f);
-      const p = sizePlan(img.naturalWidth, img.naturalHeight, wanted(), noUp.checked);
+      const type = outType(f);
+      const p = sizePlan(img.naturalWidth, img.naturalHeight, wanted(), noUp.checked, type);
       if (p.bad) throw new UserError(p.bad === 'width' ? T.errWidth : T.errPercent); // (a field emptied while the run goes on)
       const { tw, th } = p;
       if (p.kept) note(fmt(T.warnNotEnlarged, { file: f.name, w: tw, h: th }));
       if (!p.fits) throw new UserError(fmt(T.errCanvasTarget, { file: f.name, w: tw, h: th }));
-      const type = EXT[mimeOf(f)] ? mimeOf(f) : 'image/png'; // GIF, BMP, AVIF come out as PNG (browsers cannot write those)
+      if (p.webp) throw new UserError(fmt(T.rsWebpTarget, { file: f.name, w: tw, h: th, limit: p.webp.limit.toLocaleString('en-US') }));
       const c = resizeCanvas(img, tw, th, type === 'image/jpeg'); // halving steps for large reductions (src/common.js)
       const blob = await canvasToBlob(c, type, 0.92);
       freeCanvas(c);

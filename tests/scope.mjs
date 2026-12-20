@@ -43,6 +43,15 @@
 //   a shared script (src/…): the tools whose tools.mjs `uses` name it, or whose scripts reach it by name -> those tools;
 //     reached from src/common.js or src/nav.js, or from no tool                                  -> full
 //   lines inside one e2e section function (or its SECTIONS line) of tools/e2e.cjs naming only tools -> those tools
+//     (the innermost function holding the line; a function ends at the } matching its body's {, bracketsOf: a body whose
+//     end is not sure, or a line after the section table, the run loop, catch, finally -> full; 2026-12-20)
+//   e2e.cjs, read by name (2026-12-20, readersOf: every statement outside the functions, helper and test file that reads
+//     the name, followed to a fixed point; build.mjs or src/ naming one, or an '@smoke' / '@all' section reading one
+//     with no tool of the change -> full):
+//     - an existing tool's TOOL_TESTS line edited, data only, same id, line for line -> that tool, plus the tool
+//       sections that read the table (by name, through helpers and the values built from it)
+//     - one top-level line const NAME = <data>; edited, NAME written nowhere else -> the sections that read NAME
+//     (a new tool's inserted lines are read first by the rule for new tools below)
 //   a test helper or test data folder used only inside such sections                             -> those tools
 //   test data outside the build (improve/data/…, fixtures/…, a test folder): the sections that read it, found by its
 //     folder path in the tests (deepest folder first; a parent folder only where a test names that whole folder; a
@@ -140,20 +149,101 @@ export function sectionsOf(text) {
   }
   return out;
 }
-// function bodies of e2e.cjs: top-level ones of the main block ("  async function x() {" … "  }") and the runs wrapped in
-// place inside the try block ("    async function x() {" up to the next one or the section table). Ranges are 1-based,
-// [start, end] = the header line and the last line.
+// The brackets of a script, matched (2026-12-20): one pass over the text that skips quoted strings, template literals (and
+// counts the brackets of their ${…}), // and /* */ comments and regular expressions (a / where a value cannot end: after
+// an operator, an opening bracket, a comma, a keyword such as return). Returns { close: Map(offset of an opening bracket
+// -> offset of its closing one), ok } — ok is false when the brackets do not pair up, a string or comment is left open, or
+// a closing bracket is not the kind that opened: then no range read from it is trusted.
+const KEYWORD_BEFORE_VALUE = /^(?:return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)$/;
+export function bracketsOf(text) {
+  const close = new Map(), stack = [], tpl = [], skips = [];   // tpl: for each open template, the stack depth where its ${
+  // opened; skips: [from, to) of text that is not code (a template's text, a /* */ comment)
+  let i = 0, last = '';                            // last: the last token of code (a word, or one character)
+  const n = text.length, bad = { close, ok: false };
+  const pair = { '(': ')', '[': ']', '{': '}' };
+  while (i < n) {
+    const c = text[i];
+    if (c === '/' && text[i + 1] === '/') { while (i < n && text[i] !== '\n') i++; continue; }
+    if (c === '/' && text[i + 1] === '*') { const e = text.indexOf('*/', i + 2); if (e < 0) return bad; skips.push([i, e + 2]); i = e + 2; continue; }
+    if (c === "'" || c === '"') {
+      let j = i + 1; while (j < n && text[j] !== c) { if (text[j] === '\\') j++; else if (text[j] === '\n') return bad; j++; }
+      if (j >= n) return bad; i = j + 1; last = 'x'; continue;
+    }
+    if (c === '`' || (c === '}' && tpl.length && tpl[tpl.length - 1] === stack.length)) {
+      // a template literal from here (or its text again after a ${…}): to its end or to the next ${
+      if (c === '}') { tpl.pop(); const o = stack.pop(); if (!o || o.ch !== '${') return bad; close.set(o.at, i); }
+      let j = i + 1;
+      for (; j < n; j++) {
+        if (text[j] === '\\') { j++; continue; }
+        if (text[j] === '`') break;
+        if (text[j] === '$' && text[j + 1] === '{') break;
+      }
+      if (j >= n) return bad;
+      skips.push([i + 1, j]);
+      if (text[j] === '`') { i = j + 1; last = 'x'; continue; }
+      stack.push({ ch: '${', at: j + 1 }); tpl.push(stack.length); i = j + 2; last = '('; continue;
+    }
+    if (c === '/') {
+      const value = /^[)\]}x]$/.test(last);       // after a value: division; after a keyword or an operator: a regex
+      if (!value) {                                 // a regular expression: to its closing / (a [class] may hold one)
+        let j = i + 1, cls = false;
+        for (; j < n; j++) {
+          const d = text[j];
+          if (d === '\\') { j++; continue; }
+          if (d === '\n') return bad;
+          if (cls) { if (d === ']') cls = false; continue; }
+          if (d === '[') cls = true; else if (d === '/') break;
+        }
+        if (j >= n) return bad;
+        j++; while (j < n && /[a-z]/.test(text[j])) j++;
+        i = j; last = 'x'; continue;
+      }
+      i++; last = '/'; continue;
+    }
+    if (c === '(' || c === '[' || c === '{') { stack.push({ ch: c, at: i }); i++; last = c; continue; }
+    if (c === ')' || c === ']' || c === '}') {
+      const o = stack.pop(); if (!o || pair[o.ch] !== c) return bad;
+      close.set(o.at, i); i++; last = c; continue;
+    }
+    if (/\s/.test(c)) { i++; continue; }
+    if (/[A-Za-z0-9_$]/.test(c)) {                // a name or a number (0.9, 1e3): a value, unless a keyword before one
+      let j = i; while (j < n && (/[A-Za-z0-9_$]/.test(text[j]) || (text[j] === '.' && /[0-9]/.test(text[i])))) j++;
+      last = KEYWORD_BEFORE_VALUE.test(text.slice(i, j)) ? 'kw' : 'x'; i = j; continue;
+    }
+    last = c; i++;
+  }
+  return stack.length || tpl.length ? bad : { close, skips, ok: true };
+}
+// function bodies of e2e.cjs: top-level ones of the main block ("  async function x(…) {", "  function x(…) { … }" on one
+// line too) and the runs wrapped in place inside the try block ("    async function x() {", before the section table).
+// Ranges are 1-based, [start, end] = the header line and the line of the body's closing brace, found by matching the
+// brackets (2026-12-20; before, the end was the next line "  }" or the next wrapped run: a one-line function such as
+// runsTool reached 364 lines down, and pageChecklistChecks, whose body closes at "    }", ran past the section table to the
+// end of the file, so the run loop, catch and finally after the table counted as a section: a change there ran `pages`).
+// A body that does not close on its header line or on a line of its own ("}" first), or a script whose brackets cannot
+// be matched, gives end = start: no line is inside it, and a change there is outside every section (full).
 export function functionsOf(text) {
   const lines = text.split('\n'), out = [];
   const table = lines.findIndex((l) => l.includes('// SECTIONS-BEGIN'));
+  const br = bracketsOf(text);
+  const offs = [0]; for (let k = 0; k < lines.length; k++) offs.push(offs[k] + lines[k].length + 1);
+  const lineAt = (off) => { let lo = 0, hi = lines.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (offs[mid] <= off) lo = mid; else hi = mid - 1; } return lo; };
+  // [end, unknown]: unknown when the brackets say nothing sure (then end = start, as for a one-line function)
+  const endOf = (i, m) => {
+    if (!br.ok) return [i + 1, true];
+    const open = offs[i] + m.index + m[0].length - 1, params = br.close.get(open);   // the ( of the parameters
+    if (params === undefined) return [i + 1, true];
+    let b = params + 1; while (b < text.length && /\s/.test(text[b])) b++;
+    if (text[b] !== '{' || !br.close.has(b)) return [i + 1, true];
+    const e = br.close.get(b), j = lineAt(e);
+    if (j === i) return [i + 1, false];                                           // one line: nothing below is inside
+    return e === offs[j] + lines[j].search(/\S/) ? [j + 1, false] : [i + 1, true]; // the } that ends the body begins its line
+  };
   for (let i = 0; i < lines.length; i++) {
     let m = /^  (?:async )?function ([A-Za-z_$][\w$]*)\(/.exec(lines[i]);
-    if (m) { let j = i + 1; while (j < lines.length && lines[j] !== '  }') j++; out.push({ name: m[1], start: i + 1, end: j + 1 }); continue; }
-    m = /^    async function ([A-Za-z_$][\w$]*)\(\) \{$/.exec(lines[i]);
-    if (m && i < table) {
-      let j = i + 1; while (j < table && !/^    async function /.test(lines[j]) && !/^    \/\/ ---------- sections/.test(lines[j])) j++;
-      out.push({ name: m[1], start: i + 1, end: j });
-    }
+    if (m) { const [end, unknown] = endOf(i, m); out.push({ name: m[1], start: i + 1, end, ...(unknown ? { unknown } : {}) }); continue; }
+    m = /^    async function ([A-Za-z_$][\w$]*)\(/.exec(lines[i]);
+    if (m && i < table && /\(\) \{$/.test(lines[i])) { const [end, unknown] = endOf(i, m); out.push({ name: m[1], start: i + 1, end, ...(unknown ? { unknown } : {}) }); }
   }
   return out;
 }
@@ -830,7 +920,7 @@ export function scopeOf(changes, ctx) {
     if (f === 'tools.mjs') { add(p, toolsMjsScope(ctx)); continue; }
     if (f === 'tests/e2e.cjs') {
       try { e2eBase ||= sectionInfo(ctx.baseText('tests/e2e.cjs') || ''); } catch { e2eBase = null; }
-      add(p, e2eHead() && e2eBase ? e2eScope(ch, e2eHead(), e2eBase, newOf(ctx)) : FULL); continue;
+      add(p, e2eHead() && e2eBase ? e2eScope(ch, e2eHead(), e2eBase, newOf(ctx), ctx) : FULL); continue;
     }
     // the job runner: only new WEIGHTS keys for sections new in e2e.cjs -> those sections; else the rule below (full)
     if (f === 'tests/e2e-jobs.cjs') {
@@ -943,9 +1033,185 @@ export function partOkLine(plan) {
   return `E2E PART OK (only: ${plan.sections.join(',')}${plan.prep.length ? ` + ${plan.prep.join(',')} before them` : ''}${plan.tools.length ? `; tools: ${plan.tools.join(',')}` : ''}) — not a gate`;
 }
 
+// (kept for the last few texts: scope.test.mjs and a deploy's rules read the same e2e.cjs many times)
+const infoCache = new Map();
 function sectionInfo(text) {
-  if (!text) return { sections: [], fns: [], lines: [], toolTests: new Map() };
-  return { sections: sectionsOf(text), fns: functionsOf(text), lines: text.split('\n'), toolTests: toolTestLinesOf(text) };
+  if (!text) return { sections: [], fns: [], lines: [], toolTests: new Map(), text: '' };
+  if (infoCache.has(text)) return infoCache.get(text);
+  const info = { sections: sectionsOf(text), fns: functionsOf(text), lines: text.split('\n'), toolTests: toolTestLinesOf(text), text };
+  if (infoCache.size >= 4) infoCache.delete(infoCache.keys().next().value);
+  infoCache.set(text, info);
+  return info;
+}
+
+// ---------- e2e.cjs: who reads a name, followed through its declarations (2026-12-20) ----------
+// Two kinds of line outside the sections came back in deploy after deploy as the reason for a full run (2026-12-20 count
+// over 31 deploys and 60 commits): a tool's own TOOL_TESTS line edited (an existing tool; 6 commits, deploy 16a87c0) and a
+// constant at the top that only sections read (TOC_WIDE, 2 commits). Both are data read by name, so their readers can be
+// found by name: the sections whose code (function body or SECTIONS line) names the constant, or names something declared
+// from it, followed to the end (DEV and toolFile are built from TOOL_TESTS; tool() calls toolSetup, which reads it).
+//   Declarations followed: const / let / var at any depth outside the functions of functionsOf (all the lines of a
+//   statement that runs on over several lines: deeper brackets, or a line starting with . ? : + - * / & |), a function or
+//   class declared there, and the helpers of functionsOf that are not sections (their whole body). A statement there that
+//   writes to a name (x = …, x.y = …, x[k] = …, x.push / set / add / unshift / splice / assign(…), Object.assign(x, …)) and
+//   names a followed name makes that name followed too. Any other statement there runs in every scope (the top of the
+//   file, the main block, the run loop), so it is no reader that a scope can leave out.
+//   Test files: a file of tests/ whose code names a followed name's file (e.g. tool-tests.mjs, which reads TOOL_TESTS from
+//   this file's text) is followed by its file name, as refScope follows helpers.
+// Not followed (the limit of a name search, as for refScope): a value handed to a function that keeps it somewhere else
+// (a closure, a property of an argument) and read there later; a name built at run time. The daily full run
+// (e2e-full.sh) runs every section apart from deploys.
+// Returns { full: why } or { secs: [sections that read it] }.
+const IDENT = /^[A-Za-z_$][\w$]*$/;
+const nameRe2 = (w) => (IDENT.test(w) ? new RegExp(`(?<![\\w$])${escRe(w)}(?![\\w$])`) : new RegExp(`(^|[^A-Za-z0-9_.-])${escRe(w)}($|[^A-Za-z0-9_-])`));
+const WRITES = /([A-Za-z_$][\w$]*)(?:\s*(?:\.[A-Za-z_$][\w$]*|\[[^\]\n]*\]))*\s*(?:[-+*\/%&|^]|\*\*|\|\||&&|\?\?|<<|>>>?)?=(?![=>])|([A-Za-z_$][\w$]*)(?:\.[A-Za-z_$][\w$]*)*\.(?:push|set|add|unshift|splice|assign|fill|sort|reverse|copyWithin)\(|Object\.assign\(\s*([A-Za-z_$][\w$]*)/g;
+function statementsOf(info) {
+  if (info.stmts !== undefined) return info.stmts;
+  const br = bracketsOf(info.text);
+  if (!br.ok) return (info.stmts = null);
+  const lines = info.lines, offs = [0];
+  for (let k = 0; k < lines.length; k++) offs.push(offs[k] + lines[k].length + 1);
+  // the bracket depth at each line's start, and whether it starts in code (not in a template's text or a /* */ comment)
+  const ev = [];
+  for (const [a, b] of br.close) { ev.push([a + 1, 1]); ev.push([b + 1, -1]); }
+  ev.sort((x, y) => x[0] - y[0]);
+  const depth = [], inCode = [];
+  let e = 0, d = 0, s = 0;
+  const skips = [...br.skips].sort((x, y) => x[0] - y[0]);
+  for (let k = 0; k < lines.length; k++) {
+    while (e < ev.length && ev[e][0] <= offs[k]) d += ev[e++][1];
+    depth.push(d);
+    while (s < skips.length && skips[s][1] <= offs[k]) s++;
+    inCode.push(!(s < skips.length && skips[s][0] <= offs[k]));
+  }
+  info.depth = depth;
+  const inFn = (ln) => info.fns.some((f) => f.start <= ln && ln <= f.end && f.end > f.start) || info.fns.some((f) => f.start === ln);
+  const isSecLine = new Set(info.sections.map((x) => x.line));
+  const cut = (l) => { const c = commentAt(l); return (c < 0 ? l : l.slice(0, c)).trim(); };
+  const out = [];
+  for (let k = 0; k < lines.length; k++) {
+    const ln = k + 1, t = cut(lines[k]);
+    // (a line of the section table is its section's, sectionAt: sectionsOf allows no other line between the markers)
+    if (!t || !inCode[k] || inFn(ln) || isSecLine.has(ln) || /^[\])}]+[,;)]*$/.test(t)) continue;
+    const writesOf = (txt) => { const ns = []; for (const w of txt.replace(/'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"/g, "''").matchAll(WRITES)) { const x = w[1] || w[2] || w[3]; if (x && !/^(?:const|let|var|return|if|for|while|this)$/.test(x)) ns.push(x); } return ns; };
+    const decl = /^(?:export\s+)?(?:const|let|var|async\s+function|function|class)\b/.test(t);
+    // a line that opens a block or a function given as a value ((async () => {, for (…) {, JOBS.main({) and writes no
+    // name: alone (its inside is read line by line); the names its head declares (for (const [id, t] of …)) go with it
+    let j = k, block = null;
+    if (!decl && /\{$/.test(t) && !writesOf(t).length) {
+      // the block it opens (to the } that closes its last {): what the block writes goes with this line's names
+      const ci = commentAt(lines[k]), open = offs[k] + (ci < 0 ? lines[k] : lines[k].slice(0, ci)).trimEnd().length - 1;
+      const e = br.close.get(open);
+      if (e === undefined) return (info.stmts = null);
+      let bl = k; while (bl + 1 < lines.length && offs[bl + 1] <= e) bl++;
+      block = code(lines.slice(k + 1, bl + 1).join('\n'));
+    } else {
+      // the lines of this statement: deeper ones after it, ones that go on with an operator, or (a line that ends in none
+      // of ; { } ,) more indented ones
+      const ind = (x) => x.search(/\S/);
+      while (j + 1 < lines.length && (depth[j + 1] > depth[k] || !inCode[j + 1]
+        || (/^[.?:+\-*\/&|]/.test(lines[j + 1].trim()) && !/^\/\//.test(lines[j + 1].trim()))
+        || (lines[j + 1].trim() && !/[;{},]$/.test(cut(lines[j])) && ind(lines[j + 1]) > ind(lines[k])))) j++;
+    }
+    const text = code(lines.slice(k, j + 1).join('\n'));
+    // the names this statement binds: a declaration's own names (not the locals of a function it holds), the names a
+    // block's head declares (for (const [id, t] of …)), a function's or class's name; and, read below, the names it writes
+    const names = new Set();
+    { const m = /^(?:export\s+)?(?:const|let|var)\s+(\{[^}]*\}|\[[^\]]*\]|[A-Za-z_$][\w$]*)/.exec(t); if (m) for (const x of m[1].match(/[A-Za-z_$][\w$]*/g) || []) if (!/^(?:const|let|var)$/.test(x)) names.add(x); }
+    { const m = /^(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)|^class\s+([A-Za-z_$][\w$]*)/.exec(t); if (m) names.add(m[1] || m[2]); }
+    out.push({ start: ln, end: j + 1, text, names: [...names], writes: decl ? [] : writesOf(block === null ? text : text + '\n' + block) });
+    k = j;
+  }
+  // a statement that is no declaration makes followed only the names it writes that are bound outside the functions
+  // (x = …, MAP[id] = …, list.push(…)); a local of a function it holds (pg, l, i) is no such name
+  const bound = new Set([...out.flatMap((x) => x.names), ...info.fns.map((f) => f.name)]);
+  for (const x of out) for (const w of x.writes) if (bound.has(w) && !x.names.includes(w)) x.names.push(w);
+  return (info.stmts = out);
+}
+export function readersOf(seeds, info, ctx) {
+  const stmts = statementsOf(info);
+  if (!stmts) return { full: 'tests/e2e.cjs: its brackets could not be matched' };
+  { const u = info.fns.find((f) => f.unknown); if (u) return { full: `tests/e2e.cjs: where ${u.name}() ends is not sure` }; }
+  const W = new Set(seeds), test = (t) => [...W].some((w) => nameRe2(w).test(t));
+  // test files that name a followed file or name (their own names are followed too), and other files of the site
+  const tests = ctx.headFiles.filter((f) => /^tests\/.*\.(m?js|cjs)$/.test(f) && !['tests/e2e.cjs', 'tests/scope.mjs', 'tests/scope.test.mjs'].includes(f));
+  const helpers = info.fns.filter((f) => !info.sections.some((x) => x.fn === f.name));
+  const body = (f) => code(info.lines.slice(f.start - 1, f.end).join('\n'));
+  for (let grew = true; grew;) {
+    grew = false;
+    const add = (x) => { if (!W.has(x)) { W.add(x); grew = true; } };
+    for (const st of stmts) if (st.names.some((x) => !W.has(x)) && test(st.text)) st.names.forEach(add);
+    for (const f of helpers) if (!W.has(f.name) && test(body(f))) add(f.name);
+    // another file sees no name of e2e.cjs but the seeds (read from its text, as tests/tool-tests.mjs reads TOOL_TESTS)
+    // and the test files followed so far (by their file names)
+    const outer = [...W].filter((w) => seeds.includes(w) || /\.(m?js|cjs)$/.test(w));
+    for (const f of tests) { const b = path.posix.basename(f); if (!W.has(b) && outer.some((w) => nameRe2(w).test(code(ctx.headText(f) || '')))) add(b); }
+  }
+  const outer = [...W].filter((w) => seeds.includes(w) || /\.(m?js|cjs)$/.test(w));
+  const other = ctx.headFiles.find((f) => (f === 'build.mjs' || /^src\/.*\.(m?js|cjs)$/.test(f)) && outer.some((w) => nameRe2(w).test(code(ctx.headText(f) || ''))));
+  if (other) return { full: `${other} names ${outer.filter((w) => nameRe2(w).test(code(ctx.headText(other) || ''))).slice(0, 2).join(', ')}` };
+  // A section's function that declares a followed name itself, at the top of its own body (const DEV = path.join(…) in
+  // the crop, location, dates, heic and ZIP name sections), reads its own: in JavaScript that declaration holds for the
+  // whole body (the outer one is not reachable there), so the name does not count in that function
+  const own = (f) => {
+    const d = info.depth[f.start];                                               // the depth of the body's first line
+    const got = new Set();
+    for (let ln = f.start + 1; ln < f.end; ln++) {
+      if (info.depth[ln - 1] !== d) continue;
+      // const a = …, b = …; : the names before each = at the line's own bracket level (what brackets hold taken out)
+      const c0 = commentAt(info.lines[ln - 1]), line = (c0 < 0 ? info.lines[ln - 1] : info.lines[ln - 1].slice(0, c0)).trim();
+      const m = /^(?:const|let)\s+(.*);$/.exec(line);
+      if (!m) continue;
+      let flat = m[1].replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, "''"), prev;
+      do { prev = flat; flat = flat.replace(/\([^()]*\)|\[[^[\]]*\]|\{[^{}]*\}/g, '0'); } while (flat !== prev);
+      for (const piece of flat.split(',')) { const x = /^\s*([A-Za-z_$][\w$]*)\s*=(?![=>])/.exec(piece); if (x && W.has(x[1])) got.add(x[1]); }
+    }
+    return got;
+  };
+  const reads = (f) => { const o = own(f); return [...W].some((w) => !o.has(w) && nameRe2(w).test(body(f))); };
+  const secs = info.sections.filter((x) => test(info.lines[x.line - 1].replace(/\s+\/\/.*$/, '')) || (x.fn && info.fns.some((f) => f.name === x.fn && f.end > f.start && reads(f))));
+  return { secs, followed: [...W] };
+}
+// what a scope needs to run those readers on top of `ids` (tools of the scope): the sections that would not run anyway
+function readersScope(r, ids) {
+  if (r.full) return 'full';
+  // an '@smoke' / '@all' section runs its per-tool loops only for the scope's tools (e2e.cjs runsTool): with no tool of
+  // its own, a change it reads reaches every tool's run there
+  if (!ids.length && r.secs.some((x) => !x.tools.includes('@pages') && x.tools.some((t) => t === '@smoke' || t === '@all'))) return 'full';
+  const named = r.secs.filter((x) => !x.tools.includes('@pages') && !(ids.length && x.tools.some((t) => t === '@smoke' || t === '@all' || ids.includes(t))));
+  if (named.length) return { tools: [...ids], sections: named.map((x) => x.name) };
+  return ids.length ? [...ids] : 'pages';
+}
+// a whole TOOL_TESTS line of an existing tool, edited (the same id on both sides, line for line, data only: names only as
+// keys, no +, no ${…}): that tool, plus the sections that read the table by name and would not run with it
+const dataOnlyLine = (line) => {
+  const c = commentAt(line), t = tokensOf((c < 0 ? line : line.slice(0, c)).trim());
+  return t.length > 0 && !t.includes('+') && t.every((x, i) => !IDENT.test(x) || t[i + 1] === ':') && !t.some((x) => x.startsWith('`') && x.includes('${'));
+};
+function toolTestsEdit(h, head, base, ctx) {
+  if (!h.oldCount || h.oldCount !== h.newCount || !ctx) return null;
+  const ids = [];
+  for (let k = 0; k < h.oldCount; k++) {
+    const a = base.toolTests.get(h.oldStart + k), b = head.toolTests.get(h.newStart + k);
+    if (!a || a !== b || !ctx.ids.includes(a) || !dataOnlyLine(base.lines[h.oldStart + k - 1]) || !dataOnlyLine(head.lines[h.newStart + k - 1])) return null;
+    ids.push(a);
+  }
+  return readersScope(readersOf(['TOOL_TESTS'], head, ctx), ids);
+}
+// a constant outside every function, declared on one line and the same name on both sides, whose value is data (strings,
+// numbers, brackets, keys; names only as keys, no +, no ${…}): the sections that read it by name (TOC_WIDE)
+function constEdit(h, head, base, ctx) {
+  if (h.oldCount !== 1 || h.newCount !== 1 || !ctx) return null;
+  const re = /^(\s*)const ([A-Za-z_$][\w$]*) = (.+);$/, cutc = (l) => { const c = commentAt(l); return (c < 0 ? l : l.slice(0, c)).trimEnd(); };
+  const a = re.exec(cutc(base.lines[h.oldStart - 1])), b = re.exec(cutc(head.lines[h.newStart - 1]));
+  if (!a || !b || a[1] !== b[1] || a[2] !== b[2]) return null;
+  for (const [info, ln, m] of [[base, h.oldStart, a], [head, h.newStart, b]]) {
+    if (fnAt(info, ln) || info.fns.some((f) => f.start === ln) || info.sections.some((x) => x.line === ln) || info.toolTests.has(ln)) return null;
+    const br = bracketsOf(m[3]); if (!br.ok || !dataOnlyLine(m[3])) return null;
+  }
+  // the name must not be written again anywhere (one declaration, no assignment: the value read is this line's)
+  if ((head.text.match(new RegExp(`(?<![\\w$.])${escRe(b[2])}\\s*(?:\\.[\\w$]+|\\[[^\\]\\n]*\\])*\\s*(?:[-+*\\/%&|^]|\\|\\||&&|\\?\\?)?=(?![=>])`, 'g')) || []).length !== 1) return null;
+  return readersScope(readersOf([b[2]], head, ctx), []);
 }
 // the lines of e2e.cjs's TOOL_TESTS table that are one whole entry each ("  '<id>': { … },", braces closed on the line,
 // outside quoted strings): 1-based line -> id (2026-12-07). A path named on such a line is that tool's test data: the
@@ -982,9 +1248,19 @@ function sectionResult(s) {
   return 'full';
 }
 // the section a 1-based line of e2e.cjs belongs to: inside the body of a section's function or on its SECTIONS line
+// (the innermost function that holds the line, 2026-12-20: koPagesChecks sits inside the lines of the wrapped run before
+// it; the header line is not inside, the closing line is when it is only "}")
+export function fnAt(info, line) {
+  let best = null;
+  for (const x of info.fns) {
+    if (!(x.start < line && (line < x.end || (line === x.end && x.end > x.start && info.lines[x.end - 1].trim() === '}')))) continue;
+    if (!best || x.start > best.start) best = x;
+  }
+  return best;
+}
 function sectionAt(info, line) {
   const s = info.sections.find((x) => x.line === line); if (s) return s;
-  const fn = info.fns.find((x) => x.start < line && line < x.end + (info.lines[x.end - 1] === '  }' ? 0 : 1));
+  const fn = fnAt(info, line);
   return fn ? info.sections.find((x) => x.fn === fn.name) || null : null;
 }
 // text without whole-line comments (// … , # …, * …): a name only mentioned in a comment is not a use
@@ -1013,7 +1289,7 @@ function merge(rs) {
   return rs.includes('pages') ? 'pages' : 'none';
 }
 // the changed lines of e2e.cjs, on both sides of each hunk, must each be inside one section (by name, the same on both sides)
-function e2eScope(ch, head, base, nw = { ids: [], files: [] }) {
+function e2eScope(ch, head, base, nw = { ids: [], files: [] }, ctx = null) {
   if (!ch.hunks || !ch.hunks.length) return 'full';
   const rs = [];
   for (const h of ch.hunks) {
@@ -1022,9 +1298,11 @@ function e2eScope(ch, head, base, nw = { ids: [], files: [] }) {
       const o = base.lines.slice(h.oldStart - 1, h.oldStart - 1 + h.oldCount).join('\n'), n = head.lines.slice(h.newStart - 1, h.newStart - 1 + h.newCount).join('\n');
       if (runsNameNew(insertedRuns(o, n), nw, { code: true, harness: base.lines.join('\n'), base: base.lines.join('\n') })) { rs.push(nw.ids.length ? [...nw.ids] : 'pages'); continue; }
     }
+    // an existing tool's TOOL_TESTS line, or a data constant only sections read (2026-12-20): their readers by name
+    { const r = toolTestsEdit(h, head, base, ctx) || constEdit(h, head, base, ctx); if (r && r !== 'full') { rs.push(r); continue; } }
     // lines only added, all inside one section of head (a new section's function): that section
     if (!h.oldCount && h.newCount) {
-      const inFn = (l) => { const fn = head.fns.find((x) => x.start <= l && l <= x.end); return fn ? head.sections.find((x) => x.fn === fn.name) || null : null; };
+      const inFn = (l) => { const fn = head.fns.filter((x) => x.start <= l && l <= x.end).sort((a, b) => b.start - a.start)[0]; return fn ? head.sections.find((x) => x.fn === fn.name) || null : null; };
       const secs = Array.from({ length: h.newCount }, (_, k) => sectionAt(head, h.newStart + k) || inFn(h.newStart + k));
       if (secs.every((x) => x) && new Set(secs.map((x) => x.name)).size === 1) { rs.push(sectionResult(secs[0])); continue; }
     }
@@ -1450,7 +1728,13 @@ export async function fromGit(base, head = null) {
   const lineFiles = [`${site}/tests/e2e.cjs`].filter((p) => names.includes(p));
   const hunks = lineFiles.length ? hunksOf(git(repo, 'diff', '--no-renames', '-U0', ...range, '--', ...lineFiles)) : {};
   const show = (ref, p) => { try { return ref ? gitQuiet(repo, 'show', `${ref}:${site}/${p}`) : fs.readFileSync(path.join(SITE, p), 'utf8'); } catch { return null; } };
-  const headFiles = head ? git(repo, 'ls-tree', '-r', '--name-only', head, '--', site).split('\n').filter(Boolean).map((p) => p.slice(site.length + 1))
+  // at a commit: names and sizes in one call (ls-tree -l: "<mode> <type> <sha> <size>\t<path>"; a submodule's size is -)
+  const sizes = new Map();
+  const headFiles = head ? git(repo, 'ls-tree', '-r', '-l', head, '--', site).split('\n').filter(Boolean).map((l) => {
+    const tab = l.indexOf('\t'), p = l.slice(tab + 1).slice(site.length + 1), sz = l.slice(0, tab).trim().split(/\s+/)[3];
+    if (/^\d+$/.test(sz)) sizes.set(p, +sz);
+    return p;
+  })
     : git(SITE, 'ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter(Boolean);
   const cache = {};
   // the scripts the rules read (tests, src, research, build.mjs), all in one git call instead of one per file
@@ -1468,13 +1752,16 @@ export async function fromGit(base, head = null) {
   const headText = (p) => (p in cache ? cache[p] : (cache[p] = show(head, p)));
   const toolsSrc = headText('tools.mjs');
   const { TOOLS } = await import(toolsModuleUrl(toolsSrc));
-  const headSize = (p) => { try { return head ? +gitQuiet(repo, 'cat-file', '-s', `${head}:${site}/${p}`).trim() : fs.statSync(path.join(SITE, p)).size; } catch { return null; } };
+  const headSize = (p) => { if (head && sizes.has(p)) return sizes.get(p); try { return head ? +gitQuiet(repo, 'cat-file', '-s', `${head}:${site}/${p}`).trim() : fs.statSync(path.join(SITE, p)).size; } catch { return null; } };
   const added = git(repo, 'diff', '--no-renames', '--name-only', '--diff-filter=A', ...range).split('\n').filter((p) => p.startsWith(site + '/')).map((p) => p.slice(site.length + 1));
   if (!head) added.push(...git(repo, 'ls-files', '--others', '--exclude-standard', '--', site).split('\n').filter((p) => p.startsWith(site + '/')).map((p) => p.slice(site.length + 1)));
   // files outside the site by their path in the repository (bets/webtools/tool-meta.json)
   const showRepo = (ref, p) => { try { return ref ? gitQuiet(repo, 'show', `${ref}:${p}`) : fs.readFileSync(path.join(repo, p), 'utf8'); } catch { return null; } };
-  const ctx = { site, ids: TOOLS.map((t) => t.id), uses: Object.fromEntries(TOOLS.map((t) => [t.id, t.uses || []])), headText, baseText: (p) => show(base, p), headFiles, headSize, added,
-    baseRepoText: (p) => showRepo(base, p), headRepoText: (p) => showRepo(head, p) };
+  // each file read from git once (2026-12-20: the rules ask for the same base text again and again, e.g. every seed file
+  // for every seed: 798 git calls, 16 s of a 115 s scope.test run)
+  const once = (fn) => { const m = new Map(); return (p) => { if (!m.has(p)) m.set(p, fn(p)); return m.get(p); }; };
+  const ctx = { site, ids: TOOLS.map((t) => t.id), uses: Object.fromEntries(TOOLS.map((t) => [t.id, t.uses || []])), headText, baseText: once((p) => show(base, p)), headFiles, headSize: once(headSize), added,
+    baseRepoText: once((p) => showRepo(base, p)), headRepoText: once((p) => showRepo(head, p)) };
   return { changes: [...new Set(names)].map((p) => ({ path: p, hunks: hunks[p] })), ctx };
 }
 // tools.mjs of the compared commit, imported from a copy (it imports nothing)

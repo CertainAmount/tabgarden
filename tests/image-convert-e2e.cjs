@@ -248,6 +248,43 @@ async function convertImageChecks({ browser, base, results, external, errors }) 
       out.push(`Stop while converting 40 pictures: ${l.length} kept with their links, no ZIP, the next file read`);
     }
 
+    { // 4b. the converted pictures together past the limit of one Convert (src/image-plan.js OUT_LIMIT, 4,096 MiB; given
+      // here a small value through the page's own module): the run stops before the picture that would pass it, keeps the
+      // ones before with their ZIP, names the limit and that picture, and the next files are read; with the first picture
+      // already past it, nothing is converted and the sentence says so
+      const many = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-ci-out-'));
+      const files = []; for (let k = 0; k < 4; k++) { const f = path.join(many, `copy-${k}.webp`); fs.copyFileSync(D('s11-photo.webp'), f); files.push(f); }
+      const real = /export const OUT_LIMIT = 4096 \* 1048576;/;
+      const withLimit = async (limit) => {
+        const [ctx, pg] = await open();
+        let swapped = 0;
+        await ctx.route(/\/assets\/image-plan(\.[0-9a-f]{10}\.h)?\.js(\?|$)/, async (r) => { const res = await r.fetch(); const body = await res.text(); if (real.test(body)) swapped++; await r.fulfill({ response: res, body: body.replace(real, `export const OUT_LIMIT = ${limit};`), headers: { ...res.headers(), 'cache-control': 'no-store' } }); });
+        await pg.goto(URL_ + '?limit', { waitUntil: 'networkidle' });
+        assert.ok(swapped >= 1, 'the limit given to the page module');
+        return [ctx, pg];
+      };
+      // one picture's size as JPG (the four are the same file)
+      const [c0, p0] = await open(); await choose(p0, [files[0]]); await format(p0, 'image/jpeg'); await start(p0);
+      const one = (await blobOf(p0, (await links(p0))[0][1])).length; await c0.close();
+      { const [ctx, pg] = await withLimit(Math.floor(2.5 * one)); // two fit, the third would pass it
+        await pg.setInputFiles('#file', files); await until(pg, () => !!document.querySelector('#ci-ready, #ci-error'), 'the files read');
+        await format(pg, 'image/jpeg');
+        const [cls, st] = await start(pg), l = await links(pg), mib = (Math.floor(2.5 * one) / 1048576).toLocaleString('en-US');
+        assert.ok(/\bok\b/.test(cls) && st.includes(`Stopped after 2 of 4 pictures: with copy-2.webp, the converted pictures together would pass ${mib} MiB, the most this page keeps from one Convert.`), 'past the limit of one Convert: ' + st);
+        assert.deepEqual(l.map((x) => x[0]), ['converted-images.zip', 'copy-0.jpg', 'copy-1.jpg'], 'the two kept, with their ZIP');
+        await pg.setInputFiles('#file', [D('s03-alpha.png')]); await until(pg, () => !!document.querySelector('#ci-ready'), 'a file after the limit');
+        await ctx.close(); }
+      { const [ctx, pg] = await withLimit(Math.floor(one / 2)); // the first is past it already
+        await pg.setInputFiles('#file', files.slice(0, 2)); await until(pg, () => !!document.querySelector('#ci-ready, #ci-error'), 'the files read');
+        await format(pg, 'image/jpeg');
+        const [cls, st] = await start(pg);
+        assert.ok(/\berr\b/.test(cls) && st.includes(`copy-0.webp converted would be larger than ${(Math.floor(one / 2) / 1048576).toLocaleString('en-US')} MiB, the most this page keeps from one Convert, so it was let go and no picture was converted.`), 'the first past the limit: ' + st);
+        assert.equal((await links(pg)).length, 0, 'nothing kept when the first is past the limit');
+        await ctx.close(); }
+      fs.rmSync(many, { recursive: true, force: true });
+      out.push(`the converted pictures past the limit of one Convert (given ${Math.floor(2.5 * one)} bytes): stopped before the third of 4 with the limit and its name, two kept with their ZIP, the next file read; the first past it: nothing converted, said`);
+    }
+
     // 5. 1440, 768 and 360 px: inside the screen, choices 48 px on touch and 40 px with a mouse, things in view and 10 px
     // high or more; screenshots
     // (CI_NO_LAYOUT=1: left out, for research/convert-image/mutate.mjs, whose broken copies change no layout)

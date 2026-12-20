@@ -3,7 +3,7 @@
 // The selection is drawn over a small preview (never the full picture on the page) and can be set by dragging,
 // by the number fields, or from the keyboard on the selection itself (arrows move it, Shift + arrows resize it).
 import { T, el, fmt, filePicker, run, addDownload, clearOutput, baseName, sniff, withFile, UserError, setStatus, afterLoad, humanSize } from '../common.js';
-import { ID, OPS, compose, orientOp, turned, planJpeg, jpegFacts, drawTurned, JPEG_MAX_PIXELS } from '../crop-engine.js';
+import { ID, OPS, compose, orientOp, turned, planJpeg, jpegFacts, drawTurned, exifParts, withoutParts, JPEG_MAX_PIXELS } from '../crop-engine.js';
 
 const resolve = (rel) => (import.meta.resolve ? import.meta.resolve(rel) : new URL(rel, import.meta.url).href);
 const opts = document.getElementById('options');
@@ -165,13 +165,27 @@ function showBox(f, { kind, facts, w, h }) {
   stage.hidden = false; showControls(kind); wrap.inert = false;
   draw(); setRect(null); fillRoom();
 }
+// the file as the preview decodes it: a JPEG or PNG without its Exif (src/crop-engine.js exifParts), read from the first
+// 64 KB, then four times more each time until the scan or the first IDAT is reached (a WebP as it is: neither browser
+// turned one by its Exif)
+async function storedCopy(f, kind) {
+  if (kind === 'webp') return f;
+  for (let n = 1 << 16; ; n *= 4) {
+    const parts = exifParts(new Uint8Array(await f.slice(0, Math.min(n, f.size)).arrayBuffer()));
+    if (parts) return parts.length ? withoutParts(f, parts, f.type) : f;
+    if (n >= f.size) return f;
+  }
+}
 async function decode(f, { kind, facts, w, h }, my) {
   startWorker().catch(() => {}); // fetched now so the run does not wait for it
   let bmp = null;
   try {
     if (!w || !h) throw new Error('no size');
     const [pw, ph] = previewSize(w, h);
-    bmp = await createImageBitmap(f, { imageOrientation: 'none', resizeWidth: pw, resizeHeight: ph, resizeQuality: 'medium' });
+    // the stored pixels, which draw() turns as the saved file is turned: decoded from a copy without the parts browsers
+    // turn a picture by (src/crop-engine.js exifParts; asked with imageOrientation 'none', Chromium 128 and Chrome 143
+    // still turned a JPEG, so the preview was turned twice while the saved file was right, 2026-12-20)
+    bmp = await createImageBitmap(await storedCopy(f, kind), { resizeWidth: pw, resizeHeight: ph, resizeQuality: 'medium' });
   } catch { bmp = null; }
   if (my !== seq) { if (bmp) bmp.close(); return; }
   // no preview: a PNG or WebP stops here; a JPG can still be turned (and libjpeg says whether it is damaged)

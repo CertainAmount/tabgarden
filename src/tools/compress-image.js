@@ -1,4 +1,5 @@
 import { ssim } from '../ssim.js';
+import { overWebp } from '../image-plan.js';
 import { T, el, fmt, importAgain, filePicker, run, addDownload, zipAndDownload, preloadZip, baseName, loadImage, canvasToBlob, humanSize, makeCanvas, freeCanvas, freeImage, resizeCanvas, isCutOff, isAnimated, withFile, progress, mimeOf, FORMAT_LABEL, UserError } from '../common.js';
 preloadZip(); // the ZIP writer, fetched when idle after load and used only for "Download all"
 
@@ -257,6 +258,10 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
 async function compressOne(f, img, src, limit, target, note, out) {
   // The canvas encoder has no quality setting for PNG; "Auto" turns PNG, GIF, BMP and AVIF into WebP and keeps JPG/WebP
   let type = fmtSel.value === 'same' ? (src === 'image/jpeg' || src === 'image/webp' ? src : 'image/webp') : fmtSel.value;
+  // a WebP wider or taller than it can hold: the browser would write it at 16,383 px without a word (src/image-plan.js
+  // overWebp; measured 2026-12-20: a 20,000 x 100 PNG came out as a 16,383 x 100 WebP), so it is not written
+  const over = type === 'image/webp' ? overWebp(img.naturalWidth, img.naturalHeight) : null;
+  if (over) throw new UserError(fmt(T.cmWebpSide, { file: f.name, w: over.w, h: over.h, limit: over.limit.toLocaleString('en-US') }));
   if (limit) return toTarget(f, img, src, type, limit, target, note, out);
   const [c, ctx] = makeCanvas(img.naturalWidth, img.naturalHeight);
   let blob;

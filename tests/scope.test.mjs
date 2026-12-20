@@ -6,12 +6,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { SITE, scopeOf, sectionsOf, functionsOf, toolBlocksOf, hunksOf, lastDeployCommit, escalate, nextState, fromGit, parseScope, picks, researchRuleOf, toolsPartsOf, NEW_TOOL_SECTIONS, COMING_SECTIONS, insertedRuns, runsNameNew, newCssSelectors, selectorNames, affectedLine, fullRunAge, versionsChanged, passedFullLog, weightsOf, weightsScope, toolTestLinesOf, cssChangedRules, selectorDataTools } from './scope.mjs';
-import { parsePartScope, partPicks, partPlan, partOkLine, gateScope, PART_PREP } from './scope.mjs';
+import { parsePartScope, partPicks, partPlan, partOkLine, gateScope, PART_PREP, bracketsOf, readersOf, fnAt } from './scope.mjs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 
 const { TOOLS } = await import(path.join(SITE, 'tools.mjs'));
-const read = (p) => { try { return fs.readFileSync(path.join(SITE, p), 'utf8'); } catch { return null; } };
+// each file read once (2026-12-20: the rules read the same files for every case; 40% of this run's processor time was
+// readFileSync of the same few hundred files). Nothing here writes into the site folder.
+const readCache = new Map();
+const read = (p) => { if (!readCache.has(p)) { let t = null; try { t = fs.readFileSync(path.join(SITE, p), 'utf8'); } catch { t = null; } readCache.set(p, t); } return readCache.get(p); };
 const files = execFileSync('git', ['ls-files'], { cwd: SITE, encoding: 'utf8' }).split('\n').filter(Boolean);
 const site = 'bets/webtools/site';
 const size = (p) => { try { return fs.statSync(path.join(SITE, p)).size; } catch { return null; } };
@@ -907,5 +910,113 @@ for (const [what, list, want] of cases) {
   assert.deepEqual(got.map((e) => [e.head, e.base, e.scope, e.why, e.fulls]), [['HEAD', null, 'full', 'E2E_SCOPE=full asked', []], ['HEAD', null, 'full', 'no "last deploy:" line in DEPLOY.txt', []]]);
   assert.ok(got.every((e) => !Number.isNaN(Date.parse(e.at))), 'each line has its time'); n++;
   fs.rmSync(d, { recursive: true, force: true });
+}
+
+// ---------- 2026-12-20: where a function of e2e.cjs ends; a tool's TOOL_TESTS line and a data constant by their readers ----------
+// (deploys of 2026-12-10 to 12-19: e2e.cjs was a full file in 10 of 31, by a TOOL_TESTS line of an existing tool in 6 of 60
+// commits and by TOC_WIDE in 2; and the run loop, catch and finally after the section table counted as page-checklist)
+{ const el = E2E.split('\n'), fns = functionsOf(E2E), secs = sectionsOf(E2E), ids = TOOLS.map((t) => t.id);
+  const fn = (name) => fns.find((f) => f.name === name);
+  const table = el.findIndex((l) => l.includes('// SECTIONS-BEGIN')) + 1, tableEnd = el.findIndex((l) => l.includes('// SECTIONS-END')) + 1;
+  const e2eCtx = (head, base = E2E) => ctx({ headText: (p) => (p === 'tests/e2e.cjs' ? head : read(p)), baseText: (p) => (p === 'tests/e2e.cjs' ? base : read(p)) });
+  const sc1 = (h, head = E2E, base = E2E) => scopeOf([{ path: S('tests/e2e.cjs'), hunks: [h] }], e2eCtx(head, base)).scope;
+  const swap = (text, ln, line) => { const l = text.split('\n'); l[ln - 1] = line; return l.join('\n'); };
+  // the brackets of every script of the site pair up (the reader is the one the rules trust), and of no broken copy
+  assert.ok(bracketsOf(E2E).ok, 'tests/e2e.cjs: brackets matched'); n++;
+  for (const f of files.filter((x) => /^(tests|src)\/.*\.(m?js|cjs)$/.test(x) || x === 'build.mjs')) { assert.ok(bracketsOf(read(f) || '').ok, `${f}: brackets matched`); }
+  n++;
+  for (const bad of ['f({)', 'a = "x', 'x = `a${b`', 'if (a) { /* x', 'a = /[/', 'f(]']) { assert.equal(bracketsOf(bad).ok, false, `not matched: ${bad}`); n++; }
+  for (const good of ['a = b / c / d; e(/[)]/g)', 'x = `a${ {a: 1}.a }b`', "s = '{' + \"}\" // }", 'return /}/.test(x)', 'y = 0.9 / 1024 / (2)']) { assert.ok(bracketsOf(good).ok, `matched: ${good}`); n++; }
+  // one-line functions hold no line below; a wrapped run ends at its own }, not at the next function; no range passes the table
+  assert.ok(fns.every((f) => !f.unknown), 'every function of e2e.cjs: its end is sure ' + fns.filter((f) => f.unknown).map((f) => f.name)); n++;
+  assert.equal(fn('runsTool').end, fn('runsTool').start, 'runsTool is one line'); n++;
+  assert.ok(fn('errorAndListChecks').end < fn('koPagesChecks').start && fn('koPagesChecks').end < fn('pageChecklistChecks').start && fn('pageChecklistChecks').end < fn('scopeRuleChecks').start, 'the wrapped runs end where their bodies close'); n++;
+  assert.ok(fns.every((f) => f.start > table || f.end < table), 'no function runs over the section table'); n++;
+  assert.ok(fns.every((f) => f.end === f.start || el[f.end - 1].trim().startsWith('}')), 'every multi-line function ends on a line starting with }'); n++;
+  // lines after the table (the run loop, catch, finally) are in no section: a change there is full (before: pages)
+  const fin = el.findIndex((l, k) => k > tableEnd && /^\s*\} finally \{/.test(l)) + 1;
+  assert.ok(fin > tableEnd, 'the finally of the run'); n++;
+  assert.equal(sc1(hunk(fin + 1)), 'full', 'a line of the finally after the section table: full'); n++;
+  assert.equal(sc1(hunk(tableEnd + 2)), 'full', 'a line of the run loop after the table: full'); n++;
+  // a line of the koPagesChecks body is that section's, not errors-and-lists' (before: the first function that held it)
+  const ko = secs.find((x) => x.fn === 'koPagesChecks'), el1 = secs.find((x) => x.fn === 'errorAndListChecks');
+  assert.equal(fnAt({ fns, lines: el }, fn('koPagesChecks').start + 2).name, 'koPagesChecks', 'innermost function'); n++;
+  assert.notEqual(sc1(hunk(fn('koPagesChecks').start + 2)), sc1(hunk(fn('errorAndListChecks').start + 2)), `${ko.name} and ${el1.name} apart`); n++;
+  // a line inside errorAndListChecks is that section (FORMAT_LABEL: before, runsTool's range held it and it was full)
+  { const at = el.findIndex((l, k) => k > fn('errorAndListChecks').start && k < fn('errorAndListChecks').end && /const FORMAT_LABEL = /.test(l)) + 1;
+    if (at) { assert.equal(sc1(hunk(at)), 'tools:' + ids.filter((id) => el1.tools.includes(id)).join(','), 'FORMAT_LABEL inside errors-and-lists: that section'); n++; } }
+  // a broken copy (a regular expression the reader cannot follow) gives no sure end: the same change is full
+  { const ln = fn('zipNameChecks').start + 3, broken = E2E.replace('const TOOL_TESTS = {', 'const TOOL_TESTS = { /* \n');
+    assert.equal(functionsOf(broken).some((f) => f.unknown), true, 'broken copy: ends not sure'); n++;
+    assert.equal(sc1(hunk(ln + 1), broken, broken), 'full', 'broken copy: a section line is full'); n++; }
+
+  // a TOOL_TESTS line of an existing tool, edited: that tool, plus the tool sections that read the table by name
+  const tt = toolTestLinesOf(E2E), [ttLine, ttId] = [...tt.entries()].find(([, id]) => id === 'json-to-excel');
+  const ttEdit = (line) => swap(E2E, ttLine, line), orig = el[ttLine - 1];
+  const ttEnd = el.findIndex((l, k) => k > ttLine && l === '};') + 1;            // after the table's closing line
+  const moreEarly = orig.replace(/early: \[/, "early: ['dev:x.json', ");
+  assert.notEqual(moreEarly, orig, 'the json-to-excel line has early files'); n++;
+  const r1 = sc1(hunk(ttLine), ttEdit(moreEarly)), p1 = parseScope(r1);
+  assert.ok(p1 && !p1.full && p1.tools.join() === ttId, `TOOL_TESTS line of ${ttId} edited: that tool (${r1})`); n++;
+  // the named sections: tool sections only, none that the tool runs anyway, and each one that names TOOL_TESTS directly
+  // (or toolFiles / toolSetup / hasFlag) in its function body is named or the tool's own
+  const named = p1.sections.map((x) => secs.find((y) => y.name === x));
+  assert.ok(named.every((x) => x && !x.tools.some((t) => t.startsWith('@')) && !x.tools.includes(ttId)), 'named: other tools\' sections only'); n++;
+  const direct = secs.filter((x) => x.fn && !x.tools.some((t) => t.startsWith('@')) && !x.tools.includes(ttId) && fn(x.fn) && /(?<![\w$])(TOOL_TESTS|toolFiles|toolSetup|hasFlag)(?![\w$])/.test(el.slice(fn(x.fn).start, fn(x.fn).end).filter((l) => !/^\s*\/\//.test(l)).join('\n')));
+  assert.deepEqual(direct.filter((x) => !p1.sections.includes(x.name)).map((x) => x.name), [], 'every tool section reading the table directly is named'); n++;
+  // a section that declares DEV at the top of its own body reads its own DEV, not the table's (crop-image's)
+  const crop = secs.find((x) => x.fn === 'cropChecks');
+  if (crop && /^\s{4}const .*\bDEV = /m.test(el.slice(fn('cropChecks').start, fn('cropChecks').end).join('\n'))) { assert.ok(!p1.sections.includes(crop.name), 'cropChecks has its own DEV: not named'); n++; }
+  // ... but a DEV declared deeper (inside a block of the body) does not hold for the whole body: still named
+  { const c0 = fn('cropChecks'), body = el.slice(c0.start, c0.end), k = body.findIndex((l) => /^\s{4}const .*\bDEV = /.test(l));
+    if (k >= 0) {
+      const l2 = [...el]; l2.splice(c0.start + k, 1, '    if (dev0) {', '      ' + el[c0.start + k].trim(), '    }', "    const dev0 = DEV['crop-image'];");
+      const deeper = l2.join('\n'), line2 = deeper.split('\n').findIndex((l) => l === el[ttLine - 1]) + 1;
+      const r = parseScope(sc1(hunk(line2), swap(deeper, line2, moreEarly), deeper));
+      assert.ok(r && r.sections.includes(crop.name), 'DEV declared in a block, read outside it: named'); n++; } }
+  // full-needing look-alikes: the id changed, a call or + in the value, a name as a value, two lines one of which is no entry
+  for (const [what, line] of [['another id', orig.replace(`'${ttId}':`, "'json-to-excel-2':")], ['a call', orig.replace(/early: \[/, 'early: [f(), ')],
+    ['a + in a value', orig.replace(/early: \['/, "early: ['a' + '")], ['a name as a value', orig.replace(/early: \[/, 'early: [X, ')], ['a template', orig.replace(/early: \['([^']*)'/, 'early: [`$' + '{x}`')]]) {
+    assert.equal(sc1(hunk(ttLine), ttEdit(line)), 'full', `TOOL_TESTS line, ${what}: full`); n++;
+  }
+  { const two = parseScope(scopeOf([{ path: S('tests/e2e.cjs'), hunks: [{ oldStart: ttLine, oldCount: 2, newStart: ttLine, newCount: 2 }] }], e2eCtx(swap(swap(E2E, ttLine, moreEarly), ttLine + 1, el[ttLine].replace(/\}, *$/, ", flags: ['x'] },")))).scope);
+    if (tt.has(ttLine + 1)) { assert.ok(two && two.tools.length === 2 && two.tools.includes(ttId) && two.tools.includes(tt.get(ttLine + 1)), 'two entries in one hunk: both tools'); n++; } }
+  assert.equal(sc1({ oldStart: ttLine, oldCount: 1, newStart: ttLine, newCount: 2 }, (() => { const l = [...el]; l[ttLine - 1] = moreEarly; l.splice(ttLine, 0, '  // a comment line'); return l.join('\n'); })()), 'full', 'an entry and one more line: full'); n++;
+  // a tool section of another tool that starts reading the table (directly, or through a helper outside the sections): named
+  { const z = fn('zipNameChecks'), zs = secs.find((x) => x.fn === 'zipNameChecks');
+    const l = [...el]; l.splice(z.start, 0, "    const zqTT = TOOL_TESTS['fix-zip-file-names'];");
+    const t2 = l.join('\n'), ln2 = ttLine < z.start ? ttLine : ttLine + 1;
+    const r = parseScope(sc1(hunk(ln2), swap(t2, ln2, moreEarly), t2));
+    assert.ok(r && r.sections.includes(zs.name), `${zs.name} reads TOOL_TESTS: named (${r && r.sections})`); n++;
+    // through a helper: a new top-level helper reads it, the section calls the helper
+    const l3 = [...el]; l3.splice(z.start, 0, '    const zq = zqHelper();'); l3.splice(ttEnd, 0, "const zqHelper = () => TOOL_TESTS['fix-zip-file-names'];");
+    const t3 = l3.join('\n'), ln3 = t3.split('\n').findIndex((x) => x === orig) + 1;
+    const r3 = parseScope(sc1(hunk(ln3), swap(t3, ln3, moreEarly), t3));
+    assert.ok(r3 && r3.sections.includes(zs.name), 'through a helper declared outside the sections: named'); n++;
+    // through a value written outside the sections (MAP[id] = TOOL_TESTS[id] in a loop at the top)
+    const l4 = [...el]; l4.splice(z.start, 0, "    const zq = ZQ_MAP['fix-zip-file-names'];"); l4.splice(ttEnd, 0, 'const ZQ_MAP = {};', 'for (const [id, t] of Object.entries(TOOL_TESTS)) {', '  ZQ_MAP[id] = t.early;', '}');
+    const t4 = l4.join('\n'), ln4 = t4.split('\n').findIndex((x) => x === orig) + 1;
+    const r4 = parseScope(sc1(hunk(ln4), swap(t4, ln4, moreEarly), t4));
+    assert.ok(r4 && r4.sections.includes(zs.name), 'through a map filled in a loop over the table: named'); n++; }
+  // build.mjs or a src script that names TOOL_TESTS: full
+  { const c = ctx({ headText: (p) => (p === 'tests/e2e.cjs' ? ttEdit(moreEarly) : p === 'build.mjs' ? read(p) + '\nconst x = "TOOL_TESTS";\n' : read(p)), baseText: read });
+    assert.equal(scopeOf([{ path: S('tests/e2e.cjs'), hunks: [hunk(ttLine)] }], c).scope, 'full', 'build.mjs names TOOL_TESTS: full'); n++; }
+  // a data constant at the top that only '@pages' sections read (TOC_WIDE): pages
+  const tw = el.findIndex((l) => /^const TOC_WIDE = \[/.test(l)) + 1;
+  if (tw) {
+    const twEdit = el[tw - 1].replace("['", "['/en/x/', '");
+    assert.equal(sc1(hunk(tw), swap(E2E, tw, twEdit)), 'pages', 'TOC_WIDE edited: its readers (pages)'); n++;
+    readersOf(['TOC_WIDE'], { sections: secs, fns, lines: el, toolTests: tt, text: E2E }, ctx()).secs.forEach((x) => assert.ok(x.tools.includes('@pages'), `TOC_WIDE read by ${x.name}`)); n++;
+    // look-alikes: written again later, a call in the value, read by an '@all' section, read by a tool section (named)
+    const again = (() => { const l = [...el]; l[tw - 1] = twEdit.replace('const ', 'let '); l.splice(tw, 0, "TOC_WIDE = ['/en/y/'];"); return l.join('\n'); })();
+    assert.equal(sc1(hunk(tw), again, (() => { const l = [...el]; l[tw - 1] = l[tw - 1].replace('const ', 'let '); l.splice(tw, 0, "TOC_WIDE = ['/en/y/'];"); return l.join('\n'); })()), 'full', 'a constant written again (let, assigned): full'); n++;
+    assert.equal(sc1(hunk(tw), swap(E2E, tw, el[tw - 1].replace("['", "[f(), '"))), 'full', 'a call in the value: full'); n++;
+    { const l = [...el]; l.splice(tw, 0, "TOC_WIDE[0] = '/en/y/';"); const t = l.join('\n');
+      assert.equal(sc1(hunk(tw), swap(t, tw, twEdit), t), 'full', 'a constant whose item is assigned later: full'); n++; }
+    const r2 = fn('optionsOfflineChecks'), withAll = (() => { const l = [...el]; l.splice(r2.start, 0, '    const zqW = TOC_WIDE.length;'); return l.join('\n'); })();
+    assert.equal(sc1(hunk(tw), swap(withAll, tw, twEdit), withAll), 'full', "read by an '@all' section: full (its per-tool runs are the scope's tools)"); n++;
+    const z = fn('zipNameChecks'), zs = secs.find((x) => x.fn === 'zipNameChecks'), withTool = (() => { const l = [...el]; l.splice(z.start, 0, '    const zqW = TOC_WIDE.length;'); return l.join('\n'); })();
+    assert.equal(sc1(hunk(tw), swap(withTool, tw, twEdit), withTool), `pages;sections:${zs.name}`, 'read by a tool section: pages and that section'); n++;
+  }
 }
 console.log(`scope rules: ${n} cases ok`);

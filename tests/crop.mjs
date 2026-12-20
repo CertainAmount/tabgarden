@@ -220,6 +220,32 @@ out.push('x01 (cut off) and x02 (text) refused, a cut-off PNG refused');
   out.push('orientation entries against the TIFF rules (3 SHORTs outside the block, 9, a LONG): read as none and said, the picture cropped; a right one read');
 }
 
+{ // exifParts and withoutParts: the copy the preview (and Compress PDF) decodes as stored, without the Exif a browser turns by
+  const jpg = new Uint8Array(fs.readFileSync(path.join(DEV, 'c02-q75-420-orient6.jpg')));
+  const parts = E.exifParts(jpg), segs = E.jpegSegments(jpg);
+  ok(parts.length === segs.filter((s) => E.segKind(jpg, s) === 'exif').length && parts.length >= 1, `JPEG: one range per Exif APP1 (${JSON.stringify(parts)})`);
+  const cut = new Uint8Array(await E.withoutParts(jpg, parts, 'image/jpeg').arrayBuffer());
+  ok(cut.length === jpg.length - parts.reduce((n, [a, b]) => n + b - a, 0) && E.jpegFacts(cut).orient === 1 && E.jpegFacts(cut).w === E.jpegFacts(jpg).w, 'JPEG without its Exif: the rest byte for byte, no orientation, the same frame');
+  ok(Buffer.from(cut.subarray(cut.length - 1000)).equals(Buffer.from(jpg.subarray(jpg.length - 1000))), 'JPEG without its Exif: the scan untouched');
+  // the same from a Blob, and from first bytes that stop before the scan (null: read more)
+  const viaBlob = new Uint8Array(await E.withoutParts(new Blob([jpg]), parts, 'image/jpeg').arrayBuffer());
+  ok(Buffer.from(viaBlob).equals(Buffer.from(cut)), 'withoutParts of a Blob = of the bytes');
+  const sos = segs.find((s) => s.m === 0xda);
+  ok(E.exifParts(jpg.subarray(0, sos.start)) === null && E.exifParts(jpg.subarray(0, sos.start + 4)) === null && JSON.stringify(E.exifParts(jpg.subarray(0, sos.end))) === JSON.stringify(parts), 'JPEG first bytes before the scan header ends: null (read more); with it: the ranges');
+  // a PNG: eXIf before IDAT is a range, eXIf after it is not (Chrome 143 turns by the first only, 2026-12-20)
+  const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (b) => { let c = -1; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
+  const chunk = (t, d) => { const body = Buffer.concat([Buffer.from(t, 'latin1'), d]), o = Buffer.alloc(4); o.writeUInt32BE(d.length); const c = Buffer.alloc(4); c.writeUInt32BE(crc(body)); return Buffer.concat([o, body, c]); };
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), ihdr = chunk('IHDR', Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 0, 0, 0])), ex = chunk('eXIf', Buffer.from('MM\x00\x2a\x00\x00\x00\x08\x00\x00', 'latin1'));
+  const idat = chunk('IDAT', Buffer.from([0x78, 0x9c, 0x63, 0x60, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01])), iend = chunk('IEND', Buffer.alloc(0));
+  const early = new Uint8Array(Buffer.concat([sig, ihdr, ex, idat, iend])), late = new Uint8Array(Buffer.concat([sig, ihdr, idat, ex, iend]));
+  const at = sig.length + ihdr.length;
+  ok(JSON.stringify(E.exifParts(early)) === JSON.stringify([[at, at + ex.length]]) && JSON.stringify(E.exifParts(late)) === '[]', `PNG: eXIf before IDAT a range, after it none (${JSON.stringify([E.exifParts(early), E.exifParts(late)])})`);
+  ok(Buffer.from(await E.withoutParts(early, E.exifParts(early), 'image/png').arrayBuffer()).equals(Buffer.concat([sig, ihdr, idat, iend])), 'PNG without its eXIf: the other chunks byte for byte');
+  ok(E.exifParts(early.subarray(0, at + 4)) === null && JSON.stringify(E.exifParts(new Uint8Array([0x52, 0x49, 0x46, 0x46]))) === '[]', 'PNG cut before IDAT: null; not a JPEG or PNG: []');
+  out.push('exifParts / withoutParts: JPEG Exif APP1 and PNG eXIf before IDAT taken out, the rest byte for byte; first bytes before the scan or IDAT ask for more');
+}
+
 out.push(`hidden pixels (F4): shown = brought back by a larger header in ${nHidden} results; 0 for keep-inside crops and for turns and flips`);
 fs.rmSync(tmp, { recursive: true, force: true });
 for (const l of out) console.log(l);

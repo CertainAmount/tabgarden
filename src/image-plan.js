@@ -16,6 +16,11 @@
 // the browser writes (RFC 9649 §3.4: 14 bits for width and height; measured 2026-12-20 in Chromium 128: a canvas
 // 16,384 or 20,000 px wide came back as a WebP 16,383 px wide, without an error, research/convert-image/limits.csv)
 export const DRAW = { megapixels: 100, side: 32767, webpSide: 16383 };
+// the most bytes the converted pictures of one Convert may hold together, all kept in the tab for their links and the
+// ZIP: 4,096 MiB, the limit MP3 Volume Without Re-encoding holds its copies of one Save to (src/mp3-gain.js LIMITS.out,
+// with src/heavy.js tally), and about where the ZIP writer stops (src/common.js zipBlob: no ZIP64, under 4 GiB). Past it
+// the page stops converting, keeps what is done and says so (src/tools/convert-image.js); not measured at that size.
+export const OUT_LIMIT = 4096 * 1048576;
 export const OUT_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 export const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 export const LABEL = { jpeg: 'JPG', png: 'PNG', webp: 'WebP', gif: 'GIF', bmp: 'BMP', avif: 'AVIF', 'image/jpeg': 'JPG', 'image/png': 'PNG', 'image/webp': 'WebP' };
@@ -40,11 +45,16 @@ export function orientMatrix(o, w, h) {
 // imir; GIF and BMP hold no Exif)
 export const ownTurn = (info) => (info.kind === 'jpeg' || info.kind === 'png' || info.kind === 'webp' ? info.orientation || 1 : 1);
 
+// a picture of w x h written as WebP: null, or the refusal (the browser would write it smaller without a word, DRAW
+// above). Also asked by Resize Image and Compress Image, which write WebP with the page's canvas too.
+export function overWebp(w, h) {
+  return w > DRAW.webpSide || h > DRAW.webpSide ? { code: 'webpSide', w, h, limit: DRAW.webpSide } : null;
+}
 // the size and drawing limits of a picture of w x h going to `type`: null, or the refusal
 export function overDraw(w, h, type) {
   if (w > DRAW.side || h > DRAW.side) return { code: 'side', w, h, limit: DRAW.side };
   if (w * h > DRAW.megapixels * 1e6) return { code: 'pixels', w, h, limit: DRAW.megapixels };
-  if (type === 'image/webp' && (w > DRAW.webpSide || h > DRAW.webpSide)) return { code: 'webpSide', w, h, limit: DRAW.webpSide };
+  if (type === 'image/webp') return overWebp(w, h);
   return null;
 }
 

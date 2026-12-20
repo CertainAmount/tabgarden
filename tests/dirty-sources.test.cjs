@@ -62,11 +62,13 @@ try {
     assert.ok(r && /\(13\)/.test(r) && r.includes('and 3 more') && !r.includes('src/x12.js'), 'many: ' + r);
     n++;
   }
-  { // where e2e.cjs asks: before its browser opens, in one process and in the parent of several jobs
+  { // where e2e.cjs asks: in the parent of the jobs, before its browser opens (every run is jobs under one parent since
+    // 2026-12-19, E2E_JOBS=1 too; the one-process branch that asked again was removed 2026-12-20)
     const e2e = fs.readFileSync(path.join(__dirname, 'e2e.cjs'), 'utf8'), jobs = fs.readFileSync(path.join(__dirname, 'e2e-jobs.cjs'), 'utf8');
-    const one = e2e.indexOf("if (!JOB) { const no = require('./dirty-sources.cjs').refuseDirty(process.env.E2E_SCOPE, ROOT); if (no) { console.error('E2E FAIL:', no); process.exitCode = 1; return; } }");
-    assert.ok(one > 0 && one < e2e.indexOf('const browser = await chromium.launch('), 'e2e.cjs, one process: asked before chromium.launch');
     assert.ok(e2e.includes("refuse: () => require('./dirty-sources.cjs').refuseDirty(process.env.E2E_SCOPE, ROOT) })"), 'e2e.cjs passes refuse to the jobs parent');
+    const jobsAt = e2e.indexOf('return void JOBS.main('), launchAt = e2e.indexOf('const browser = await chromium.launch(');
+    assert.ok(jobsAt > 0 && jobsAt < launchAt && /^if \(JOBS\) \{$/m.test(e2e.slice(0, jobsAt)) && /^const JOBS = process\.env\.E2E_CHILD === '1' \? null : require\('\.\/e2e-jobs\.cjs'\);$/m.test(e2e),
+      'e2e.cjs: a run without E2E_CHILD=1 goes to the jobs parent before any browser opens');
     const main = jobs.slice(jobs.indexOf('async function main('));
     const ask = main.indexOf("const no = refuse && refuse(); if (no) { console.error('E2E FAIL:', no); process.exitCode = 1; return; }");
     assert.ok(ask > 0 && ask < main.indexOf('chromium.launch(') && ask > main.indexOf('SLOTS.takeOrExit('), 'e2e-jobs.cjs main: asked after its slot, before chromium.launch');

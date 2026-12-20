@@ -475,6 +475,42 @@ export function jpegFacts(b) {
   }
   return null;
 }
+// ---------- a copy of a picture that browsers draw as stored ----------
+// Browsers turn a JPEG by its Exif orientation even when createImageBitmap is asked not to (imageOrientation 'none';
+// measured 2026-12-20 in Chromium 128 and Chrome 143), and Chrome 143 turns a PNG by an eXIf chunk before its image data
+// (not by one after it; Chromium 128 by neither). Code that needs the stored pixels (this page's preview, drawn turned by
+// the same transform as the saved file; Compress PDF, where a PDF shows a JPEG's samples as stored) decodes a copy
+// without those parts instead, which every one of them draws as stored.
+// exifParts(b) -> [[start, end], …]: the byte ranges of b (the file's first bytes) that hold a JPEG's Exif APP1 segments
+// before its scan or a PNG's eXIf chunks before its first IDAT; [] for anything else; null when b ends before the scan
+// or the first IDAT (read more of the file, or, when b is the whole file, decode it as it is).
+export function exifParts(b) {
+  if (b.length >= 2 && b[0] === 0xFF && b[1] === 0xD8) {
+    const segs = jpegSegments(b);
+    if (!segs || !segs.length || segs[segs.length - 1].m !== 0xDA) return null;
+    return segs.filter((s) => segKind(b, s) === 'exif').map((s) => [s.start, s.end]);
+  }
+  if (b.length >= 8 && b[0] === 137 && ascii(b, 1, 3) === 'PNG') {
+    const out = [];
+    for (let p = 8; p + 8 <= b.length;) {
+      const len = ((b[p] << 24) | (b[p + 1] << 16) | (b[p + 2] << 8) | b[p + 3]) >>> 0, type = ascii(b, p + 4, 4);
+      if (type === 'IDAT') return out;
+      if (type === 'eXIf') out.push([p, Math.min(b.length, p + 12 + len)]);
+      p += 12 + len;
+    }
+    return null;
+  }
+  return [];
+}
+// x (a Blob or a Uint8Array) without the byte ranges `parts` (in order), as a Blob of `type`; the other bytes are not copied
+export function withoutParts(x, parts, type) {
+  const cut = (a, e) => (x instanceof Uint8Array ? x.subarray(a, e) : x.slice(a, e));
+  const out = []; let at = 0;
+  for (const [a, e] of parts) { out.push(cut(at, a)); at = e; }
+  out.push(cut(at, x instanceof Uint8Array ? x.length : x.size));
+  return new Blob(out, { type });
+}
+
 // Draws a picture (as stored) turned by op onto a 2D context: the picture's (x, y) lands where the turned picture has it.
 export function drawTurned(g, src, op, scale = 1) {
   const w = src.width, h = src.height; const [W, H] = turned(op, w * scale, h * scale);

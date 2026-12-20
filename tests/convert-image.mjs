@@ -145,7 +145,11 @@ const D = (f) => path.join(DEV, f);
   // limits.csv (where,limit,value,unit,tried,page,basis): the value of each of the code's limits, by its limit column
   const rows = fs.readFileSync(path.join(RES, 'limits.csv'), 'utf8').trim().split('\n').slice(1).map((l) => [...l.matchAll(/("([^"]|"")*"|[^,]*)(,|$)/g)].map((m) => m[1].replace(/^"|"$/g, '').replace(/""/g, '"')));
   const lim = (name) => { const r = rows.find((x) => x[1] === name); ok(r, `limits.csv has no row "${name}"`); return Number(r[2]); };
-  eq([lim('bytes of one file'), lim('bytes of a PNG colour profile unpacked'), lim('megapixels of one picture'), lim('pixels on a side'), lim('pixels on a side of a WebP')], [I.LIMITS.bytes, I.LIMITS.iccBytes, PL.DRAW.megapixels, PL.DRAW.side, PL.DRAW.webpSide], 'limits.csv has the limits the code uses');
+  eq([lim('bytes of one file'), lim('bytes of a PNG colour profile unpacked'), lim('megapixels of one picture'), lim('pixels on a side'), lim('pixels on a side of a WebP'), lim('bytes of the converted pictures together')], [I.LIMITS.bytes, I.LIMITS.iccBytes, PL.DRAW.megapixels, PL.DRAW.side, PL.DRAW.webpSide, PL.OUT_LIMIT], 'limits.csv has the limits the code uses');
+  // the limit of one Convert is the one MP3 Volume Without Re-encoding holds its copies to (its stated source)
+  eq(PL.OUT_LIMIT, (await import(path.join(ROOT, 'src/mp3-gain.js'))).LIMITS.out, 'OUT_LIMIT = src/mp3-gain.js LIMITS.out');
+  // the largest WebP, as Resize Image and Compress Image ask it too (overWebp): 16,383 a side passes, one more is refused
+  eq([PL.overWebp(16383, 16383), PL.overWebp(16384, 1), PL.overWebp(1, 16384), PL.overDraw(16384, 100, 'image/webp')], [null, { code: 'webpSide', w: 16384, h: 1, limit: 16383 }, { code: 'webpSide', w: 1, h: 16384, limit: 16383 }, { code: 'webpSide', w: 16384, h: 100, limit: 16383 }], 'overWebp at and past 16,383');
   // found by the review of 2026-12-20: a WebP chunk size of 2^31 or more (read signed, the walk went backwards and
   // never ended), a second iCCP chunk (unpacked again each time), a 16-bit BMP (5 or 6 bits a channel, not 16)
   {
