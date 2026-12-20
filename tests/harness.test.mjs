@@ -417,7 +417,7 @@ const indep = [];
   ok(listed <= TIME_CALLS_MAX, `tests/time-calls.json lists ${listed} calls, more than ${TIME_CALLS_MAX}: the list may only shrink`);
   {
     const ex = JSON.parse(fs.readFileSync(path.join(here, 'tool-exemptions.json'), 'utf8'));
-    const MAX = { 'none.notes': 16, 'none.hostile': 16, 'none.indep': 27, 'none.heavy': 0, byteReadsWithoutHostile: 2, hostileNotReached: 1 };
+    const MAX = { 'none.notes': 16, 'none.hostile': 13, 'none.indep': 26, 'none.heavy': 0, byteReadsWithoutHostile: 2, hostileNotReached: 1 };
     const has = { 'none.notes': Object.keys(ex.none.notes).length, 'none.hostile': Object.keys(ex.none.hostile).length, 'none.indep': Object.keys(ex.none.indep).length, 'none.heavy': Object.keys(ex.none.heavy || {}).length, byteReadsWithoutHostile: Object.keys(ex.byteReadsWithoutHostile || {}).length, hostileNotReached: Object.keys(ex.hostileNotReached || {}).length };
     for (const k of Object.keys(MAX)) ok(has[k] <= MAX[k], `tests/tool-exemptions.json ${k}: ${has[k]} entries, more than ${MAX[k]}: a new exemption is added only after a judge reads it, and this number with it`);
   }

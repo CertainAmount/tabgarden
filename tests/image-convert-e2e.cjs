@@ -248,13 +248,13 @@ async function convertImageChecks({ browser, base, results, external, errors }) 
       out.push(`Stop while converting 40 pictures: ${l.length} kept with their links, no ZIP, the next file read`);
     }
 
-    { // 4b. the converted pictures together past the limit of one Convert (src/image-plan.js OUT_LIMIT, 4,096 MiB; given
+    { // 4b. the converted pictures together past the limit of one Convert (src/image-plan.js OUT_LIMIT, 4 GiB with the ZIP's names; given
       // here a small value through the page's own module): the run stops before the picture that would pass it, keeps the
       // ones before with their ZIP, names the limit and that picture, and the next files are read; with the first picture
       // already past it, nothing is converted and the sentence says so
       const many = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-ci-out-'));
       const files = []; for (let k = 0; k < 4; k++) { const f = path.join(many, `copy-${k}.webp`); fs.copyFileSync(D('s11-photo.webp'), f); files.push(f); }
-      const real = /export const OUT_LIMIT = 4096 \* 1048576;/;
+      const real = /export const OUT_LIMIT = 0xffffffff - 1;/;
       const withLimit = async (limit) => {
         const [ctx, pg] = await open();
         let swapped = 0;
@@ -273,6 +273,16 @@ async function convertImageChecks({ browser, base, results, external, errors }) 
         assert.ok(/\bok\b/.test(cls) && st.includes(`Stopped after 2 of 4 pictures: with copy-2.webp, the converted pictures together would pass ${mib} MiB, the most this page keeps from one Convert.`), 'past the limit of one Convert: ' + st);
         assert.deepEqual(l.map((x) => x[0]), ['converted-images.zip', 'copy-0.jpg', 'copy-1.jpg'], 'the two kept, with their ZIP');
         await pg.setInputFiles('#file', [D('s03-alpha.png')]); await until(pg, () => !!document.querySelector('#ci-ready'), 'a file after the limit');
+        await ctx.close(); }
+      { // counted as the ZIP writer counts them (src/image-plan.js zipShare: 100 and two per letter of the name besides the
+        // bytes): a limit one under two pictures with their names keeps one, though their bytes alone would fit
+        const share = (name) => 100 + 2 * name.length, lim = 2 * one + share('copy-0.jpg') + share('copy-1.jpg') - 1;
+        const [ctx, pg] = await withLimit(lim);
+        await pg.setInputFiles('#file', files.slice(0, 2)); await until(pg, () => !!document.querySelector('#ci-ready, #ci-error'), 'the files read');
+        await format(pg, 'image/jpeg');
+        const [cls, st] = await start(pg), l = await links(pg);
+        assert.ok(/\bok\b/.test(cls) && st.includes(`Stopped after 1 of 2 pictures: with copy-1.webp, the converted pictures together would pass ${(lim / 1048576).toLocaleString('en-US')} MiB`), 'two pictures one byte past the limit with their names: ' + st);
+        assert.deepEqual(l.map((x) => x[0]), ['copy-0.jpg'], 'one kept');
         await ctx.close(); }
       { const [ctx, pg] = await withLimit(Math.floor(one / 2)); // the first is past it already
         await pg.setInputFiles('#file', files.slice(0, 2)); await until(pg, () => !!document.querySelector('#ci-ready, #ci-error'), 'the files read');

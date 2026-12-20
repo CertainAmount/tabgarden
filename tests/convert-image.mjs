@@ -146,8 +146,21 @@ const D = (f) => path.join(DEV, f);
   const rows = fs.readFileSync(path.join(RES, 'limits.csv'), 'utf8').trim().split('\n').slice(1).map((l) => [...l.matchAll(/("([^"]|"")*"|[^,]*)(,|$)/g)].map((m) => m[1].replace(/^"|"$/g, '').replace(/""/g, '"')));
   const lim = (name) => { const r = rows.find((x) => x[1] === name); ok(r, `limits.csv has no row "${name}"`); return Number(r[2]); };
   eq([lim('bytes of one file'), lim('bytes of a PNG colour profile unpacked'), lim('megapixels of one picture'), lim('pixels on a side'), lim('pixels on a side of a WebP'), lim('bytes of the converted pictures together')], [I.LIMITS.bytes, I.LIMITS.iccBytes, PL.DRAW.megapixels, PL.DRAW.side, PL.DRAW.webpSide, PL.OUT_LIMIT], 'limits.csv has the limits the code uses');
-  // the limit of one Convert is the one MP3 Volume Without Re-encoding holds its copies to (its stated source)
-  eq(PL.OUT_LIMIT, (await import(path.join(ROOT, 'src/mp3-gain.js'))).LIMITS.out, 'OUT_LIMIT = src/mp3-gain.js LIMITS.out');
+  // the limit of one Convert is where the ZIP writer stops, counted the same way (2026-12-20 review: 4,096 MiB of the
+  // pictures' bytes alone, a little over that, so just under it the pictures were kept and no ZIP made): src/common.js
+  // zipBlob, run from its text up to its check (a list past the check goes on to load the ZIP library, here a throw)
+  {
+    const common = fs.readFileSync(path.join(ROOT, 'src/common.js'), 'utf8'), at = common.indexOf('export async function zipBlob(files) {');
+    ok(at >= 0, 'src/common.js zipBlob');
+    const zipBlob = new Function('loadZip', `${common.slice(at + 7, common.indexOf('\n}\n', at) + 2)}\nreturn zipBlob;`)(async () => { throw new Error('past the check'); });
+    const zips = async (files) => { try { return (await zipBlob(files)) === null ? 'no ZIP' : 'ZIP'; } catch (e) { return e.message === 'past the check' ? 'ZIP' : String(e); } };
+    const pics = (total, names) => { const sizes = names.map((nm) => PL.zipShare(0, nm)); const left = total - sizes.reduce((a, b) => a + b, 0); return names.map((nm, i) => ({ name: nm, blob: { size: i === 0 ? left - Math.floor(left / 2) : i === 1 ? Math.floor(left / 2) : 0 } })); };
+    const names = ['photo-1.jpg', 'a long name of a picture, converted.webp', 'x.png'];
+    for (const [total, want] of [[PL.OUT_LIMIT, 'ZIP'], [PL.OUT_LIMIT + 1, 'no ZIP']]) {
+      const files = pics(total, names), shares = files.reduce((t, f) => t + PL.zipShare(f.blob.size, f.name), 0);
+      eq([shares, await zips(files)], [total, want], `pictures whose shares add up to ${total} (OUT_LIMIT${total > PL.OUT_LIMIT ? ' + 1' : ''}): ${want}`);
+    }
+  }
   // the largest WebP, as Resize Image and Compress Image ask it too (overWebp): 16,383 a side passes, one more is refused
   eq([PL.overWebp(16383, 16383), PL.overWebp(16384, 1), PL.overWebp(1, 16384), PL.overDraw(16384, 100, 'image/webp')], [null, { code: 'webpSide', w: 16384, h: 1, limit: 16383 }, { code: 'webpSide', w: 1, h: 16384, limit: 16383 }, { code: 'webpSide', w: 16384, h: 100, limit: 16383 }], 'overWebp at and past 16,383');
   // found by the review of 2026-12-20: a WebP chunk size of 2^31 or more (read signed, the walk went backwards and

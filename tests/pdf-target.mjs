@@ -1,5 +1,6 @@
 // Compress PDF size limit, the parts without a page (src/compress-core.js): reading the typed limit, the steps, and
-// the search over the steps. Run: node tests/pdf-target.mjs
+// the search over the steps; and a picture's JPEG read before it is decoded (jpegCheck, storedJpeg, the limit of
+// pixels). Run: node tests/pdf-target.mjs
 import assert from 'node:assert/strict';
 import { parseLimit, searchSteps, betweenSteps, LIMIT_STEPS, LIMIT_TRIES } from '../src/compress-core.js';
 
@@ -95,5 +96,41 @@ for (let limit = 200; limit <= 1100; limit += 25) {
 { // tries run out: the search stops and says which steps it measured
   const r = await search(fall, 260, { maxTries: 2 });
   assert.equal(r.tries, 2); assert.equal(r.fit, -1);
+}
+
+// ---- a picture's JPEG before it is decoded (2026-12-20: a JPEG with an Exif orientation was saved turned or left
+// out with the sentence of the kinds not re-encoded; one of another size than the PDF's, and one over the limit of
+// pixels, were said with that sentence too) ----
+{
+  const fs = await import('node:fs');
+  const { storedJpeg, jpegCheck, overPixels, PictureError, PICTURE_MAX_PIXELS } = await import('../src/compress-core.js');
+  const { jpegFacts, jpegSegments, segKind } = await import('../src/crop-engine.js');
+  // the limit is the canvas area src/common.js holds other tools to
+  const common = fs.readFileSync(new URL('../src/common.js', import.meta.url), 'utf8');
+  assert.equal(PICTURE_MAX_PIXELS, Number(/CANVAS_AREA = (\d+)/.exec(common)[1]), 'PICTURE_MAX_PIXELS = src/common.js CANVAS_AREA');
+  const seg = (m, p) => Buffer.concat([Buffer.from([0xff, m, (p.length + 2) >> 8, (p.length + 2) & 255]), Buffer.from(p)]);
+  const exif = (o) => seg(0xe1, Buffer.from(`Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0${String.fromCharCode(o)}\0\0\0\0\0\0`, 'latin1'));
+  const xmp = seg(0xe1, Buffer.from('http://ns.adobe.com/xap/1.0/\0<x:xmpmeta/>', 'latin1'));
+  const jpg = (w, h, ...app) => new Uint8Array(Buffer.concat([Buffer.from([0xff, 0xd8]), ...app, seg(0xc0, [8, h >> 8, h & 255, w >> 8, w & 255, 1, 1, 0x11, 0]), seg(0xda, [1, 1, 0, 0, 0x3f, 0]), Buffer.from([1, 2, 3, 4, 0xff, 0xd9])]));
+  const bytes = async (b) => new Uint8Array(await b.arrayBuffer());
+  const thrown = (f) => { try { f(); return null; } catch (e) { return e instanceof PictureError ? [e.code, e.w, e.h] : ['other', String(e)]; } };
+  for (let o = 1; o <= 8; o++) { // every orientation: the Exif goes, the XMP and the rest stay, the frame is the stored one
+    const a = jpg(1600, 1200, exif(o), xmp), b = await bytes(storedJpeg(a, 1600, 1200));
+    assert.equal(jpegFacts(a).orient, o, `orientation ${o} in the sample`);
+    assert.deepEqual([jpegFacts(b).orient, jpegFacts(b).w, jpegFacts(b).h, jpegSegments(b).map((x) => segKind(b, x)).join(' ')], [1, 1600, 1200, 'xmp other other'], `orientation ${o}: decoded without its Exif, as stored`);
+    assert.equal(b.length, a.length - exif(o).length, `orientation ${o}: only the Exif segment left out`);
+  }
+  { const a = jpg(64, 32, xmp); assert.deepEqual(await bytes(storedJpeg(a, 64, 32)), a, 'no Exif: the bytes as they are'); }
+  // another size than the PDF's (sides swapped, as a turned picture would be): left out before it is decoded
+  assert.deepEqual(thrown(() => jpegCheck(jpg(1600, 1200, exif(6)), 1200, 1600)), ['size', 1600, 1200], 'frame 1600 x 1200 in a PDF that says 1200 x 1600');
+  assert.deepEqual(thrown(() => storedJpeg(jpg(1600, 1200), 1600, 1201)), ['size', 1600, 1200], 'one row more in the PDF');
+  // the limit of pixels, from the frame header and from the PDF's numbers (a square of the limit fits)
+  const side = Math.sqrt(PICTURE_MAX_PIXELS);
+  assert.equal(side, 16384);
+  assert.deepEqual([thrown(() => jpegCheck(jpg(side, side), side, side)), thrown(() => jpegCheck(jpg(side + 1, side), side + 1, side))], [null, ['pixels', side + 1, side]], 'a JPEG of 16,384 x 16,384 is read, one column more is left out');
+  assert.deepEqual([overPixels(side, side), overPixels(side + 1, side), overPixels(65535, 1)], [false, true, false], 'the PDF\'s Width x Height against the limit');
+  // a header that cannot be read is left to the browser: the bytes as they are, no error
+  const junk = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0xff, 0xff, 1, 2, 3]);
+  assert.deepEqual([thrown(() => jpegCheck(junk, 8, 8)), (await bytes(storedJpeg(junk, 8, 8))).length], [null, junk.length], 'a cut header: left to the browser');
 }
 console.log('pdf-target: ok');

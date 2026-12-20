@@ -16,11 +16,14 @@
 // the browser writes (RFC 9649 §3.4: 14 bits for width and height; measured 2026-12-20 in Chromium 128: a canvas
 // 16,384 or 20,000 px wide came back as a WebP 16,383 px wide, without an error, research/convert-image/limits.csv)
 export const DRAW = { megapixels: 100, side: 32767, webpSide: 16383 };
-// the most bytes the converted pictures of one Convert may hold together, all kept in the tab for their links and the
-// ZIP: 4,096 MiB, the limit MP3 Volume Without Re-encoding holds its copies of one Save to (src/mp3-gain.js LIMITS.out,
-// with src/heavy.js tally), and about where the ZIP writer stops (src/common.js zipBlob: no ZIP64, under 4 GiB). Past it
-// the page stops converting, keeps what is done and says so (src/tools/convert-image.js); not measured at that size.
-export const OUT_LIMIT = 4096 * 1048576;
+// the most the converted pictures of one Convert may hold together, all kept in the tab for their links and the ZIP,
+// counted as the ZIP writer counts them (src/common.js zipBlob: each picture's bytes, 100 and two per letter of its name,
+// under 0xFFFFFFFF together, as it writes no ZIP64), so a Convert that keeps its pictures always gets their ZIP: until
+// 2026-12-20 the limit was 4,096 MiB of the pictures' bytes alone, and just under it the pictures were kept but no ZIP
+// was made. Past it the page stops converting, keeps what is done and says so (src/tools/convert-image.js); not
+// measured at that size.
+export const OUT_LIMIT = 0xffffffff - 1;
+export const zipShare = (bytes, name) => bytes + 100 + name.length * 2;
 export const OUT_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 export const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 export const LABEL = { jpeg: 'JPG', png: 'PNG', webp: 'WebP', gif: 'GIF', bmp: 'BMP', avif: 'AVIF', 'image/jpeg': 'JPG', 'image/png': 'PNG', 'image/webp': 'WebP' };

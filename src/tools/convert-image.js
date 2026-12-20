@@ -1,7 +1,7 @@
 import { T, el, fmt, filePicker, run, addDownload, afterLoad, humanSize, zipBlob, importAgain, pickOne, picked, UserError, clearOutput } from '../common.js';
 import { workerJobs, progressLine, begun, zipCounted, tally } from '../heavy.js';
 import { fileStem, uniqueNames } from '../safe-out.js';
-import { planOf, EXT, LABEL, OUT_LIMIT } from '../image-plan.js';
+import { planOf, EXT, LABEL, OUT_LIMIT, zipShare } from '../image-plan.js';
 import { LIMITS } from '../image-info.js';
 
 // Convert Image. The person picks pictures (JPG, PNG, WebP, GIF, BMP, AVIF); a worker (src/image-convert-worker.js)
@@ -195,7 +195,8 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   const line = progressLine({ id: 'ci-progress', stopId: 'ci-stop', stopLabel: T.ciStop, stopClass: 'btn small', onStop: () => { ctrl.abort(); jobs.stop(); } });
   document.getElementById('ci-view').append(line.box);
   const out = [], pairs = [], failed = [];
-  // the results together, counted as each is made (its size is known only then): one that would take them past OUT_LIMIT
+  // the results together, counted as each is made (its size is known only then) and as the ZIP writer counts them
+  // (zipShare: with its name in the ZIP): one that would take them past OUT_LIMIT
   // is let go, and the run stops there with a sentence that names the limit and the first picture not converted
   const kept = tally({ out: { limit: OUT_LIMIT, code: 'outBig' } });
   let outBig = null;
@@ -211,8 +212,8 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       const r = await jobs.work({ mode: 'convert', file: f, ...o }, { onProgress: (p) => { if (p.what === 'step') say(p.step); } });
       clearInterval(tick);
       if (r.error) { if (r.error.code === 'stopped') break; failed.push(why(f.name, r.error, o.type)); continue; }
-      if (!kept.fits('out', r.blob.size)) { outBig = fmt(out.length ? T.ciOutBig : T.ciOutBigFirst, { k: num(out.length), n: num(todo.length), limit: num(OUT_LIMIT / MiB), file: f.name }); break; }
-      kept.add('out', r.blob.size);
+      if (!kept.fits('out', zipShare(r.blob.size, names[k]))) { outBig = fmt(out.length ? T.ciOutBig : T.ciOutBigFirst, { k: num(out.length), n: num(todo.length), limit: num(OUT_LIMIT / MiB), file: f.name }); break; }
+      kept.add('out', zipShare(r.blob.size, names[k]));
       const name = names[k];
       out.push({ name, blob: r.blob }); pairs.push({ before: f, after: r.blob, name });
       const a = addDownload(r.blob, name);

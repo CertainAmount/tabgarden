@@ -128,9 +128,11 @@ export const TOOLS = [
     description: { en: 'Shrink a PDF by saving its scans and photos again as JPEG at up to 133, 165 or 300 dpi, or to fit a size limit such as 4 MB. Text stays selectable.' },
     guides: ['pdf-page-size-and-dpi', 'image-quality-vs-file-size', 'scan-documents-to-pdf-with-phone-photos'],
     measured: 'toolMeasuredCompress', // improve/data/round8-compress-pdf, then the live site (VERDICT.md, improve/data/2026-11-30-compress-pdf-verdict)
-    uses: ['src/pdf-pages.js', 'src/compress-core.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // objects nothing points at any more are not saved again; how pictures and pages are checked; the line before Start about digital signatures and the look it takes
+    uses: ['src/pdf-pages.js', 'src/compress-core.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js', 'src/crop-engine.js'], // objects nothing points at any more are not saved again; how pictures and pages are checked; the line before Start about digital signatures and the look it takes; a JPEG's frame header and Exif parts, read before it is decoded
     jsKeys: ['sgnOne', 'sgnMany', 'sgnMaybe', 'sgnMore', 'sgnMoreOne', 'sgnAfter', 'sgnLink', 'unlockLink', 'notChanged', 'notChangedAgain', 'notChangedNotes', 'notChangedNotesAgain', 'cpHintKeep', 'cpHintGentler', 'cpGentler', 'cpKeptWhy', 'cpKeptWhyOnly', // strings only this page's script reads
       'cpTarget', 'cpTargetUnit', 'cpTargetHelp', 'cpErrTarget', 'cpLimitBytes', 'cpLimitAlready', 'cpLimitTrying', 'cpLimitFloor', 'cpLimitLossy', 'cpLimitMissed', 'cpLimitHow', 'cpLimitMissedWhy', 'cpLimitMissedKept', 'cpLimitSummary', 'cpLimitSummaryOver', 'cpLimitSummaryAlready', 'cpLimitStep', 'cpLimitLossyOver', 'cpHintLimit'],
+    // pictures left as they were before they are read (src/compress-core.js PictureError)
+    strings: { en: { cpSizeOdd: '{n} of the {total} pictures in {file} are JPEGs whose own size differs from the size the PDF gives them, so they were left as they were.', cpTooLarge: '{n} of the {total} pictures in {file} have more than {most} pixels, more than this tool works on in one picture, so they were left as they were.' } },
   },
   {
     id: 'watermark-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,

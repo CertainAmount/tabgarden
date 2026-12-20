@@ -9,6 +9,8 @@
 // sigma 1.5: strokes of letters, edges, texture), PSNR of the grey channel and the mean absolute difference of the two
 // colour channels (Cb, Cr).
 
+import { exifParts, withoutParts, jpegFacts } from './crop-engine.js';
+
 // ---- resampling (Pillow Resample.c, 8 bits per channel) ----
 const PREC = 22; // Pillow: 32 - 8 - 2
 const sinc = (x) => { if (x === 0) return 1; x *= Math.PI; return Math.sin(x) / x; };
@@ -513,6 +515,43 @@ function readBack(src, w, h) {
   if (!x) throw new Error(`no ${w} x ${h} canvas`);
   x.drawImage(src, 0, 0); const d = x.getImageData(0, 0, w, h).data; c.width = 0; c.height = 0; return d;
 }
+// ---- a picture before it is decoded ----
+// The most pixels of one picture this tool works on: the largest canvas area Chromium draws (src/common.js CANVAS_AREA,
+// the same value; the test compares them), held from the PDF's Width x Height and a JPEG's own frame header before
+// anything is decoded, since a header can say far more than its bytes hold. Measured 2026-12-20 in Chromium 128 (the
+// version of the tests) on one grey JPEG: 64 million pixels peaked at 785 MiB in one browser process, 100 million at
+// 960 MiB, 268,435,456 (16,384 x 16,384) at 3,040 MiB; all were saved. Compress PDF leaves a larger picture as it was
+// and says so.
+export const PICTURE_MAX_PIXELS = 268435456;
+export const overPixels = (w, h) => w * h > PICTURE_MAX_PIXELS;
+// a picture left as it was before it is read: code 'pixels' (over PICTURE_MAX_PIXELS) or 'size' (a JPEG whose frame
+// header gives another size than the PDF), with the size the JPEG gives
+export class PictureError extends Error { constructor(code, w, h) { super(`picture ${code}: ${w} x ${h}`); this.code = code; this.w = w; this.h = h; } }
+// A JPEG of a PDF (the bytes of a DCTDecode stream) declared w x h: throws PictureError when its frame header gives
+// another size or more than PICTURE_MAX_PIXELS; a header that cannot be read is left to the browser (it says whether it
+// decodes it)
+export function jpegCheck(bytes, w, h) {
+  const f = jpegFacts(bytes);
+  if (!f || !f.w || !f.h) return;
+  if (f.w !== w || f.h !== h) throw new PictureError('size', f.w, f.h);
+  if (overPixels(f.w, f.h)) throw new PictureError('pixels', f.w, f.h);
+}
+// A JPEG of a PDF as a Blob the browser decodes to its samples as stored, which is how a PDF draws them (it applies no
+// Exif orientation). Asked with imageOrientation 'none', Chromium 128 and Chrome 143 still turned a JPEG by its Exif
+// orientation (2026-12-20): a picture tagged 2, 3 or 4 was saved into the PDF mirrored or upside down, and one tagged
+// 5 to 8 came back with its sides swapped and was left as it was. Without its Exif segments (src/crop-engine.js
+// exifParts) it comes back as stored. Checked first (jpegCheck).
+export function storedJpeg(bytes, w, h) {
+  jpegCheck(bytes, w, h);
+  const parts = exifParts(bytes);
+  return parts && parts.length ? withoutParts(bytes, parts, 'image/jpeg') : new Blob([bytes], { type: 'image/jpeg' });
+}
+// the stored JPEG of a job decoded (createImageBitmap), or a skip answer when it is left as it was before decoding
+async function decodeJpeg(job) {
+  let blob;
+  try { blob = storedJpeg(job.jpeg, job.w, job.h); } catch (e) { if (e instanceof PictureError) return { skip: e.code }; throw e; }
+  return { bmp: await createImageBitmap(blob, { imageOrientation: 'none', colorSpaceConversion: 'none', premultiplyAlpha: 'none' }) };
+}
 const toRgba = (px, n, ch) => {
   if (ch === 4) return px instanceof Uint8ClampedArray ? px : new Uint8ClampedArray(px.buffer, px.byteOffset, px.byteLength);
   const o = new Uint8ClampedArray(n * 4);
@@ -525,8 +564,9 @@ export async function processPicture(job) {
   let { w, h } = job, px = job.px;
   const ch = job.ch, views = job.views || [], from = job.from || 0;
   if (job.jpeg) {
-    // a PDF shows the JPEG samples as stored: no EXIF turn, no colour profile conversion
-    const bmp = await createImageBitmap(new Blob([job.jpeg], { type: 'image/jpeg' }), { imageOrientation: 'none', colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+    // a PDF shows the JPEG samples as stored: no Exif turn (storedJpeg), no colour profile conversion
+    const d = await decodeJpeg(job); if (d.skip) return d;
+    const bmp = d.bmp;
     if (bmp.width !== w || bmp.height !== h) { bmp.close(); return { skip: 'size' }; }
     const rgba = readBack(bmp, w, h); bmp.close();
     px = ch === 4 ? rgba : luma(rgba, 4, w * h); // a grey JPEG is read with R = G = B
@@ -657,7 +697,8 @@ export async function encodePicture(job) {
   let { w, h } = job, px = job.px;
   const ch = job.ch;
   if (job.jpeg) {
-    const bmp = await createImageBitmap(new Blob([job.jpeg], { type: 'image/jpeg' }), { imageOrientation: 'none', colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+    const d = await decodeJpeg(job); if (d.skip) return d;
+    const bmp = d.bmp;
     if (bmp.width !== w || bmp.height !== h) { bmp.close(); return { skip: 'size' }; }
     const rgba = readBack(bmp, w, h); bmp.close();
     px = ch === 4 ? rgba : luma(rgba, 4, w * h);

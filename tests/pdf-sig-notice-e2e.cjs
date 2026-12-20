@@ -49,17 +49,13 @@ async function sigNoticeChecks({ browser, base, results, external, errors, axeJs
     // layout shifts from the moment the line is shown (the file list's own row comes before it, the same with no line):
     // when the line's hidden goes, the shifts already made are taken (takeRecords, no clock) and their count marked. The
     // file's reads wait 700 ms after the choice (a timer, as e2e.cjs AFTER_FILE does): the row is drawn first and the
-    // line in a frame of its own, not in the row's frame by chance (one run of 4: protect-pdf 0.0549 for 0.0005)
-    await pg.addInitScript(() => {
-      let open = true; const waiting = []; window.__held = 0;
-      addEventListener('change', (e) => { if (e.target.id === 'file') { open = false; setTimeout(() => { open = true; for (const f of waiting.splice(0)) f(); }, 700); } }, true);
-      const ab = Blob.prototype.arrayBuffer;
-      Blob.prototype.arrayBuffer = function () { if (open) return ab.call(this); window.__held++; return new Promise((ok, no) => waiting.push(() => ab.call(this).then(ok, no))); };
-      window.__ls = []; window.__shown = -1;
-      const keep = (es) => { for (const e of es) window.__ls.push([e.value, (e.sources || []).map((x) => { const n = x.node && (x.node.nodeType === 1 ? x.node : x.node.parentElement); return n && n.isConnected && !n.closest('main > .tool') && n.closest('main') ? n.tagName.toLowerCase() : ''; }).filter(Boolean)]); };
-      const po = new PerformanceObserver((l) => keep(l.getEntries())); po.observe({ type: 'layout-shift', buffered: true });
-      new MutationObserver((ms) => { for (const m of ms) if (m.target.id === 'sig-notice' && !m.target.hidden && window.__shown < 0) { keep(po.takeRecords()); window.__shown = window.__ls.length; } }).observe(document, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
-    });
+    // line in a frame of its own, not in the row's frame by chance (one run of 4: protect-pdf 0.0549 for 0.0005).
+    // A shift in which the line itself moved is not counted against it: the line does not move itself by coming or
+    // growing, so something above it did (2026-12-20, deploy 124: with four test workers, Organize PDF's page grid came
+    // after the line and pushed the line and the status line down, 0.1402 counted for the line's own 0.0068; made again
+    // here by holding the grid's reads, below). Every other shift after the line is counted, whenever it comes (a line
+    // that grows a frame later still counts), and what is under the tool box is checked over all of them.
+    await pg.addInitScript(watchShifts);
     await pg.goto(`${base}/en/${id}/`, { waitUntil: 'networkidle' });
     assert.equal(await pg.$eval('#sig-notice', (b) => b.hidden), true, `${id}: no line before a file`);
     await pg.setInputFiles('#file', s11);
@@ -89,7 +85,7 @@ async function sigNoticeChecks({ browser, base, results, external, errors, axeJs
     assert.ok(held > 0, `${id}: no read was held after the choice, the shift test proves nothing`);
     assert.ok(ls, `${id}: the moment the line was shown was not seen`);
     assert.deepEqual([...new Set(ls.flatMap(([, u]) => u))], [], `${id} at 360 px: what is under the tool box moved when the line came ${JSON.stringify(ls)}`);
-    const shift = ls.reduce((s, [v]) => s + v, 0);
+    const shift = ls.filter(([, , moved]) => !moved).reduce((s, [v]) => s + v, 0);
     assert.ok(shift <= 0.05, `${id} at 360 px: layout shift ${shift.toFixed(4)} from the line (want <= 0.05, the least of e2e.cjs AFTER_FILE)`);
     await ctx.close();
     // an unsigned PDF: no line once its look is done
@@ -100,6 +96,37 @@ async function sigNoticeChecks({ browser, base, results, external, errors, axeJs
     assert.equal(await line(p2), null, `${id}: no line for an unsigned PDF`);
     await c2.close();
     out.push(`${id}: s11 line + link (${Math.round(g.link.w)} x ${Math.round(g.link.h)} px), layout shift inside the box ${shift.toFixed(4)}, what is under it out of view or in place; none for the unsigned PDF`);
+  }
+  if (tools.includes('organize-pdf')) { // the page grid after the line (see the signed-file run): its shift is not the line's
+    const [ctx, pg] = await open('organize-pdf');
+    await pg.addInitScript(watchShifts);
+    // the reads of the page's own script (the grid) wait until the frame the line was shown in has ended (its second
+    // animation frame after its hidden goes)
+    await pg.addInitScript(() => {
+      const ab = Blob.prototype.arrayBuffer; window.__gridHeld = 0;
+      Blob.prototype.arrayBuffer = function () {
+        const st = new Error().stack || '';
+        if (!/\/tools\/organize-pdf\./.test(st) || /pdf-sig/.test(st)) return ab.call(this);
+        window.__gridHeld++;
+        return new Promise((go) => { if (window.__lineFrame) go(); else window.__onLineFrame.push(go); }).then(() => ab.call(this));
+      };
+    });
+    await pg.goto(`${base}/en/organize-pdf/`, { waitUntil: 'networkidle' });
+    await pg.setInputFiles('#file', s11);
+    await looked(pg, 1);
+    await WAIT.until(pg, () => document.querySelectorAll('#pages > li').length > 0, 'the page grid after the line', 30000);
+    await WAIT.settled(pg, () => [document.getElementById('status').textContent, document.getElementById('pages-info').textContent]);
+    const r = await pg.evaluate(() => ({ all: window.__shown < 0 ? null : window.__ls.slice(window.__shown), gridHeld: window.__gridHeld }));
+    assert.ok(r.gridHeld > 0 && r.all, `organize-pdf, grid after the line: the grid's reads held ${r.gridHeld}, the line seen ${!!r.all}`);
+    assert.ok(r.all.some(([, , moved]) => moved), `organize-pdf, grid after the line: no shift moved the line itself, the run proves nothing ${JSON.stringify(r.all)}`);
+    assert.deepEqual([...new Set(r.all.flatMap(([, u]) => u))], [], `organize-pdf, grid after the line: what is under the tool box moved ${JSON.stringify(r.all)}`);
+    const own = r.all.filter(([, , moved]) => !moved).reduce((s, [v]) => s + v, 0), later = r.all.filter(([, , moved]) => moved).reduce((s, [v]) => s + v, 0);
+    // the line itself pushes the status line under it, in view before the grid comes: counted (a rule that left out
+    // every shift would count 0 here and pass anything)
+    assert.ok(own > 0, `organize-pdf, grid after the line: the line's own push of the status line not counted ${JSON.stringify(r.all)}`);
+    assert.ok(own <= 0.05, `organize-pdf at 360 px, grid after the line: layout shift ${own.toFixed(4)} from the line (want <= 0.05)`);
+    await ctx.close();
+    out.push(`organize-pdf with its page grid drawn after the line: ${own.toFixed(4)} counted for the line, ${later.toFixed(4)} where the grid moved the line itself, not counted`);
   }
   if (tools.includes('merge-pdf')) { // two signed files and one unsigned: one line naming both; taking one out; the link; axe
     const [ctx, pg] = await open('merge-pdf');
@@ -172,6 +199,21 @@ async function sigNoticeChecks({ browser, base, results, external, errors, axeJs
   }
   fs.rmSync(TMP, { recursive: true, force: true });
   results.push('signature line before Start: ' + out.join('; '));
+}
+// the shifts after a file is chosen (see the signed-file run above), run in the page before its scripts
+function watchShifts() {
+  let open = true; const waiting = []; window.__held = 0;
+  addEventListener('change', (e) => { if (e.target.id === 'file') { open = false; setTimeout(() => { open = true; for (const f of waiting.splice(0)) f(); }, 700); } }, true);
+  const ab = Blob.prototype.arrayBuffer;
+  Blob.prototype.arrayBuffer = function () { if (open) return ab.call(this); window.__held++; return new Promise((ok, no) => waiting.push(() => ab.call(this).then(ok, no))); };
+  window.__ls = []; window.__shown = -1; window.__lineFrame = false; window.__onLineFrame = [];
+  // each shift: its value, the tags of what moved outside the tool box (in main), whether the line itself moved
+  const keep = (es) => { for (const e of es) window.__ls.push([e.value, (e.sources || []).map((x) => { const n = x.node && (x.node.nodeType === 1 ? x.node : x.node.parentElement); return n && n.isConnected && !n.closest('main > .tool') && n.closest('main') ? n.tagName.toLowerCase() : ''; }).filter(Boolean), (e.sources || []).some((x) => x.node && x.node.nodeType === 1 && x.node.id === 'sig-notice')]); };
+  const po = new PerformanceObserver((l) => keep(l.getEntries())); po.observe({ type: 'layout-shift', buffered: true });
+  new MutationObserver((ms) => { for (const m of ms) if (m.target.id === 'sig-notice' && !m.target.hidden && window.__shown < 0) {
+    keep(po.takeRecords()); window.__shown = window.__ls.length;
+    requestAnimationFrame(() => requestAnimationFrame(() => { window.__lineFrame = true; for (const f of window.__onLineFrame.splice(0)) f(); }));
+  } }).observe(document, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
 }
 const Node_PRECEDING = 2; // Node.DOCUMENT_POSITION_PRECEDING: the file list comes before the line
 // the Node test of the look (tests/pdf-sig-notice.mjs)

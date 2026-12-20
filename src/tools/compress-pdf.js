@@ -217,6 +217,24 @@ async function source(doc, stream, comps) {
   return { px };
 }
 
+// A picture left as it was before it is read (src/compress-core.js PictureError): 'pixels' when the PDF's Width x Height,
+// or its JPEG's frame header, is over PICTURE_MAX_PIXELS; 'size' when its JPEG's frame header gives another size than
+// the PDF (until 2026-12-20 both were said with the sentence of the kinds this tool does not re-encode); null otherwise
+function leftBefore(C, img, w, h) {
+  if (C.overPixels(w, h)) return 'pixels';
+  const f = img.dict.lookup(N('Filter'));
+  if (!(img instanceof PDFRawStream) || !f || one(f) !== N('DCTDecode')) return null;
+  try { C.jpegCheck(img.contents, w, h); } catch (e) { if (e instanceof C.PictureError) return e.code; throw e; }
+  return null;
+}
+// their sentences: left = { size, pixels } (how many of each), most = PICTURE_MAX_PIXELS
+function leftNotes(left, file, total, most) {
+  const out = [];
+  if (left.size) out.push(fmt(T.cpSizeOdd, { file, n: left.size, total }));
+  if (left.pixels) out.push(fmt(T.cpTooLarge, { file, n: left.pixels, total, most: nf(most) }));
+  return out;
+}
+
 // keys of an image dictionary that describe the old encoding; everything else (SMask, OC, Intent, Interpolate,
 // Metadata, StructParent ...) is carried over to the new image unchanged
 const ENCODING_KEYS = new Set(['Length', 'Filter', 'DecodeParms', 'Width', 'Height', 'BitsPerComponent', 'ColorSpace', 'Decode', 'DL'].map(N));
@@ -225,7 +243,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   const [file] = picker.files;
   if (!file) throw new UserError(T.needFile);
   if (tgt.value.trim() !== '') return toLimit(file, await loadCore(), note); // a size limit: its own path (below)
-  const { processPicture, drawnSizes, drawnPpi, placement, VIEW_MAX } = await loadCore();
+  const C = await loadCore(), { processPicture, drawnSizes, drawnPpi, placement, VIEW_MAX } = C;
   const key = LEVELS[level.value] ? level.value : DEFAULT_LEVEL, L = LEVELS[key];
   // the chosen setting, then the gentler ones (see the top of this file)
   const chain = Object.keys(LEVELS).slice(Object.keys(LEVELS).indexOf(key)).map((k) => LEVELS[k]);
@@ -300,6 +318,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       viewsOf.set(ref, vs);
     }
 
+    const left = { size: 0, pixels: 0 };
     let done = 0, kindSkipped = 0, qualityKept = 0, viewUnknown = 0, viewLarge = 0, raised = 0, gentler = 0, failed = 0;
     const largePages = new Set();
     // pictures done in this thread go one at a time: each one finishes (and moves the progress line) before the next
@@ -328,7 +347,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
         for (const [si, q] of [...group('lanczos'), ...group('triangle')]) if (!seen.has(si + ' ' + q)) { seen.add(si + ' ' + q); steps.push([si, q]); }
         if (c === 0) own = steps.length;
       }
-      return { ref, img, key, comps, usable, w, h, stages, steps, own, views: viewsOf.get(key) || [], state: 'todo', r: null };
+      return { ref, img, key, comps, usable, w, h, stages, steps, own, views: viewsOf.get(key) || [], state: 'todo', r: null, why: usable && w && h ? leftBefore(C, img, w, h) : null };
     });
     // where each page and view dpi stands: the SSIM sums of every picture saved again on it (see compress-core.js)
     const onPage = new Map(); // "page dpi" -> Map(picture index -> { sumS, nS, sumD, nD })
@@ -345,6 +364,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
     });
     const work = async (i, from, slot) => {
       const I = info[i], { img, comps, w, h } = I;
+      if (I.why) return { skip: I.why }; // (before its bytes are read)
       const src = I.usable ? await source(doc, img, comps).catch((e) => { console.warn('compress-pdf: image not decoded', e); return null; }) : null;
       if (!src) return { skip: 'kind' };
       const b = budgets(i);
@@ -364,7 +384,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       const I = info[i];
       forget(i);
       if (r.failed) { I.state = 'failed'; I.r = null; return; } // an error, not a kind of picture this tool leaves alone: counted and said apart
-      if (r.skip) { I.state = 'skip'; I.r = null; return; }
+      if (r.skip) { I.state = 'skip'; I.why = r.skip; I.r = null; return; }
       if (r.kept) { I.state = 'kept'; I.r = null; return; }
       I.state = 'saved'; I.r = r;
       I.views.forEach((v, k) => { for (const pi of v.pages) at(pi + ' ' + v.dpi).set(i, r.views[k]); });
@@ -455,7 +475,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       if (again.size) await round(again);
     }
     for (const I of info) {
-      if (I.state === 'skip') kindSkipped++;
+      if (I.state === 'skip') { if (I.why in left) left[I.why]++; else kindSkipped++; }
       else if (I.state === 'failed') failed++;
       else if (I.state === 'kept') qualityKept++;
       else if (I.state === 'unchecked') viewUnknown++;
@@ -484,6 +504,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       ctx.assign(ref, PDFRawStream.of(nd, z));
     }
     if (kindSkipped) note(fmt(T.cpKindSkipped, { file: file.name, n: kindSkipped, total: images.length }));
+    for (const t of leftNotes(left, file.name, images.length, C.PICTURE_MAX_PIXELS)) note(t);
     if (failed) note(fmt(T.cpFailed, { file: file.name, n: failed, total: images.length }));
     if (viewUnknown) note(fmt(T.cpViewUnknown, { file: file.name, n: viewUnknown, total: images.length }));
     if (viewLarge) {
@@ -576,7 +597,7 @@ async function toLimit(file, C, note) {
       for (const k of ['SMask', 'Mask']) { const m = dict.get(N(k)); if (m instanceof PDFRef) masks.add(m.toString()); }
     }
     const images = all.filter(([ref]) => !masks.has(ref.toString()));
-    const pics = [];
+    const pics = [], left = { size: 0, pixels: 0 };
     let kindSkipped = 0;
     for (const [ref, img] of images) {
       const d = img.dict, comps = components(doc, d.get(N('ColorSpace'))), smask = ctx.lookup(d.get(N('SMask')));
@@ -585,14 +606,16 @@ async function toLimit(file, C, note) {
         && !(smask instanceof PDFStream && smask.dict.get(N('Matte')));
       const w = d.lookup(N('Width'))?.asNumber?.(), h = d.lookup(N('Height'))?.asNumber?.();
       if (!usable || !w || !h) { kindSkipped++; continue; }
+      const why = leftBefore(C, img, w, h);
+      if (why) { left[why]++; continue; }
       pics.push({ ref, img, comps, w, h, ppi: drawnPpi(sizes.get(ref.toString()), w, h), cur: img.contents.length });
     }
     const asIsBytes = await doc.save({ useObjectStreams: true }), asIs = asIsBytes.length;
     const base = asIs - pics.reduce((t, p) => t + p.cur, 0); // the file without the pictures' bytes
-    if (asIs <= limit) return { bytes: asIsBytes, done: 0, total: images.length, kindSkipped, signed, step: null, base, fit: true };
+    if (asIs <= limit) return { bytes: asIsBytes, done: 0, total: images.length, kindSkipped, left, signed, step: null, base, fit: true };
     // over the limit even without these pictures: crushing them to the lowest step would give a file that is still over
     // and of no use, so the original comes back unchanged and the reason is said
-    if (base > limit) return { floorOver: true, base, total: images.length, kindSkipped, done: 0 };
+    if (base > limit) return { floorOver: true, base, total: images.length, kindSkipped, left, done: 0 };
     const P = await startPool();
     let pageQueue = Promise.resolve();
     const inPage = (f) => { const p = pageQueue.then(f); pageQueue = p.catch(() => {}); return p; };
@@ -665,10 +688,11 @@ async function toLimit(file, C, note) {
     if (best >= 0 && saved) bytes = saved;
     else { apply(k); bytes = await doc.save({ useObjectStreams: true }); }
     const [dpi, q] = steps[k];
-    return { bytes, done: made.get(k).size, total: images.length, kindSkipped, failed: [...failed].filter((i) => !decoded.has(i)).length, signed, step: { dpi, q }, tries, base, fit: bytes.length <= limit };
+    return { bytes, done: made.get(k).size, total: images.length, kindSkipped, left, failed: [...failed].filter((i) => !decoded.has(i)).length, signed, step: { dpi, q }, tries, base, fit: bytes.length <= limit };
   });
   if (out.floorOver) {
     if (out.kindSkipped) note(fmt(T.cpKindSkipped, { file: file.name, n: out.kindSkipped, total: out.total }));
+    for (const t of leftNotes(out.left, file.name, out.total, C.PICTURE_MAX_PIXELS)) note(t);
     note(fmt(T.cpLimitFloor, { file: file.name, floor: humanSize(out.base), fbytes: nf(out.base), limit: limitFull }));
     addDownload(file, file.name, `${T.before} ${humanSize(file.size)} → ${T.after}`);
     document.getElementById('output').append(el('p', { class: 'hint', id: 'cp-summary' }, fmt(T.cpLimitSummaryOver, { file: file.name, before: humanSize(file.size), after: humanSize(file.size), bytes: nf(file.size), pct: 0, done: 0, total: out.total, limit: limitFull })));
@@ -676,6 +700,7 @@ async function toLimit(file, C, note) {
   }
   let blob = new Blob([out.bytes], { type: 'application/pdf' });
   if (out.kindSkipped) note(fmt(T.cpKindSkipped, { file: file.name, n: out.kindSkipped, total: out.total }));
+  for (const t of leftNotes(out.left, file.name, out.total, C.PICTURE_MAX_PIXELS)) note(t);
   if (out.failed) note(fmt(T.cpFailed, { file: file.name, n: out.failed, total: out.total }));
   const st = out.step;
   if (blob.size <= limit) {

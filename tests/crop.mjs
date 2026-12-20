@@ -243,7 +243,22 @@ out.push('x01 (cut off) and x02 (text) refused, a cut-off PNG refused');
   ok(JSON.stringify(E.exifParts(early)) === JSON.stringify([[at, at + ex.length]]) && JSON.stringify(E.exifParts(late)) === '[]', `PNG: eXIf before IDAT a range, after it none (${JSON.stringify([E.exifParts(early), E.exifParts(late)])})`);
   ok(Buffer.from(await E.withoutParts(early, E.exifParts(early), 'image/png').arrayBuffer()).equals(Buffer.concat([sig, ihdr, idat, iend])), 'PNG without its eXIf: the other chunks byte for byte');
   ok(E.exifParts(early.subarray(0, at + 4)) === null && JSON.stringify(E.exifParts(new Uint8Array([0x52, 0x49, 0x46, 0x46]))) === '[]', 'PNG cut before IDAT: null; not a JPEG or PNG: []');
-  out.push('exifParts / withoutParts: JPEG Exif APP1 and PNG eXIf before IDAT taken out, the rest byte for byte; first bytes before the scan or IDAT ask for more');
+  // only the Exif goes (2026-12-20: a sample of Exif alone would pass a filter that took XMP too): a JPEG with an
+  // XMP APP1, an ICC APP2, another APP1 and a second Exif APP1 around the first keeps every segment but the two Exif ones
+  {
+    const seg = (m, payload) => { const p = Buffer.from(payload, 'latin1'); return Buffer.concat([Buffer.from([0xff, m, (p.length + 2) >> 8, (p.length + 2) & 255]), p]); };
+    const xmp = seg(0xe1, 'http://ns.adobe.com/xap/1.0/\0<x:xmpmeta xmlns:x="adobe:ns:meta/"><tiff:Orientation>6</tiff:Orientation></x:xmpmeta>');
+    const icc = seg(0xe2, 'ICC_PROFILE\0\x01\x01' + 'p'.repeat(300)), other = seg(0xe1, 'OTHER\0 an APP1 of no known kind');
+    const ex2 = seg(0xe1, 'Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x03\0\0\0\0\0\0');
+    const mixed = new Uint8Array(Buffer.concat([Buffer.from(jpg.subarray(0, 2)), xmp, icc, Buffer.from(jpg.subarray(2, sos.start)), other, ex2, Buffer.from(jpg.subarray(sos.start))]));
+    const ms = E.jpegSegments(mixed), kinds = (b) => E.jpegSegments(b).map((s) => E.segKind(b, s));
+    const mp = E.exifParts(mixed), left = new Uint8Array(await E.withoutParts(mixed, mp, 'image/jpeg').arrayBuffer());
+    ok(JSON.stringify(mp) === JSON.stringify(ms.filter((s) => E.segKind(mixed, s) === 'exif').map((s) => [s.start, s.end])) && mp.length === parts.length + 1, `JPEG with XMP, ICC and two Exif: the ranges are the Exif segments only (${JSON.stringify(mp)})`);
+    ok(JSON.stringify(kinds(left)) === JSON.stringify(kinds(mixed).filter((k) => k !== 'exif')) && kinds(left).includes('xmp') && kinds(left).includes('icc') && kinds(left).includes('app1'), `JPEG with XMP, ICC and two Exif: every other segment stays (${kinds(mixed).join(' ')} -> ${kinds(left).join(' ')})`);
+    for (const s of [xmp, icc, other]) ok(Buffer.from(left).includes(s), `JPEG with XMP, ICC and two Exif: the ${s.subarray(4, 15).toString('latin1').replace(/\0/g, '')} segment byte for byte`);
+    ok(left.length === mixed.length - mp.reduce((n, [a, b]) => n + b - a, 0) && Buffer.from(left.subarray(left.length - 1000)).equals(Buffer.from(mixed.subarray(mixed.length - 1000))), 'JPEG with XMP, ICC and two Exif: the rest byte for byte');
+  }
+  out.push('exifParts / withoutParts: JPEG Exif APP1 and PNG eXIf before IDAT taken out, the rest byte for byte (XMP, ICC and other APP1 kept); first bytes before the scan or IDAT ask for more');
 }
 
 out.push(`hidden pixels (F4): shown = brought back by a larger header in ${nHidden} results; 0 for keep-inside crops and for turns and flips`);
