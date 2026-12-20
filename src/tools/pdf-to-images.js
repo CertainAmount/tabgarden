@@ -87,7 +87,9 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   if (!file) throw new UserError(T.needFile);
   fontMissing.clear();
   const { pdfjs, worker } = await loadPdfjs();
-  const pdf = await withFile(file, 'pdf', async () => pdfjs.getDocument({ worker, data: new Uint8Array(await file.arrayBuffer()), cMapUrl: libUrl('../../vendor/pdfjs/cmaps/'), cMapPacked: true, standardFontDataUrl: libUrl('../../vendor/pdfjs/standard_fonts/'), isEvalSupported: false, useWorkerFetch: false, CMapReaderFactory: CMapFactory, StandardFontDataFactory: FontFactory }).promise);
+  // isImageDecoderSupported false: a page's JPEG is drawn with its pixels as stored, not turned by its Exif orientation
+  // (as PDF viewers show it; the same option as the previews in src/pdf-preview.js)
+  const pdf = await withFile(file, 'pdf', async () => pdfjs.getDocument({ worker, data: new Uint8Array(await file.arrayBuffer()), cMapUrl: libUrl('../../vendor/pdfjs/cmaps/'), cMapPacked: true, standardFontDataUrl: libUrl('../../vendor/pdfjs/standard_fonts/'), isEvalSupported: false, useWorkerFetch: false, CMapReaderFactory: CMapFactory, StandardFontDataFactory: FontFactory, isImageDecoderSupported: false }).promise);
   // a PDF with no pages: a sentence like Merge and Split give, not a "Done." with nothing to download
   if (!pdf.numPages) { await pdf.destroy(); throw new UserError(fmt(T.errNoPagesInPdf, { file: file.name })); }
   const ext = fmtSel.value === 'image/png' ? 'png' : 'jpg';

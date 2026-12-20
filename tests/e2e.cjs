@@ -739,8 +739,39 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.ok(b[0].buf[0] === 0xff && b[0].buf[1] === 0xd8, `JPG chosen: a JPG came back (${b[0].buf.subarray(0, 4).toString('hex')})`);
         assert.deepEqual(jpgDim(b[0].buf), [W, H], 'JPG of the wide picture keeps its size');
       });
+      // three pictures, the wide one first, in the middle or last (Auto, and WebP with a target): it is skipped, not written
+      // at 16,383 px, its sentence where its link would be; the other two compressed and zipped
+      assert.ok(W > 16383, 'the wide sample is past the WebP limit');
+      for (const [format, target] of [['same', ''], ['image/webp', '2']]) for (const at of [0, 1, 2]) {
+        const pick = [path.join(FIX, 'a.jpg'), path.join(FIX, 'b.png')]; pick.splice(at, 0, wide);
+        const ctx = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }); const pg = await ctx.newPage();
+        pg.on('pageerror', (e) => errors.push(`compress-image: ${e}`));
+        await pg.goto(`${base}/en/compress-image/`, { waitUntil: 'networkidle' });
+        await pg.selectOption('#format', format); if (target) await pg.fill('#target', target);
+        await pg.setInputFiles('#file', pick); await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 120000 });
+        const st = await pg.$eval('#status', (e) => e.className + ' | ' + e.textContent);
+        assert.ok(/\bok\b/.test(st) && st.includes('Not compressed: wide-20000.png (the reason is in the results below).'), `${format} ${target} wide at ${at}: the others done, the one skipped named: ${st}`);
+        const r = await pg.evaluate(async () => {
+          const o = document.getElementById('output'), kids = [...o.children].filter((k) => k.matches('.dl-row, .img-skip') && !k.querySelector('a[data-all]'));
+          const files = await Promise.all([...o.querySelectorAll('a.dl:not([data-all])')].map(async (a) => { const bm = await createImageBitmap(await (await fetch(a.href)).blob()); const x = [a.getAttribute('download'), bm.width]; bm.close(); return x; }));
+          const skips = [...o.querySelectorAll('.img-skip')].map((p) => [p.textContent, kids.indexOf(p), Math.round(p.getBoundingClientRect().right)]);
+          return { files, skips, zip: !!o.querySelector('a.dl[data-all]'), width: innerWidth };
+        });
+        assert.deepStrictEqual(r.files.map((f) => f[0].replace(/\.\w+$/, '')), ['a-small', 'b-small'], `${format} wide at ${at}: the two others compressed (${JSON.stringify(r.files)})`);
+        assert.ok(r.files.every((f) => f[1] !== 16383), `${format} wide at ${at}: nothing written at 16,383 px`);
+        assert.ok(r.zip, `${format} wide at ${at}: the two zipped`);
+        assert.equal(r.skips.length, 1, `${format} wide at ${at}: one line for the picture skipped`);
+        assert.ok(r.skips[0][0].startsWith(said), `${format} wide at ${at}: the line says why: ${r.skips[0][0]}`);
+        assert.equal(r.skips[0][1], at, `${format} wide at ${at}: the line where its link would be`);
+        assert.ok(r.skips[0][2] <= r.width, `${format} wide at ${at}: the line inside a 360 px screen`);
+        // the head of the results (the status line, which names the picture skipped) and the first result row in view
+        const where = () => { const s = document.getElementById('status').getBoundingClientRect(), f = document.getElementById('output').firstElementChild, b = f && f.getBoundingClientRect(); return [Math.round(s.top), b ? Math.round(b.top) : null, b ? Math.round(b.bottom) : null, innerHeight]; };
+        const head = await WAIT.poll(pg, () => { const s = document.getElementById('status').getBoundingClientRect(), f = document.getElementById('output').firstElementChild, b = f && f.getBoundingClientRect(); return s.top >= 0 && b && b.top >= 0 && b.bottom <= innerHeight ? 'in view' : null; }, null, 5000);
+        assert.ok(head, `${format} wide at ${at}: the status line and the first result row in a 360 × 740 screen after the run (status top, row top, row bottom, screen): ${await pg.evaluate(where)}`);
+        await ctx.close();
+      }
       fs.rmSync(dir, { recursive: true, force: true });
-      results.push('en/compress-image: a picture past 16,383 px refused for Auto (WebP), WebP and a target, with the limit and no file; JPG at its own size');
+      results.push('en/compress-image: a picture past 16,383 px refused for Auto (WebP), WebP and a target, with the limit and no file; JPG at its own size; with two others (first, middle, last): skipped with its sentence in its place, the others compressed and zipped');
     }
     results.push('en/compress-image target size: reached (full size at a lower quality when it looks closer, fewer pixels, quality only, MB unit, WebP), a lost-detail note, unreachable said with its size, original kept when within, bad entries refused');
   }
@@ -6332,6 +6363,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       { name: 'merge-list', tools: ['merge-pdf'], run: mergeListChecks },
       { name: 'organize', tools: ['organize-pdf', 'split-pdf', 'merge-pdf'], run: orgChecks },
       { name: 'compress-pdf', tools: ['compress-pdf'], run: compressChecks },
+      { name: 'pdf-jpeg-orientation', tools: ['pdf-to-images', 'organize-pdf'], run: () => require('./pdf-jpeg-orientation-e2e.cjs').pdfJpegOrientationChecks({ browser, base, results, external, errors }) }, // a camera JPEG in a PDF drawn as stored (tests/pdf-jpeg-orientation-e2e.cjs)
       { name: 'watermark', tools: ['watermark-pdf'], run: wmChecks },
       { name: 'page-numbers', tools: ['add-page-numbers'], run: () => require('./page-numbers-e2e.cjs').pageNumbersChecks({ browser, base, results, external, errors, axeJs: AXE, FIX }) }, // Add Page Numbers (tests/page-numbers-e2e.cjs)
       { name: 'long-page', tools: ['split-long-pdf-page'], run: lpChecks },

@@ -39,7 +39,19 @@ const bg = el('input', { id: 'ci-bg', type: 'color', value: '#ffffff' });
 const bgLabel = el('label', { class: 'ci-bg' }, T.ciBg + ' ', bg);
 const keepBox = pickOne('ci-meta', T.ciMeta, [['noloc', T.ciMetaNoLoc], ['all', T.ciMetaAll], ['none', T.ciMetaNone]]);
 const fmtHint = el('p', { class: 'hint', id: 'ci-format-hint', 'aria-live': 'polite' });
-const choices = el('div', { class: 'ci-choices' }, fmtBox, fmtHint, ...(canWebp ? [] : [el('p', { class: 'hint', id: 'ci-nowebp' }, T.ciNoWebp)]), qLabel, bgLabel, keepBox);
+// under the Exif choice while "Keep, without location" is on, the Exif is written (JPG, PNG) and a chosen picture has
+// Exif (its header, read before Convert): what the location step does not reach, in the words Remove Location uses (its
+// engine, src/location-meta.js, does not walk maker notes). The choice is described by it only while it is shown (a
+// hidden element named in aria-describedby is still read out)
+const metaHint = el('p', { class: 'hint', id: 'ci-meta-hint', hidden: '' }, T.ciMetaNoLocHint);
+let current = null; // the chosen files and what was read of them: { files, infos: [], reading, stopped, error, line }
+const hasExif = () => !!(current && !current.reading && current.infos.some((x) => x && x.info && x.info.exifBytes));
+function syncMetaHint() {
+  const on = fmtNow() !== 'image/webp' && picked('ci-meta', 'noloc') === 'noloc' && hasExif();
+  metaHint.hidden = !on;
+  if (on) keepBox.setAttribute('aria-describedby', 'ci-meta-hint'); else keepBox.removeAttribute('aria-describedby');
+}
+const choices = el('div', { class: 'ci-choices' }, fmtBox, fmtHint, ...(canWebp ? [] : [el('p', { class: 'hint', id: 'ci-nowebp' }, T.ciNoWebp)]), qLabel, bgLabel, keepBox, metaHint);
 const planBox = el('div', { id: 'ci-view', class: 'ci-view', 'aria-live': 'polite' });
 // drawn with the first file chosen (no room is kept for them before: tests/e2e.cjs flag options-after-file)
 const showChoices = () => { if (!choices.isConnected) opts.append(choices, planBox); };
@@ -50,10 +62,11 @@ function syncChoices() {
   qLabel.hidden = t === 'image/png';
   bgLabel.hidden = t !== 'image/jpeg';
   fmtHint.textContent = t === 'image/png' ? T.ciPngHint : t === 'image/webp' ? T.ciWebpHint : T.ciJpgHint;
+  syncMetaHint();
 }
 fmtBox.addEventListener('change', () => { formatTouched = true; syncChoices(); drawPlan(); });
 bg.addEventListener('change', () => drawPlan());
-keepBox.addEventListener('change', () => drawPlan());
+keepBox.addEventListener('change', () => { syncChoices(); drawPlan(); });
 syncChoices();
 
 // ---------- sentences ----------
@@ -85,7 +98,6 @@ const itemsText = (items) => (items.length ? items.map((x) => ITEM[x.code](x)).j
 const sizeText = (w, h) => (w && h ? fmt(T.ciPx, { w: num(w), h: num(h) }) : '');
 
 // ---------- reading the chosen files ----------
-let current = null; // { files, infos: [], reading, stopped, error, line }
 let converting = null;
 function stepWords(c, p) { return fmt(T.ciReading, { k: num(p.index + 1), n: num(c.files.length) }); }
 async function readAll(c) {
@@ -109,6 +121,7 @@ function lineOf(c, k, type) {
   return el('li', {}, el('span', { class: 'ci-name' }, head), ' ', itemsText(p.items));
 }
 function drawPlan() {
+  syncMetaHint();
   const c = current;
   if (!c || c.reading) return;
   if (c.stopped) { planBox.replaceChildren(el('p', { class: 'cx-err', id: 'ci-error' }, T.ciReadStopped)); return; }
@@ -135,10 +148,11 @@ async function choose(files) {
   if (converting) { converting.abort(); jobs.stop(); }
   if (current && current.reading) jobs.stop();
   clearOutput(); // (a new choice: the results and notes of the one before go)
-  if (!files.length) { current = null; planBox.replaceChildren(); return; }
+  if (!files.length) { current = null; syncMetaHint(); planBox.replaceChildren(); return; }
   showChoices();
   const c = { files: files.slice(), infos: [], reading: true };
   current = c;
+  syncMetaHint();
   c.line = progressLine({ id: 'ci-progress', stopId: 'ci-stop', stopLabel: T.ciStop, stopClass: 'btn small', onStop: () => { if (current === c) jobs.stop(); } });
   c.line.say(fmt(T.ciReading, { k: num(0), n: num(files.length) }), true);
   planBox.replaceChildren(c.line.box);
@@ -171,7 +185,18 @@ function doneLine(f, name, r, type, q) {
   return parts.join(' ');
 }
 
-document.getElementById('run').addEventListener('click', () => run(async (note) => {
+// After a run the page shows the results with their first row in view (src/common.js run); when the status line above
+// them, which names what was skipped or noted, is then above the screen and it fits together with that first row, the
+// page scrolls back up to it (a scroll, not a layout shift; measured 2026-12-20 at 360 px with one picture skipped, the
+// status line ended 147 px above the screen in Compress Image and 227 px in Convert Image)
+const headInView = () => {
+  const s = document.getElementById('status').getBoundingClientRect(), first = document.getElementById('output').firstElementChild;
+  if (first && s.top < 0 && first.getBoundingClientRect().bottom - s.top + 8 <= innerHeight) scrollBy(0, Math.floor(s.top) - 8);
+};
+// (ran: Start pressed with no file chosen returns from run() before the task starts, and the page stays where it is)
+let ran = false;
+document.getElementById('run').addEventListener('click', () => { ran = false; return run(async (note) => {
+  ran = true;
   const files = picker.files;
   if (!files.length) throw new UserError(T.needFiles);
   if (!current || current.stopped || current.files.length !== files.length || current.files.some((f, k) => f !== files[k])) await choose(files);
@@ -244,4 +269,4 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   note(T.ciOriginal);
   const show = await loadPreview();
   if (show) show.compare(pairs);
-}));
+}).then(() => { if (ran) headInView(); }); });

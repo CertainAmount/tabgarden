@@ -16,7 +16,7 @@
 require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert'), zlib = require('zlib');
 const { GAP_MS } = require('./heavy-e2e.cjs');
-const { until } = require('./wait.cjs');
+const WAIT = require('./wait.cjs'), { until } = WAIT;
 
 const READING = 'Reading the size…';
 // the Exif block of orientation 6 (big-endian TIFF, one IFD entry)
@@ -194,7 +194,63 @@ async function resizeChecks({ browser, base, results, external, errors, fix, axe
     const got = await pg.$$eval('#output a.dl', (l) => Promise.all(l.map(async (a) => { const bm = await createImageBitmap(await (await fetch(a.href)).blob()); const r = [bm.width, bm.height]; bm.close(); return [a.getAttribute('download'), r]; })));
     assert.deepEqual(got, [['wide-8000-16000x200.webp', [16000, 200]]], 'a WebP under the limit: saved at the size its line said');
     out.push(`WebP past ${LIMIT} px: said in its line (one line at 320 px) and refused by Start with the limit, none saved; 16000 px saved at 16000`);
+    const smalls = [file('small-a.webp', await webp(400)), file('small-b.webp', await webp(300))], wide = file('wide-10000.webp', await webp(10000));
     await ctx.close();
+    // (7) three pictures, one of them past the limit (first, in the middle, last): that one is skipped, not written at
+    // 16,383 px, and its line in the results says why where its link would be; the other two are resized and zipped.
+    // Two past the limit and nothing else: an error with both sentences, no file and no line in the results
+    const why = `The result for wide-10000.webp would be 20000 × 200 pixels, but a WebP holds at most ${LIMIT.toLocaleString('en-US')} pixels on a side`;
+    for (const at of [0, 1, 2]) {
+      const pick = [...smalls]; pick.splice(at, 0, wide);
+      const [c3, p3] = await open({ width: 360, height: 740 });
+      await p3.selectOption('#mode', 'pct'); await p3.fill('#pct', '200'); await p3.uncheck('#noup');
+      await p3.setInputFiles('#file', pick);
+      const said3 = await settled(p3, 3);
+      // the sample takes the path: its line before Start names a size past the limit (20000 > 16,383)
+      assert.equal(said3[at], '10000 × 100 → too large for WebP', `(7) the wide sample at ${at}: ${said3.join(' | ')}`);
+      await p3.click('#run'); await p3.waitForSelector('#status.ok, #status.err', { timeout: 60000 });
+      const st3 = await p3.$eval('#status', (e) => e.className + ' | ' + e.textContent);
+      assert.ok(/\bok\b/.test(st3) && st3.includes('Not resized: wide-10000.webp (the reason is in the results below).'), `(7) at ${at}: the run ends with the others done and names the one skipped: ${st3}`);
+      const res = await p3.evaluate(async () => {
+        const o = document.getElementById('output'), kids = [...o.children];
+        const files = await Promise.all([...o.querySelectorAll('a.dl:not([data-all])')].map(async (a) => { const bm = await createImageBitmap(await (await fetch(a.href)).blob()); const r = [a.getAttribute('download'), bm.width, bm.height]; bm.close(); return r; }));
+        const skips = [...o.querySelectorAll('.img-skip')].map((p) => ({ text: p.textContent, index: kids.filter((k) => !k.querySelector('a[data-all]')).indexOf(p), h: p.getBoundingClientRect().height, right: p.getBoundingClientRect().right }));
+        return { files, skips, zip: !!o.querySelector('a.dl[data-all]'), width: innerWidth };
+      });
+      assert.deepStrictEqual(res.files, [['small-a-800x200.webp', 800, 200], ['small-b-600x200.webp', 600, 200]], `(7) at ${at}: the two others resized, nothing written at ${LIMIT} px`);
+      assert.ok(res.zip, `(7) at ${at}: the two results zipped`);
+      assert.equal(res.skips.length, 1, `(7) at ${at}: one line for the picture skipped`);
+      assert.ok(res.skips[0].text.startsWith(why), `(7) at ${at}: the line says why: ${res.skips[0].text}`);
+      assert.equal(res.skips[0].index, at, `(7) at ${at}: the line stands where the picture's link would be`);
+      assert.ok(res.skips[0].h >= 10 && res.skips[0].right <= res.width, `(7) at ${at}: the line inside a 360 px screen (${JSON.stringify(res.skips[0])})`);
+      assert.equal(await p3.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth), 0, `(7) at ${at}: no sideways scroll`);
+      const where = () => { const s = document.getElementById('status').getBoundingClientRect(), b = document.getElementById('output').firstElementChild.getBoundingClientRect(); return [Math.round(s.top), Math.round(b.top), Math.round(b.bottom), innerHeight]; };
+      const head = await WAIT.poll(p3, () => { const s = document.getElementById('status').getBoundingClientRect(), f = document.getElementById('output').firstElementChild, b = f && f.getBoundingClientRect(); return s.top >= 0 && b && b.top >= 0 && b.bottom <= innerHeight ? 'in view' : null; }, null, 5000);
+      assert.ok(head, `(7) at ${at}: the status line and the first result row in a 360 × 740 screen after the run (status top, row top, row bottom, screen): ${await p3.evaluate(where)}`);
+      if (at === 2) { // Start with no file chosen and the results of the run still there: the page stays where it is
+        while (await p3.$('#filelist li button')) await p3.click('#filelist li button');
+        await p3.evaluate(() => { const s = document.getElementById('status'); scrollTo(0, scrollY + s.getBoundingClientRect().top + 40); });
+        // (where the first result row is on the screen, not scrollY: the status line above it gets a shorter sentence, and
+        // the browser's scroll anchoring may change scrollY to keep what is in view in its place)
+        const rowAt = () => Math.round(document.getElementById('output').firstElementChild.getBoundingClientRect().top);
+        const y0 = await p3.evaluate(rowAt);
+        assert.ok(await p3.evaluate(() => document.getElementById('status').getBoundingClientRect().top < 0), '(7) the status line above the screen before Start');
+        await p3.evaluate(() => document.getElementById('run').click()); // (not a Playwright click, which scrolls Start into view)
+        const y1 = await WAIT.settled(p3, rowAt);
+        assert.equal(y1, y0, `(7) Start with no file: the results not moved on the screen (${y0} -> ${y1})`);
+      }
+      await c3.close();
+    }
+    { const [c4, p4] = await open({ width: 360, height: 740 });
+      await p4.selectOption('#mode', 'pct'); await p4.fill('#pct', '200'); await p4.uncheck('#noup');
+      await p4.setInputFiles('#file', [wide, file('wide-copy.webp', wide.buffer)]);
+      await settled(p4, 2);
+      await p4.click('#run'); await p4.waitForSelector('#status.ok, #status.err', { timeout: 60000 });
+      const st4 = await p4.$eval('#status', (e) => e.className + ' | ' + e.textContent);
+      assert.ok(/\berr\b/.test(st4) && st4.includes(why) && st4.includes('The result for wide-copy.webp would be 20000 × 200 pixels'), '(7) every picture past the limit: an error naming each: ' + st4);
+      assert.strictEqual(await p4.$$eval('#output a.dl, #output .img-skip', (l) => l.length), 0, '(7) every picture past the limit: no file and no line in the results');
+      await c4.close(); }
+    out.push(`three pictures with one past ${LIMIT} px (first, middle, last): it is skipped with its sentence in its place in the results, the other two resized and zipped; all past it: an error naming each, nothing saved`);
   }
   results.push('resize-image: ' + out.join('; '));
 }

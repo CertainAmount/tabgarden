@@ -230,38 +230,57 @@ function targetBytes(files) {
   return bytes;
 }
 const kb = (n) => (n / 1024).toFixed(1) + ' KB';
+// A picture too wide or tall for WebP is skipped, not written smaller: the others are still compressed, and a line in the
+// results, where its link would have been, says why. Only when every picture is skipped does Compress end with an error,
+// with the same sentences. (A line of text, not a link row: the page's style gives it the look of a hint; it wraps a long
+// name as the status line does.)
+class Skip extends UserError {}
+const skipRow = (text) => { const p = el('p', { class: 'hint img-skip' }, text); p.style.overflowWrap = 'anywhere'; document.getElementById('output').append(p); return p; };
 
-document.getElementById('run').addEventListener('click', () => run(async (note) => {
+// After a run the page shows the results with their first row in view (src/common.js run); when the status line above
+// them, which names what was skipped or noted, is then above the screen and it fits together with that first row, the
+// page scrolls back up to it (a scroll, not a layout shift; measured 2026-12-20 at 360 px with one picture skipped, the
+// status line ended 147 px above the screen in Compress Image and 227 px in Convert Image)
+const headInView = () => {
+  const s = document.getElementById('status').getBoundingClientRect(), first = document.getElementById('output').firstElementChild;
+  if (first && s.top < 0 && first.getBoundingClientRect().bottom - s.top + 8 <= innerHeight) scrollBy(0, Math.floor(s.top) - 8);
+};
+// (ran: Start pressed with no file chosen returns from run() before the task starts, and the page stays where it is)
+let ran = false;
+document.getElementById('run').addEventListener('click', () => { ran = false; return run(async (note) => {
+  ran = true;
   const files = picker.files;
   if (!files.length) throw new UserError(T.needFiles);
   const limit = isPng() ? 0 : targetBytes(files);
   const target = limit ? `${tgt.value.trim()} ${unitSel.value}` : '';
-  const out = [], pairs = [];
+  const out = [], pairs = [], skipped = [];
   for (const [k, f] of files.entries()) {
     progress(k + 1, files.length);
     const had = out.length;
-    await withFile(f, 'image', async () => {
+    try { await withFile(f, 'image', async () => {
       if (fmtSel.value.startsWith('png')) return (await png()).one(f, fmtSel.value, note, out);
       if (await isCutOff(f)) note(fmt(T.warnTruncated, { file: f.name }));
       if (await isAnimated(f)) note(fmt(T.warnAnimated, { file: f.name }));
       const src = mimeOf(f);
       const img = await loadImage(f);
       try { await compressOne(f, img, src, limit, target, note, out); } finally { freeImage(img); }
-    }, T.hintCanvasImage);
+    }, T.hintCanvasImage); } catch (e) { if (!(e instanceof Skip)) throw e; skipped.push({ f, row: skipRow(e.message) }); }
     for (const o of out.slice(had)) pairs.push({ before: f, after: o.blob, name: o.name }); // the file each result came from
   }
+  if (!out.length && skipped.length) { for (const s of skipped) s.row.remove(); throw new UserError(skipped.map((s) => s.row.textContent).join(' ')); }
+  if (skipped.length) note(fmt(T.cmSkipped, { files: namesOf(skipped.map((s) => s.f)) }));
   if (out.length > 1) await zipAndDownload(out, 'compressed-images.zip', note);
   const show = await loadPreview();
   if (show) show.compare(pairs);
-}));
+}).then(() => { if (ran) headInView(); }); });
 
 async function compressOne(f, img, src, limit, target, note, out) {
   // The canvas encoder has no quality setting for PNG; "Auto" turns PNG, GIF, BMP and AVIF into WebP and keeps JPG/WebP
   let type = fmtSel.value === 'same' ? (src === 'image/jpeg' || src === 'image/webp' ? src : 'image/webp') : fmtSel.value;
   // a WebP wider or taller than it can hold: the browser would write it at 16,383 px without a word (src/image-plan.js
-  // overWebp; measured 2026-12-20: a 20,000 x 100 PNG came out as a 16,383 x 100 WebP), so it is not written
+  // overWebp; measured 2026-12-20: a 20,000 x 100 PNG came out as a 16,383 x 100 WebP), so it is not written (Skip)
   const over = type === 'image/webp' ? overWebp(img.naturalWidth, img.naturalHeight) : null;
-  if (over) throw new UserError(fmt(T.cmWebpSide, { file: f.name, w: over.w, h: over.h, limit: over.limit.toLocaleString('en-US') }));
+  if (over) throw new Skip(fmt(T.cmWebpSide, { file: f.name, w: over.w, h: over.h, limit: over.limit.toLocaleString('en-US') }));
   if (limit) return toTarget(f, img, src, type, limit, target, note, out);
   const [c, ctx] = makeCanvas(img.naturalWidth, img.naturalHeight);
   let blob;

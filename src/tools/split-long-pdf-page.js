@@ -161,7 +161,8 @@ async function open(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const doc = await readPdf(PDFDocument, file, { updateMetadata: false });
   const { pdfjs, worker } = await loadPdfjs();
-  const pdf = await withFile(file, 'pdf', () => pdfjs.getDocument({ worker, data: bytes.slice(), isEvalSupported: false, useWorkerFetch: false, useSystemFonts: true }).promise);
+  // a page's JPEG as stored, not turned by its Exif orientation (as PDF viewers show it; see src/pdf-preview.js)
+  const pdf = await withFile(file, 'pdf', () => pdfjs.getDocument({ worker, data: bytes.slice(), isEvalSupported: false, useWorkerFetch: false, useSystemFonts: true, isImageDecoderSupported: false }).promise);
   if (my !== job) { pdf.destroy(); return null; }
   state = { file, bytes, doc, pdf, rasters: new Map() };
   return state;

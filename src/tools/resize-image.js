@@ -140,15 +140,34 @@ const again = () => {
 };
 for (const ev of ['input', 'change']) opts.addEventListener(ev, again);
 
-document.getElementById('run').addEventListener('click', () => run(async (note) => {
+// A picture whose result would be wider or taller than a WebP holds is skipped, not written smaller: the others are still
+// resized, and a line in the results, where its link would have been, says why. Only when every picture is skipped does
+// Start end with an error, with the same sentences. (A line of text, not a link row: the page's style gives it the look of
+// a hint; it wraps a long name as the status line does.)
+class Skip extends UserError {}
+const skipRow = (text) => { const p = el('p', { class: 'hint img-skip' }, text); p.style.overflowWrap = 'anywhere'; document.getElementById('output').append(p); return p; };
+// up to three names in full, then "and N more" (as Compress Image names files)
+const namesOf = (files) => (files.length <= 3 ? files.map((f) => f.name).join(', ') : fmt(T.namesMore, { files: files.slice(0, 3).map((f) => f.name).join(', '), n: files.length - 3 }));
+// After a run the page shows the results with their first row in view (src/common.js run); when the status line above
+// them, which names what was skipped or noted, is then above the screen and it fits together with that first row, the
+// page scrolls back up to it (a scroll, not a layout shift; measured 2026-12-20 at 360 px with one picture skipped, the
+// status line ended 147 px above the screen in Compress Image and 227 px in Convert Image)
+const headInView = () => {
+  const s = document.getElementById('status').getBoundingClientRect(), first = document.getElementById('output').firstElementChild;
+  if (first && s.top < 0 && first.getBoundingClientRect().bottom - s.top + 8 <= innerHeight) scrollBy(0, Math.floor(s.top) - 8);
+};
+// (ran: Start pressed with no file chosen returns from run() before the task starts, and the page stays where it is)
+let ran = false;
+document.getElementById('run').addEventListener('click', () => { ran = false; return run(async (note) => {
+  ran = true;
   const files = picker.files;
   if (!files.length) throw new UserError(T.needFiles);
   const bad = sizePlan(1, 1, wanted(), noUp.checked).bad;
   if (bad) throw new UserError(bad === 'width' ? T.errWidth : T.errPercent);
-  const out = [];
+  const out = [], skipped = [];
   for (const [k, f] of files.entries()) {
     progress(k + 1, files.length);
-    await withFile(f, 'image', async () => {
+    try { await withFile(f, 'image', async () => {
       if (await isCutOff(f)) note(fmt(T.warnTruncated, { file: f.name }));
       if (await isAnimated(f)) note(fmt(T.warnAnimated, { file: f.name }));
       const img = await loadImage(f);
@@ -158,7 +177,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       const { tw, th } = p;
       if (p.kept) note(fmt(T.warnNotEnlarged, { file: f.name, w: tw, h: th }));
       if (!p.fits) throw new UserError(fmt(T.errCanvasTarget, { file: f.name, w: tw, h: th }));
-      if (p.webp) throw new UserError(fmt(T.rsWebpTarget, { file: f.name, w: tw, h: th, limit: p.webp.limit.toLocaleString('en-US') }));
+      if (p.webp) throw new Skip(fmt(T.rsWebpTarget, { file: f.name, w: tw, h: th, limit: p.webp.limit.toLocaleString('en-US') }));
       const c = resizeCanvas(img, tw, th, type === 'image/jpeg'); // halving steps for large reductions (src/common.js)
       const blob = await canvasToBlob(c, type, 0.92);
       freeCanvas(c);
@@ -166,7 +185,9 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       const name = `${baseName(f.name)}-${tw}x${th}.${ext}`;
       out.push({ name, blob });
       addDownload(blob, name);
-    });
+    }); } catch (e) { if (!(e instanceof Skip)) throw e; skipped.push({ f, row: skipRow(e.message) }); }
   }
+  if (!out.length && skipped.length) { for (const s of skipped) s.row.remove(); throw new UserError(skipped.map((s) => s.row.textContent).join(' ')); }
+  if (skipped.length) note(fmt(T.rsSkipped, { files: namesOf(skipped.map((s) => s.f)) }));
   if (out.length > 1) await zipAndDownload(out, 'resized-images.zip', note);
-}));
+}).then(() => { if (ran) headInView(); }); });

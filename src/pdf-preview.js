@@ -67,11 +67,17 @@ class FontFactory {
 class NoCMap { async fetch({ name }) { throw new Error('no character map for small previews: ' + name); } }
 class NoFont { async fetch({ filename }) { throw new Error('no font data for small previews: ' + filename); } }
 
+// JPEG pictures in a page are decoded by PDF.js itself, not by the browser's ImageDecoder: that decoder turns a
+// camera photo by its Exif orientation, but a PDF's JPEG is shown with its pixels as stored (as Poppler draws it),
+// so with it a photo marked "orientation 6" was drawn a quarter turn off. PDF.js's own default leaves the decoder
+// out only where the page has a `chrome` object; this makes every browser draw the same page.
+export const JPEG_AS_STORED = { isImageDecoderSupported: false };
+
 // The options every preview document is opened with. fonts: false for previews that must make no request.
 export function docOptions(fonts = true) {
   return fonts
-    ? { cMapUrl: libUrl('../vendor/pdfjs/cmaps/'), cMapPacked: true, standardFontDataUrl: libUrl('../vendor/pdfjs/standard_fonts/'), isEvalSupported: false, useWorkerFetch: false, CMapReaderFactory: CMapFactory, StandardFontDataFactory: FontFactory }
-    : { cMapUrl: null, cMapPacked: true, standardFontDataUrl: null, isEvalSupported: false, useWorkerFetch: false, CMapReaderFactory: NoCMap, StandardFontDataFactory: NoFont };
+    ? { cMapUrl: libUrl('../vendor/pdfjs/cmaps/'), cMapPacked: true, standardFontDataUrl: libUrl('../vendor/pdfjs/standard_fonts/'), isEvalSupported: false, useWorkerFetch: false, CMapReaderFactory: CMapFactory, StandardFontDataFactory: FontFactory, ...JPEG_AS_STORED }
+    : { cMapUrl: null, cMapPacked: true, standardFontDataUrl: null, isEvalSupported: false, useWorkerFetch: false, CMapReaderFactory: NoCMap, StandardFontDataFactory: NoFont, ...JPEG_AS_STORED };
 }
 
 // Opens a file without reading all of it: PDF.js asks for the byte ranges it needs (for one page of a large scan,

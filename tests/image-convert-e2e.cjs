@@ -295,6 +295,58 @@ async function convertImageChecks({ browser, base, results, external, errors }) 
       out.push(`the converted pictures past the limit of one Convert (given ${Math.floor(2.5 * one)} bytes): stopped before the third of 4 with the limit and its name, two kept with their ZIP, the next file read; the first past it: nothing converted, said`);
     }
 
+    // 4c. "Keep, without location" says what it does not reach (a camera maker note), shown while that choice is on and
+    // the Exif is written (JPG, PNG; not WebP, which gets none). What it says is checked on a JPG made here: GPS in its own
+    // IFD and a maker note in the Exif IFD that holds a marker; converted to PNG, the GPS IFD is gone and the maker note's
+    // bytes are still there
+    {
+      const [ctx, pg] = await open({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
+      const jpg = Buffer.from(await pg.evaluate(async () => { const c = new OffscreenCanvas(64, 48), g = c.getContext('2d'); g.fillStyle = '#c03030'; g.fillRect(0, 0, 64, 48);
+        const b = new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: 0.9 })).arrayBuffer()); let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s); }), 'base64');
+      // big-endian TIFF: IFD0 at 8 {0x8769 Exif IFD -> 38, 0x8825 GPS IFD -> 56}; Exif IFD {0x927C UNDEFINED 24 -> 74};
+      // GPS IFD {0x0001 GPSLatitudeRef ASCII 2 "N"}; the maker note's 24 bytes at 74
+      const MARK = 'MAKERNOTE-MARK-0123456\x00\x00';
+      const t = Buffer.alloc(74 + MARK.length); t.write('MM\x00\x2a', 0, 'latin1'); t.writeUInt32BE(8, 4);
+      const entry = (at, tag, type, count, value) => { t.writeUInt16BE(tag, at); t.writeUInt16BE(type, at + 2); t.writeUInt32BE(count, at + 4); if (Buffer.isBuffer(value)) value.copy(t, at + 8); else t.writeUInt32BE(value, at + 8); };
+      t.writeUInt16BE(2, 8); entry(10, 0x8769, 4, 1, 38); entry(22, 0x8825, 4, 1, 56); t.writeUInt32BE(0, 34);
+      t.writeUInt16BE(1, 38); entry(40, 0x927c, 7, MARK.length, 74); t.writeUInt32BE(0, 52);
+      t.writeUInt16BE(1, 56); entry(58, 0x0001, 2, 2, Buffer.from('N\x00\x00\x00', 'latin1')); t.writeUInt32BE(0, 70);
+      t.write(MARK, 74, 'latin1');
+      const app1 = Buffer.concat([Buffer.from('Exif\x00\x00', 'latin1'), t]), len = Buffer.alloc(2); len.writeUInt16BE(app1.length + 2);
+      const sample = Buffer.concat([jpg.subarray(0, 2), Buffer.from([0xff, 0xe1]), len, app1, jpg.subarray(2)]);
+      await pg.setInputFiles('#file', [{ name: 'maker-note.jpg', mimeType: 'image/jpeg', buffer: sample }]);
+      await until(pg, () => !!document.querySelector('#ci-ready, #ci-error'), 'the files read');
+      const hint = () => pg.$eval('#ci-meta-hint', (e) => (e.hidden || !e.offsetHeight ? '' : e.textContent));
+      // shown and the Exif choice described by it, or hidden and the choice described by nothing (a hidden element named
+      // in aria-describedby is still read out), always as a pair (strict: the loose deepEqual takes 'ci-meta-hint' for null)
+      const pair = async (shown, what) => {
+        const [h, d] = [await hint(), await pg.$eval('#ci-meta-box', (e) => e.getAttribute('aria-describedby'))];
+        assert.deepStrictEqual([h, d], shown ? [SAYS, 'ci-meta-hint'] : ['', null], `4c: ${what}: the sentence and aria-describedby`);
+      };
+      const SAYS = '“Keep, without location” takes out the GPS fields. A camera maker note is copied as it is: this page does not read it, and a location could be stored there.';
+      await format(pg, 'image/png');
+      await pair(true, '"Keep, without location" and PNG');
+      const b = await pg.$eval('#ci-meta-hint', (e) => { const r = e.getBoundingClientRect(); return [r.left, r.right, r.height]; });
+      assert.ok(b[0] >= 0 && b[1] <= 360 && b[2] >= 10, `4c: the sentence inside a 360 px screen: ${b}`);
+      await format(pg, 'image/webp'); await pair(false, 'WebP (no Exif written)');
+      await format(pg, 'image/jpeg'); await pair(true, 'JPG');
+      for (const k of ['all', 'none']) { await pg.check(`#ci-meta-${k}`); await pair(false, k); }
+      await pg.check('#ci-meta-noloc'); await format(pg, 'image/png'); await pair(true, 'back with "Keep, without location"');
+      const [cls, st] = await start(pg);
+      assert.ok(/\bok\b/.test(cls), '4c: converted: ' + st);
+      const [[name, href]] = (await links(pg)).filter(([n]) => !n.endsWith('.zip'));
+      const png = await blobOf(pg, href);
+      assert.equal(name, 'maker-note.png', '4c: the PNG');
+      assert.ok(sample.includes(Buffer.from([0x88, 0x25])) && !png.includes(Buffer.from([0x88, 0x25, 0x00, 0x04])), '4c: the GPS IFD pointer is in the sample and gone from the PNG');
+      assert.ok(png.includes(Buffer.from(MARK.slice(0, 20), 'latin1')), '4c: the maker note is copied as it is (its marker found in the PNG)');
+      // a picture without Exif: no sentence, whatever the choices
+      await choose(pg, [{ name: 'no-exif.jpg', mimeType: 'image/jpeg', buffer: jpg }]);
+      assert.ok(!jpg.includes(Buffer.from('Exif\x00\x00', 'latin1')), '4c: the plain sample has no Exif');
+      await format(pg, 'image/png'); await pair(false, 'a picture without Exif');
+      await ctx.close();
+      out.push('"Keep, without location" says a maker note is copied unread (shown, and named by aria-describedby, for JPG and PNG with that choice and a picture with Exif; neither for WebP, Keep all, Leave out or a picture without Exif); on a JPG made with GPS and a maker note, the PNG has no GPS IFD and the maker note\'s bytes');
+    }
+
     // 5. 1440, 768 and 360 px: inside the screen, choices 48 px on touch and 40 px with a mouse, things in view and 10 px
     // high or more; screenshots
     // (CI_NO_LAYOUT=1: left out, for research/convert-image/mutate.mjs, whose broken copies change no layout)
@@ -318,6 +370,11 @@ async function convertImageChecks({ browser, base, results, external, errors }) 
       assert.equal(await scroll(), 0, `${w} px: sideways page scroll`);
       const res = await pg.$$eval('#output a.dl, #output .ci-did', (l, W) => l.map((e) => { const b = e.getBoundingClientRect(); return [e.textContent.slice(0, 30), Math.round(b.left), Math.round(b.right), Math.round(b.height)]; }).filter(([, a, b, hh]) => a < 0 || b > W + 1 || hh < 10), w);
       assert.deepEqual(res, [], `${w} px: result links and lines outside the screen or under 10 px high: ${JSON.stringify(res)}`);
+      // the head of the results (the status line with its notes) and the first result row in view after the run, when the two
+      // fit in the screen together; otherwise the first result row at least
+      const where = () => { const s = document.getElementById('status').getBoundingClientRect(), b = document.getElementById('output').firstElementChild.getBoundingClientRect(); return [Math.round(s.top), Math.round(b.top), Math.round(b.bottom), innerHeight, b.bottom - s.top + 8 <= innerHeight]; };
+      const head = await WAIT.poll(pg, () => { const s = document.getElementById('status').getBoundingClientRect(), b = document.getElementById('output').firstElementChild.getBoundingClientRect(); return (b.bottom - s.top + 8 > innerHeight || s.top >= 0) && b.top >= 0 && b.bottom <= innerHeight ? 'in view' : null; }, null, 5000);
+      assert.ok(head, `${w} px: the status line (when it fits with it) and the first result row in view after Convert (status top, row top, row bottom, screen, fits): ${await pg.evaluate(where)}`);
       if (shots) await pg.locator('main > .tool').screenshot({ path: path.join(shots, `${w}-3-done.png`) });
       await choose(pg, [D('s15-240mp.png')]);
       assert.equal(await scroll(), 0, `${w} px: sideways page scroll with a refusal`);
