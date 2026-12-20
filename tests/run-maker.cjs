@@ -91,6 +91,8 @@ const LIMITS = {
   'xlsx-cfrules heavy': [60, 0.70],
   'xlsx-date-system': [60, 0.06],
   'xlsx-date-system heavy': [60, 0.42],
+  'xlsx-hyperstrip': [60, 0.05], // (2026-12-20, real time of one run alone)
+  'xlsx-hyperstrip heavy': [60, 0.53],
   'xlsx-csv': [60, 0.41],
   'xlsx-csv heavy': [60, 2.51],
   'xlsx-hyperlinks': [60, 0.08],

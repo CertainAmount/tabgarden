@@ -77,6 +77,9 @@ body:has(main :focus, .tool-index :focus, footer :focus) .tools-nav:not(.js) .na
    columns' width and lists its tools in two columns, so the panel still fits a 1280 x 800 window */
 @media (min-width: 1024px) {
   .nav-cols { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  /* the panel may come down to 60 px above the window's bottom (it starts 52 px from the top at 1280 x 800): with 26
+     spreadsheet tools the list is 700 px, past calc(100vh - 120px) = 680 px (2026-12-21, Remove Hyperlinks from Excel) */
+  .nav-panel { max-height: calc(100vh - 60px); }
   .nav-wide { grid-column: span 2; }
   .nav-wide ul { columns: 2; column-gap: 8px; }
 }
@@ -1322,6 +1325,20 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
   .ds-table.ds-examples caption { display: block; } /* (a table caption in a block table shrinks to one letter a line) */
   .ds-table.ds-examples td:nth-child(-n+2) { display: inline-block; } .ds-table.ds-examples td:nth-child(3) { display: none; } /* sheet and cell on one line; the stored number folded (the dates are the point here) */
 }
+/* Remove Hyperlinks from Excel: the list per sheet, the two choices (kinds to take out, the look) as boxes of their own,
+   the notes; long sheet names wrap inside */
+.options[data-tool=remove-hyperlinks-from-excel] .hs-view, .options[data-tool=remove-hyperlinks-from-excel] #hs-error, .options[data-tool=remove-hyperlinks-from-excel] .hs-warn { flex-basis: 100%; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.options[data-tool=remove-hyperlinks-from-excel] .hs-view p { overflow-wrap: anywhere; } .hs-table { margin: 8px 0 0; } .hs-table td { max-width: 24em; overflow-wrap: anywhere; vertical-align: top; }
+.hs-table.hs-sheets td:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.options[data-tool=remove-hyperlinks-from-excel] fieldset.hs-choices { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; margin: 0; padding: 4px 12px 8px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); }
+.options[data-tool=remove-hyperlinks-from-excel] fieldset.hs-choices > * { flex: none; } .options[data-tool=remove-hyperlinks-from-excel] fieldset.hs-choices label > span { min-width: 0; overflow-wrap: anywhere; }
+.hs-left-head { margin: 12px 0 0; font-weight: 600; } .hs-more { margin: 8px 0 0; }
+.hs-table.hs-done { max-height: none; } /* the short table after Remove hyperlinks: every row in view, not cut at 420 px (360 px phones) */
+.hs-table.hs-done table { width: 100%; } .hs-table.hs-done th, .hs-table.hs-done td { max-width: none; white-space: normal; overflow-wrap: normal; word-break: normal; } /* the short table after Remove hyperlinks fits the screen (as .ds-done) */
+.output .hs-done-line { margin: 12px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.options .hs-choices input[type=radio] { -webkit-appearance: none; appearance: none; width: 48px; height: 48px; min-width: 48px; flex: none; margin: 0 -8px 0 -12px; border-radius: 50%; background: radial-gradient(circle, var(--bg) 0 9px, var(--control) 9.5px 11px, transparent 11.5px); } /* a 48 px target on a phone, the ring drawn 22 px wide inside it (as .ds-choices) */
+.options .hs-choices input[type=radio]:checked { background: radial-gradient(circle, var(--accent) 0 5.5px, var(--bg) 6px 9px, var(--accent) 9.5px 11px, transparent 11.5px); }
+@media (forced-colors: active) { .options .hs-choices input[type=radio] { -webkit-appearance: auto; appearance: auto; background: none; } }
 /* PDF Signature Check: the box of what is not checked (always in the options), one card per signature with its two
    answers kept apart (document, signature value) and the facts under them; long names and hexadecimal wrap inside */
 .options[data-tool=pdf-signature-check] { display: block; }

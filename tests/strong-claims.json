@@ -8946,5 +8946,123 @@
    "s": "With the browser's data saver on, the page fetches its converter only when you choose the first pictures, so that step needs the network.",
    "basis": "tests/image-convert-e2e.cjs data saver on: the converter fetched only once pictures are chosen (1d)"
   }
+ ],
+ "remove-hyperlinks-from-excel": [
+  {
+   "s": "Drop an Excel workbook (.xlsx, .xlsm, .xltx or .xltm) on this page to see how many hyperlinks each sheet holds, by kind, and then get a copy with them taken out of every sheet at once: cell links, HYPERLINK formulas (one that is a single HYPERLINK call becomes the value it shows) and links on shapes, pictures and chart text.",
+   "basis": "tests/xlsx-hyperstrip-e2e.cjs the table per sheet, and every copy judged by check.py (cell links, formulas, shapes and chart text)"
+  },
+  {
+   "s": "To get a list of every hyperlink without changing the workbook, use Extract Hyperlinks from Excel; this page lists them with the same reader before it changes anything.",
+   "basis": "tests/xlsx-hyperstrip-e2e.cjs the columns of the list read before (the page reads the list with src/xlsx-hyperlinks.js, tools.mjs uses)"
+  },
+  {
+   "s": "A table shows them per sheet: Web address, Place in this workbook, Email, File or folder, Other or missing, HYPERLINK formulas and Shapes and pictures, with a line for all sheets when there are several.",
+   "basis": "tests/xlsx-hyperstrip-e2e.cjs the table per sheet"
+  },
+  {
+   "s": "Under What to take out, the three kinds are ticked; untick any to keep it.",
+   "basis": "tests/xlsx-hyperstrip-e2e.cjs the three kinds ticked"
+  },
+  {
+   "s": "A table says what changed, notes say what was left and why, and Save the list of links (CSV) gives every link read before, each marked Removed or Left with its reason.",
+   "basis": "tests/xlsx-hyperstrip-e2e.cjs each line of the list marked"
+  },
+  {
+   "s": "Calling Range.ClearHyperlinks \"is equivalent to using the Clear Hyperlinks command from the Clear drop-down list in the Editing section of the Home tab\", and \"Only hyperlinks will be removed; all other cell content, such as text and formatting, will be unaffected\" (Range.ClearHyperlinks method, read December 20, 2026).",
+   "basis": "research/remove-hyperlinks-from-excel/SOURCES.md:7 (a quotation of the Range.ClearHyperlinks page)"
+  },
+  {
+   "s": "The second choice is narrower than Clear Formats: it changes only cells whose cell style is Excel's built-in Hyperlink or Followed Hyperlink style, and gives them a new cell format that is the same but for the style, now Normal, and the font, now the Normal style's font.",
+   "basis": "tests/xlsx-hyperstrip.mjs four new cell formats, the count written; check.py judges the plain look (research/remove-hyperlinks-from-excel/check.py:10)"
+  },
+  {
+   "s": "When the formula is one HYPERLINK(...) call and nothing else, the copy keeps the value the workbook saved with it, the text or number the cell showed, and drops the formula.",
+   "basis": "tests/xlsx-hyperstrip.mjs a text result kept as text typed in the cell"
+  },
+  {
+   "s": "A formula saved without its value: there is nothing to keep.",
+   "basis": "tests/xlsx-hyperstrip.mjs saved without its value"
+  },
+  {
+   "s": "A formula shared by several cells, when one of them cannot be turned into its value: the whole group is left, so the cells stay alike.",
+   "basis": "tests/xlsx-hyperstrip.mjs a shared group with a cell without its value, every cell of it"
+  },
+  {
+   "s": "The copy takes all of them out, and with them each address in the file that nothing names any more.",
+   "basis": "tests/xlsx-hyperstrip.mjs of the hyperlink relationships of the drawing, only the one a picture's r:link names is kept"
+  },
+  {
+   "s": "The copy writes again only the parts it changes: the sheets with a link or a formula taken out, their lists of relationships, the drawings and charts with a link, the styles when the second look is chosen, and the workbook's relationships and [Content_Types].xml when the calculation chain goes.",
+   "basis": "tests/xlsx-hyperstrip.mjs the parts written again"
+  },
+  {
+   "s": "Every other part (shared text, pictures, the other sheets, the macros of an .xlsm) is copied byte for byte as it was compressed in your file.",
+   "basis": "tests/xlsx-hyperstrip.mjs every part not written again keeps its stored bytes"
+  },
+  {
+   "s": "Each cell keeps its value, style and attributes, and each sheet keeps everything outside its cells and its list of hyperlinks.",
+   "basis": "research/remove-hyperlinks-from-excel/check.py:485 (the rest of each sheet compared, and each cell's value and style)"
+  },
+  {
+   "s": "Between them they hold cell links of each address type, one over a range of cells and one in a merged range, one whose address is missing; HYPERLINK formulas that are the whole formula, inside a longer one, without a saved value, shared by cells with and without values, in an array formula and in a cell with metadata, with text in quotes holding a bracket; a picture, shapes with click and pointing links in their frame and their text, a drawing written two ways, a group, and a chart title with a link; three sheets with the same cells and the same relationship ids, one sheet written with a namespace prefix, and an address that another element of the sheet also names; Excel's Hyperlink and Followed Hyperlink styles, one named «Hipervínculo», with fonts of their own and without; an .xlsm, an .xltx, a workbook without styles and one without links; a chart title as the only shape link, a SmartArt graphic with a link, and a table whose calculated column holds HYPERLINK.",
+   "basis": "research/remove-hyperlinks-from-excel/make_samples.py:1"
+  },
+  {
+   "s": "Eight test workbooks assembled from raw XML. make_samples.py builds each package entry by entry and records, next to every file, the counts its copy has to report.",
+   "basis": "research/remove-hyperlinks-from-excel/make_samples.py:178"
+  },
+  {
+   "s": "A second program in Python, written from the file format with no code in common with the page, judged 40 copies of those workbooks under five choices against their originals: every part well-formed, every relationship id still found, the content types matching the parts, each cell's value, formula, style and attributes as the rules say, the drawings the same but for their links, the relationships nothing names any more taken out and the others kept, and every other part the same stored bytes.",
+   "basis": "research/remove-hyperlinks-from-excel/check.py:4 (Nothing is shared with the page)"
+  },
+  {
+   "s": "The same program judged the copies, under the same five choices, of 64 different workbooks from the test files of the XlsxWriter and Apache POI projects (BSD-2-Clause and Apache-2.0 licenses; files repeated byte for byte across the two test folders taken once), 62 of them saved by Excel, with cell links, links on pictures and shapes, and the Hyperlink style: 0 problems, and none of their copies kept a link.",
+   "basis": "tests/xlsx-hyperstrip.mjs no public workbook keeps a link in its copy"
+  },
+  {
+   "s": "Remove Hyperlinks in Excel at Once, on Every Sheet",
+   "basis": "tests/xlsx-hyperstrip.mjs every public workbook written under five choices"
+  },
+  {
+   "s": "All of them are removed; the list you can save holds the first {rows}.",
+   "basis": "tests/xlsx-hyperstrip.mjs every link is taken out whatever the list holds"
+  },
+  {
+   "s": "A formula that is one HYPERLINK call is turned into its value all the same.",
+   "basis": "tests/xlsx-hyperstrip.mjs a HYPERLINK with its address from other cells counted by the list"
+  },
+  {
+   "s": "Keep the look (blue and underlined stay; only the links go; Microsoft says Clear Hyperlinks leaves formatting unaffected)",
+   "basis": "research/remove-hyperlinks-from-excel/check.py:9 (choice all: the link look kept) and research/remove-hyperlinks-from-excel/SOURCES.md:7"
+  },
+  {
+   "s": "The second choice changes only the cells that carry the built-in Hyperlink or Followed Hyperlink style: they get the Normal style and its font.",
+   "basis": "tests/xlsx-hyperstrip.mjs four new cell formats, the count written"
+  },
+  {
+   "s": "{out} was not written: nothing of the kinds chosen was found to take out, so the copy would be the same file.",
+   "basis": "tests/xlsx-hyperstrip-e2e.cjs nothing to take out: no copy, no list"
+  },
+  {
+   "s": "HYPERLINK formulas shared with cells that cannot all be turned into their values, left in every cell of the group: {n}, such as {at}.",
+   "basis": "tests/xlsx-hyperstrip.mjs a shared group with a cell without its value, every cell of it"
+  },
+  {
+   "s": "Addresses in the file that no link used any more, taken out with the rest: {n}.",
+   "basis": "research/remove-hyperlinks-from-excel/check.py:498 (orphanRels counted and compared with the page's count)"
+  },
+  {
+   "s": "You get an .xlsx (or .xlsm, .xltx, .xltm) copy without its hyperlinks and a CSV list of every link, each marked removed or left; the file you choose is not changed.",
+   "basis": "tests/xlsx-hyperstrip-e2e.cjs each line of the list marked"
+  },
+  {
+   "s": "Twelve more inputs are files the page turns down, in ten different sentences: a file cut in half, a sheet with a DOCTYPE and a bare compound-file header all get the \"damaged or cut off\" one.",
+   "basis": "tests/xlsx-hyperstrip.mjs the refused files: 12, in 10 different sentences"
+  },
+  {
+   "s": "When any of them is there, the copy is named some-hyperlinks-left and a note says which.",
+   "basis": "tests/xlsx-hyperstrip.mjs k08: the copy's name says links are left"
+  }
  ]
 }

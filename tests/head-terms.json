@@ -11,6 +11,7 @@
   "list-conditional-formatting-rules-in-excel": ["list", "conditional", "formatting", "rules", "excel"],
   "convert-image": ["convert", "image", "png", "jpg", "webp"],
   "convert-excel-1904-date-system-to-1900": ["convert", "excel", "1904", "1900", "date", "system", "off", "years"],
+  "remove-hyperlinks-from-excel": ["remove", "hyperlinks", "excel", "once", "sheet"],
   "raw-pcm-to-wav": ["raw", "pcm", "wav", "audio", "headerless", "play"],
   "whatsapp-chat-to-excel": ["whatsapp", "chat", "excel", "csv", "export", "convert", "txt", "xlsx"],
   "bibtex-to-csv": ["bibtex", "bib", "csv", "excel", "convert", "table", "xlsx"],
