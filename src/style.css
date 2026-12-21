@@ -379,6 +379,12 @@ main:focus { outline: none; }
 @media (max-width: 794px) { [data-tool=json-to-excel] { --o: 227.9px; } }
 @media (max-width: 432px) { [data-tool=json-to-excel] { --o: 250.29px; } }
 @media (max-width: 319px) { [data-tool=json-to-excel] { --o: 272.68px; } }
+[data-tool=excel-to-markdown] { --o: 198.39px; } /* the open paste box, drawn at load: #options measured at every width from 280 to 1920 px in 1 px steps (touch below 768, mouse from 768), Chromium, 2026-12-21, rounded down to 0.01 px */
+@media (max-width: 1209px) { [data-tool=excel-to-markdown] { --o: 220.78px; } }
+@media (max-width: 626px) { [data-tool=excel-to-markdown] { --o: 243.17px; } }
+@media (max-width: 442px) { [data-tool=excel-to-markdown] { --o: 265.56px; } }
+@media (max-width: 358px) { [data-tool=excel-to-markdown] { --o: 287.95px; } }
+@media (max-width: 291px) { [data-tool=excel-to-markdown] { --o: 310.34px; } }
 @media (max-width: 394px) { [data-tool=repair-wav] { --o: 76.4px; } } /* measured again 2026-11-30: 76.39 px from 300 to 394 px */
 /* Split PDF with its One file per range button and its split by size row (2026-12-10): heights drawn in Chromium at every width from 290 to 1920 px */
 @media (max-width: 681px) { [data-tool=split-pdf] { --o: 299px; } }
@@ -1241,6 +1247,26 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .je-notes { font-size: var(--fs-sm); margin: 4px 0; padding-left: 24px; overflow-wrap: anywhere; } .je-notes li { margin: 2px 0; } .je-notes li.je-out { font-weight: 600; }
 .je-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; } .je-tabs .je-tab { min-height: 48px; } .je-tabs .je-tab[aria-pressed=true] { font-weight: 600; outline: 2px solid var(--control); }
 .je-table td { max-width: 20em; }
+/* Excel to Markdown: the paste box (open at load, as on JSON to Excel), the choices in a wrapping row, then what is left
+   out, Copy, the Markdown or the drawn table, and the notes for reference */
+.xm-box { flex-basis: 100%; min-width: 0; }
+.options .xm-box .xm-label { display: flex; align-items: center; min-height: 48px; margin: 0; font-weight: 600; } /* it focuses the box when pressed: a 48 px target */
+.options .xm-box textarea { display: block; width: 100%; box-sizing: border-box; min-height: 120px; padding: 8px; font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; border: 1px solid var(--control); border-radius: var(--r-sm); background: var(--raised); color: var(--fg); resize: vertical; }
+.options .xm-box .hint { margin: 4px 0; }
+.options .xm-box.xm-small textarea { min-height: 48px; height: 48px; } .options .xm-box.xm-small .hint { display: none; }
+.xm-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .xm-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
+.options .xm-wide { flex-basis: 100%; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.xm-choices { flex-basis: 100%; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; }
+.options .xm-choice { display: inline-flex; align-items: center; gap: 0 8px; min-height: 48px; min-width: 0; max-width: 100%; } .options .xm-choice select { min-width: 0; max-width: 100%; } .options .xm-choice input[type=text] { width: 9em; } /* (its height: the shared 48 px, 40 px with a mouse) */
+.xm-view { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; } .xm-view > * { flex: none; min-width: 0; } /* (in the results, #output, since 2026-12-21; in the options the shared .options .hint's flex-basis 100% was a height in this column: seen 1,273 px at 360 px) */
+.xm-view .xm-said { margin: 8px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.xm-lost { margin: 8px 0 0; } .xm-lost-head { margin: 0; font-weight: 600; }
+.xm-notes { font-size: var(--fs-sm); margin: 4px 0; padding-left: 24px; overflow-wrap: anywhere; } .xm-notes li { margin: 2px 0; } .xm-rest { color: var(--muted); }
+.xm-copy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 8px 0 0; }
+.xm-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; } .xm-tabs .xm-tab { min-height: 48px; } .xm-tabs .xm-tab[aria-pressed=true] { font-weight: 600; outline: 2px solid var(--control); }
+.xm-md { margin: 0; max-height: 28em; overflow: auto; padding: 8px; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; border: 1px solid var(--control); border-radius: var(--r-sm); background: var(--raised); }
+.xm-view .xm-cap { margin: 8px 0 4px; font-weight: 600; overflow-wrap: anywhere; } /* the drawn table's caption, above its scrolling box */
+.xm-table td, .xm-table th { max-width: 20em; overflow-wrap: anywhere; } .xm-table .xm-r { text-align: right; } .xm-table .xm-c { text-align: center; } .xm-table .xm-link { text-decoration: underline; }
 /* MP3 Volume Without Re-encoding: the change (dB box, slider, step line, buttons and boxes one under another), then a
    block per file; the progress line with its Stop beside it */
 .mg-view { flex-basis: 100%; min-width: 0; } .mg-view p, .mg-view li { overflow-wrap: anywhere; }

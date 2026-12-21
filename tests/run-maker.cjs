@@ -99,6 +99,8 @@ const LIMITS = {
   'xlsx-hyperlinks heavy': [60, 1.61],
   'xlsx-links': [60, 0.07],
   'xlsx-links heavy': [60, 1.31],
+  'xlsx-markdown': [60, 0.10],
+  'xlsx-markdown heavy': [60, 2.18],
   'xlsx-validation': [60, 0.07],
   'xlsx-validation heavy': [60, 0.48],
   'xml-to-excel': [60, 0.04],

@@ -9064,5 +9064,51 @@
    "s": "When any of them is there, the copy is named some-hyperlinks-left and a note says which.",
    "basis": "tests/xlsx-hyperstrip.mjs k08: the copy's name says links are left"
   }
+ ],
+ "excel-to-markdown": [
+  {
+   "s": "Change a choice and the table is written again straight away: Sheet (or All sheets, each table under a ## heading with the sheet's name), Cells (a range such as B2:F40, A:D or 3:10), Header row, Alignment, Merged cells, Empty rows and columns, Hidden rows and columns, Values, Layout, Links, and Bold, italic, strikethrough.",
+   "basis": "tests/xlsx-markdown-e2e.cjs written again when a choice changes (e05: links off writes the Markdown again) and tests/xlsx-markdown-e2e.cjs VARIANTS (each choice set on the page, saved and judged by check.py)"
+  },
+  {
+   "s": "With Value in every cell, each cell of the range repeats it, which keeps a column readable after sorting.",
+   "basis": "tests/xlsx-markdown.mjs e03 repeat: counts (1 + 2 + 3 + 3 cells filled) and research/excel-to-markdown/check.py:704"
+  },
+  {
+   "s": "Links: Text only writes the linked cells as plain text and counts them.",
+   "basis": "tests/xlsx-markdown.mjs e05 links off: every cell with a link said (18)"
+  },
+  {
+   "s": "All sheets ({n}), each under its name",
+   "basis": "tests/xlsx-markdown-e2e.cjs ['e07-sheets.xlsx', { 'xm-sheet': 'all' }] (judged by check.py: sheet headings) and tests/xlsx-markdown.mjs e07 all sheets: the hidden sheet named"
+  },
+  {
+   "s": "{where} {n} links are left as text (Links: Text only).",
+   "basis": "tests/xlsx-markdown.mjs links are left as text (each count said with its own sentence, links off)"
+  },
+  {
+   "s": "{where} {n} merged ranges: their value is in their first cell, the other cells are empty (Merged cells: Value in every cell repeats it).",
+   "basis": "tests/xlsx-markdown.mjs merged ranges: (each count said with its own sentence) and tests/xlsx-markdown.mjs e03 repeat: counts"
+  },
+  {
+   "s": "{where} 1 link is left as text (Links: Text only).",
+   "basis": "tests/xlsx-markdown.mjs link is left as text (the sentence for a count of 1, SAID1)"
+  },
+  {
+   "s": "{where} 1 merged range: its value is in its first cell, the other cells are empty (Merged cells: Value in every cell repeats it).",
+   "basis": "tests/xlsx-markdown.mjs merged range: (the sentence for a count of 1, SAID1) and tests/xlsx-markdown.mjs e03 repeat: counts"
+  },
+  {
+   "s": "Layout: Columns lined up pads each column to its widest cell of up to 60 characters; a longer cell runs past the pipes on its own line, so one long cell does not widen every row.",
+   "basis": "tests/xlsx-markdown.mjs a cell over PAD_MAX: not padded to, others not padded to it and research/excel-to-markdown/check.py PAD (every lined-up table judged)"
+  },
+  {
+   "s": "Text that only looks like an address, in a cell with no link, stays text: the table writes http\\://, www\\. and \\@ there, because GFM turns such text into a link on its own and reads that link's address with the escapes left in, so a ~ or $ in it would come out as a wrong address.",
+   "basis": "tests/xlsx-markdown.mjs escapeText: no run a reader makes an address link of, research/excel-to-markdown/check.py autolink example (GFM 0.29-gfm 622-635) and research/excel-to-markdown/SOURCES.md 6.9"
+  },
+  {
+   "s": "Hidden sheets are in All sheets too: {list}.",
+   "basis": "tests/xlsx-markdown.mjs e07 all sheets: the hidden sheet named"
+  }
  ]
 }
