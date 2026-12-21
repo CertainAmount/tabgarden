@@ -875,7 +875,8 @@ PDFDocument.prototype.copyPages = function (...a) {
       const enAt = headT.indexOf('  en: {'), koAt = headT.indexOf('  ko: {');
       const R = {
         // 'missing': the lines are not in HEAD yet (a tool or text added and not committed), so the page counts as uncommitted
-        tool: (id) => { const i = find(new RegExp(`id: '${id}'`)); return i < 0 ? 'missing' : [i + 1, find(/^  \},$/, i) ]; },
+        // with the keys its page does not show (hidden, worked out here on its own: the menu group), see HIDDEN below
+        tool: (id) => { const i = find(new RegExp(`id: '${id}'`)); return i < 0 ? 'missing' : Object.assign([i + 1, find(/^  \},$/, i)], { hidden: HIDDEN.tool(id) }); },
         key: (id, k) => { const i = find(new RegExp(`id: '${id}'`)); if (i < 0) return 'missing'; const n = find(new RegExp(`^\\s+${k}: `), i); return [n + 1, n + 1]; },
         ui: (re) => { const n = find(re, enAt); return n < 0 ? 'missing' : [n + 1, n + 1]; },
         uiKo: (re) => { const n = find(re, koAt); return n < 0 ? 'missing' : [n + 1, n + 1]; },
@@ -884,6 +885,16 @@ PDFDocument.prototype.copyPages = function (...a) {
         koTool: (id) => { const a = find(/^export const TOOLS_KO = \{$/); const i = a < 0 ? -1 : find(new RegExp(`^  '${id}': \\{$`), a); return i < 0 ? 'missing' : [i + 2, find(/^  \},$/, i)]; },
       };
       const MEAS = R.inner(/^export const MEASURED = \{$/, /^\};$/);
+      // Keys of a tools.mjs block that its page does not show (2026-12-21): a commit that changed only those does not
+      // date the page (scripts/line-dates.mjs linesDate hidden). A tool entry's group (the menu group: the site menu,
+      // the list above the footer, which Related tools it picks) and uses (the shared scripts dated as whole files in
+      // bound; the list is not on the page) and GROUPS near (Related tools only); the home pages
+      // count the groups by GROUPS ids and coming. The blocks are found here as in R, by their own text.
+      const HIDDEN = {
+        tool: (id) => ({ find: (ls) => { const i = ls.findIndex((l) => l.includes(`id: '${id}'`)); const j = i < 0 ? -1 : ls.findIndex((l, k) => k > i && /^  \},$/.test(l)); return j < 0 ? null : [i + 1, j]; }, open: '({', close: '})', drop: (v) => { const o = { ...v }; delete o.group; delete o.uses; return o; } }),
+        groups: { find: (ls) => { const i = ls.findIndex((l) => /^export const GROUPS = \[$/.test(l)); const j = i < 0 ? -1 : ls.findIndex((l, k) => k > i && /^\];$/.test(l)); return j < 0 ? null : [i + 2, j]; }, open: '[', close: ']', drop: (gs) => gs.map((g) => { const o = { ...g }; delete o.near; return o; }) },
+      };
+      const GROUPS_R = Object.assign(R.inner(/^export const GROUPS = \[$/, /^\];$/), { hidden: HIDDEN.groups });
       // The same dates worked out with the build's rule (scripts/line-dates.mjs linesDate: in tools.mjs a commit that
       // certainly changed only comments in a page's lines is left out). The build's date must equal it, and it must
       // lie between the newest commit with no commit left out (upper bound, max) and that rule (lower bound, rule):
@@ -898,7 +909,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         r.push(...t); // whole files and folders: every commit counts under both rules
         if (ranges.includes('missing')) dirtyAny = true;
         // one log per range, as build.mjs: the newest commit (max), and the build's rule (linesDate) for the rule date
-        for (const [a, b] of ranges.filter((x) => x && x !== 'missing')) { if (!workT.includes(headT.slice(a - 1, b).join('\n'))) dirtyAny = true; t.push(...gitT('log', '-1', '--format=%cI', '-s', '-L', `${a},${b}:tools.mjs`)); r.push(linesDate(gitRun, 'tools.mjs', [[a, b]])); }
+        for (const x of ranges.filter((y) => y && y !== 'missing')) { const [a, b] = x; if (!workT.includes(headT.slice(a - 1, b).join('\n'))) dirtyAny = true; t.push(...gitT('log', '-1', '--format=%cI', '-s', '-L', `${a},${b}:tools.mjs`)); r.push(linesDate(gitRun, 'tools.mjs', [[a, b]], { hidden: x.hidden || null })); }
         for (const [f, a, b] of fileRanges) { if (dirty(f)) dirtyAny = true; const g = gitT('log', '-1', '--format=%cI', '-s', '-L', `${a},${b}:${f}`); t.push(...g); r.push(...g); }
         if (!t.length) return { max: null, rule: null, dirty: true }; // no commit at all: a new, uncommitted page
         assert.ok(r.every((x) => W3C.test(x)), 'dates by the build rule: ' + r.join(' '));
@@ -906,10 +917,10 @@ PDFDocument.prototype.copyPages = function (...a) {
       };
       const gfiles = guideSlugs.map((g) => `content/en/guides/${g}.md`);
       const sourcesOf = (p) => {
-        if (p === '/') return bound(['content/en/_home.md'], ['content/en/guides', 'src/tools'], [R.ui(/^\s+siteName: .*tagline: /), R.inner(/^export const GROUPS = \[$/, /^\];$/), R.ui(/^\s+navGroups: /), R.ui(/^\s+comingNext: /), R.ui(/^\s+homeStart: /), R.inner(/^ {4}homeMeasured: \{$/, /^ {4}\},$/), R.ui(/^\s+measuredData: /), MEAS, ...TOOLS.flatMap((x) => [R.key(x.id, 'name'), R.key(x.id, 'short')])], gfiles.map((f) => [f, 1, 1]));
+        if (p === '/') return bound(['content/en/_home.md'], ['content/en/guides', 'src/tools'], [R.ui(/^\s+siteName: .*tagline: /), GROUPS_R, R.ui(/^\s+navGroups: /), R.ui(/^\s+comingNext: /), R.ui(/^\s+homeStart: /), R.inner(/^ {4}homeMeasured: \{$/, /^ {4}\},$/), R.ui(/^\s+measuredData: /), MEAS, ...TOOLS.flatMap((x) => [R.key(x.id, 'name'), R.key(x.id, 'short')])], gfiles.map((f) => [f, 1, 1]));
         // the Korean home: its intro, the Korean lines it shows (build.mjs: the same sources as the English home, read in
         // UI.ko, and its own lines: the "(영어)" note, title, headings, tool names) and the Korean pages added or removed
-        if (p === '/ko/') return bound(['content/ko/_home.md'], ['content/ko/guides', 'src/tools', 'content/ko'], [R.uiKo(/^\s+siteName: .*tagline: /), R.inner(/^export const GROUPS = \[$/, /^\];$/), R.uiKo(/^\s+navGroups: /), R.uiKo(/^\s+comingNext: /), R.inner(/^ {4}homeMeasured: \{$/, /^ {4}\},$/), R.uiKo(/^\s+measuredData: /), MEAS, ...TOOLS.flatMap((x) => [R.key(x.id, 'name'), R.key(x.id, 'short')]), R.uiKo(/^\s+inEnglish: /), R.uiKo(/^\s+homeTitle: /), R.uiKo(/^\s+homeKoTools: /), R.uiKo(/^\s+toolNames: /), ...KO_IDS.map((id) => R.koTool(id))]);
+        if (p === '/ko/') return bound(['content/ko/_home.md'], ['content/ko/guides', 'src/tools', 'content/ko'], [R.uiKo(/^\s+siteName: .*tagline: /), GROUPS_R, R.uiKo(/^\s+navGroups: /), R.uiKo(/^\s+comingNext: /), R.inner(/^ {4}homeMeasured: \{$/, /^ {4}\},$/), R.uiKo(/^\s+measuredData: /), MEAS, ...TOOLS.flatMap((x) => [R.key(x.id, 'name'), R.key(x.id, 'short')]), R.uiKo(/^\s+inEnglish: /), R.uiKo(/^\s+homeTitle: /), R.uiKo(/^\s+homeKoTools: /), R.uiKo(/^\s+toolNames: /), ...KO_IDS.map((id) => R.koTool(id))]);
         const koTool = TOOLS.find((x) => p === `/ko/${x.id}/`);
         if (koTool) return bound([`content/ko/${koTool.id}.md`, `src/tools/${koTool.id}.js`, ...usesOf(koTool.id)], [], [R.tool(koTool.id), R.koTool(koTool.id), R.uiKo(new RegExp(`^\\s+${koTool.measured || 'toolMeasured'}: `)), R.uiKo(/^\s+measuredData: /)]);
         if (p === '/en/guides/') return bound(['content/en/_guide-list.md'], ['content/en/guides'], [R.ui(/guidesIntro: /), R.ui(/rawData: /), R.ui(/^\s+guidesTitle: /)], gfiles.map((f) => [f, 1, 2]));

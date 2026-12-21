@@ -14,6 +14,9 @@
 // - with comments, trailing spaces and blank lines taken out, the removed and the added lines are the same.
 // A commit with no patch lines (git log -L shows a merge that took the lines unchanged from a parent) changes
 // nothing in the range. When no commit is left, linesDate falls back to the newest commit of the lines.
+// A block can also name keys its page does not show (hidden, below): a commit that changed only those is left out too.
+
+import vm from 'node:vm';
 
 // The code of one line without a trailing "//" comment and trailing spaces, read as if the line started outside any
 // string or comment; null when this simple reader is not sure: a backtick, a "/" that does not start a "//" comment
@@ -109,24 +112,67 @@ function skippable(c, show) {
   return true;
 }
 
-// the time (%cI) of the newest commit in the log that is not certainly comment-only, or null
-export function lastContentChange(out, show) {
-  const hit = parseLog(out).find((c) => !skippable(c, show));
+// the time (%cI) of the newest commit in the log that is not certainly comment-only (and, with same(c), that same
+// does not call unchanged on the page), or null
+export function lastContentChange(out, show, same) {
+  const hit = parseLog(out).find((c) => !skippable(c, show) && !(same && same(c)));
   return hit ? hit.time : null;
+}
+
+// Keys a block holds that its page does not show (2026-12-21: a commit that changed only the menu group of 11 tools
+// moved the date of 11 pages whose text had not changed). hidden = { find(lines) -> [a, b] (1-based, inclusive) or
+// null: the block's lines in a version of the file, open / close: what makes those lines one JavaScript value
+// ('({' '})' for an object, '[' ']' for an array), drop(value) -> the value without what the page does not show }.
+// A commit leaves the page as it was when, in this file, the block's value with drop applied is the same after the
+// commit as before it in every parent. The rule leans the same way as the comment rule: a block that is not found or
+// cannot be evaluated on its own (a name defined elsewhere in the file, a syntax error), a renamed file or any doubt
+// counts as a change. Values are compared by their whole structure, functions by their source text, keys in order.
+const VALUE_TIMEOUT_MS = 2000;
+export function serialize(v) {
+  if (typeof v === 'function') return 'f' + JSON.stringify(String(v));
+  if (v === undefined) return 'u';
+  if (typeof v === 'bigint') return 'n' + String(v);
+  if (typeof v === 'number' && !Number.isFinite(v)) return 'n' + String(v);
+  if (v === null || typeof v !== 'object') return JSON.stringify(v);
+  if (Array.isArray(v)) return '[' + v.map(serialize).join(',') + ']';
+  const proto = Object.getPrototypeOf(v);
+  if (proto !== null && Object.getPrototypeOf(proto) !== null) return 'o' + JSON.stringify(Object.prototype.toString.call(v)) + JSON.stringify(String(v)); // a RegExp, Date, Map…: by its text
+  return '{' + Object.keys(v).map((k) => JSON.stringify(k) + ':' + serialize(v[k])).join(',') + '}';
+}
+// the block's value in one version of the file, with drop applied, as a string; null when it cannot be read
+export function blockValue(text, hidden) {
+  if (typeof text !== 'string') return null;
+  const lines = text.split('\n'), r = hidden.find(lines);
+  if (!r) return null;
+  try {
+    const v = vm.runInNewContext(`(${hidden.open}\n${lines.slice(r[0] - 1, r[1]).join('\n')}\n${hidden.close})`, Object.create(null), { timeout: VALUE_TIMEOUT_MS });
+    return serialize(hidden.drop(v));
+  } catch { return null; }
 }
 
 // The date of lines of a file as build.mjs uses it. git(args) runs git in the file's folder and returns its output;
 // ranges: [[a, b], ...] (1-based, inclusive, at HEAD). skipComments: leave out comment-only commits (build.mjs does
-// so for scripts only: in Markdown "//" is part of a link). Returns a %cI time or undefined.
-export function linesDate(git, file, ranges, { skipComments = /\.m?js$/.test(file) } = {}) {
+// so for scripts only: in Markdown "//" is part of a link). hidden: see blockValue (one range only). Returns a %cI
+// time or undefined.
+export function linesDate(git, file, ranges, { skipComments = /\.m?js$/.test(file), hidden = null } = {}) {
   const L = ranges.flatMap(([a, b]) => ['-L', `${a},${b}:${file}`]);
   const newest = () => git(['log', '--format=%cI', '-s', ...L]).split('\n').find((l) => l.trim());
-  if (!skipComments) return newest();
+  if (!skipComments && !hidden) return newest();
   const cache = new Map();
   const show = (rev, p) => {
     const k = rev + ':' + p;
     if (!cache.has(k)) { let t = null; try { t = git(['show', `${rev}:${p}`]); } catch { t = null; } cache.set(k, t); }
     return cache.get(k);
   };
-  return lastContentChange(git(['log', '--format=%x00%H %cI', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', ...L]), show) || newest();
+  const same = hidden && ((c) => {
+    if (!c.hash || c.unreadable || c.files.length !== 1) return false;
+    const f = c.files[0];
+    if (!f.from || !f.to || f.from !== f.to) return false;
+    let parents;
+    try { parents = git(['log', '-1', '--format=%P', c.hash]).trim().split(/\s+/).filter(Boolean); } catch { return false; }
+    if (!parents.length) return false;
+    const after = blockValue(show(c.hash, f.to), hidden);
+    return after !== null && parents.every((p) => blockValue(show(p, f.from), hidden) === after);
+  });
+  return lastContentChange(git(['log', '--format=%x00%H %cI', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', ...L]), skipComments ? show : () => null, same) || newest();
 }

@@ -12,7 +12,7 @@
 //             2 guides or more (its `guides` and the guide links of its article: e2e.cjs "related guides")
 //   ko name   a name for the Korean pages' menus: name.ko, or UI.ko.toolNames[id] (else an English name on a Korean page)
 //   keys      no key written twice in one object of tools.mjs (tests/tool-strings.test.mjs, run from here)
-//   records   with --records <json file>: an entry for each tool id with track (rare, general or unknown), live_since
+//   records   with --records <json file>: an entry for each tool id with track (rare, general, new: the three lanes of DISCOVERY.md §0, 2026-12-21; or unknown), live_since
 //             (a date or null) and note (the per-tool records kept next to the site, read only when named)
 // Each rule is also run on copies broken on purpose, which must each fail on that rule alone.
 // Usage: node tests/registration.test.mjs [--records <file>] [--list]   exit 0 when every tool is registered
@@ -78,7 +78,7 @@ export function problems({ TOOLS, GROUPS, RESULTS, UI, e2e, exists, read, record
     for (const id of ids) {
       const r = records[id];
       if (!r) { bad('records', `${id}: no entry`); continue; }
-      if (!['rare', 'general', 'unknown'].includes(r.track)) bad('records', `${id}: track ${JSON.stringify(r.track)}`);
+      if (!['rare', 'general', 'new', 'unknown'].includes(r.track)) bad('records', `${id}: track ${JSON.stringify(r.track)}`);
       if (!(r.live_since === null || /^\d{4}-\d\d-\d\d$/.test(r.live_since || ''))) bad('records', `${id}: live_since ${JSON.stringify(r.live_since)}`);
       if (!r.note) bad('records', `${id}: no note`);
     }

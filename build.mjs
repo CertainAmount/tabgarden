@@ -330,7 +330,8 @@ const breadcrumbs = (items) => ({ '@type': 'BreadcrumbList', itemListElement: it
 // "What it is made from" (Google, 2023 lastmod post: primary text, structured data or links count; sidebar and
 // footer do not): the page's own Markdown, a tool's script and the shared scripts its entry lists in `uses`, and only
 // the lines of tools.mjs that hold its own visible text (git log -L follows those lines through history; a commit
-// that changed only comments there does not count), never the template in build.mjs.
+// that changed only comments there, or only keys the page does not show such as a tool's menu group, does not count:
+// TOOL_LINES below), never the template in build.mjs.
 // A release build refuses dates it cannot vouch for: no git history, a shallow clone, or a source with
 // uncommitted changes (its date would only be the build time). The test suite builds releases from a working tree
 // into a temporary folder: SITEMAP_ALLOW_UNCOMMITTED=1 is honoured only when OUT_DIR is not dist/, the folder that
@@ -354,6 +355,19 @@ const lineRange = {
   head: (n) => (lines) => [1, Math.min(n, lines.length)],
 };
 const MEASURED_LINES = lineRange.block(/^export const MEASURED = \{$/, '};');
+// What a block of tools.mjs holds that its own page does not show (scripts/line-dates.mjs linesDate hidden): a commit
+// that changed only that leaves the page's date alone (2026-12-21: moving 11 tools to a new menu group, one `group`
+// value each, had moved 11 dates). A tool entry: `group` names the menu group, which only the site menu, the list
+// above the footer and the home page show (the home page counts the groups by its own lines) and which picks the
+// Related tools, a list of other tools' names and lines that does not date the page either (a new tool there does
+// not). `uses` lists the shared scripts that date the page (their own commits count as whole files, below); the list
+// itself is not on the page, the tool's script loads them. GROUPS on the home page: `near` only picks Related tools on
+// tool pages. Every other key is on the page as text, an attribute or what its script is given: id, accept, multiple,
+// name, short, title, description, limit, run, runAgain, startDisabled, credit, note, kind, measured, guides, next,
+// strings, jsKeys (2026-12-21).
+const withHidden = (fn, open, close, drop) => Object.assign((lines) => fn(lines), { hidden: { find: fn, open, close, drop } });
+const TOOL_LINES = (id) => withHidden(lineRange.tool(id), '({', '})', ({ group, uses, ...rest }) => rest);
+const GROUPS_LINES = withHidden(lineRange.block(/^export const GROUPS = \[$/, '];'), '[', ']', (gs) => gs.map(({ near, ...g }) => g));
 // a tool's Korean texts (tools.mjs TOOLS_KO, an entry "  '<id>': {" … "  },"), the lines inside its braces
 const koToolLines = (id) => (lines) => { const a = lines.indexOf('export const TOOLS_KO = {'); if (a < 0) return null; const i = lines.findIndex((l, k) => k > a && l === `  '${id}': {`); if (i < 0) return null; const j = lines.findIndex((l, k) => k > i && l === '  },'); return j < 0 ? null : [i + 2, j]; };
 // sources: 'path' (whole file, renames followed), { file, ranges: [fn] } (only those lines), { set: 'dir' } (files
@@ -382,7 +396,7 @@ function sourceDates(sources) {
         if (git(['status', '--porcelain', '--untracked-files=all', '--', rel]).split('\n').some((l) => /^(\?\?|A|D|R| D)/.test(l))) { dateProblems.push(`${rel}: files added or removed, not committed`); dirty = true; }
       } else {
         const head = git(['show', `HEAD:./${rel}`]).split('\n'), work = fs.readFileSync(path.join(ROOT, rel), 'utf8');
-        const found = s.ranges.map((r) => r(head)).filter(Boolean);
+        const found = s.ranges.map((r) => [r(head), r.hidden]).filter(([x]) => x);
         for (const r of s.ranges) { const h = r(head); if (!h ? r(work.split('\n')) : !work.includes(head.slice(h[0] - 1, h[1]).join('\n'))) { dateProblems.push(`${rel}: lines for this page changed, not committed`); dirty = true; } }
         // one log per range, the latest of them (as tests/e2e.cjs does). One log over several -L ranges gave the
         // merge commit of a --no-ff merge whose two sides changed different ranges, dating the page by the merge
@@ -390,7 +404,7 @@ function sourceDates(sources) {
         // only comments in these lines is not an update of the page; one the reader is unsure about counts
         // (scripts/line-dates.mjs, the same function e2e checks the dates with; Markdown has no such comments, so
         // every commit counts there)
-        for (const [a, b] of found) { const t = linesDate(git, rel, [[a, b]]); if (!t || !W3C_DT.test(t)) throw new Error('no commit time for these lines'); seen(t); }
+        for (const [[a, b], hidden] of found) { const t = linesDate(git, rel, [[a, b]], { hidden }); if (!t || !W3C_DT.test(t)) throw new Error('no commit time for these lines'); seen(t); }
       }
     } catch (e) { dateProblems.push(`${rel}: git not available (${String(e.message).split('\n')[0]})`); dirty = true; }
   }
@@ -750,7 +764,7 @@ for (const lang of LANGS) {
     // its own entry in tools.mjs (name, lead, title, related guides) and its measured sentence; not the rest of
     // tools.mjs, so a new tool or a button label elsewhere does not move it
     for (const u of tool.uses || []) if (!fs.existsSync(path.join(ROOT, u))) { console.error(`tools.mjs: ${tool.id} uses missing ${u}`); process.exit(1); }
-    const modified = sourceDates([`content/${lang}/${tool.id}.md`, `src/tools/${tool.id}.js`, ...(tool.uses || []), { file: 'tools.mjs', ranges: [lineRange.tool(tool.id), ...(lang === 'ko' && TOOLS_KO[tool.id] ? [koToolLines(tool.id)] : []),
+    const modified = sourceDates([`content/${lang}/${tool.id}.md`, `src/tools/${tool.id}.js`, ...(tool.uses || []), { file: 'tools.mjs', ranges: [TOOL_LINES(tool.id), ...(lang === 'ko' && TOOLS_KO[tool.id] ? [koToolLines(tool.id)] : []),
       lineRange.ui(lang, new RegExp(`^\\s+${tool.measured || 'toolMeasured'}: `)), lineRange.ui(lang, /^\s+measuredData: /), ...(tool.id === 'pdf-to-images' ? [lineRange.ui(lang, /^\s+toolMeasuredFonts: /)] : [])] }]).modified;
     const art = withToc(lang, article ? enLinks(lang, md(article)) : '');
     const body = `
@@ -802,7 +816,7 @@ ${staticDeps(`/assets/tools/${tool.id}.js`).has('/assets/common.js') ? `<script 
   // Google (2023 lastmod post) allows leaving lastmod out for a page that "just aggregates the other pages", but it
   // also counts changed links as significant, so the date of the last change to those links is a real date.
   if (hasVersion(lang, '')) addUrl(lang, '', sourceDates([`content/${lang}/_home.md`, { set: `content/${lang}/guides` }, { set: 'src/tools' }, ...(lang === 'en' ? [] : [{ set: `content/${lang}` }, { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+inEnglish: /), lineRange.ui(lang, /^\s+homeTitle: /), lineRange.ui(lang, /^\s+homeKoTools: /), lineRange.ui(lang, /^\s+toolNames: /), ...(lang === 'ko' ? Object.keys(TOOLS_KO).map(koToolLines) : [])] }]),
-    { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+siteName: .*tagline: /), lineRange.block(/^export const GROUPS = \[$/, '];'), lineRange.ui(lang, /^\s+navGroups: /), lineRange.ui(lang, /^\s+comingNext: /), lineRange.ui(lang, /^\s+homeStart: /), lineRange.block(new RegExp(`^ {4}homeMeasured: \\{$`), '    },'), lineRange.ui(lang, /^\s+measuredData: /), MEASURED_LINES, ...TOOLS.flatMap((x) => [lineRange.toolKey(x.id, 'name'), lineRange.toolKey(x.id, 'short')])] },
+    { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+siteName: .*tagline: /), GROUPS_LINES, lineRange.ui(lang, /^\s+navGroups: /), lineRange.ui(lang, /^\s+comingNext: /), lineRange.ui(lang, /^\s+homeStart: /), lineRange.block(new RegExp(`^ {4}homeMeasured: \\{$`), '    },'), lineRange.ui(lang, /^\s+measuredData: /), MEASURED_LINES, ...TOOLS.flatMap((x) => [lineRange.toolKey(x.id, 'name'), lineRange.toolKey(x.id, 'short')])] },
     ...guides.map((g) => ({ file: `content/${lang}/guides/${g.slug}.md`, ranges: [lineRange.head(1)] }))]).modified);
   // legal pages
   for (const [slug, key] of [['about', 'about'], ['privacy', 'privacyPolicy'], ['contact', 'contact'], ['terms', 'terms'], ['how-we-measure', 'howWeMeasure']]) {

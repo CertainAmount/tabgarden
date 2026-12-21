@@ -147,6 +147,91 @@ t('a log without commit hashes: a comment-only commit cannot be checked against 
   assert.equal(kOf(M.lastContentChange(g(['log', '--format=%x00%cI', '--no-color', '--no-ext-diff', '-L', '2,2:tools.mjs']))), 2);
   assert.equal(kOf(M.lastContentChange(g(['log', '--format=%x00%H %cI', '--no-color', '--no-ext-diff', '-L', '2,2:tools.mjs']), () => null)), 2);
 });
+// Keys a page does not show (linesDate hidden, build.mjs TOOL_LINES and GROUPS_LINES): a commit that changed only a
+// tool's menu group or uses list, or only a group's near list, leaves the date alone; a visible key on the same line, the block's
+// other lines, a block that cannot be evaluated on its own and a range read without hidden all count.
+{
+  const tl = (id) => (lines) => { const i = lines.findIndex((l) => l.includes(`id: '${id}'`)); if (i < 0) return null; const j = lines.findIndex((l, k) => k > i && l === '  },'); return j < 0 ? null : [i + 1, j]; };
+  const TOOL_HIDDEN = { find: tl('a'), open: '({', close: '})', drop: ({ group, uses, ...rest }) => rest };
+  const gl = (lines) => { const i = lines.findIndex((l) => l === 'export const GROUPS = ['); if (i < 0) return null; const j = lines.findIndex((l, k) => k > i && l === '];'); return j < 0 || j < i + 2 ? null : [i + 2, j]; };
+  const GROUPS_HIDDEN = { find: gl, open: '[', close: ']', drop: (gs) => gs.map(({ near, ...g }) => g) };
+  // a tools.mjs like the real one: the line with id, group and accept; a uses list built with a one-line template string
+  // (the comment rule cannot read such a line), then the block of the next tool
+  const tools = ({ group = 'data', accept = '.xls', name = 'A', note = '', uses = "...['zip', 'xml'].map((f) => `src/r/${f}.js`)", extra = '' } = {}) =>
+    `export const TOOLS = [\n  {\n    id: 'a', group: '${group}', accept: '${accept}', multiple: true,${note}\n    name: { en: '${name}' },\n    uses: ['src/a.js', ${uses}],${extra}\n  },\n  {\n    id: 'b', group: 'data', accept: '.csv', multiple: false,\n    name: { en: 'B' },\n  },\n];\n`;
+  const groups = ({ near = "['excel']", coming = '[]' } = {}) => `export const GROUPS = [\n  { id: 'data', near: ${near}, coming: ${coming} },\n  { id: 'excel', near: ['data'], coming: [] },\n];\n`;
+  const rangeAt = (g, fn) => fn(g(['show', 'HEAD:tools.mjs']).split('\n'));
+  const hiddenCases = [
+    // [name, versions, hidden, want]
+    ['tool block: only group changed', [tools(), tools({ group: 'excel' })], TOOL_HIDDEN, 1],
+    ['tool block: group changed twice, then back', [tools(), tools({ group: 'excel' }), tools({ group: 'data' })], TOOL_HIDDEN, 1],
+    ['tool block: group and a comment changed', [tools(), tools({ group: 'excel', note: ' // menu group split' })], TOOL_HIDDEN, 1],
+    ['tool block: group and accept changed on the same line', [tools(), tools({ group: 'excel', accept: '.xls,.xlsx' })], TOOL_HIDDEN, 2],
+    ['tool block: group changed, then the name', [tools(), tools({ group: 'excel' }), tools({ group: 'excel', name: 'A2' })], TOOL_HIDDEN, 3],
+    ['tool block: name changed, then group', [tools(), tools({ name: 'A2' }), tools({ name: 'A2', group: 'excel' })], TOOL_HIDDEN, 2],
+    ['tool block: only the uses list changed (its scripts are dated as files)', [tools(), tools({ uses: "...['zip'].map((f) => `src/r/${f}.js`)" })], TOOL_HIDDEN, 1],
+    ['tool block: only accept changed', [tools(), tools({ accept: '.xls,.xlsx' })], TOOL_HIDDEN, 2],
+    ['tool block: a key added on its own line', [tools(), tools({ extra: "\n    run: { en: 'Convert' }," })], TOOL_HIDDEN, 2],
+    ['tool block: a function in the block changed', [tools({ extra: '\n    check: (x) => x > 1,' }), tools({ extra: '\n    check: (x) => x > 2,' })], TOOL_HIDDEN, 2],
+    ['tool block: only group changed, block names a constant defined elsewhere', [tools({ extra: '\n    limit: LIMIT,' }), tools({ group: 'excel', extra: '\n    limit: LIMIT,' })], TOOL_HIDDEN, 2],
+    ['tool block: only group changed, read without hidden', [tools(), tools({ group: 'excel' })], null, 2],
+    ['tool block: another tool\'s group changed', [tools(), tools().replace("id: 'b', group: 'data'", "id: 'b', group: 'excel'")], TOOL_HIDDEN, 1],
+    ['GROUPS: only near changed', [groups(), groups({ near: "['excel', 'doc']" })], GROUPS_HIDDEN, 1],
+    ['GROUPS: coming changed', [groups(), groups({ coming: "['Next Tool']" })], GROUPS_HIDDEN, 2],
+  ];
+  for (const [name, versions, hidden, want] of hiddenCases) {
+    t(`hidden keys, ${name}: c${want}`, () => {
+      const g = repo(name, versions), r = rangeAt(g, hidden ? hidden.find : tl('a'));
+      assert.ok(r, 'range found');
+      const k = kOf(M.linesDate(g, 'tools.mjs', [r], { hidden }));
+      assert.ok(k !== null && k >= want, `EARLY: got c${k}, the last change the page shows is c${want}`);
+      assert.equal(k, want, `got c${k}, expected c${want}`);
+    });
+  }
+  // a side branch changes the name (c2), main changes only the groups (c3), a merge joins them (c4). git log -L gives
+  // the merge no patch lines (it took each line from one side: no change of its own, the rule above), c3 is a group
+  // change only, so the date is c2, the commit that made the change the page shows
+  t('hidden keys, merges: a side branch name change under a group-only change on main', () => {
+    const dir = path.join(tmp, 'merge'); fs.mkdirSync(dir);
+    const g = (args, d) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', env: d ? { ...env, GIT_AUTHOR_DATE: d, GIT_COMMITTER_DATE: d } : env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const commit = (k, text) => { fs.writeFileSync(path.join(dir, 'tools.mjs'), text); g(['add', 'tools.mjs']); g(['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'c' + k], `2026-01-0${k}T00:00:00+00:00`); };
+    g(['init', '-q', '-b', 'main']);
+    commit(1, tools());
+    g(['checkout', '-q', '-b', 'side']); commit(2, tools({ name: 'A2' }));
+    g(['checkout', '-q', 'main']); commit(3, tools({ group: 'excel' }).replace("id: 'b', group: 'data'", "id: 'b', group: 'excel'"));
+    try { g(['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'merge', '-q', '--no-ff', '--no-commit', 'side']); } catch { /* the two sides touch next lines: resolved by hand below */ }
+    fs.writeFileSync(path.join(dir, 'tools.mjs'), tools({ group: 'excel', name: 'A2' }).replace("id: 'b', group: 'data'", "id: 'b', group: 'excel'")); g(['add', 'tools.mjs']);
+    g(['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'c4'], '2026-01-04T00:00:00+00:00');
+    const r = rangeAt(g, TOOL_HIDDEN.find);
+    assert.equal(kOf(M.linesDate(g, 'tools.mjs', [r], { hidden: TOOL_HIDDEN })), 2, 'the name A2 was made in c2');
+  });
+  // a merge that drops the side branch's name change and sets a new group (lines differ from both parents): git log -L
+  // gives a merge no patch lines even then, so it is left out like any merge (the rule above) and the date is the
+  // dropped name change c2 — later than the last change the page shows (c1, the name A), never earlier
+  t('hidden keys, merges: a merge that drops a side change comes out later, not earlier', () => {
+    const dir = path.join(tmp, 'merge2'); fs.mkdirSync(dir);
+    const g = (args, d) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', env: d ? { ...env, GIT_AUTHOR_DATE: d, GIT_COMMITTER_DATE: d } : env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const commit = (k, text) => { fs.writeFileSync(path.join(dir, 'tools.mjs'), text); g(['add', 'tools.mjs']); g(['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'c' + k], `2026-01-0${k}T00:00:00+00:00`); };
+    g(['init', '-q', '-b', 'main']);
+    commit(1, tools());
+    g(['checkout', '-q', '-b', 'side']); commit(2, tools({ name: 'A2' }));
+    g(['checkout', '-q', 'main']); commit(3, tools({ group: 'excel' }));
+    try { g(['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'merge', '-q', '--no-ff', '--no-commit', 'side']); } catch { /* resolved by hand below */ }
+    fs.writeFileSync(path.join(dir, 'tools.mjs'), tools({ group: 'doc' })); g(['add', 'tools.mjs']);
+    g(['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'c4'], '2026-01-04T00:00:00+00:00');
+    const r = rangeAt(g, TOOL_HIDDEN.find);
+    assert.equal(kOf(M.linesDate(g, 'tools.mjs', [r], { hidden: TOOL_HIDDEN })), 2);
+  });
+  t('serialize and blockValue', () => {
+    assert.equal(M.serialize({ a: [1, 'x', null, undefined], f: (x) => x }), '{"a":[1,"x",null,u],"f":f"(x) => x"}');
+    assert.notEqual(M.serialize({ a: 1, b: 2 }), M.serialize({ b: 2, a: 1 }));
+    assert.equal(M.blockValue("x\n  {\n    id: 'a', group: 'p',\n  },\n", { find: () => [3, 3], open: '({', close: '})', drop: ({ group, ...r }) => r }), '{"id":"a"}');
+    assert.equal(M.blockValue("    id: 'a', limit: LIMIT,\n", { find: () => [1, 1], open: '({', close: '})', drop: (v) => v }), null);
+    assert.equal(M.blockValue("    id: 'a',\n", { find: () => null, open: '({', close: '})', drop: (v) => v }), null);
+    assert.equal(M.blockValue(null, { find: () => [1, 1], open: '({', close: '})', drop: (v) => v }), null);
+  });
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`${n} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
