@@ -498,16 +498,18 @@ function readStyles(raw, L) {
 //   (left); lookCap: links over a range past RANGES, whose cells keep their look; names: defined names with
 //   HYPERLINK (left); vml: older VML drawing parts with an address (left); calcChain: the calculation chain left out;
 //   diagramLinks: links in SmartArt (diagram data parts, left); tableFormulas: calculated column formulas of tables
-//   with HYPERLINK (left); shapesUnlisted: of shapesOff, the links the reader of Extract Hyperlinks from Excel does not
+//   with HYPERLINK (left); tableFormulasInCells: of tableFormulas, those whose column still has HYPERLINK formulas in
+//   its cells in the copy (the same link as those cells, so counted in leftOver and not again); shapesUnlisted: of shapesOff, the links the reader of Extract Hyperlinks from Excel does not
 //   list (chart text, links shown on pointing, a link without a relationship id);
 //   leftOver: links the reader of Extract Hyperlinks from Excel finds in the copy; leftElse: links left in places that
-//   reader does not look (vml + diagramLinks + tableFormulas + shapesUnlisted), so leftOver + leftElse is every link left.
+//   reader does not look (vml + diagramLinks + tableFormulas - tableFormulasInCells + shapesUnlisted), so leftOver +
+//   leftElse is every link left, each once.
 export const newCounts = () => ({
   cellLinks: 0, missingTarget: 0, relsRemoved: 0, orphanRels: 0,
   formulas: 0, leftInside: 0, leftNoValue: 0, leftShared: 0, leftArray: 0, leftMetadata: 0, leftOdd: 0,
   shapeLinks: 0, hoverLinks: 0, cellsOff: 0, formulasOff: 0, shapesOff: 0,
   lookChanged: 0, lookOwnFont: 0, lookNoStyle: 0, lookCap: 0, names: 0, vml: 0, calcChain: false,
-  diagramLinks: 0, tableFormulas: 0, shapesUnlisted: 0, leftOver: 0, leftElse: 0,
+  diagramLinks: 0, tableFormulas: 0, tableFormulasInCells: 0, shapesUnlisted: 0, leftOver: 0, leftElse: 0,
 });
 
 const MAIN = {
@@ -558,22 +560,29 @@ async function relsRaw(src, dir, part, L) {
 const partType = (overrides, x) => (overrides.get(x.name.toLowerCase()) || {}).type || '';
 const drawingParts = (dir, overrides) => dir.list.filter((x) => DRAWING_TYPES.has(partType(overrides, x)) || /^xl\/drawings\/[^/]+\.xml$/i.test(x.name));
 const chartPart = (overrides, x) => CHART_TYPES.has(partType(overrides, x));
-// the links of one drawing or chart: every link element (cut), the ids they name, and the count once per link (the copy
-// in mc:Fallback is cut, not counted); quiet: of those counted, the ones the reader of Extract Hyperlinks from Excel does
-// not list in a drawing (links shown on pointing, a click link without a relationship id)
+// the links of one drawing or chart: every link element (cut), the ids they name, and the count once per link; quiet:
+// of those counted, the ones the reader of Extract Hyperlinks from Excel does not list in a drawing (links shown on
+// pointing, a click link without a relationship id). mc:AlternateContent holds the same shape for several programs, so
+// a link in it is counted in one branch only, the one the reader of Extract Hyperlinks from Excel reads: the first
+// mc:Choice or mc:Fallback in it (in a well-formed file the first mc:Choice; mc:Fallback when there is no mc:Choice);
+// the links of the other branches are cut, not counted (2026-12-21: a link in an mc:Fallback with no mc:Choice was cut
+// and not counted)
 function drawingLinks(raw, L) {
   const root = tree(raw, L), cut = [], ids = new Set();
   let clicks = 0, hovers = 0, quiet = 0;
-  const walk = (n, fallback) => {
+  const walk = (n, quietBranch) => {
+    let taken = false; // (n is an mc:AlternateContent: one of its branches taken)
     for (const c of n.kids) {
       if (LINK_ELS.has(c.name)) {
         cut.push(c);
         const id = idOf(attrsOf(raw, c));
         if (id) ids.add(id);
-        if (!fallback) { if (c.name === 'hlinkClick') { clicks++; if (!id) quiet++; } else { hovers++; quiet++; } }
+        if (!quietBranch) { if (c.name === 'hlinkClick') { clicks++; if (!id) quiet++; } else { hovers++; quiet++; } }
         continue;
       }
-      walk(c, fallback || c.name === 'Fallback');
+      const branch = n.name === 'AlternateContent' && (c.name === 'Choice' || c.name === 'Fallback');
+      walk(c, quietBranch || (branch && taken));
+      if (branch) taken = true;
     }
   };
   walk(root, false);
@@ -590,15 +599,49 @@ async function diagramLinkCount(src, dir, overrides, L) {
   return n;
 }
 // the calculated column formulas of tables with HYPERLINK in them (the cells below are the sheet's and are changed;
-// the column's formula stays in the table)
-async function tableFormulaCount(src, dir, overrides, L) {
-  let n = 0;
+// the column's formula stays in the table): { n, cols: [{ part (lower case), ref (the table's), head, foot (its header
+// and totals rows), col (0-based in it) }] }
+async function tableFormulas(src, dir, overrides, L) {
+  const cols = [];
   for (const x of dir.list) {
     if (partType(overrides, x) !== TABLE && !/^xl\/tables\/[^/]+\.xml$/i.test(x.name)) continue;
     const raw = await partText(src, x, L);
     if (!/calculatedColumnFormula/.test(raw)) continue;
-    const walk = (node) => { for (const c of node.kids) { if (c.name === 'calculatedColumnFormula') { if (hasCall(textOf(raw, c))) n++; } else walk(c); } };
-    walk(tree(raw, L));
+    const top = tree(raw, L).kids.find((k) => k.name === 'table');
+    const ta = top ? attrsOf(raw, top) : {}, ref = String(ta.ref || '');
+    const head = ta.headerRowCount === undefined ? 1 : Number(ta.headerRowCount) || 0, foot = Number(ta.totalsRowCount) || 0;
+    let col = -1;
+    const walk = (node) => { for (const c of node.kids) {
+      if (c.name === 'tableColumn') col++;
+      if (c.name === 'calculatedColumnFormula') { if (hasCall(textOf(raw, c))) cols.push({ part: x.name.toLowerCase(), ref, head, foot, col }); } else walk(c);
+    } };
+    if (top) walk(top);
+  }
+  return { n: cols.length, cols };
+}
+// of those, the ones whose column in the table still has a HYPERLINK formula in a cell of the copy (rows: the list the
+// reader of Extract Hyperlinks from Excel makes of the copy; at: table part -> sheet name; the data rows: the table's
+// rows without its header and totals rows). Those cells are links left
+// already (leftOver), and the column's formula is the same link, so it is not counted again.
+function tableFormulasInCells(cols, at, rows) {
+  const kept = new Map(); // sheet name + '!' + column letters -> the rows of its cells with a HYPERLINK formula, sorted
+  for (const r of rows) {
+    if (r.from !== 'formula') continue;
+    const m = /^([A-Z]+)(\d+)$/.exec(r.cell || '');
+    if (!m) continue;
+    const k = r.sheet + '!' + m[1];
+    if (!kept.has(k)) kept.set(k, []);
+    kept.get(k).push(Number(m[2]));
+  }
+  for (const l of kept.values()) l.sort((x, y) => x - y);
+  // one look per column (a binary search: a file of many tables and many cells takes their sum, not their product)
+  const any = (l, lo, hi) => { let a = 0, b = l.length; while (a < b) { const m = (a + b) >> 1; if (l[m] < lo) a = m + 1; else b = m; } return a < l.length && l[a] <= hi; };
+  let n = 0;
+  for (const t of cols) {
+    const sheet = at.get(t.part), [a, b] = t.ref.split(':'), p = refOf(a), q = refOf(b || a);
+    if (sheet === undefined || !p || !q || t.col < 0) continue;
+    const l = kept.get(sheet + '!' + colName(p.col + t.col));
+    if (l && any(l, p.row + t.head, q.row - t.foot)) n++;
   }
   return n;
 }
@@ -636,7 +679,7 @@ export async function previewLinks(input, { limits = LIMITS } = {}) {
       out.shapeLinks += d.clicks; out.hoverLinks += d.hovers;
     }
     out.diagramLinks = await diagramLinkCount(src, dir, overrides, L);
-    out.tableFormulas = await tableFormulaCount(src, dir, overrides, L);
+    out.tableFormulas = (await tableFormulas(src, dir, overrides, L)).n;
     return out;
   } catch (err) {
     return { error: { code: err instanceof StripError ? err.code : 'damaged', detail: String(err && err.message || err) } };
@@ -696,13 +739,14 @@ async function run(input, opt, onProgress, L) {
   const styleRel = wbRels.list.find((r) => r.type === 'styles' && r.path && has(r.path));
   const styles = opt.plain && styleRel ? readStyles(await partText(src, get(styleRel.path), L), L) : null;
 
-  const replaced = new Map(), dropped = new Set(), left = [];
+  const replaced = new Map(), dropped = new Set(), left = [], tableSheet = new Map();
   const total = 2 * sheets.reduce((a, s) => a + s.x.usize, 0);
   let done = 0;
   for (const [k, s] of sheets.entries()) {
     const tell = (what) => say({ what, sheet: k + 1, sheets: sheets.length, done, total });
     const rels = await relsRaw(src, dir, s.x.name, L);
     const relIds = new Set(rels.list.map((r) => r.id));
+    for (const r of rels.list) if (r.type === 'table' && r.path) tableSheet.set(r.path.toLowerCase(), s.name);
     // first reading: the shared formulas, the hyperlinks, the ids named outside the hyperlinks
     const groups = new Map(), linkIds = new Set(), otherIds = new Set();
     const singles = new Set(), ranges = [];
@@ -768,7 +812,8 @@ async function run(input, opt, onProgress, L) {
 
   // SmartArt links and the formulas of table columns: left, counted
   counts.diagramLinks = await diagramLinkCount(src, dir, overrides, L);
-  counts.tableFormulas = await tableFormulaCount(src, dir, overrides, L);
+  const tables = await tableFormulas(src, dir, overrides, L);
+  counts.tableFormulas = tables.n;
 
   // the styles, the calculation chain
   if (styles) { const t = styles.write(); if (t !== null) replaced.set(get(styleRel.path).name.toLowerCase(), await deflateText(t)); }
@@ -788,7 +833,8 @@ async function run(input, opt, onProgress, L) {
   const copy = await readHyperlinks(blob, { onProgress: (p) => say({ ...p, what: 'verify' }) });
   if (copy.error) throw new StripError('copy-unreadable', copy.error.code);
   counts.leftOver = copy.counts.rows;
-  counts.leftElse = counts.vml + counts.diagramLinks + counts.tableFormulas + counts.shapesUnlisted;
+  counts.tableFormulasInCells = tableFormulasInCells(tables.cols, tableSheet, copy.rows);
+  counts.leftElse = counts.vml + counts.diagramLinks + counts.tableFormulas - counts.tableFormulasInCells + counts.shapesUnlisted;
   return { blob, format, counts, left, changed, removed: [...dropped].map((k) => dir.byName.get(k).name), copied: dir.list.length - changed.length - dropped.size, macros, copy: { counts: copy.counts, rows: copy.rows } };
 }
 

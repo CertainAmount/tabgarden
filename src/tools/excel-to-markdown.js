@@ -250,7 +250,12 @@ function summaryLine(c) {
   const ws = b.sheets.filter((s) => s.kind === 'worksheet');
   return fmt(T.xmSummary, { file: c.file.name, sheets: plural(ws.length, T.xmSheetOne, T.xmSheets) });
 }
-// the result: what is left out or changed, Copy, the Markdown and the drawn table
+// The line above Copy that counts what is left out or changed (k: the items of the list under the Markdown), as the
+// text before and after the words that link to that list
+const lostLine = (k) => plural(k, T.xmLostCountOne, T.xmLostCount).split('{list}');
+// the result: the line of what was written, the count of what is left out or changed, Copy, the Markdown or the drawn
+// table, then the list of what is left out or changed and the rest (2026-12-21: with the list above Copy, a long list
+// pushed the Markdown and Copy below the first screen at 360 px; the count stays above, the list goes under)
 function viewDraw() {
   const c = current, box = resultBox;
   if (!c || !c.book) return;
@@ -262,7 +267,7 @@ function viewDraw() {
   const lines = r.text ? r.text.split('\n').length - 1 : 0;
   const sizes = r.tables.filter((t) => !t.empty);
   kids.push(el('p', { class: 'xm-said', id: 'xm-made' }, r.text ? fmt(sizes.length > 1 ? T.xmMadeMany : T.xmMade, { tables: num(sizes.length), rows: plural(sizes.reduce((a, t) => a + t.rows, 0), T.xmRowOne, T.xmRows), cols: plural(sizes.length ? sizes[0].cols : 0, T.xmColOne, T.xmCols), lines: plural(lines, T.xmLineOne, T.xmLines), chars: num(r.chars), range: sizes.length === 1 ? fmt(T.xmFromTo, { from: sizes[0].from, to: sizes[0].to }) : '' }) : T.xmNothing));
-  if (n.first.length) kids.push(el('div', { class: 'xm-lost', id: 'xm-lost' }, el('p', { class: 'xm-lost-head' }, T.xmLostHead), el('ul', { class: 'xm-notes' }, ...n.first.map((t) => el('li', {}, t)))));
+  if (n.first.length) { const [a, b] = lostLine(n.first.length); kids.push(el('p', { class: 'xm-lost-count', id: 'xm-lost-count' }, a, el('a', { href: '#xm-lost' }, T.xmLostList), b)); }
   else if (r.text) kids.push(el('p', { class: 'hint', id: 'xm-lost-none' }, T.xmLostNone));
   if (r.text) {
     kids.push(el('div', { class: 'xm-copy-row' }, el('button', { type: 'button', class: 'btn', id: 'xm-copy' }, T.xmCopy), el('span', { class: 'hint', id: 'xm-copied', 'aria-live': 'polite' })));
@@ -275,6 +280,7 @@ function viewDraw() {
     } else for (const t of sizes) kids.push(drawn(c.book, t, sizes.length > 1));
     kids.push(el('p', { class: 'hint', id: 'xm-scroll', hidden: '' }, T.xmScroll));
   }
+  if (n.first.length) kids.push(el('div', { class: 'xm-lost', id: 'xm-lost' }, el('p', { class: 'xm-lost-head' }, T.xmLostHead), el('ul', { class: 'xm-notes' }, ...n.first.map((t) => el('li', {}, t)))));
   if (n.rest.length) kids.push(el('ul', { class: 'xm-notes xm-rest', id: 'xm-rest' }, ...n.rest.map((t) => el('li', {}, t))));
   box.replaceChildren(...kids);
   scrollHint();

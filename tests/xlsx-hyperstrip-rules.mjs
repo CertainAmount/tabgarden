@@ -8,7 +8,7 @@ const SENTENCE = {
   leftInside: 'hsLeftInside', leftNoValue: 'hsLeftNoValue', leftShared: 'hsLeftShared', leftArray: 'hsLeftArray', leftMetadata: 'hsLeftMetadata', leftOdd: 'hsLeftOdd',
   cellsOff: 'hsLeftCellsOff', formulasOff: 'hsLeftFormulasOff', shapesOff: 'hsLeftShapesOff', missingTarget: 'hsMissing', orphanRels: 'hsOrphans',
   lookOwnFont: 'hsLookOwn', lookNoStyle: 'hsLookNone', lookCap: 'hsLookCap', names: 'hsNames', vml: 'hsVml',
-  diagramLinks: 'hsDiagrams', tableFormulas: 'hsTableFormulas', shapesUnlisted: 'hsLeftUnlisted',
+  diagramLinks: 'hsDiagrams', tableFormulas: 'hsTableFormulas', tableFormulasInCells: 'hsTableFormulasInCells', shapesUnlisted: 'hsLeftUnlisted',
 };
 const ROW = { cellLinks: 'hsDidCells', formulas: 'hsDidFormulas', shapeLinks: 'hsDidShapes', hoverLinks: 'hsDidHover', lookChanged: 'hsDidLook', leftOver: 'hsDidLeft', leftElse: 'hsDidLeftElse' };
 const LEFT_FORMULAS = ['formulas', 'leftInside', 'leftNoValue', 'leftShared', 'leftArray', 'leftMetadata', 'leftOdd'];
@@ -38,10 +38,14 @@ export function pageRules(T, P) {
     const k = x.counts;
     const line = P.doneLine(x, 'c.xlsx');
     const n = k.cellLinks + k.formulas + k.shapeLinks + k.hoverLinks;
-    if (!x.changed.length) { if (line !== T.hsDoneNothing.replace('{out}', 'c.xlsx')) out.push(`${file}: nothing changed, said as: ${line}`); }
-    else {
+    const left = k.leftOver + k.leftElse;
+    // nothing changed: the sentence of nothing taken out, and (2026-12-21) when links are left, the same «still has N»
+    // as after a copy, not a sentence that reads as if the file had none
+    if (!x.changed.length) {
+      const want = left ? T.hsDoneNothingLeft.replace('{out}', 'c.xlsx').replace('{left}', left.toLocaleString('en-US')) : T.hsDoneNothing.replace('{out}', 'c.xlsx');
+      if (line !== want) out.push(`${file}: nothing changed, ${left} left, said as: ${line}`);
+    } else {
       if (!line.includes(`links taken out: ${n.toLocaleString('en-US')}.`)) out.push(`${file}: the line does not count the links taken out (${n}): ${line}`);
-      const left = k.leftOver + k.leftElse;
       if (left ? !line.includes(`still has ${left.toLocaleString('en-US')}`) : !line.includes('no hyperlinks left')) out.push(`${file}: the line does not say the links left (${left}): ${line}`);
       // (the copy's name: outName(name, leftAll(counts)), some-hyperlinks-left when it is not 0)
       if (P.leftAll(k) !== left) out.push(`${file}: the links left the copy's name goes by: ${P.leftAll(k)}, not ${left}`);

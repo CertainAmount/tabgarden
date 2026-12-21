@@ -79,6 +79,12 @@ async function markdownChecks({ browser, base, results, external, errors }) {
       const ready = await text(pg, '#options');
       filled(ready, `${f} ${JSON.stringify(set)}: the file read`);
       assert.ok(ready.includes('GitHub Flavored Markdown (GFM)'), `${f}: GFM said`);
+      { // (2026-12-21) the line above Copy counts the list under the Markdown: the same number as its items, a link to it
+        const lost = await pg.evaluate(() => { const c = document.getElementById('xm-lost-count'), m = c && /changes ([\d,]+) things?, /.exec(c.textContent);
+          return { said: m ? Number(m[1].replace(/,/g, '')) : null, items: document.querySelectorAll('#xm-lost li').length, none: !!document.getElementById('xm-lost-none'), href: c && c.querySelector('a') ? c.querySelector('a').getAttribute('href') : null }; });
+        if (lost.items) assert.deepStrictEqual([lost.said, lost.href, lost.none], [lost.items, '#xm-lost', false], `${f} ${JSON.stringify(set)}: the count above Copy against the list under the Markdown`);
+        else assert.deepStrictEqual([lost.said, lost.href], [null, null], `${f} ${JSON.stringify(set)}: no count line without a list`);
+      }
       const sheetSel = await pg.$eval('#xm-sheet', (s) => s.value).catch(() => '0');
       const [cls, st] = await start(pg);
       assert.ok(/\bok\b/.test(cls), `${f} ${JSON.stringify(set)}: ` + st);
@@ -179,6 +185,10 @@ async function markdownChecks({ browser, base, results, external, errors }) {
       const wide = () => pg.evaluate(() => [...document.querySelectorAll('#options *, #output *')].filter((e) => !e.closest('.xm-table, #xm-md') && e.getBoundingClientRect().right > innerWidth + 1).map((e) => e.tagName + '.' + e.className).slice(0, 5));
       const scroll = () => pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth);
       assert.deepEqual(await wide(), [], `${w} px: wider than the screen after reading`);
+      { // (2026-12-21) in the result: the line written, the count of what is left out, Copy, the Markdown, then the list
+        const at = await pg.evaluate(() => Object.fromEntries(['xm-made', 'xm-lost-count', 'xm-copy', 'xm-md', 'xm-lost'].map((id) => [id, Math.round(document.getElementById(id).getBoundingClientRect().top)])));
+        assert.deepStrictEqual(Object.keys(at).sort((a, b) => at[a] - at[b]), ['xm-made', 'xm-lost-count', 'xm-copy', 'xm-md', 'xm-lost'], `${w} px: the order in the result: ` + JSON.stringify(at));
+      }
       const small = await pg.$$eval('#xm-choices select, #xm-copy', (l) => l.map((x) => Math.round(x.getBoundingClientRect().height)).filter((x) => x < 32));
       assert.deepEqual(small, [], `${w} px: choices under 32 px high`);
       await shot('2-read');

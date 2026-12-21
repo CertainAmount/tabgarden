@@ -6,6 +6,7 @@
 import { sheetName, LIMITS } from './csv-excel.js';
 import { noPace, LIMITS as READ_LIMITS } from './pdf-comments-read.js';
 import { xlsxText, xlsxAttr, csvFormula } from './safe-out.js';
+import { noAutolink } from './md-table.js';
 
 export const cellText = (c) => (typeof c === 'string' ? c : typeof c === 'number' ? String(c) : c.text);
 // Rows of the Comments sheet (2 = the first comment) that hold a cell longer than an Excel cell holds
@@ -279,9 +280,12 @@ export const NOTE_ABOUT = 'About these notes';
 
 // Markdown (CommonMark, with the GitHub table and strikethrough marks and the == and %% of some note apps): a backslash
 // before \ ` * _ [ ] < > | ~ $ #, before & when it starts an entity (&amp;), before == and %%; at the start of a line
-// also before -, +, = and the . or ) of a number (a list item, a heading line). One pass, linear.
+// also before -, +, = and the . or ) of a number (a list item, a heading line). Text that a GitHub-style reader would
+// make an address link of (http://…, www.…, a mail address: GFM 6.9, read as written, so the backslashes above would end
+// up in the link and its address as %5C) gets the escape that stops the link (noAutolink of src/md-table.js, shared with
+// Excel to Markdown): the letters show as typed and no link is made. One pass each, linear.
 const MD_ANY = /[\\`*_[\]<>|~$#]|&(?=#[0-9]{1,7};|#[xX][0-9a-fA-F]{1,6};|[A-Za-z][A-Za-z0-9]{0,31};)|=(?==)|(?<==)=|%(?=%)|(?<=%)%/g;
-export const mdText = (s) => s.replace(MD_ANY, (c) => '\\' + c);
+export const mdText = (s) => noAutolink(s.replace(MD_ANY, (c) => '\\' + c));
 const mdStart = (s) => s.replace(/^(?:[-+=]|(\d{1,9})([.)]))/, (m, d, p) => (d ? d + '\\' + p : '\\' + m));
 export const mdLine = (s) => mdStart(mdText(s));
 // one line: line breaks of a name, a status, a label or a file name become a space

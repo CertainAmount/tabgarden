@@ -426,6 +426,44 @@ lines.push('limits: too many comments refused; letters per page and checks over 
   { const t = await linear((c, m) => ok(c, m), { name: 'Markdown escapes', make: (n) => { const x = '*'.repeat(n); return () => S.mdLine(x); }, sizes: [100000, 300000] }); lines.push(`processor time: Markdown escapes of 100,000 and 300,000 * ${t.a.toFixed(0)} and ${t.b.toFixed(0)} ms`); }
   ok(S.mdLine(big).length > big.length, 'escapes of a long mixed text');
 
+  // text that looks like an address (GFM 6.9 reads http://…, www.… and a mail address as a link, as written: the
+  // escapes above would show in it and go into its address as %5C). The notes of such text, judged by notes_check.py
+  // (its autolink reader checked against the 14 examples of the spec first): the same letters, no link; plain words
+  // with a colon, a period and an @ get no backslash. A copy of the sheet without the escape that stops the link (its
+  // import replaced) must be reported, and so must notes with each kind of that escape taken out.
+  { const at = String.fromCharCode(64), mail = 'a_b' + at + 'x.example';
+    const spec = JSON.parse(execFileSync('python3', ['-I', path.join(RES, 'notes_check.py'), '--spec', path.join(ROOT, 'research/excel-to-markdown/gfm-examples.json')], { encoding: 'utf8' }));
+    eq(spec, { examples: 14, problems: [] }, 'notes_check.py reads the 14 autolink examples of the GFM spec as the spec does');
+    const lab = 'http://x.example/p', addr = [
+      row(1, { depth: 0, pos: '72, 10', label: lab, marked: 'see http://x.example/~user/ now', author: mail, text: 'https://x.example/?q=$1\nwww.x.example/a*b', status: 'ok, www.x.example.' }),
+      row(2, { depth: 0, pos: '72, 20', label: lab, kind: 'Text', marked: null, author: 'B', text: 'mail ' + mail + ', then (http://x.example/a_b_). FTP://x.example mailto:' + mail }),
+      row(3, { depth: 0, pos: '72, 30', label: lab, kind: 'Text', marked: null, author: 'C', text: 'Note: a.b ' + at + 'home' })];
+    const d = docOf(addr, { labels: [lab], raw: true, stateRows: 0, counts: { cutPages: 0, rawMissed: 0, popups: 0, links: 0, fields: 0, other: 0, otherKinds: [], textPages: 1 } }); d.name = 'www.x.example.pdf';
+    const xlsx = path.join(OUT, 'addr.xlsx');
+    fs.writeFileSync(xlsx, Buffer.from(await (await S.xlsxBlob(S.table([d]), S.summary([d]), { fflate, name: 'c' })).arrayBuffer()));
+    const judge = (md, txt, tag) => { const b = path.join(OUT, 'addr-' + tag); fs.writeFileSync(b + '.md', md); fs.writeFileSync(b + '.txt', txt);
+      return JSON.parse(execFileSync('python3', ['-I', path.join(RES, 'notes_check.py'), '--xlsx', xlsx, '--md', b + '.md', '--txt', b + '.txt', d.name], { encoding: 'utf8' })); };
+    const md = await notesOf([d]), txt = await notesOf([d], false);
+    const c = judge(md, txt, 'page');
+    eq([c.same, c.differences, c.entries], [true, [], [3, 3, 3]], 'addresses in a quote, a comment, an author name, a status, a page label and a file name: the notes show the letters, no link');
+    // the sample goes down each way of the escape (else the test would pass without it)
+    eq(['http\\://', 'https\\://', 'www\\.', '\\' + at, 'FTP\\://', 'mailto\\:'].map((x) => md.includes(x)), [true, true, true, true, true, true], 'each kind of address is in the notes, escaped');
+    eq(md.split('\n').filter((l) => l.startsWith('C: ')), ['C: Note: a.b ' + at + 'home'], 'plain words with a colon, a period and an ' + at + ': no backslash');
+    eq(txt.includes('see http://x.example/~user/ now\n') && txt.includes('ok, www.x.example.\n') && txt.includes('Note: a.b ' + at + 'home\n'), true, 'the plain text keeps the letters as they are');
+    // each kind of escape taken out of the page's notes: reported
+    const back = [['http:', (m) => m.split('http\\://').join('http://')], ['https:', (m) => m.split('https\\://').join('https://')], ['www.', (m) => m.split('www\\.').join('www.')], ['the ' + at + ' of a mail address', (m) => m.split('\\' + at).join(at)]];
+    eq(back.map(([w, f]) => { const x = judge(f(md), txt, 'back'); return [w, x.same, x.differences.some((y) => y.includes('read as a link'))]; }), back.map(([w]) => [w, false, true]), 'notes_check.py reports each kind of address escape taken out');
+    // the sheet without noAutolink (a copy whose import of it is replaced): its notes are reported
+    const src = fs.readFileSync(path.join(ROOT, 'src/pdf-comments-sheet.js'), 'utf8');
+    const cut = src.replace("import { noAutolink } from './md-table.js';", 'const noAutolink = (x) => x;').split("from './").join("from '" + pathToFileURL(path.join(ROOT, 'src')).href + '/');
+    ok(cut !== src && !cut.includes("md-table.js'"), 'the copy of the sheet leaves noAutolink out');
+    const mf = path.join(tmp, 'sheet-no-autolink.mjs'); fs.writeFileSync(mf, cut);
+    const M = await import(pathToFileURL(mf).href);
+    const mmd = (await M.notesText(M.notesPlan([d]), { md: true })).parts.join('');
+    const mc = judge(mmd, txt, 'mutant');
+    eq([mc.same, mc.differences.filter((y) => y.includes('read as a link')).length > 0], [false, true], 'the sheet without the address escape: notes_check.py reports a link');
+    lines.push(`notes: addresses (http, https, www, ftp, mailto and mail forms, end punctuation) in 6 places: the same letters, no link (notes_check.py, autolink reader = 14 spec examples); ${back.length} escapes taken out and the sheet without them, each reported`); }
+
   // many entries: built a slice at a time; progress counts entries; Stop ends it
   const fake = (n) => ({ name: 'many.pdf', read: { pages: 1, labels: null, columnPages: 0, comments: Array.from({ length: n }, (_, i) => ({ no: i + 1, page: 1 + (i >> 10), label: '', kind: 'Highlight', author: 'A', text: i % 3 ? '' : 'note ' + i, marked: 'words under mark ' + i, parent: null, status: '', color: '#FFFF00', flags: [], at: [72, i % 700], col: 0, mod: null, created: null })) } });
   { const t = await linear((c, m) => ok(c, m), { name: 'notes of many marks', make: (n) => { const p = S.notesPlan([fake(n / 10)]); return () => S.notesText(p, { md: true }); }, sizes: [100000, 300000] }); lines.push(`processor time: notes of 10,000 and 30,000 marks ${t.a.toFixed(0)} and ${t.b.toFixed(0)} ms`); }

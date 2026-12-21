@@ -50,6 +50,8 @@ const tools = await import(path.join(ROOT, 'tools.mjs'));
 const T = { ...tools.UI.en, ...tools.TOOLS.find((t) => t.id === ID).strings.en };
 const safe = await import(path.join(ROOT, 'src/safe-out.js'));
 const page = await pageCode(ID, ['MB', 'MiB', 'QUIET', 'WHY', 'limitWords', 'why', 'doneLine', 'doneRows', 'leftLines', 'outName', 'listName', 'extOf', 'REASON', 'keyOf', 'marks', 'FROM_WORD', 'csvCell', 'listCsv', 'KINDS', 'kindOf', 'bySheet', 'cellLinks', 'labels', 'leftAll'], { fileStem: safe.fileStem, csvFormula: safe.csvFormula });
+// the sentence above the list read before (summary, with what it is made of)
+const PS = await pageCode(ID, ['KINDS', 'kindOf', 'bySheet', 'cellLinks', 'labels', 'keptBefore', 'summary'], {});
 const filled = (t, what) => ok(!/\{\w+\}|undefined|NaN|\[object|null/.test(t), `${what}: an empty fill: ${t}`);
 const CHOICES = { all: {}, plain: { look: 'plain' }, cells: { formulas: false, shapes: false }, formulas: { cells: false, shapes: false }, shapes: { cells: false, formulas: false } };
 const kept = (k) => Object.fromEntries(Object.entries(k).filter(([, v]) => typeof v === 'number'));
@@ -208,9 +210,34 @@ async function judgeAll(folder, files, out, { expected = true } = {}) {
     const k = runs['k08-unlisted.xlsx|all'].counts;
     eq([k.leftOver, k.diagramLinks, k.tableFormulas, k.leftElse], [0, 1, 1, 2], 'k08 all: nothing the reader finds, a SmartArt link and a table formula left');
     const off = runs['k08-unlisted.xlsx|cells'].counts;
-    eq([off.shapesOff, off.shapesUnlisted, off.leftElse], [1, 1, 3], 'k08 shapes not chosen: the chart title link left, not in the list, counted');
+    // (2026-12-21: formulas not chosen either, so B2 keeps its HYPERLINK and the table's column formula is the same
+    // link: counted once, with B2 in leftOver; was 3 here, the column counted twice)
+    eq([off.shapesOff, off.shapesUnlisted, off.tableFormulas, off.tableFormulasInCells, off.leftOver, off.leftElse, page.leftAll(off)], [1, 1, 1, 1, 1, 2, 3], 'k08 cell links only: the chart title link left, not in the list; B2 and its column formula one link: 3 links left (B2, the chart title, SmartArt)');
     eq(page.outName('k08-unlisted.xlsx', page.leftAll(k)), 'k08-unlisted-some-hyperlinks-left.xlsx', 'k08: the copy\'s name says links are left');
     ok(page.leftLines(runs['k08-unlisted.xlsx|cells']).some((l) => l.startsWith('Of those, links in chart text')), 'k08 shapes not chosen: the chart link said');
+    // nothing of the kinds chosen found, links left: «still has 3», not a sentence that reads as if there were none
+    eq([runs['k08-unlisted.xlsx|cells'].changed, page.doneLine(runs['k08-unlisted.xlsx|cells'], 'c.xlsx')], [[], 'c.xlsx was not written: nothing of the kinds chosen was found to take out. The file still has 3; the notes below say which and why.'], 'k08 cell links only: nothing taken out, the links left counted');
+    eq(page.leftLines(runs['k08-unlisted.xlsx|cells']).filter((l) => l.startsWith('Of those, columns whose cells')), ['Of those, columns whose cells keep their HYPERLINK formulas too, each counted once with those cells: 1.'], 'k08 cell links only: the column counted once said');
+  }
+  // k09: links only in SmartArt and a table column formula with no formula in its cells: the sentence before and the
+  // line after say the file still has 2 (the same count as the notes)
+  {
+    const x = runs['k09-left-only.xlsx|all'], pre = await E.previewLinks(bytes(D('k09-left-only.xlsx')));
+    eq([x.changed, x.counts.diagramLinks, x.counts.tableFormulas, x.counts.tableFormulasInCells, x.counts.leftOver, page.leftAll(x.counts)], [[], 1, 1, 0, 0, 2], 'k09: nothing to take out, 2 links left');
+    eq(page.doneLine(x, 'c.xlsx'), 'c.xlsx was not written: nothing of the kinds chosen was found to take out. The file still has 2; the notes below say which and why.', 'k09: the line after says what is left');
+    eq(page.leftLines(x).filter((l) => /SmartArt|Calculated column/.test(l)), ['Links in SmartArt graphics, left as they are: 1.', 'Calculated column formulas of tables with HYPERLINK in them, left in the table: 1.'], 'k09: the notes under it, 1 + 1');
+    eq(PS.summary({ file: { name: 'k09-left-only.xlsx' }, rows: (await X.readHyperlinks(bytes(D('k09-left-only.xlsx')))).rows, pre }), 'k09-left-only.xlsx has no hyperlinks in its cells, HYPERLINK formulas, shapes, pictures or charts to take out. It still has 2 in places this page leaves as they are; the notes below say which.', 'k09: the sentence before says the file still has 2');
+    eq(PS.summary({ file: { name: 'k03-none.xlsx' }, rows: [], pre: await E.previewLinks(bytes(D('k03-none.xlsx'))) }), 'k03-none.xlsx has no hyperlinks in its cells, HYPERLINK formulas, shapes, pictures or charts.', 'k03: no link anywhere: the sentence of none');
+  }
+  // k10: a link in an mc:Fallback with no mc:Choice counted (it was cut and not counted), a shape in two mc:Choice
+  // branches and an mc:Fallback counted once; the column formula and its cells one link when formulas are not chosen
+  {
+    const a = runs['k10-alternate.xlsx|all'].counts, sh = runs['k10-alternate.xlsx|cells'].counts, fo = runs['k10-alternate.xlsx|shapes'].counts;
+    const pre = await E.previewLinks(bytes(D('k10-alternate.xlsx'))), read = await X.readHyperlinks(bytes(D('k10-alternate.xlsx')));
+    eq([a.shapeLinks, pre.shapeLinks, read.rows.filter((r) => r.from === 'shape').length], [3, 3, 3], 'k10: three shape links (two in an mc:Fallback alone, one in two mc:Choice branches and an mc:Fallback), counted as the list of links reads them (the copy, the count before it, the list)');
+    eq([sh.shapesOff, sh.shapesUnlisted, sh.leftOver, sh.tableFormulasInCells, sh.leftElse, page.leftAll(sh)], [3, 0, 5, 1, 0, 5], 'k10 cell links only: the three shapes and B2, B3 left, the column formula with them: 5');
+    eq([fo.shapeLinks, fo.formulasOff, fo.leftOver, fo.tableFormulasInCells, fo.leftElse, page.leftAll(fo)], [3, 2, 2, 1, 0, 2], 'k10 shapes only: B2 and B3 left with their column formula: 2');
+    eq([a.formulas, a.leftOver, a.tableFormulasInCells, a.leftElse], [2, 0, 0, 1], 'k10 all: B2 and B3 values, the column formula left alone: 1');
   }
   const refused = made.filter((f) => EXP[f].refuse), said = new Set(refused.map((f) => page.why(f, runs[`${f}|all`].error).replace(f, '{file}')));
   eq([refused.length, said.size], [12, 10], 'the refused files: 12, in 10 different sentences (a cut-off file, a DOCTYPE and a bare compound-file header are all damaged)');

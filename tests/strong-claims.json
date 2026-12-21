@@ -9005,15 +9005,15 @@
    "basis": "research/remove-hyperlinks-from-excel/check.py:485 (the rest of each sheet compared, and each cell's value and style)"
   },
   {
-   "s": "Between them they hold cell links of each address type, one over a range of cells and one in a merged range, one whose address is missing; HYPERLINK formulas that are the whole formula, inside a longer one, without a saved value, shared by cells with and without values, in an array formula and in a cell with metadata, with text in quotes holding a bracket; a picture, shapes with click and pointing links in their frame and their text, a drawing written two ways, a group, and a chart title with a link; three sheets with the same cells and the same relationship ids, one sheet written with a namespace prefix, and an address that another element of the sheet also names; Excel's Hyperlink and Followed Hyperlink styles, one named «Hipervínculo», with fonts of their own and without; an .xlsm, an .xltx, a workbook without styles and one without links; a chart title as the only shape link, a SmartArt graphic with a link, and a table whose calculated column holds HYPERLINK.",
+   "s": "Between them they hold cell links of each address type, one over a range of cells and one in a merged range, one whose address is missing; HYPERLINK formulas that are the whole formula, inside a longer one, without a saved value, shared by cells with and without values, in an array formula and in a cell with metadata, with text in quotes holding a bracket; a picture, shapes with click and pointing links in their frame and their text, a drawing written two ways, a group, and a chart title with a link; three sheets with the same cells and the same relationship ids, one sheet written with a namespace prefix, and an address that another element of the sheet also names; Excel's Hyperlink and Followed Hyperlink styles, one named «Hipervínculo», with fonts of their own and without; an .xlsm, an .xltx, a workbook without styles and one without links; a chart title as the only shape link, a SmartArt graphic with a link, and a table whose calculated column holds HYPERLINK; a workbook whose only links are in SmartArt and in a table's column formula; and shapes stored only in their older version, or in two newer versions and an older one.",
    "basis": "research/remove-hyperlinks-from-excel/make_samples.py:1"
   },
   {
-   "s": "Eight test workbooks assembled from raw XML. make_samples.py builds each package entry by entry and records, next to every file, the counts its copy has to report.",
+   "s": "Ten test workbooks assembled from raw XML. make_samples.py builds each package entry by entry and records, next to every file, the counts its copy has to report.",
    "basis": "research/remove-hyperlinks-from-excel/make_samples.py:178"
   },
   {
-   "s": "A second program in Python, written from the file format with no code in common with the page, judged 40 copies of those workbooks under five choices against their originals: every part well-formed, every relationship id still found, the content types matching the parts, each cell's value, formula, style and attributes as the rules say, the drawings the same but for their links, the relationships nothing names any more taken out and the others kept, and every other part the same stored bytes.",
+   "s": "A second program in Python, written from the file format with no code in common with the page, judged 50 copies of those workbooks under five choices against their originals: every part well-formed, every relationship id still found, the content types matching the parts, each cell's value, formula, style and attributes as the rules say, the drawings the same but for their links, the relationships nothing names any more taken out and the others kept, and every other part the same stored bytes.",
    "basis": "research/remove-hyperlinks-from-excel/check.py:4 (Nothing is shared with the page)"
   },
   {
@@ -9063,6 +9063,14 @@
   {
    "s": "When any of them is there, the copy is named some-hyperlinks-left and a note says which.",
    "basis": "tests/xlsx-hyperstrip.mjs k08: the copy's name says links are left"
+  },
+  {
+   "s": "Some drawings are stored twice, once for older and once for newer Excel (mc:AlternateContent); every version loses the link, and it is counted one time, also when only the older version is there.",
+   "basis": "tests/xlsx-hyperstrip.mjs k10: three shape links"
+  },
+  {
+   "s": "{out} was not written: nothing of the kinds chosen was found to take out.",
+   "basis": "tests/xlsx-hyperstrip.mjs k08 cell links only: nothing taken out, the links left counted"
   }
  ],
  "excel-to-markdown": [

@@ -1260,7 +1260,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .options .xm-choice { display: inline-flex; align-items: center; gap: 0 8px; min-height: 48px; min-width: 0; max-width: 100%; } .options .xm-choice select { min-width: 0; max-width: 100%; } .options .xm-choice input[type=text] { width: 9em; } /* (its height: the shared 48 px, 40 px with a mouse) */
 .xm-view { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; } .xm-view > * { flex: none; min-width: 0; } /* (in the results, #output, since 2026-12-21; in the options the shared .options .hint's flex-basis 100% was a height in this column: seen 1,273 px at 360 px) */
 .xm-view .xm-said { margin: 8px 0 0; font-weight: 600; overflow-wrap: anywhere; }
-.xm-lost { margin: 8px 0 0; } .xm-lost-head { margin: 0; font-weight: 600; }
+.xm-lost { margin: 12px 0 0; } .xm-lost-head { margin: 0; font-weight: 600; } .xm-view .xm-lost-count { margin: 4px 0 0; }
 .xm-notes { font-size: var(--fs-sm); margin: 4px 0; padding-left: 24px; overflow-wrap: anywhere; } .xm-notes li { margin: 2px 0; } .xm-rest { color: var(--muted); }
 .xm-copy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 8px 0 0; }
 .xm-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; } .xm-tabs .xm-tab { min-height: 48px; } .xm-tabs .xm-tab[aria-pressed=true] { font-weight: 600; outline: 2px solid var(--control); }

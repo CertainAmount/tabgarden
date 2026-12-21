@@ -42,7 +42,7 @@ const PASTE = JSON.parse(fs.readFileSync(path.join(DEV, 'paste.json'), 'utf8'));
 const D = (f) => path.join(DEV, f);
 const fileOf = (f) => new File([fs.readFileSync(D(f))], path.basename(f));
 // the page's own functions for its sentences (src/tools/excel-to-markdown.js, cut out and run with the tool's strings)
-const PAGE_NAMES = ['MB', 'QUIET', 'KIND', 'mib', 'limitWords', 'refusal', 'linkFor', 'plural', 'where', 'notesOf'];
+const PAGE_NAMES = ['MB', 'QUIET', 'KIND', 'mib', 'limitWords', 'refusal', 'linkFor', 'plural', 'where', 'notesOf', 'lostLine'];
 const PAGE_SCOPE = { LIMITS: E.LIMITS, SHEET_LIMITS: SL.LIMITS, ZIP_LIMITS: ZL.ZIP_LIMITS, XML_LIMITS: XL.XML_LIMITS, sheetLimit: LIM.sheetLimit, overLimit: LIM.overLimit };
 // (XM_ROOT: the page's functions cut out of that folder's copy the same way, for a planted bug in the page)
 const page = process.env.XM_ROOT ? await pageFrom(path.join(SRC, 'src/tools/excel-to-markdown.js')) : await pageCode(ID, PAGE_NAMES, PAGE_SCOPE);
@@ -270,6 +270,11 @@ const books = {};
   ok(s6.rest.some((x) => x.includes('13 cells with bold')), 'e06: the cells marked, for reference');
   const s3 = page.notesOf(E.summaryOf(books['e03-merges.xlsx']), E.render(books['e03-merges.xlsx'], { sheet: 0 }), { ...E.DEFAULTS, sheet: 0 });
   ok(s3.first[0].startsWith('On “Merged”: 1 value inside a merged range'), 'e03: the value left out of a merged range comes first: ' + s3.first[0]);
+  // the line above Copy that counts the list under the Markdown (2026-12-21): the list's number, one and many in their
+  // own words, the words that link to the list between its two parts
+  { const tools = await import(path.join(ROOT, 'tools.mjs')), T = { ...tools.UI.en, ...tools.TOOLS.find((t) => t.id === ID).strings.en }, line = (k) => page.lostLine(k).join(T.xmLostList);
+    eq([line(1), line(4), line(1234)], ['The Markdown leaves out or changes 1 thing, listed under it.', 'The Markdown leaves out or changes 4 things, listed under it.', 'The Markdown leaves out or changes 1,234 things, listed under it.'], 'the count line: 1, 4, 1,234');
+    eq([page.lostLine(4).length, s6.first.length, line(s6.first.length)], [2, 5, 'The Markdown leaves out or changes 5 things, listed under it.'], 'e06: the count line says the 5 items of its list'); }
   // a link to another workbook and a data connection, one and two: each count its own sentence
   {
     const base = E.summaryOf(books['e01-characters.xlsx']), r = E.render(books['e01-characters.xlsx'], { sheet: 0 });

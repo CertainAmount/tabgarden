@@ -95,6 +95,10 @@ async function hyperstripChecks({ browser, base, results, external, errors }) {
         if (e.none) {
           assert.deepEqual(l, [], `${f}: nothing to take out: no copy, no list`);
           assert.ok(done.includes('was not written: nothing of the kinds chosen was found'), `${f}: said: ` + done.slice(0, 400));
+          // (2026-12-21) links only where the page leaves them (SmartArt, a table's column formula): the sentence before
+          // and the line after both say the file still has them, with the count of the notes
+          const kept = e.counts.leftElse;
+          assert.deepStrictEqual([ready.includes(`It still has ${num(kept)} in places this page leaves as they are`), done.includes(`The file still has ${num(kept)};`)], [kept > 0, kept > 0], `${f}: what is left said before and after (${kept}): ` + (ready + ' | ' + done).slice(0, 800));
           await ctx.close();
           continue;
         }

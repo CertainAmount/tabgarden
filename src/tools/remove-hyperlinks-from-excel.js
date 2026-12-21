@@ -94,9 +94,12 @@ function notesBox(id, list) {
     ...(more.length ? [el('details', { class: 'hs-more' }, el('summary', {}, fmt(more.length === 1 ? T.hsMoreOne : T.hsMore, { n: num(more.length) })), ...more.map(p))] : []));
 }
 
+// (links this page leaves wherever they are, counted before the copy: SmartArt and table column formulas; with none of
+// the three kinds, the sentence says the file still has them, as the line after Remove hyperlinks does — 2026-12-21)
+const keptBefore = (c) => (c.pre ? c.pre.diagramLinks + c.pre.tableFormulas : 0);
 function summary(c) {
   const n = labels(c), all = n.cells + n.formulas + n.shapes;
-  if (!all) return fmt(T.hsNone, { file: c.file.name });
+  if (!all) return fmt(keptBefore(c) ? T.hsNoneKept : T.hsNone, { file: c.file.name, left: num(keptBefore(c)) });
   return fmt(T.hsFound, { file: c.file.name, n: num(all), cells: num(n.cells), formulas: num(n.formulas), shapes: num(n.shapes) });
 }
 // what the list before does not show (each said when it is so)
@@ -197,7 +200,7 @@ const listName = (name) => `${fileStem(name, { ext: /\.(xlsx|xlsm|xltx|xltm)$/i,
 // the line that answers «what did it do»
 function doneLine(x, out) {
   const k = x.counts, n = k.cellLinks + k.formulas + k.shapeLinks + k.hoverLinks;
-  if (!x.changed.length) return fmt(T.hsDoneNothing, { out });
+  if (!x.changed.length) return fmt(leftAll(k) ? T.hsDoneNothingLeft : T.hsDoneNothing, { out, left: num(leftAll(k)) });
   return fmt(leftAll(k) ? T.hsDoneSome : T.hsDoneAll, { out, n: num(n), left: num(leftAll(k)) });
 }
 function doneRows(x) {
@@ -239,6 +242,7 @@ function leftLines(x) {
   say('hsVml', k.vml);
   say('hsDiagrams', k.diagramLinks);
   say('hsTableFormulas', k.tableFormulas);
+  say('hsTableFormulasInCells', k.tableFormulasInCells);
   if (k.calcChain) out.push(T.hsCalc);
   if (x.macros) out.push(T.hsMacros);
   return out;
