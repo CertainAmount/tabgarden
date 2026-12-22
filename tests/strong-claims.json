@@ -2233,27 +2233,11 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "With several, it usually starts saving one ZIP named resized-images.zip with all of them, and each image still has its own link.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "Only the fields of the chosen mode are shown: Width, Height and Keep aspect ratio in px mode, Percent in Percent mode.",
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "With the default width of 1200, an 800-pixel photo therefore keeps its 800 pixels instead of being stretched (and made heavier), and the status line names every image that kept its own size.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "Untick the box only when you really want small images enlarged; enlarging makes a picture bigger, not sharper.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Untick it and type both numbers only when the picture may be stretched; forcing a 4:3 photo into 1000 × 1000 makes everything look narrower.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "This happens on its own; resizing in two separate runs would only add a second JPG save.",
    "basis": "old sentence, basis not checked"
   },
   {
@@ -2270,18 +2254,6 @@
   },
   {
    "s": "DPI only matters on paper: it says how many pixels go into one inch.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "How do I make every image in a batch the same width?",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Add them all in px mode and type the width; each height follows its own picture.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "With Keep aspect ratio unticked and a height typed, they all get exactly that width and height.",
    "basis": "old sentence, basis not checked"
   },
   {

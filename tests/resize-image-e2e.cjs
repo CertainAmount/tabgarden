@@ -12,7 +12,12 @@
 //   (5) at 320, 360 and 1440 px with files chosen: no sideways scroll, each size line one line high (so a row does not
 //       grow when its size arrives after "Reading the size…"), axe without violations; pictures saved when
 //       RESIZE_SHOTS names a folder
-// Called from e2e.cjs (section resize-image).
+//   (6), (7) a WebP result past 16,383 px: said before Start, skipped by Start, the others still resized
+//   (8) the worker (2026-12-22): each picture drawn in it (from the file, or from the page's Image for a PNG with eXIf),
+//       no canvas written on the page; without a worker the page's own steps; a silent worker ended after 2 minutes;
+//       Stop on the second of three, in the worker and while it is read; a JPEG that ends early drawn from what it holds; a picture past 100 megapixels said
+//       and skipped; the sample picture drawn with no request and resized
+// Called from e2e.cjs (section resize-image), after tests/resize-plan.mjs (the size rules and steps in Node).
 require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert'), zlib = require('zlib');
 const { GAP_MS } = require('./heavy-e2e.cjs');
@@ -50,6 +55,11 @@ function jpegLongHead(jpg) {
 }
 
 async function resizeChecks({ browser, base, results, external, errors, fix, axeJs }) {
+  { // the size rules and halving steps in Node first (tests/resize-plan.mjs)
+    const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'resize-plan.mjs')], { encoding: 'utf8' });
+    assert.equal(r.status, 0, 'tests/resize-plan.mjs:\n' + r.stdout + r.stderr);
+    results.push(r.stdout.trim().split('\n').pop());
+  }
   const F = (n) => fs.readFileSync(path.join(fix, n));
   const types = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', bmp: 'image/bmp', gif: 'image/gif' };
   const file = (name, buffer) => ({ name, mimeType: types[name.split('.').pop()], buffer });
@@ -251,6 +261,145 @@ async function resizeChecks({ browser, base, results, external, errors, fix, axe
       assert.strictEqual(await p4.$$eval('#output a.dl, #output .img-skip', (l) => l.length), 0, '(7) every picture past the limit: no file and no line in the results');
       await c4.close(); }
     out.push(`three pictures with one past ${LIMIT} px (first, middle, last): it is skipped with its sentence in its place in the results, the other two resized and zipped; all past it: an error naming each, nothing saved`);
+  }
+  { // (8) the worker (2026-12-22): where each picture is drawn, what happens without a worker, with a silent one, with Stop;
+    // a JPEG that ends early; a picture past 100 megapixels; the sample picture
+    // the page's jobs and its own canvas writes, counted in the page (a job names what it draws from)
+    const COUNT = () => {
+      window.__jobs = []; window.__pageBlobs = 0; window.__ended = 0;
+      const W = window.Worker; if (W) { const post = W.prototype.postMessage, end = W.prototype.terminate;
+        W.prototype.postMessage = function (m, ...r) { if (m && m.job) window.__jobs.push(m.job.bitmap ? 'bitmap' : m.job.file ? 'file' : '?'); return post.call(this, m, ...r); };
+        W.prototype.terminate = function () { window.__ended++; return end.call(this); }; }
+      const tb = HTMLCanvasElement.prototype.toBlob; HTMLCanvasElement.prototype.toBlob = function (...a) { window.__pageBlobs++; return tb.apply(this, a); };
+    };
+    const openWith = async (init, before) => {
+      const ctx = await browser.newContext(); const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => errors.push(`resize-image: ${e}`)); pg.on('console', (m) => { if (m.type() === 'error') errors.push(`resize-image: ${m.text()}`); });
+      pg.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', ''].includes(u.hostname) && !/^(blob|data):/.test(r.url())) external.push(r.url()); });
+      await pg.addInitScript(COUNT); if (init) await pg.addInitScript(init);
+      if (before) await before(ctx, pg);
+      await pg.goto(`${base}/en/resize-image/`, { waitUntil: 'networkidle' });
+      return [ctx, pg];
+    };
+    const read = (pg) => until(pg, () => document.getElementById('filelist').dataset.sizes === 'read', 'resize-image: sizes read', 60000);
+    const runEnd = async (pg) => { await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 120000 }); return pg.$eval('#status', (e) => e.className + ' | ' + e.textContent); };
+    const decoded = (pg) => pg.$$eval('#output a.dl:not([data-all])', (l) => Promise.all(l.map(async (a) => { const bm = await createImageBitmap(await (await fetch(a.href)).blob()); const c = new OffscreenCanvas(bm.width, bm.height), g = c.getContext('2d'); g.drawImage(bm, 0, 0);
+      const px = (x, y) => Array.from(g.getImageData(x, y, 1, 1).data.slice(0, 3)); const r = { name: a.getAttribute('download'), w: bm.width, h: bm.height, top: px(4, 4), bottom: px(4, bm.height - 3) }; bm.close(); return r; })));
+    { // the pictures go to the worker (from the file; a PNG with eXIf before its data from the page's Image, which turns it
+      // as its line says); the page writes no canvas of its own; a JPEG that ends early is drawn from what it holds
+      // (until 2026-12-22 the page's Image of it drew nothing and the result was white all over)
+      const [ctx, pg] = await openWith();
+      await pg.setInputFiles('#file', [file('a.jpg', F('a.jpg')), file('exif6-early.png', pngExif(F('b.png'), false)), file('trunc.jpg', F('trunc.jpg'))]);
+      await read(pg);
+      const st = await runEnd(pg);
+      assert.ok(/\bok\b/.test(st), '(8) worker run: ' + st);
+      const [jobs, pageBlobs] = await pg.evaluate(() => [window.__jobs, window.__pageBlobs]);
+      assert.deepEqual(jobs, ['file', 'bitmap', 'file'], '(8) what each picture was drawn from in the worker');
+      assert.equal(pageBlobs, 0, '(8) no canvas written on the page thread');
+      const got = await decoded(pg), cut = got.find((x) => x.name.startsWith('trunc-')), whole = got.find((x) => x.name.startsWith('a-'));
+      // trunc.jpg is the first half of a.jpg's bytes: its top as a.jpg's (a red square there), its missing part grey (128)
+      assert.ok(cut && whole && cut.top.every((v, i) => Math.abs(v - whole.top[i]) <= 12) && cut.bottom.every((v) => Math.abs(v - 128) <= 12), '(8) the JPEG that ends early: its top as in the file, its missing part grey: ' + JSON.stringify([cut, whole]));
+      out.push(`worker: drew from file, page Image (PNG eXIf), file; no page canvas; cut JPEG top ${cut.top.join(',')} bottom ${cut.bottom.join(',')}`);
+      await ctx.close();
+    }
+    { // no worker (a browser that refuses to make one): the same steps on the page's thread, the size as the line says
+      const [ctx, pg] = await openWith(() => { window.Worker = function () { throw new Error('this test refuses to make workers'); }; });
+      await pg.setInputFiles('#file', [file('a.jpg', F('a.jpg')), file('b.png', F('b.png'))]);
+      await read(pg); await pg.fill('#width', '200');
+      const st = await runEnd(pg);
+      assert.ok(/\bok\b/.test(st), '(8) no worker: ' + st);
+      assert.deepEqual((await decoded(pg)).map((x) => [x.name, x.w, x.h]), [['a-200x150.jpg', 200, 150], ['b-200x450.png', 200, 450]], '(8) no worker: resized on the page');
+      assert.equal(await pg.evaluate(() => window.__pageBlobs), 2, '(8) no worker: two canvases written on the page');
+      out.push('no worker: both pictures resized on the page thread at the sizes of their lines');
+      await ctx.close();
+    }
+    { // a worker that never answers: still waiting just before 2 minutes, then the sentence and no job left (page clock)
+      const [ctx, pg] = await openWith(null, async (c, p) => { await c.route('**/resize-worker*', (r) => r.fulfill({ contentType: 'text/javascript', body: 'self.onmessage = () => {};' })); await p.clock.install(); });
+      await pg.setInputFiles('#file', [file('a.jpg', F('a.jpg'))]);
+      await read(pg); await pg.fill('#width', '200');
+      await pg.click('#run');
+      await until(pg, () => window.__jobs.length === 1, 'resize-image: a job sent to the silent worker');
+      await pg.clock.runFor(119000);
+      assert.ok(!(await pg.$('#status.err')), '(8) silent worker: ended before 2 minutes');
+      await pg.clock.runFor(2000);
+      await pg.waitForSelector('#status.err', { timeout: 30000 });
+      const st = await pg.$eval('#status', (e) => e.textContent);
+      assert.ok(/Resizing a\.jpg sent no sign of progress for 2 minutes, so it was stopped/.test(st), '(8) silent worker: ' + st);
+      assert.equal(await pg.evaluate(() => document.documentElement.dataset.heavyActive), '0', '(8) silent worker: no job left');
+      out.push('silent worker: waiting at 119 s, its sentence at 121 s');
+      await ctx.close();
+    }
+    { // Stop while the second of three pictures is in the worker: the worker ended, the first kept, the sentence, the job
+      // counted as stopped (a worker that answers its first job at once and never the second)
+      const answerOnce = "let n = 0; self.onmessage = async (e) => { if (++n === 1) { const c = new OffscreenCanvas(e.data.job.tw, e.data.job.th); c.getContext('2d'); self.postMessage({ id: e.data.id, blob: await c.convertToBlob({ type: e.data.job.type }) }); } };";
+      const [ctx, pg] = await openWith(null, (c) => c.route('**/resize-worker*', (r) => r.fulfill({ contentType: 'text/javascript', body: answerOnce })));
+      await pg.setInputFiles('#file', [file('a.jpg', F('a.jpg')), file('a2.jpg', F('a.jpg')), file('a3.jpg', F('a.jpg'))]);
+      await read(pg); await pg.fill('#width', '200');
+      // (pressed once the second job is in the worker: a Stop before it is sent ends no worker, nothing being there to end)
+      const stop = await WAIT.pressWhen(pg, '#rsz-stop', ([sel, re]) => window.__jobs.length === 2 && new RegExp(re).test((document.querySelector(sel) || {}).textContent || ''), ['#rsz-progress', '^Resizing a2\\.jpg · file 2 of 3$'], { what: 'Stop with the second picture in the worker' });
+      await pg.click('#run'); await stop.done();
+      await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+      const st = await pg.$eval('#status', (e) => e.className + ' | ' + e.textContent), d = await pg.evaluate(() => [window.__ended, document.documentElement.dataset.heavyStopped, document.documentElement.dataset.heavyActive]);
+      assert.ok(/\bok\b/.test(st) && st.includes('Stopped after 1 of 3 pictures; those resized are below.'), '(8) Stop: ' + st);
+      assert.deepEqual(await pg.$$eval('#output a.dl', (l) => l.map((a) => a.getAttribute('download'))), ['a-200x150.jpg'], '(8) Stop: the first picture kept, nothing else');
+      assert.ok(d[0] >= 1 && Number(d[1]) >= 1 && d[2] === '0', '(8) Stop: the worker ended, the job counted as stopped, none left: ' + d);
+      out.push('Stop on the second of three: worker ended, the first kept, "Stopped after 1 of 3 pictures"');
+      await ctx.close();
+    }
+    { // Stop while the second picture is still being read (before it is sent): no job is sent for it. The reads of a2.jpg
+      // (its parts: File.slice keeps the name here) wait while the test holds them, then Stop, then they go on
+      const answerOnce = "self.onmessage = async (e) => { const c = new OffscreenCanvas(e.data.job.tw, e.data.job.th); c.getContext('2d'); self.postMessage({ id: e.data.id, blob: await c.convertToBlob({ type: e.data.job.type }) }); };";
+      const HOLD = () => {
+        window.__hold = false; window.__held = 0; const waiting = [];
+        window.__release = () => { window.__hold = false; for (const f of waiting.splice(0)) f(); };
+        const sl = Blob.prototype.slice; Blob.prototype.slice = function (...a) { const b = sl.apply(this, a); if (this.name || this.__name) b.__name = this.name || this.__name; return b; };
+        const ab = Blob.prototype.arrayBuffer; Blob.prototype.arrayBuffer = function () { if (window.__hold && (this.name || this.__name) === 'a2.jpg') { window.__held++; return new Promise((ok) => waiting.push(() => ok(ab.call(this)))); } return ab.call(this); };
+      };
+      const [ctx, pg] = await openWith(HOLD, (c) => c.route('**/resize-worker*', (r) => r.fulfill({ contentType: 'text/javascript', body: answerOnce })));
+      await pg.setInputFiles('#file', [file('a.jpg', F('a.jpg')), file('a2.jpg', F('a.jpg')), file('a3.jpg', F('a.jpg'))]);
+      await read(pg); await pg.fill('#width', '200');
+      await pg.evaluate(() => { window.__hold = true; });
+      const stop = await WAIT.pressWhen(pg, '#rsz-stop', () => window.__held > 0 && window.__jobs.length === 1, null, { what: 'Stop with a2.jpg held while it is read' });
+      await pg.click('#run'); await stop.done();
+      await pg.evaluate(() => window.__release());
+      await pg.waitForSelector('#status.ok, #status.err', { timeout: 30000 });
+      const st = await pg.$eval('#status', (e) => e.className + ' | ' + e.textContent);
+      assert.ok(/\bok\b/.test(st) && st.includes('Stopped after 1 of 3 pictures; those resized are below.'), '(8) Stop during a read: ' + st);
+      assert.deepEqual(await pg.evaluate(() => window.__jobs), ['file'], '(8) Stop during a read: no job sent for the picture being read');
+      out.push('Stop while the second picture was read: no job sent for it');
+      await ctx.close();
+    }
+    { // a picture past 100 megapixels (10,000 x 10,001, white): its line names the limit, Start skips it with a sentence
+      // and resizes the other one
+      const { png } = require('./resize-image-heavy.cjs');
+      const [ctx, pg] = await openWith();
+      await pg.setInputFiles('#file', [file('over.png', png(10000, 10001, null)), file('a.jpg', F('a.jpg'))]);
+      await read(pg); await pg.fill('#width', '200');
+      assert.deepEqual(await pg.$$eval('#filelist .rsz-dims', (d) => d.map((x) => x.textContent)), ['10000 × 10001 → over 100 megapixels', '800 × 600 → 200 × 150 px'], '(8) over 100 megapixels: the lines');
+      const st = await runEnd(pg);
+      assert.ok(/\bok\b/.test(st) && st.includes('Not resized: over.png'), '(8) over 100 megapixels: ' + st);
+      assert.equal(await pg.$eval('#output .img-skip', (p) => p.textContent), 'over.png is 10,000 × 10,001 pixels, more than the 100 megapixels (million pixels) this page reads in one picture, so it was not resized.', '(8) over 100 megapixels: its line in the results');
+      assert.deepEqual(await pg.$$eval('#output a.dl:not([data-all])', (l) => l.map((a) => a.getAttribute('download'))), ['a-200x150.jpg'], '(8) over 100 megapixels: the other one resized');
+      assert.deepEqual(await pg.evaluate(() => window.__jobs), ['file'], '(8) over 100 megapixels: not sent to the worker');
+      out.push('past 100 megapixels: said in its line and in the results, not decoded, the other picture resized');
+      await ctx.close();
+    }
+    { // the sample picture: drawn in the tab (no request), added to the list with its line, resized by Start
+      const [ctx, pg] = await openWith();
+      const reqs = []; pg.on('request', (r) => reqs.push(r.url()));
+      await pg.click('#rsz-sample');
+      await read(pg);
+      assert.deepEqual(await pg.$$eval('#filelist li', (l) => l.map((li) => (li.querySelector('.rsz-dims') || {}).textContent)), ['2400 × 1600 → 1200 × 800 px'], '(8) sample: its line');
+      assert.ok(await pg.$eval('#filelist', (l) => l.textContent.includes('sample-2400x1600.jpg')), '(8) sample: its name in the list');
+      assert.deepEqual(reqs, [], '(8) sample: no request made for it');
+      const st = await runEnd(pg);
+      const got = await decoded(pg);
+      assert.ok(/\bok\b/.test(st) && got.length === 1 && got[0].name === 'sample-2400x1600-1200x800.jpg' && got[0].w === 1200 && got[0].h === 800, '(8) sample resized: ' + st + JSON.stringify(got));
+      // a picture, not an empty canvas: the sky at the top and the hills at the bottom differ
+      assert.ok(got[0].top[2] > got[0].top[0] + 40 && got[0].bottom[1] > got[0].bottom[2] + 20, '(8) sample: sky above, hills below: ' + JSON.stringify(got[0]));
+      out.push('sample picture: drawn in the tab with no request, line 2400 × 1600 → 1200 × 800 px, saved at 1200 × 800');
+      await ctx.close();
+    }
   }
   results.push('resize-image: ' + out.join('; '));
 }

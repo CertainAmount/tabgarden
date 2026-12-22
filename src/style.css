@@ -145,6 +145,7 @@ main > p.meta, main > p.measured, main > .measured > p { max-width: var(--measur
 /* Resize Image: each chosen picture's size and the size Start makes of it, on a line of its own under the name (one line
    from the moment the row is made, "Reading the size…" first, so the row does not grow when the size arrives) */
 .filelist .rsz-dims { flex-basis: 100%; font-size: var(--fs-xs); line-height: 1.5; color: var(--muted); font-variant-numeric: tabular-nums; }
+.options .rsz-sample { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; } /* Resize Image: the sample picture's row, last in its options (--o counts it) */
 .btn.small { padding: 10px 18px; font-weight: 400; } /* as before: Split PDF's One file per range sits in the options, whose height --o holds */
 /* a mouse on a wide screen (2026-12-15, operator: buttons too large and old-looking): buttons 40 px tall (48 px was sized
    for a finger, E13; a mouse pointer needs 24 px, WCAG 2.5.8), 14 px words and 16 px sides; Start and Choose file a step
@@ -372,7 +373,7 @@ main:focus { outline: none; }
 [data-tool=watermark-pdf] { --o: 225px; }
 [data-tool=split-long-pdf-page] { --o: 130.4px; }
 [data-tool=compress-image] { --o: 150px; }
-[data-tool=resize-image] { --o: 98px; }
+[data-tool=resize-image] { --o: 150px; } /* Resize Image with its sample row (2026-12-22): #options drawn in Chromium 128 at every width from 280 to 1920 px in 1 px steps, with a mouse and with touch, 2 px under the drawn height as before */
 [data-tool=repair-wav] { --o: 48px; }
 [data-tool=xml-to-excel] { --o: 48px; } /* the closed paste box (a 48 px summary), drawn at load; measured 48 px at 360, 768, 1280 and 1920 px */
 [data-tool=json-to-excel] { --o: 205.51px; } /* the open paste box, drawn at load: #options measured at every width from 280 to 1920 px in 1 px steps (touch, and mouse from 768), Chromium, 2026-12-17, rounded down to 0.01 px */
@@ -412,13 +413,14 @@ main:focus { outline: none; }
 @media (max-width: 701px) { [data-tool=compress-image] { --o: 173px; } }
 @media (max-width: 695px) { [data-tool=watermark-pdf] { --o: 277px; } }
 @media (max-width: 659px) { [data-tool=split-long-pdf-page] { --o: 182.4px; } }
-@media (max-width: 531px) { [data-tool=resize-image] { --o: 150px; } }
+@media (max-width: 531px) { [data-tool=resize-image] { --o: 202px; } }
 @media (max-width: 501px) { [data-tool=compress-image] { --o: 225px; } }
 @media (max-width: 471px) { [data-tool=watermark-pdf] { --o: 374px; } }
 @media (max-width: 429px) { [data-tool=watermark-pdf] { --o: 448px; } }
 @media (max-width: 423px) { [data-tool=images-to-pdf] { --o: 98px; } }
 @media (max-width: 396px) { [data-tool=compress-image] { --o: 270px; } }
-@media (max-width: 367px) { [data-tool=resize-image] { --o: 254px; } }
+@media (max-width: 371px) { [data-tool=resize-image] { --o: 280px; } }
+@media (max-width: 367px) { [data-tool=resize-image] { --o: 332px; } }
 @media (max-width: 365px) { [data-tool=pdf-to-images] { --o: 98px; } }
 @media (max-width: 339px) { [data-tool=watermark-pdf] { --o: 522px; } }
 [data-tool=shift-photo-dates] { --o: 280px; } /* Shift Photo Dates: measured 300-1300 px in 2 px steps */
@@ -645,9 +647,9 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 @media (min-width: 801px) and (max-width: 962px) { [data-tool=compress-pdf] { --o: 240px; } }
 @media (min-width: 963px) and (max-width: 1189px) { [data-tool=compress-pdf] { --o: 217px; } }
 @media (min-width: 1190px) { [data-tool=compress-pdf] { --o: 195px; } }
-@media (min-width: 501px) and (max-width: 533px) { [data-tool=resize-image] { --o: 150px; } }
-@media (min-width: 534px) and (max-width: 961px) { [data-tool=resize-image] { --o: 98px; } }
-@media (min-width: 962px) { [data-tool=resize-image] { --o: 46px; } }
+@media (min-width: 501px) and (max-width: 533px) { [data-tool=resize-image] { --o: 202px; } }
+@media (min-width: 534px) and (max-width: 961px) { [data-tool=resize-image] { --o: 150px; } }
+@media (min-width: 962px) { [data-tool=resize-image] { --o: 98px; } }
 @media (min-width: 501px) and (max-width: 512px) { [data-tool=shift-photo-dates] { --o: 379px; } }
 @media (min-width: 513px) and (max-width: 538px) { [data-tool=shift-photo-dates] { --o: 376px; } }
 @media (min-width: 539px) and (max-width: 542px) { [data-tool=shift-photo-dates] { --o: 324px; } }
@@ -1463,7 +1465,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
   [data-tool=watermark-pdf] { --o: 136.78px; } @media (max-width: 1264px) { [data-tool=watermark-pdf] { --o: 159.17px; } } @media (max-width: 1185px) { [data-tool=watermark-pdf] { --o: 203.17px; } }
   [data-tool=split-long-pdf-page] { --o: 114.39px; }
   [data-tool=compress-image] { --o: 136.78px; }
-  [data-tool=resize-image] { --o: 40px; } @media (max-width: 961px) { [data-tool=resize-image] { --o: 84px; } }
+  [data-tool=resize-image] { --o: 82px; } @media (max-width: 961px) { [data-tool=resize-image] { --o: 126px; } }
   [data-tool=repair-wav] { --o: 40px; }
   [data-tool=shift-photo-dates] { --o: 203.17px; } @media (max-width: 977px) { [data-tool=shift-photo-dates] { --o: 247.17px; } } @media (max-width: 786px) { [data-tool=shift-photo-dates] { --o: 269.56px; } }
   [data-tool=heic-to-jpg] { --o: 66.39px; } @media (max-width: 1203px) { [data-tool=heic-to-jpg] { --o: 88.78px; } } @media (max-width: 777px) { [data-tool=heic-to-jpg] { --o: 132.78px; } }

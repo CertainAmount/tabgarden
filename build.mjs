@@ -11,6 +11,7 @@ import * as notices from './scripts/notices.mjs';
 import { linesDate } from './scripts/line-dates.mjs';
 import { fileTypesJson } from './scripts/file-types.mjs';
 import { esc, inline } from './scripts/md-inline.mjs';
+import * as OWN from './scripts/own-engines.mjs';
 import * as CALC from './src/car-residual.js'; // the calculator's first view is drawn here with the same code the page runs
 
 const RELEASE = process.argv.includes('--release');
@@ -149,6 +150,7 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ['src/exif-orientation.js', '/assets/exif-orientation.js'], // Images to PDF and HEIC to JPG: the Exif orientation of a picture, read by Crop & Rotate Image's rule
   ['src/image-meta.js', '/assets/image-meta.js'], // HEIC to JPG and Convert Image: the Exif and colour profile writers of a JPG or PNG (no DOM)
   ['src/image-info.js', '/assets/image-info.js'], ['src/image-plan.js', '/assets/image-plan.js'], ['src/image-convert-worker.js', '/assets/image-convert-worker.js'], // Convert Image: the header reader, the plan shown before Convert, the worker that draws and writes
+  ['src/resize-plan.js', '/assets/resize-plan.js'], ['src/resize-worker.js', '/assets/resize-worker.js'], // Resize Image: the size made and its halving steps, and the worker that draws and writes
   // Compress Image's two PNG formats, fetched only when one is chosen: module, worker, and the WebAssembly files
   // built from src/png/ (Rust) by src/png/build.sh and committed, so this build needs no Rust (src/png/README.md)
   ['src/png-compress.js', '/assets/png-compress.js'], ['src/png-worker.js', '/assets/png-worker.js'],
@@ -373,11 +375,16 @@ const GROUPS_LINES = withHidden(lineRange.block(/^export const GROUPS = \[$/, ']
 const koToolLines = (id) => (lines) => { const a = lines.indexOf('export const TOOLS_KO = {'); if (a < 0) return null; const i = lines.findIndex((l, k) => k > a && l === `  '${id}': {`); if (i < 0) return null; const j = lines.findIndex((l, k) => k > i && l === '  },'); return j < 0 ? null : [i + 2, j]; };
 // sources: 'path' (whole file, renames followed), { file, ranges: [fn] } (only those lines), { set: 'dir' } (files
 // added to or removed from a folder: a list page's links). Returns UTC times; published = the first commit.
+// the rows of the About page's own-code table, once per build (scripts/own-engines.mjs)
+let ownRows = null;
+function ownEnginesRows() {
+  try { return (ownRows ||= OWN.ownEngines({ root: ROOT, git, tools: TOOLS, noGit: (why) => dateProblems.push(why) })); } catch (e) { console.error(String(e.message)); process.exit(1); }
+}
 function sourceDates(sources) {
   let published = null, modified = null, dirty = false;
   const seen = (t) => { modified = later(modified, t); };
   for (const s of sources) {
-    const rel = typeof s === 'string' ? s : s.file || s.set;
+    const rel = typeof s === 'string' ? s : s.file || s.set || s.spec;
     try {
       if (typeof s === 'string') {
         const log = gitTimes(git(['log', '--follow', '--format=%cI', '--', rel]));
@@ -392,6 +399,13 @@ function sourceDates(sources) {
         if (git(['status', '--porcelain', '--', rel]).trim()) { dateProblems.push(`${rel}: uncommitted changes`); dirty = true; }
         // a page that shows {{M:…}} figures changes when those figures change
         if (/\{\{M:\w+\}\}/.test(fs.readFileSync(path.join(ROOT, rel), 'utf8'))) sources.push({ file: 'tools.mjs', ranges: [MEASURED_LINES] });
+      } else if (s.spec) {
+        // files matched by a git pathspec (a tool's measured result files, research/<id>/*.csv): the newest commit of
+        // any of them; none committed, or one changed and not committed, dates the page with the build time
+        const t = gitTimes(git(['log', '-1', '--format=%cI', '--', s.spec]))[0];
+        if (!t) { dateProblems.push(`${s.spec}: no git history`); dirty = true; continue; }
+        seen(t);
+        if (git(['status', '--porcelain', '--untracked-files=all', '--', s.spec]).trim()) { dateProblems.push(`${s.spec}: uncommitted changes`); dirty = true; }
       } else if (s.set) {
         seen(gitTimes(git(['log', '-1', '--format=%cI', '--diff-filter=ADR', '--', rel]))[0]);
         if (git(['status', '--porcelain', '--untracked-files=all', '--', rel]).split('\n').some((l) => /^(\?\?|A|D|R| D)/.test(l))) { dateProblems.push(`${rel}: files added or removed, not committed`); dirty = true; }
@@ -581,10 +595,11 @@ function researchFiles(slug) {
 }
 const researchUsed = new Set();
 const researchPage = {}; // research folder -> the first page that links its files (for /research/<slug>/ redirects)
+const researchPagesOf = {}; // research folder -> every page that links its files (the About page counts its tools' own pages)
 function researchLinks(slug, page) {
   const files = researchFiles(slug);
   if (!files.length) { console.error('{{RESEARCH}} but no research files for ' + slug); process.exit(1); }
-  researchUsed.add(slug); researchPage[slug] ||= page;
+  researchUsed.add(slug); researchPage[slug] ||= page; (researchPagesOf[slug] ||= new Set()).add(page);
   return files.map((f) => `[${f.name}](/research/${slug}/${f.name}) (${kb(f.size)})`).join(', ');
 }
 
@@ -822,9 +837,15 @@ ${staticDeps(`/assets/tools/${tool.id}.js`).has('/assets/common.js') ? `<script 
   // legal pages
   for (const [slug, key] of [['about', 'about'], ['privacy', 'privacyPolicy'], ['contact', 'contact'], ['terms', 'terms'], ['how-we-measure', 'howWeMeasure']]) {
     if (!t[key] || !hasVersion(lang, slug)) continue;
-    const c = readContent(lang, '_' + slug)?.replace(/\{\{RESEARCH:([a-z0-9-]+)\}\}/g, (m, r) => researchLinks(r, `/${lang}/${slug}/`));
-    write(`${lang}/${slug}/index.html`, page({ lang, slug, title: `${t[key]} — ${SITE_NAME}`, description: t.pageDescriptions?.[slug] || `${t[key]} — ${SITE_NAME}`, body: `<h1>${esc(t[key])}</h1>${tocArticle(withToc(lang, c ? md(c) : ''))}` }));
-    addUrl(lang, slug, sourceDates([`content/${lang}/_${slug}.md`]).modified);
+    let c = readContent(lang, '_' + slug)?.replace(/\{\{RESEARCH:([a-z0-9-]+)\}\}/g, (m, r) => researchLinks(r, `/${lang}/${slug}/`));
+    // the About page's table of the tools whose file code was written for this site (scripts/own-engines.mjs): its
+    // counts go in before the Markdown is read, the table after; the page is dated by its rows' sources too
+    const own = c && /\{\{OWN_ENGINES/.test(c) ? ownEnginesRows() : null;
+    if (own) c = OWN.fillCounts(c, own, (id) => !!researchPagesOf[id]?.has(`/${lang}/${id}/`)); // tool pages are built before this one
+    let html = c ? md(c) : '';
+    if (own) { if (html.split(OWN.PLACE).length !== 2) { console.error(`content/${lang}/_${slug}.md: {{OWN_ENGINES}} must stand once on a line of its own`); process.exit(1); } html = html.replace(OWN.PLACE, () => OWN.tableHtml(own, lang)); }
+    write(`${lang}/${slug}/index.html`, page({ lang, slug, title: `${t[key]} — ${SITE_NAME}`, description: t.pageDescriptions?.[slug] || `${t[key]} — ${SITE_NAME}`, body: `<h1>${esc(t[key])}</h1>${tocArticle(withToc(lang, html))}` }));
+    addUrl(lang, slug, sourceDates([`content/${lang}/_${slug}.md`, ...(own ? [OWN.OWN_FILE, ...own.map((r) => ({ spec: OWN.RESULT_SPEC(r.id) })), { file: 'tools.mjs', ranges: own.map((r) => lineRange.toolKey(r.id, 'name')) }] : [])]).modified);
   }
   // guide pages and list
   for (const g of guides) {

@@ -1,0 +1,17 @@
+{
+ "_": "Sentences of 6 words or more on more than 40% of the English tool pages, as they were on 2026-12-22 (built from commit fcdd948f; audit improve/2026-12-22-guideline-vs-device-audit.md row 5), each with the pages it was on. Checked by tests/shared-sentences.test.mjs: a shared sentence not listed here fails, a listed one may not spread to a larger share, one no longer shared is taken out, and the list may only shrink (LIST_MAX). Not a list to add to.",
+ "sentences": {
+  "Built and measured by AI agents run by an independent developer: about , how we measure .": {
+   "pages": 75,
+   "of": 75
+  },
+  "How we measure · Scripts and raw data": {
+   "pages": 75,
+   "of": 75
+  },
+  "Our automated tests open this page on a copy of this site before it is published, cut the network, then process a sample file: the run finishes with 0 network requests.": {
+   "pages": 31,
+   "of": 75
+  }
+ }
+}
