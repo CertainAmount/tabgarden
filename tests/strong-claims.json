@@ -2389,19 +2389,7 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "On Samsung's Korean community forum, an answer signed by the Gallery contact (\"갤러리 담당\", June 5, 2023) said that for a photo without its metadata, the real date it was taken cannot be found.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "For every file it shows the date found in the name, which form of name it is, the date taken the file has now, and what will happen.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "Each copy is named after its original: characters a file name cannot hold become _, and a name chosen twice gets a number such as (2).",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The copies of one run must fit in one ZIP made in the browser, under 4 GB and at most 65,535 files; past that, the page says so before it hands over any copy, and you can choose fewer photos at a time.",
    "basis": "old sentence, basis not checked"
   },
   {
@@ -2421,14 +2409,6 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "A JPG with an Exif block but no date taken keeps every byte of that block.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Everything from the start of the picture data to the end of the file, and every other block in front of it (JFIF header, ICC profile, XMP, tables), is copied unchanged.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "Only JPG files are written in this version.",
    "basis": "old sentence, basis not checked"
   },
@@ -2442,10 +2422,6 @@
   },
   {
    "s": "40 of 40 passed every check: both readers found the date from the name in DateTimeOriginal and DateTimeDigitized, every other field exiftool reads kept its value, the bytes from the start of the picture data to the end of the file were the same as the original's and Pillow decoded the same pixels, every other block stayed in its place, exiftool -validate found no warning the original did not have, and in the Multi-Picture copies the first picture's length reached exactly to the second picture, whose bytes were the original's.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Every test file was made by our script and named after the forms above; the forms come from how those apps' files are named in public posts and other tools' manuals, not from our own phones.",
    "basis": "old sentence, basis not checked"
   },
   {

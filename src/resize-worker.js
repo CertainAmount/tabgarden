@@ -3,7 +3,7 @@
 // 33 ms with this worker, research/resize-image/thread.csv of 2026-12-22). A module worker started by
 // src/tools/resize-image.js through src/heavy.js workerJobs, one picture per job.
 //
-// Job: { file | bitmap, expect: [w, h] | null, tw, th, type, quality }
+// Job: { file | bitmap, expect: [w, h] | null, cut, tw, th, type, quality }
 //   file     the chosen file, decoded here by the browser (createImageBitmap)
 //   bitmap   the picture already decoded by the page (an ImageBitmap made from the page's Image of the file): used for
 //            what the page's Image and createImageBitmap turn differently (Chromium 128 turns a PNG by an eXIf chunk
@@ -11,9 +11,11 @@
 //            the browser refuses here and the page's Image draws (a picture whose size the worker read otherwise)
 //   expect   the upright size the page read for the file (its line before Start); a decoded picture of another size is
 //            not drawn: the answer is { error: { code: 'turn' } } and the page sends the file again as a bitmap
+//   cut      the file ends early (src/common.js isCutOff): when no pixel of it gets drawn, the answer is { error: { code:
+//            'blank' } } instead of an empty picture (Chromium 128 draws nothing of a WebP that ends early)
 // Sends { id, progress: { what: 'step', step: 1 | 2 | 3 } } (1 decode, 2 draw, 3 write), then { id, blob } or
-// { id, error: { code: 'decode' | 'turn' | 'canvas' | 'nowebp' | 'memory' | 'failed' } }.
-import { halvings } from './resize-plan.js';
+// { id, error: { code: 'decode' | 'turn' | 'canvas' | 'blank' | 'nowebp' | 'memory' | 'failed' } }.
+import { halvings, noPixel, whiteUnder } from './resize-plan.js';
 
 async function resize(job, tell) {
   const step = (n) => tell({ what: 'step', step: n, steps: 3 });
@@ -40,10 +42,14 @@ async function resize(job, tell) {
       const [w, h] = plan[k], c = new OffscreenCanvas(w, h), g = c.getContext('2d');
       if (!g) return { error: { code: 'canvas', w, h } };
       g.imageSmoothingQuality = 'high';
-      if (k === plan.length - 1 && type === 'image/jpeg') { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); } // (JPG has no transparency)
+      if (k === plan.length - 1 && type === 'image/jpeg' && !job.cut) { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); } // (JPG has no transparency)
       g.drawImage(src, 0, 0, w, h);
       if (src !== bm) { src.width = 0; src.height = 0; }
       src = c;
+      if (job.cut && k === plan.length - 1) {
+        if (noPixel(g, w, h)) return { error: { code: 'blank' } };
+        if (type === 'image/jpeg') whiteUnder(g, w, h);
+      }
     }
     canvas = src;
   } finally { bm.close(); }

@@ -17,6 +17,7 @@
 //       no canvas written on the page; without a worker the page's own steps; a silent worker ended after 2 minutes;
 //       Stop on the second of three, in the worker and while it is read; a JPEG that ends early drawn from what it holds; a picture past 100 megapixels said
 //       and skipped; the sample picture drawn with no request and resized
+//   (9) files that end early (JPEG, PNG, WebP) with and without a worker, and whole pictures that are transparent all over
 // Called from e2e.cjs (section resize-image), after tests/resize-plan.mjs (the size rules and steps in Node).
 require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert'), zlib = require('zlib');
@@ -383,6 +384,53 @@ async function resizeChecks({ browser, base, results, external, errors, fix, axe
       assert.deepEqual(await pg.evaluate(() => window.__jobs), ['file'], '(8) over 100 megapixels: not sent to the worker');
       out.push('past 100 megapixels: said in its line and in the results, not decoded, the other picture resized');
       await ctx.close();
+    }
+    { // files that end early: a WebP, of which Chromium draws nothing, is skipped with its sentence and the pictures after it
+      // are resized (until 2026-12-22 its empty picture was given as done); the part of a JPEG and a PNG that is there is
+      // drawn. In the worker, and on the page when there is none. Then whole pictures that are transparent all over: kept.
+      const chunk = (t, d) => { const tb = Buffer.from(t, 'latin1'), len = Buffer.alloc(4), crc = Buffer.alloc(4); len.writeUInt32BE(d.length); crc.writeUInt32BE(require('zlib').crc32(Buffer.concat([tb, d])) >>> 0); return Buffer.concat([len, tb, d, crc]); };
+      const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(64, 0); ihdr.writeUInt32BE(48, 4); ihdr[8] = 8; ihdr[9] = 6; // 64 x 48, RGBA, every byte 0
+      const clearPng = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', require('zlib').deflateSync(Buffer.alloc((64 * 4 + 1) * 48))), chunk('IEND', Buffer.alloc(0))]);
+      // of each result: its size, and the share (%) of pixels that are not transparent in its first and last sixth
+      const shares = (pg) => pg.$$eval('#output a.dl:not([data-all])', (l) => Promise.all(l.map(async (a) => {
+        const bm = await createImageBitmap(await (await fetch(a.href)).blob()), c = new OffscreenCanvas(bm.width, bm.height), g = c.getContext('2d'), k = Math.floor(bm.height / 6); g.drawImage(bm, 0, 0);
+        const part = (y) => { const d = g.getImageData(0, y, c.width, k).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return Math.round(400 * n / d.length); };
+        const px = (y) => Array.from(g.getImageData(4, y, 1, 1).data.slice(0, 3)); return { name: a.getAttribute('download'), top: part(0), bottom: part(c.height - k), topPx: px(4), bottomPx: px(c.height - 3) };
+      })));
+      const half = (b) => b.subarray(0, b.length >> 1), far = (p, q) => Math.max(...p.map((v, i) => Math.abs(v - q[i])));
+      const noWorker = () => { window.Worker = function () { throw new Error('this test refuses to make workers'); }; };
+      { // a cut WebP alone: an error with the same sentence, no file; the next file chosen after it is resized
+        const [ctx, pg] = await openWith();
+        await pg.setInputFiles('#file', [file('cut.webp', half(F('c.webp')))]); await read(pg);
+        const st = await runEnd(pg);
+        assert.ok(/\berr\b/.test(st) && st.includes('cut.webp could not be read as an image.'), '(9) a cut WebP alone: ' + st);
+        assert.equal(await pg.$$eval('#output a.dl', (l) => l.length), 0, '(9) a cut WebP alone: no file');
+        await pg.setInputFiles('#file', [file('a.jpg', F('a.jpg'))]); await read(pg); await pg.fill('#width', '200'); await pg.click('#run');
+        await until(pg, () => document.querySelector('#status.ok') && document.querySelectorAll('#output a.dl').length === 1, 'resize-image: the file chosen after a refused one resized');
+        await ctx.close();
+      }
+      for (const [where, init] of [['worker', null], ['page', noWorker]]) {
+        const [ctx, pg] = await openWith(init);
+        const [clearWebp, lossless] = await pg.evaluate(async () => { // a WebP with nothing drawn on it, and a lossless one (quality 1) of coloured bars
+          const make = async (paint) => { const c = document.createElement('canvas'); c.width = 64; c.height = 48; const g = c.getContext('2d'); if (paint) for (let i = 0; i < 3072; i++) { g.fillStyle = `rgb(${i * 7 % 256},${i * 13 % 256},${i * 29 % 256})`; g.fillRect(i % 64, i >> 6, 1, 1); } const u = new Uint8Array(await (await new Promise((ok) => c.toBlob(ok, 'image/webp', 1))).arrayBuffer()); return btoa(String.fromCharCode(...u)); };
+          return [await make(false), await make(true)];
+        }).then((l) => l.map((x) => Buffer.from(x, 'base64')));
+        assert.ok([clearWebp, lossless].every((b) => b.toString('latin1', 8, 12) === 'WEBP' && b.includes('VP8L')), `(9) ${where}: lossless WebP samples`);
+        await pg.setInputFiles('#file', [file('cut.webp', half(F('c.webp'))), file('cut-lossless.webp', half(lossless)), file('cut-webp-named.jpg', half(F('c.webp'))), file('cut.jpg', F('trunc.jpg')), file('cut.png', F('trunc.png')), file('a.jpg', F('a.jpg')), file('clear.png', clearPng), file('clear.webp', clearWebp)]);
+        await read(pg); await pg.fill('#width', '50'); // (smaller than every sample: no "keeps its size" notes, so the three notes looked at below stay on the status line)
+        const st = await runEnd(pg);
+        assert.ok(/\bok\b/.test(st) && st.includes('Not resized: cut.webp, cut-lossless.webp, cut-webp-named.jpg (the reason is in the results below).'), `(9) ${where}: the cut WebP files skipped and named: ${st}`);
+        assert.deepEqual([...st.matchAll(/(\S+) ends early/g)].map((m) => m[1]), ['cut.jpg', 'cut.png'], `(9) ${where}: the note about a file that ends early is said of the results: ${st}`);
+        assert.deepEqual(await pg.$$eval('#output .img-skip', (l) => l.map((p) => p.textContent)), ['cut.webp', 'cut-lossless.webp', 'cut-webp-named.jpg'].map((n) => `${n} could not be read as an image. It may be damaged, or its contents may not match its name.`), `(9) ${where}: why, in the results`);
+        const got = await shares(pg), by = (n) => got.find((x) => x.name.startsWith(n + '-'));
+        assert.deepEqual(got.map((x) => x.name), ['cut-50x38.jpg', 'cut-50x113.png', 'a-50x38.jpg', 'clear-50x38.png', 'clear-50x38.webp'], `(9) ${where}: the others resized`);
+        const [jpg, pngCut] = got, whole = by('a');
+        assert.ok(far(jpg.topPx, whole.topPx) <= 12 && far(jpg.bottomPx, [128, 128, 128]) <= 12, `(9) ${where}: cut JPEG: its top as in the whole picture, the missing part grey: ${JSON.stringify([jpg, whole])}`);
+        assert.deepEqual([pngCut.top, pngCut.bottom], [100, 0], `(9) ${where}: cut PNG: its top drawn, the missing part transparent`);
+        assert.deepEqual(got.slice(3).map((x) => [x.top, x.bottom]), [[0, 0], [0, 0]], `(9) ${where}: whole pictures that are transparent all over come out so`);
+        await ctx.close();
+      }
+      out.push('files that end early: three WebP skipped with a sentence, JPEG and PNG drawn from the part that is there, the others resized (in the worker and without one); whole transparent PNG and WebP kept');
     }
     { // the sample picture: drawn in the tab (no request), added to the list with its line, resized by Start
       const [ctx, pg] = await openWith();

@@ -44,6 +44,20 @@ let rp = null, rpTries = 0, rpLoading = null;
 let rpWhy = ''; // why there is no preview script: offline before it was fetched, or it could not be loaded
 const loadPreview = () => (rp ? Promise.resolve(rp) : navigator.onLine === false ? (rpWhy = T.mgOffline, Promise.resolve(null))
   : (rpLoading ||= importAgain('../result-preview.js', import.meta, rpTries++).then((m) => (rp = m), (e) => { console.warn(e); rpWhy = T.rpNoScript; return null; }).finally(() => { rpLoading = null; })));
+// A JPEG that ends early (src/common.js isCutOff) with the end-of-image marker (ITU-T T.81 EOI, FF D9) added, as in
+// src/resize-worker.js: the browser draws the part that is there and leaves the rest grey. As it is, the page's Image of
+// it loads, but the canvas gets nothing of it (Chromium 128; until 2026-12-22: a white page).
+const ended = (f) => new File([f, new Uint8Array([0xff, 0xd9])], f.name, { type: 'image/jpeg' });
+// the picture of a row in the list; a JPEG that ends early is then drawn as its page will be (looked at one file after
+// another: a JPEG with more data after its end is read whole for it)
+let looking = Promise.resolve();
+function watch(e, f) {
+  thumbs.observe(e.thumb, f, e.meta);
+  looking = looking.then(async () => {
+    if (entries.get(f) !== e || (await sniff(f)) !== 'image/jpeg' || !(await isCutOff(f)) || entries.get(f) !== e) return;
+    thumbs.forget(e.thumb); thumbs.observe(e.thumb, ended(f), e.meta);
+  }).catch(() => {}); // (a file that cannot be read: Start says so)
+}
 const entries = new Map(); // File -> { thumb, meta }, kept while the file is in the list (the rows are drawn again on every change)
 let thumbs = null;
 function entry(f) {
@@ -51,7 +65,7 @@ function entry(f) {
   if (!e) {
     e = { thumb: el('span', { class: 'fthumb', 'aria-hidden': 'true' }), meta: el('span', { class: 'fmeta' }) };
     entries.set(f, e);
-    if (thumbs) thumbs.observe(e.thumb, f, e.meta);
+    if (thumbs) watch(e, f);
   }
   return e;
 }
@@ -64,22 +78,38 @@ function listChanged(files) {
     if (thumbs) return;
     thumbs = m.fileThumbs();
     m.dragFiles(picker);
-    for (const [f, e] of entries) thumbs.observe(e.thumb, f, e.meta);
+    for (const [f, e] of entries) watch(e, f);
   });
 }
 const picker = filePicker({ accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true, reorder: true, decorate: entry, onChange: (files) => listChanged(files) });
 
 // Let the browser decode the image (any format it can show, EXIF rotation applied), then embed it as PNG.
 // asJpeg: for photos (JPG sources), so a cut-off or rotated photo does not turn into a much larger PNG.
-async function viaCanvas(doc, file, asJpeg = false) {
-  const img = await loadImage(file);
+// cut: the file ends early. It is drawn before the white is put under it, so that a file of which no pixel is
+// drawn is refused as damaged (transparency only is looked at: a picture drawn all white passes).
+async function viaCanvas(doc, file, asJpeg = false, cut = false) {
+  const img = await loadImage(cut && asJpeg ? ended(file) : file);
   const [c, ctx] = makeCanvas(img.naturalWidth, img.naturalHeight);
-  if (asJpeg) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); }
+  if (asJpeg && !cut) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); }
   ctx.drawImage(img, 0, 0);
+  if (cut) {
+    if (isBlank(c, ctx)) { freeCanvas(c); throw new UserError(fmt(T.errBadImage, { file: file.name }), 'nothing drawn of a file that ends early'); }
+    if (asJpeg) { ctx.globalCompositeOperation = 'destination-over'; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); }
+  }
   const blob = await canvasToBlob(c, asJpeg ? 'image/jpeg' : 'image/png', 0.92);
   freeCanvas(c);
   const buf = await blob.arrayBuffer();
   return asJpeg ? doc.embedJpg(buf) : doc.embedPng(buf);
+}
+
+// no pixel that is not fully transparent? Read a strip at a time, up to the first one
+function isBlank(c, ctx) {
+  const n = Math.max(256, Math.floor(8e6 / c.width));
+  for (let y = 0; y < c.height; y += n) {
+    const d = ctx.getImageData(0, y, c.width, Math.min(n, c.height - y)).data;
+    for (let i = 3; i < d.length; i += 4) if (d[i]) return false;
+  }
+  return true;
 }
 
 async function embed(doc, file, note) {
@@ -93,12 +123,12 @@ async function embed(doc, file, note) {
     // embed as-is (no re-compression) unless the photo is rotated by its EXIF tag or cut off: then the browser
     // draws it (orientation applied, missing part filled) and it is re-encoded, like every other viewer shows it
     if (!cut && jpegOrientation(buf) === 1) return doc.embedJpg(buf);
-    return viaCanvas(doc, file, true);
+    return viaCanvas(doc, file, true, cut);
   }
   // A cut-off PNG is not given to pdf-lib (its PNG reader never returns on one); the browser draws what is there.
   if (type === 'image/png' && !cut) return doc.embedPng(await file.arrayBuffer());
   // WebP, GIF, BMP, AVIF, cut-off PNG: re-encode to PNG in the browser (pdf-lib embeds JPG/PNG only)
-  return viaCanvas(doc, file);
+  return viaCanvas(doc, file, false, cut);
 }
 
 document.getElementById('run').addEventListener('click', () => run(async (note) => {

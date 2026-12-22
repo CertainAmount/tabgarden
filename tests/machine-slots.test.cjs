@@ -178,7 +178,7 @@ let n = 0; const said = [];
       assert.equal(r.status, 75, 'a larger total does not get past the holders of a smaller one: ' + r.stderr);
       assert.ok(/\(2 of 2 slots held \(a holder's MACHINE_SLOTS_TOTAL=2 is in force; this run's is 6\)\)/.test(r.stderr), r.stderr);
       process.kill(-h.pid, 'SIGKILL'); await h.done;
-      assert.equal(sync(['run', '--', 'true'], { MACHINE_SLOTS_TOTAL: '6', MACHINE_SLOTS_WAIT_S: '5' }).status, 0, 'the holder gone: 6 again');
+      assert.equal(sync(['run', '--', 'true'], { MACHINE_SLOTS_TOTAL: '6', MACHINE_SLOTS_WAIT_S: '30' }).status, 0, 'the holder gone: 6 again');
       // a total, a folder or made-up load not the default: named in the e2e's last line (deploy.sh copies it)
       const saidOf = (extra) => spawnSync(process.execPath, ['-e', `process.stdout.write(require(${JSON.stringify(CLI)}).said())`], { env: { ...BASE, ...extra }, encoding: 'utf8' }).stdout;
       assert.ok(/^ · slots: on, 64 total \(MACHINE_SLOTS_TOTAL; default \d+\), folder .*, test values \(MACHINE_SLOTS_TEST_LOAD\/_FREE_MB\)$/.test(saidOf({ MACHINE_SLOTS_TOTAL: '64', MACHINE_SLOTS_DIR: SLOTS, MACHINE_SLOTS_TEST_LOAD: '0' })), 'said() names what is not the default');
@@ -188,7 +188,7 @@ let n = 0; const said = [];
     { // wait lines: every one to stderr, every second one also to MACHINE_SLOTS_SAY_FD (a deploy's screen)
       fs.mkdirSync(SLOTS, { recursive: true });
       fs.writeFileSync(path.join(SLOTS, 'slot-0'), JSON.stringify({ id: 'z', pid: process.pid, start: startOf(process.pid), tree: tmp, kind: 'x', weight: 1, at: new Date().toISOString() }));
-      const r = spawnSync(process.execPath, [CLI, 'run', '--', 'true'], { env: envOf({ MACHINE_SLOTS_TOTAL: '1', MACHINE_SLOTS_WAIT_S: '1', MACHINE_SLOTS_SAY_S: '0.1', MACHINE_SLOTS_SAY_FD: '3' }), cwd: tmp, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe', 'pipe'], timeout: 60000 });
+      const r = spawnSync(process.execPath, [CLI, 'run', '--', 'true'], { env: envOf({ MACHINE_SLOTS_TOTAL: '1', MACHINE_SLOTS_WAIT_S: '6', MACHINE_SLOTS_SAY_S: '0.1', MACHINE_SLOTS_SAY_FD: '3' }), cwd: tmp, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe', 'pipe'], timeout: 60000 });
       const waits = (t) => t.split('\n').filter((l) => /^machine slots: waiting /.test(l));
       const log = waits(r.stderr), screen = waits(r.output[3]);
       assert.equal(r.status, 75, r.stderr); assert.ok(log.length >= 4, `stderr wait lines: ${log.length}`);

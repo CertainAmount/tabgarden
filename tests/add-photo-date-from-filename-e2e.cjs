@@ -73,6 +73,8 @@ async function photoDateChecks({ browser, base, results, external, errors, axeJs
     assert.equal(row('IMG-20230601-WA0025.jpg')[4], 'Gets 2023-06-01 12:00:25 as its date taken, in DateTimeOriginal, DateTimeDigitized', 'ModifyDate kept');
     assert.ok(row('IMG-20230514-WA0007 edited 2024-01-02.jpg')[1].endsWith('The name also holds 2024-01-02, which is not used.'), 'two dates said');
     assert.equal(row('IMG-20230230-WA0001.jpg')[1], '“IMG-20230230-WA0001” is not a date on the calendar', 'not on the calendar');
+    assert.equal(row('IMG_20230514_256199.jpg')[1], '“IMG_20230514_256199” holds a time that is not on the clock, so its date is not used either', 'not on the clock');
+    assert.equal(row('IMG-20230514-WA0004.gif')[3], 'Not looked for in this format', 'a GIF\'s own date is not read');
     assert.equal(row('IMG_19850514_120000.jpg')[1], '“IMG_19850514_120000” is before 1990, so it is not used', 'before 1990');
     assert.equal(row('IMG_20990101_120000.jpg')[1], '“IMG_20990101_120000” is after today, so it is not used', 'after today');
     assert.ok(row('1684098192.jpg')[1].startsWith('“1684098192” may be 2023-05-1'), 'a maybe form, off: ' + row('1684098192.jpg')[1]);
@@ -145,6 +147,37 @@ async function photoDateChecks({ browser, base, results, external, errors, axeJs
     assert.equal((await links(pg)).length, 0, 'nothing saved');
     await ctx.close();
     out.push('one file: one copy under its name; nothing to write: said, no file');
+  }
+  { // the example pictures: there before a file is chosen, three rows, two copies with the date of their name, nothing sent;
+    // the button is gone while files are chosen and back when the list is empty
+    const [ctx, pg] = await open(); const reqs = []; pg.on('request', (r) => { if (/^https?:/.test(r.url())) reqs.push([r.method(), r.url()]); });
+    await pg.waitForSelector('#pfn-sample', { state: 'visible', timeout: 30000 });
+    await pg.click('#pfn-sample'); await table(pg);
+    assert.deepEqual((await rowsOf(pg)).map((r) => [r[0], r[1], r[3], r[4]]), [
+      ['IMG-20230514-WA0007.jpg', '2023-05-14 12:00:07 (no time in the name: 12:00 plus file number 7 as seconds)', '—', 'Gets 2023-05-14 12:00:07 as its date taken, in DateTime, DateTimeOriginal, DateTimeDigitized'],
+      ['KakaoTalk_20230514_210312123.jpg', '2023-05-14 21:03:12', '—', 'Gets 2023-05-14 21:03:12 as its date taken, in DateTime, DateTimeOriginal, DateTimeDigitized'],
+      ['holiday.jpg', 'No date found', '—', 'Left as it is']], 'the rows of the example pictures');
+    assert.equal(await pg.isVisible('#pfn-sample'), false, 'the example button is gone while files are chosen');
+    const [cls, st] = await start(pg); assert.ok(/\bok\b/.test(cls), st);
+    const l = await links(pg);
+    assert.deepEqual(l.map((a) => a[0]), ['photos-with-dates.zip', 'IMG-20230514-WA0007.jpg', 'KakaoTalk_20230514_210312123.jpg'], 'the ZIP and two copies');
+    for (const [i, d] of [[1, '2023:05:14 12:00:07'], [2, '2023:05:14 21:03:12']]) { const p = path.join(tmp, `sample-${i}.jpg`); fs.writeFileSync(p, await blobOf(pg, l[i][1])); assert.equal(JSON.parse(execFileSync('exiftool', ['-j', '-n', '-EXIF:DateTimeOriginal', p], { encoding: 'utf8' }))[0].DateTimeOriginal, d, 'exiftool reads the date in ' + l[i][0]); }
+    assert.deepEqual(reqs.filter(([m, u]) => m !== 'GET' || !u.startsWith(base)), [], 'nothing sent for the example pictures');
+    for (let i = 0; i < 3; i++) await pg.click('.filelist [data-action=remove]');
+    await pg.waitForSelector('#pfn-sample', { state: 'visible', timeout: 30000 });
+    await ctx.close();
+    out.push('the example pictures: three rows, a ZIP and two copies dated from their names (exiftool), nothing sent, the button back when the list is empty');
+  }
+  { // a date taken that is not written as an Exif date: left alone and shown, replaced only when the box is ticked
+    const [ctx, pg] = await open();
+    const odd = Buffer.from(fs.readFileSync(path.join(DEV, 'IMG-20230601-WA0023.jpg')).toString('latin1').replaceAll('2020:01:02 03:04:05', '2020-01-02 03:04:05'), 'latin1');
+    await pg.setInputFiles('#file', [{ name: 'IMG-20230601-WA0023.jpg', mimeType: 'image/jpeg', buffer: odd }]); await table(pg);
+    assert.deepEqual((await rowsOf(pg))[0].slice(3), ['2020-01-02 03:04:05 (DateTimeOriginal)', 'Left as it is: its date taken field holds “2020-01-02 03:04:05”, which is not written as an Exif date'], 'an odd date taken: left alone');
+    const [c1, s1] = await start(pg); assert.ok(/\berr\b/.test(c1) && /No file got a date\./.test(s1), s1);
+    await pg.check('#pfn-overwrite');
+    await WAIT.until(pg, () => /Its date taken 2020-01-02 03:04:05 is replaced by 2023-06-01 12:00:23/.test((document.querySelector('#pfn-rows tbody td:last-child') || {}).textContent || ''), 'replaced when asked', 30000);
+    await ctx.close();
+    out.push('a date taken written another way: left alone and shown, replaced when asked');
   }
   { // many photos: the count moves while the page keeps drawing, Stop ends the work and the next choice is read
     const [ctx, pg] = await open();

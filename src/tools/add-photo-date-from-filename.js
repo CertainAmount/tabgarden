@@ -1,4 +1,4 @@
-import { T, el, fmt, filePicker, run, addDownload, afterLoad, preloadZip, zipBlob, progress, UserError } from '../common.js';
+import { T, el, fmt, filePicker, run, setStatus, addDownload, afterLoad, preloadZip, zipBlob, progress, canvasToBlob, UserError } from '../common.js';
 import { workerJobs, progressLine, zipCounted, StopError } from '../heavy.js';
 import { rowText, sortRow, countsLine } from '../name-dates-text.js';
 import { fileStem, uniqueNames } from '../safe-out.js';
@@ -7,13 +7,13 @@ import { fileStem, uniqueNames } from '../safe-out.js';
 // src/name-dates.js) reads the date written in each name and the date inside each file, and the page shows a count of
 // each kind and a table: name, the date in the name and which form of name it is, the date in the file now, and what
 // happens. Start asks the worker for the copies: one file, or a link per file and a ZIP of all, each under its own
-// name. Every value from a file reaches the page through el() as text.
+// name. Every value from a file reaches the page through el() as text. Before a file is chosen, a button puts three small
+// pictures drawn here into the list, to see the table without photos of one's own.
 preloadZip(); // fflate for the ZIP; fetched when idle after load, so the page still works offline later
 const num = (n) => Number(n).toLocaleString('en-US');
 const ROWS = 500;          // table rows drawn; the rest are counted and saved the same way
 const QUIET = 120000;      // ms without a word from the worker (it reports after every file) before it is stopped
-const MB = 1048576;
-
+const MIB = 1048576;
 
 const jobs = workerJobs(import.meta.resolve ? import.meta.resolve('../name-dates-worker.js') : new URL('../name-dates-worker.js', import.meta.url).href, { quiet: QUIET });
 const saveData = !!(navigator.connection && navigator.connection.saveData);
@@ -54,7 +54,7 @@ let asks = 0;
 async function scan(files) {
   const c = { files, rows: null, error: null, ask: ++asks };
   current = c;
-  if (!files.length) { view.replaceChildren(); return c; }
+  if (!files.length) { view.replaceChildren(); sampleRow.hidden = false; return c; }
   view.replaceChildren(el('p', { class: 'hint' }, fmt(T.pfnReading, { n: num(files.length) })));
   busy(said({ done: 0, total: files.length, file: files[0].name }));
   const r = await jobs.work({ files, opts: choices(), edit: false }, { onProgress: (pr) => { if (current === c) busy(said(pr), pr.done >= pr.total); } });
@@ -66,8 +66,34 @@ async function scan(files) {
   wide();
   return c;
 }
+// the three example pictures (drawn when the button is pressed: a sky, a sun and a hill with the file name written on
+// it), read like any chosen file: a day and a number, a time to the second, no date. The row goes while files are chosen,
+// so a second press cannot add them twice; Start is left to the person
+const SAMPLES = [['IMG-20230514-WA0007.jpg', '#2c6fb3'], ['KakaoTalk_20230514_210312123.jpg', '#3d3a63'], ['holiday.jpg', '#3f7f8c']];
+async function samplePicture([name, sky]) {
+  const c = el('canvas'); c.width = 640; c.height = 480;
+  const g = c.getContext('2d');
+  g.fillStyle = sky; g.fillRect(0, 0, 640, 480);
+  g.fillStyle = '#f7c948'; g.beginPath(); g.arc(500, 120, 50, 0, 2 * Math.PI); g.fill();
+  g.fillStyle = '#3f6e3a'; g.beginPath(); g.ellipse(260, 500, 460, 170, 0, 0, 2 * Math.PI); g.fill();
+  g.fillStyle = '#ffffff'; g.font = '24px sans-serif'; g.fillText(name, 30, 240, 580);
+  return new File([await canvasToBlob(c, 'image/jpeg', 0.9)], name, { type: 'image/jpeg' });
+}
+const sampleBtn = el('button', { type: 'button', id: 'pfn-sample', class: 'btn small' }, T.pfnSampleBtn);
+const sampleRow = el('p', { class: 'hint pfn-sample' }, T.pfnSampleLead + ' ', sampleBtn);
+opts.append(sampleRow);
+sampleBtn.addEventListener('click', async () => {
+  sampleBtn.disabled = true;
+  try {
+    const dt = new DataTransfer(), input = document.getElementById('file');
+    for (const s of SAMPLES) dt.items.add(await samplePicture(s));
+    if (chosen.length) return; // (files chosen while the pictures were drawn: not mixed with them)
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  } catch (e) { console.warn(e); setStatus(T.pfnSampleFail, 'err'); } finally { sampleBtn.disabled = false; }
+});
 let chosen = [];
-const picker = filePicker({ accept: 'image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif,video/mp4,video/quicktime,.heic,.heif,.mov,.mp4', multiple: true, reorder: false, skipped: T.pfnSkipped, onChange: (files) => { chosen = files; jobs.stop(); if (!files.length) idle(); else drawOptions(); setTimeout(() => scan(chosen)); } }); // (other files chosen: the work on the files before ends as stopped)
+const picker = filePicker({ accept: 'image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif,video/mp4,video/quicktime,.heic,.heif,.mov,.mp4', multiple: true, reorder: false, skipped: T.pfnSkipped, onChange: (files) => { chosen = files; jobs.stop(); if (!files.length) idle(); else { sampleRow.hidden = true; drawOptions(); } setTimeout(() => scan(chosen)); } }); // (other files chosen: the work on the files before ends as stopped)
 for (const i of [number, maybe, overwrite]) i.addEventListener('change', () => { if (chosen.length) { jobs.stop(); scan(chosen); } });
 
 // ---------- Start: the copies ----------
@@ -82,7 +108,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   const r = await jobs.work({ files, opts: choices(), edit: true }, { onProgress: (pr) => { busy(said(pr, true), pr.done >= pr.total); progress(Math.min(pr.done + 1, pr.total), pr.total); } });
   idle();
   if (r.error && (r.error.code === 'outBig' || r.error.code === 'outMany')) // the worker's totals, before any copy came back (src/name-dates.js outputTotals)
-    throw new UserError(fmt(r.error.code === 'outMany' ? T.pfnOutMany : T.pfnOutBig, { n: num(r.error.n), mb: num(Math.ceil(r.error.bytes / MB)), limit: num(Math.floor(r.error.limit / MB)), max: num(r.error.limit) }));
+    throw new UserError(fmt(r.error.code === 'outMany' ? T.pfnOutMany : T.pfnOutBig, { n: num(r.error.n), mb: num(Math.ceil(r.error.bytes / MIB)), limit: num(Math.ceil(r.error.limit / MIB)), max: num(r.error.limit) }));
   if (r.error) throw new UserError(T[REFUSE[r.error.code]] || T.pfnEngine);
   const rows = r.rows;
   view.replaceChildren(el('p', { class: 'hint', id: 'pfn-counts' }, countsLine(rows, T)), ...table(rows)); wide();
@@ -122,7 +148,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   if (zipNote) note(zipNote);
   note(out.length > 1 ? T.pfnZipDates : T.pfnFileDate);
 }));
-// MB with one decimal (1 MB = 1,048,576 bytes)
+// MiB with one decimal (1 MiB = 1,048,576 bytes)
 // (one formatter made once: toLocaleString with options makes a new one at each call, and the ZIP line asks often)
 const MBF = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const mbs = (n) => MBF.format(n / MB);
+const mbs = (n) => MBF.format(n / MIB);

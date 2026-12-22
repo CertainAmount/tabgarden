@@ -1,7 +1,7 @@
-import { T, el, fmt, filePicker, run, addDownload, preloadZip, zipBlob, baseName, loadImage, canvasToBlob, resizeCanvas, freeCanvas, freeImage, isCutOff, isAnimated, withFile, mimeOf, UserError, afterLoad } from '../common.js';
+import { T, el, fmt, filePicker, run, addDownload, preloadZip, zipBlob, baseName, loadImage, canvasToBlob, resizeCanvas, freeCanvas, freeImage, isCutOff, sniff, isAnimated, withFile, mimeOf, UserError, afterLoad } from '../common.js';
 import { shownSize, naturalSize, SHOWN_HEAD, NATURAL_WAIT_MS } from '../exif-orientation.js';
 import { workerJobs, progressLine, pacer, begun, zipCounted, StopError } from '../heavy.js';
-import { sizePlan, SOURCE_MP } from '../resize-plan.js';
+import { sizePlan, SOURCE_MP, noPixel, whiteUnder } from '../resize-plan.js';
 preloadZip(); // the ZIP writer, fetched when idle after load and used only for "Download all"
 
 // Resize Image. Each chosen picture's row says its size and the size Start makes of it, read from the first bytes of
@@ -214,6 +214,8 @@ let onPage = false; // the worker could not be started (or cannot draw): the ste
 // why. Only when every picture is skipped does Start end with an error, with the same sentences. (A line of text, not a
 // link row: the page's style gives it the look of a hint; it wraps a long name as the status line does.)
 class Skip extends UserError {}
+// a file that ends early and of which the browser drew no pixel: skipped too, instead of an empty picture
+const blank = (f) => new Skip(fmt(T.errBadImage, { file: f.name }), 'no pixel drawn of a file that ends early');
 const skipRow = (text) => { const p = el('p', { class: 'hint img-skip' }, text); p.style.overflowWrap = 'anywhere'; document.getElementById('output').append(p); return p; };
 // up to three names in full, then "and N more" (as Compress Image names files)
 const namesOf = (files) => (files.length <= 3 ? files.map((f) => f.name).join(', ') : fmt(T.namesMore, { files: files.slice(0, 3).map((f) => f.name).join(', '), n: files.length - 3 }));
@@ -230,14 +232,22 @@ async function sizeOf(f) {
   if (!sizes.has(f)) { sizes.set(f, await readSize(f)); show(f); }
   return sizes.get(f);
 }
+// The page's Image of a file. One that ends early: a JPEG with its end marker added (ITU-T T.81 EOI, FF D9), as
+// src/resize-worker.js does, so that the part that is there is drawn and the rest is grey; a file the browser does not
+// open at all (Chromium 128: a lossless WebP cut in half) is skipped like one it draws no pixel of.
+async function openImage(f, cut) {
+  if (!cut) return loadImage(f);
+  const jpeg = (await sniff(f)) === 'image/jpeg';
+  try { return await loadImage(jpeg ? new File([f, new Uint8Array([0xff, 0xd9])], f.name, { type: 'image/jpeg' }) : f); } catch { throw blank(f); }
+}
 // one picture drawn by the worker: from the file, or (what the page's Image turns otherwise, or a file the worker's
 // decoder refuses) from the page's Image of it; { page: true } when the page's own steps must draw this one
-async function inWorker(f, s, plan, type, onStep) {
-  const job = { tw: plan.tw, th: plan.th, type, quality: 0.92 };
+async function inWorker(f, s, plan, type, cut, onStep) {
+  const job = { tw: plan.tw, th: plan.th, type, quality: 0.92, cut };
   // a PNG or WebP whose size the page's Image gave (one with Exif): drawn from that Image, which turns it as the line says
   let r = s.browser === 'png' || s.browser === 'webp' ? { error: { code: 'turn' } } : await jobs.work({ ...job, file: f, expect: [s.w, s.h] }, { onProgress: onStep });
   if (r.error && (r.error.code === 'turn' || r.error.code === 'decode')) {
-    const img = await loadImage(f); // (a picture the page's Image cannot open either: errBadImage, as before)
+    const img = await openImage(f, cut); // (a picture the page's Image cannot open either: errBadImage, as before)
     if (img.naturalWidth !== s.w || img.naturalHeight !== s.h) { freeImage(img); throw new UserError(fmt(T.errBadImage, { file: f.name }), `size ${img.naturalWidth}x${img.naturalHeight}, read ${s.w}x${s.h}`); }
     let bitmap;
     // (an Image the browser draws but will not make a bitmap of: the page's own steps. A JPEG that ends early no longer comes
@@ -248,11 +258,14 @@ async function inWorker(f, s, plan, type, onStep) {
   return r;
 }
 // the same steps on the page's thread (src/common.js resizeCanvas, shared with Compress Image)
-async function onThePage(f, plan, type) {
-  const img = await loadImage(f);
+async function onThePage(f, plan, type, cut) {
+  const img = await openImage(f, cut);
   try {
-    const c = resizeCanvas(img, plan.tw, plan.th, type === 'image/jpeg'); // halving steps for large reductions (src/common.js)
-    try { return await canvasToBlob(c, type, 0.92); } finally { freeCanvas(c); }
+    const jpg = type === 'image/jpeg', c = resizeCanvas(img, plan.tw, plan.th, jpg && !cut); // halving steps for large reductions (src/common.js)
+    try {
+      if (cut) { const g = c.getContext('2d'); if (noPixel(g, c.width, c.height)) throw blank(f); if (jpg) whiteUnder(g, c.width, c.height); }
+      return await canvasToBlob(c, type, 0.92);
+    } finally { freeCanvas(c); }
   } finally { freeImage(img); }
 }
 const WORKER_ERR = { time: 'rsTime', crashed: 'rsCrashed', memory: 'rsCrashed', canvas: 'rsCanvas' };
@@ -278,8 +291,7 @@ document.getElementById('run').addEventListener('click', () => { ran = false; re
         const s = await sizeOf(f);
         if (s.err === 'empty') throw new UserError(fmt(T.errEmpty, { file: f.name }));
         if (s.err === 'bad') throw new UserError(fmt(T.errBadImage, { file: f.name }));
-        if (await isCutOff(f)) note(fmt(T.warnTruncated, { file: f.name }));
-        if (await isAnimated(f)) note(fmt(T.warnAnimated, { file: f.name }));
+        const cut = await isCutOff(f);
         // (a size not read from the file's first bytes or by an Image in 20 s: the page's Image is asked again, as before)
         const dims = s.err ? await loadImage(f).then((img) => { const d = { w: img.naturalWidth, h: img.naturalHeight, browser: 'other' }; freeImage(img); return d; }) : s;
         const type = outType(f);
@@ -287,23 +299,27 @@ document.getElementById('run').addEventListener('click', () => { ran = false; re
         if (p.bad) throw new UserError(p.bad === 'width' ? T.errWidth : T.errPercent); // (a field emptied while the run goes on)
         const { tw, th } = p;
         if (p.over) throw new Skip(fmt(T.rsOverSkip, { file: f.name, w: num(dims.w), h: num(dims.h), mp: num(SOURCE_MP) }));
-        if (p.kept) note(fmt(T.warnNotEnlarged, { file: f.name, w: tw, h: th }));
         if (!p.fits) throw new UserError(fmt(T.errCanvasTarget, { file: f.name, w: tw, h: th }));
         if (p.webp) throw new Skip(fmt(T.rsWebpTarget, { file: f.name, w: tw, h: th, limit: p.webp.limit.toLocaleString('en-US') }));
         let blob = null;
         if (ctrl.signal.aborted) return; // (Stop pressed while this picture was being read: nothing is sent)
         if (!onPage) {
-          const r = await inWorker(f, dims, p, type, () => {});
-          if (r.page) blob = await onThePage(f, p, type);
+          const r = await inWorker(f, dims, p, type, cut, () => {});
+          if (r.page) blob = await onThePage(f, p, type, cut);
           else if (r.error) {
             const c = r.error.code;
             if (c === 'stopped') return;
+            if (c === 'blank') throw blank(f);
             if (c === 'engine' || c === 'nocanvas') onPage = true;
             else throw new UserError(fmt(T[WORKER_ERR[c] || 'errBadImage'], { file: f.name, minutes: num(QUIET / 60000) }), r.error.detail || c);
           } else blob = r.blob;
         }
-        if (!blob && onPage) blob = await onThePage(f, p, type);
+        if (!blob && onPage) blob = await onThePage(f, p, type, cut);
         if (!blob) return;
+        // (the notes are about a result: a file skipped has its own sentence)
+        if (cut) note(fmt(T.warnTruncated, { file: f.name }));
+        if (await isAnimated(f)) note(fmt(T.warnAnimated, { file: f.name }));
+        if (p.kept) note(fmt(T.warnNotEnlarged, { file: f.name, w: tw, h: th }));
         const ext = EXT[blob.type || type] || 'png'; // browsers without WebP encoding return PNG
         const name = `${baseName(f.name)}-${tw}x${th}.${ext}`;
         out.push({ name, blob });

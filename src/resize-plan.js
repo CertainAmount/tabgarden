@@ -42,6 +42,20 @@ export function sizePlan(iw, ih, want, enlargeOff, type) {
   return { tw, th, kept: fw !== tw || fh !== th, over: overSource(iw, ih), fits, webp: fits && type === 'image/webp' ? overWebp(tw, th) : null };
 }
 
+// Of a file that ends early (and only of one: a whole picture may well be transparent all over): does the result, drawn on
+// the canvas of context g with nothing under it, hold no pixel that is not fully transparent? Read a strip at a time, up
+// to the first such pixel. The page and the worker both ask it, each on the canvas it writes the file from.
+export function noPixel(g, w, h) {
+  const n = Math.max(256, Math.floor(8e6 / w));
+  for (let y = 0; y < h; y += n) {
+    const d = g.getImageData(0, y, w, Math.min(n, h - y)).data;
+    for (let i = 3; i < d.length; i += 4) if (d[i]) return false;
+  }
+  return true;
+}
+// white put under what is drawn already (a JPG has no transparency)
+export function whiteUnder(g, w, h) { g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); }
+
 // The canvases a large reduction goes through: halves of the picture while half is still at least the target, then the
 // target ([[w, h], …, [tw, th]]). In the browser engine measured, one big step skipped fine detail instead of averaging
 // it (research/resize-images-without-losing-quality); the same steps as src/common.js resizeCanvas, which Compress

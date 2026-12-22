@@ -26,9 +26,11 @@
 //     Values stored elsewhere in the block keep their offsets (maker notes too), the old directories are left unused.
 //   - a date taken already there: left alone, unless `overwrite` (then its three dates are replaced the same way). A
 //     date taken in XMP is never overwritten (this engine does not change XMP); such a file is left alone.
+//   - a date taken field that holds something else than an Exif date ("2020-01-02 03:04:05", "2020:01:02"): a date taken
+//     too, left alone unless `overwrite`; it is not taken for an empty field.
 //
-// dateFromName(name, { today, number, maybe, localOf }) -> null | { form, maybe, text, date, why, time, number, others }
-// photoDate(blob, name, { date, overwrite, edit }) -> { kind, now, nowField, has, xmp, notes, action, changes, blob }
+// dateFromName(name, { today, number, maybe, localOf }) -> null | { form, maybe, text, date, why, time, number, left, others }
+// photoDate(blob, name, { date, overwrite, edit }) -> { kind, now, nowField, has, xmp, zone, notes, action, changes, blob }
 // Errors: DateError (src/photo-dates.js) with a code: empty, unknown, mismatch, cut, damaged, exifFull, mpf.
 import { shiftDates, DateError, exifMs } from './photo-dates.js';
 import { jpegSegments, segKind, insertMetadata } from './crop-engine.js';
@@ -40,36 +42,48 @@ export { DateError };
 // (number: the day and a running number, noon: the day alone) or a Unix time ('unix'); maybe: read only when asked
 // (a run of digits that is a date only by its look). Patterns are tried in this order; the first form that matches
 // wins, and a match of a later form that overlaps it is not counted as a second date. The names are compared after
-// Unicode NFKC (macOS gives Korean names decomposed, and puts U+202F before AM and PM).
+// Unicode NFKC (macOS gives Korean names decomposed, and puts U+202F before AM and PM). An AM or PM right after a time
+// is read for every form that gives a time (halfAfter below), so no pattern here holds it; own12: the app writes AM or PM
+// there itself, so "am" is that also with a word after it ("... at 12.03.12 am copy.png" of a Mac). bare: the form
+// starts with the year itself, so digits in front of it may be the day and month of a date written the other way round
+// (DAY_FIRST).
 const N = '(?<![0-9])', E = '(?![0-9])';
 export const NAME_FORMS = [
   { id: 'whatsapp', app: 'WhatsApp (Android)', example: 'IMG-20230514-WA0007.jpg', time: 'number',
     re: [new RegExp(`(?<![A-Za-z0-9])(?:IMG|VID|AUD|PTT|STK|DOC)-(\\d{4})(\\d\\d)(\\d\\d)-WA(\\d{4})${E}`, 'gi')], get: (m) => [m[1], m[2], m[3], null, null, null, m[4]] },
-  { id: 'whatsapp-named', app: 'WhatsApp (iPhone, computer)', example: 'WhatsApp Image 2023-05-14 at 21.03.12.jpeg', time: 'name',
-    re: [/WhatsApp (?:Image|Video|Audio|Ptt|Sticker|GIF|Document) (\d{4})-(\d\d)-(\d\d) at (\d{1,2})\.(\d\d)\.(\d\d)(?: ?([AP]M))?/gi], get: (m) => [m[1], m[2], m[3], ampm(m[4], m[7]), m[5], m[6]] },
+  { id: 'whatsapp-named', app: 'WhatsApp (iPhone, computer)', example: 'WhatsApp Image 2023-05-14 at 21.03.12.jpeg', time: 'name', own12: true,
+    re: [/WhatsApp (?:Image|Video|Audio|Ptt|Sticker|GIF|Document) (\d{4})-(\d\d)-(\d\d) at (\d{1,2})\.(\d\d)\.(\d\d)(?![0-9])/gi], get: (m) => m.slice(1, 7) },
   { id: 'kakaotalk', app: 'KakaoTalk', example: 'KakaoTalk_20230514_210312123.jpg', time: 'name',
     re: [new RegExp(`KakaoTalk_(\\d{4})(\\d\\d)(\\d\\d)_(\\d\\d)(\\d\\d)(\\d\\d)(?:\\d{3})?${E}`, 'gi')], get: (m) => m.slice(1, 7) },
   { id: 'kakaotalk-photo', app: 'KakaoTalk', example: 'KakaoTalk_Photo_2023-05-14-21-03-12.jpeg', time: 'name',
     re: [new RegExp(`KakaoTalk_Photo_(\\d{4})-(\\d\\d)-(\\d\\d)-(\\d\\d)-(\\d\\d)-(\\d\\d)${E}`, 'gi')], get: (m) => m.slice(1, 7) },
   { id: 'screenshot-android', app: 'Android screenshot', example: 'Screenshot_20230514-210312.png', time: 'name',
-    re: [new RegExp(`Screenshot_(\\d{4})(\\d\\d)(\\d\\d)-(\\d\\d)(\\d\\d)(\\d\\d)${E}`, 'gi'), new RegExp(`Screenshot_(\\d{4})-(\\d\\d)-(\\d\\d)-(\\d\\d)-(\\d\\d)-(\\d\\d)${E}`, 'gi')], get: (m) => m.slice(1, 7) },
-  { id: 'screenshot-mac', app: 'Mac screenshot', example: 'Screenshot 2023-05-14 at 21.03.12.png', time: 'name',
-    re: [/Screen ?shot (\d{4})-(\d\d)-(\d\d) at (\d{1,2})\.(\d\d)\.(\d\d)(?: ?([AP]M))?/gi], get: (m) => [m[1], m[2], m[3], ampm(m[4], m[7]), m[5], m[6]] },
+    re: [new RegExp(`Screenshot_(\\d{4})(\\d\\d)(\\d\\d)[-_](\\d\\d)(\\d\\d)(\\d\\d)${E}`, 'gi'), new RegExp(`Screenshot_(\\d{4})-(\\d\\d)-(\\d\\d)-(\\d\\d)-(\\d\\d)-(\\d\\d)${E}`, 'gi')], get: (m) => m.slice(1, 7) },
+  { id: 'screenshot-mac', app: 'Mac screenshot', example: 'Screenshot 2023-05-14 at 21.03.12.png', time: 'name', own12: true,
+    re: [/Screen ?shot (\d{4})-(\d\d)-(\d\d) at (\d{1,2})\.(\d\d)\.(\d\d)(?![0-9])/gi], get: (m) => m.slice(1, 7) },
   { id: 'screenshot-mac-ko', app: 'Mac screenshot (Korean)', example: '스크린샷 2023-05-14 오후 9.03.12.png', time: 'name',
-    re: [/스크린샷 (\d{4})-(\d\d)-(\d\d) (오전|오후) (\d{1,2})\.(\d\d)\.(\d\d)/g], get: (m) => [m[1], m[2], m[3], ampm(m[5], m[4] === '오전' ? 'AM' : 'PM'), m[6], m[7]] },
+    re: [/스크린샷 (\d{4})-(\d\d)-(\d\d) (오전|오후) (\d{1,2})\.(\d\d)\.(\d\d)(?![0-9])/g], half: true, get: (m) => [m[1], m[2], m[3], clock12(m[5], m[4] === '오전' ? 'A' : 'P'), m[6], m[7]] },
   { id: 'pixel', app: 'Pixel camera', example: 'PXL_20230514_210312123.jpg', time: 'name',
     re: [new RegExp(`PXL_(\\d{4})(\\d\\d)(\\d\\d)_(\\d\\d)(\\d\\d)(\\d\\d)(?:\\d{3})?${E}`, 'gi')], get: (m) => m.slice(1, 7) },
   { id: 'android-camera', app: 'Android camera', example: 'IMG_20230514_210312.jpg', time: 'name',
-    re: [new RegExp(`(?<![A-Za-z0-9])(?:IMG|VID|PANO)_(\\d{4})(\\d\\d)(\\d\\d)_(\\d\\d)(\\d\\d)(\\d\\d)${E}`, 'gi')], get: (m) => m.slice(1, 7) },
+    re: [new RegExp(`(?<![A-Za-z0-9])(?:IMG|VID|PANO)_(\\d{4})(\\d\\d)(\\d\\d)_(\\d\\d)(\\d\\d)(\\d\\d)(?:\\d{3})?${E}`, 'gi')], get: (m) => m.slice(1, 7) },
   { id: 'camera-digits', app: 'Camera (date_time)', example: '20230514_210312.jpg', time: 'name',
-    re: [new RegExp(`${N}(\\d{4})(\\d\\d)(\\d\\d)_(\\d\\d)(\\d\\d)(\\d\\d)${E}`, 'g')], get: (m) => m.slice(1, 7) },
+    re: [new RegExp(`${N}(\\d{4})(\\d\\d)(\\d\\d)_(\\d\\d)(\\d\\d)(\\d\\d)(?:\\d{3})?${E}`, 'g')], get: (m) => m.slice(1, 7) },
   { id: 'telegram', app: 'Telegram (computer)', example: 'photo_2023-05-14_21-03-12.jpg', time: 'name',
     re: [new RegExp(`(?<![A-Za-z0-9])(?:photo|video)_(\\d{4})-(\\d\\d)-(\\d\\d)_(\\d\\d)-(\\d\\d)-(\\d\\d)${E}`, 'gi')], get: (m) => m.slice(1, 7) },
-  { id: 'date-dots', app: 'Camera upload (date and dotted time)', example: '2023-05-14 21.03.12.jpg', time: 'name',
+  { id: 'date-dots', app: 'Camera upload (date and dotted time)', example: '2023-05-14 21.03.12.jpg', time: 'name', bare: true,
     re: [new RegExp(`${N}(\\d{4})-(\\d\\d)-(\\d\\d) (\\d\\d)\\.(\\d\\d)\\.(\\d\\d)${E}`, 'g')], get: (m) => m.slice(1, 7) },
-  { id: 'other-date-time', app: 'Other: a date and a time', example: 'signal-2023-05-14-210312.jpg', time: 'name',
-    re: [new RegExp(`${N}(\\d{4})-(\\d\\d)-(\\d\\d)[ _T-](\\d\\d)[-.:]?(\\d\\d)[-.:]?(\\d\\d)${E}`, 'g'), new RegExp(`${N}(\\d{4})(\\d\\d)(\\d\\d)[ T-](\\d\\d)(\\d\\d)(\\d\\d)${E}`, 'g')], get: (m) => m.slice(1, 7) },
-  { id: 'other-date', app: 'Other: a date with dashes', example: 'scan 2023-05-14.jpg', time: 'noon',
+  // the three parts of the time are parted the same way or not at all: with a separator allowed between any two,
+  // "2023-05-14-2023-05-16" (two days) was read as 2023-05-14 20:23:05. An hour of one digit only with AM or PM after it
+  { id: 'other-date-time', app: 'Other: a date and a time', example: 'signal-2023-05-14-210312.jpg', time: 'name', bare: true,
+    re: [new RegExp(`${N}(\\d{4})-(\\d\\d)-(\\d\\d)[ _T-](\\d\\d)-(\\d\\d)-(\\d\\d)${E}`, 'g'),
+      new RegExp(`${N}(\\d{4})-(\\d\\d)-(\\d\\d)[ _T-](\\d\\d)\\.(\\d\\d)\\.(\\d\\d)${E}`, 'g'),
+      new RegExp(`${N}(\\d{4})-(\\d\\d)-(\\d\\d)[ _T-](\\d\\d):(\\d\\d):(\\d\\d)${E}`, 'g'),
+      new RegExp(`${N}(\\d{4})-(\\d\\d)-(\\d\\d)[ _T-](\\d\\d)_(\\d\\d)_(\\d\\d)${E}`, 'g'),
+      new RegExp(`${N}(\\d{4})-(\\d\\d)-(\\d\\d)[ _T-](\\d\\d)(\\d\\d)(\\d\\d)${E}`, 'g'),
+      new RegExp(`${N}(\\d{4})-(\\d\\d)-(\\d\\d)[ _T-](\\d)([-.:_])(\\d\\d)\\5(\\d\\d)(?=[ _-]?[APap]\\.? ?[Mm](?![A-Za-z0-9]))`, 'g'),
+      new RegExp(`${N}(\\d{4})(\\d\\d)(\\d\\d)[ T-](\\d\\d)(\\d\\d)(\\d\\d)${E}`, 'g')], get: (m) => m.slice(1).filter((x) => /\d/.test(x)) },
+  { id: 'other-date', app: 'Other: a date with dashes', example: 'scan 2023-05-14.jpg', time: 'noon', bare: true,
     re: [new RegExp(`${N}(\\d{4})-(\\d\\d)-(\\d\\d)${E}`, 'g')], get: (m) => [m[1], m[2], m[3]] },
   { id: 'digits-date', app: 'Maybe: eight digits', example: 'IMG20230514.jpg', time: 'noon', maybe: true,
     re: [new RegExp(`${N}(\\d{4})(\\d\\d)(\\d\\d)${E}`, 'g')], get: (m) => [m[1], m[2], m[3]] },
@@ -78,30 +92,56 @@ export const NAME_FORMS = [
   { id: 'unix-s', app: 'Maybe: Unix time in seconds', example: '1684098192.jpg', time: 'unix', maybe: true,
     re: [new RegExp(`${N}([12]\\d{9})${E}`, 'g')], get: (m) => ({ unix: Number(m[1]) * 1000 }) },
 ];
-// 12-hour clock: 12 AM is 0 h, 12 PM is 12 h; an hour outside 1 to 12 with AM or PM is no time (null)
-function ampm(h, p) {
-  const n = Number(h);
-  if (!p) return h;
-  if (n < 1 || n > 12) return null;
-  return String(p.toUpperCase() === 'AM' ? n % 12 : (n % 12) + 12);
+// 12-hour clock (half: 'A' or 'P'): 12 AM is 0 h, 12 PM is 12 h; an hour of 13 or more, and 0 AM, is a 24-hour clock's
+// and stays; 0 PM is no time (null)
+function clock12(h, half) {
+  const n = Number(h), am = half.toUpperCase() === 'A';
+  if (n > 12 || (n < 1 && am)) return h;
+  if (n < 1) return null;
+  return String(am ? n % 12 : (n % 12) + 12);
 }
+// AM or PM after a time ("9.03.12 PM", "9.03.12 p.m.", "9.03.12 p. m.", "09-03-12_PM", "09-03-12-PM"), not the start of a
+// word ("9.03.12 Amy"): the match, or null. "am" or "Am" with a word after it is the German word ("12-30-00 am Meer"),
+// but not in a name whose app writes AM or PM itself (own12)
+const HALF = /^[ _-]?([AP])\.? ?M(?![A-Za-z0-9])/i, GERMAN = /^[ _-]?[Aa]m[ _-]+\p{L}/u;
+function halfAfter(rest, form) {
+  const m = HALF.exec(rest);
+  return m && (form.own12 || !GERMAN.test(rest)) ? m : null;
+}
+// two numbers of one or two digits right before a year, parted from each other and from the year by the same mark: they
+// may be a day and a month, and the year would be read with the numbers after it ("14-05-2023-10-11", "14 05 2023-10-11").
+// Said of two numbers of two digits, and of shorter ones when the mark is the hyphen that also follows the year
+// ("5-14-2023-10-11"); "v1.2_2023-05-14" and "IMG_1_2_2023-05-14" are read. Not the end of a date that starts with its
+// year ("2023-05-14-2023-05-16"). The length of those numbers and marks, or 0
+const DAY_FIRST = /(?:^|[^0-9])(?<!\d{4}(?: ?[-._] ?| ))((\d{1,2})( ?[-._] ?| )(\d{1,2})\3)$/;
+function dayFirstLength(before) {
+  const m = DAY_FIRST.exec(before);
+  return m && ((m[2].length === 2 && m[4].length === 2) || m[3] === '-') ? m[1].length : 0;
+}
+// digits after a date without a time that may be one ("21h03" is not: at least four, each at most one mark apart)
+const DIGITS_LEFT = /\d(?:[-._: ]?\d){3,20}/;
 export const FIRST_YEAR = 1990;
 const pad = (n, w = 2) => String(n).padStart(w, '0');
 // the local clock time of a Unix time in ms: the device's time zone by default (the worker runs in the page's)
 const LOCAL = (ms) => { const t = new Date(ms); return [t.getFullYear(), t.getMonth() + 1, t.getDate(), t.getHours(), t.getMinutes(), t.getSeconds()]; };
 export const LIMIT_NAME = 1024; // characters of a name looked at (file systems allow 255 bytes)
 
-// a candidate's date as Exif text, or why it is not one
+// a candidate's date as Exif text, or why it is not one: order (numbers in front, as in a date that starts with its day),
+// calendar (no such day), clock (no such time), old, future
 function judge(c, { today, number, localOf }) {
-  let p = c.parts, time = c.form.time, n = null;
+  if (c.dayFirst) return { why: 'order' };
+  let p = c.parts, n = null;
+  const time = c.form.time;
   if (p && p.unix !== undefined) p = localOf(p.unix);
   if (!Array.isArray(p) || p.slice(0, 3).some((x) => x == null)) return { why: 'calendar' };
   let [y, mo, d, h, mi, s] = p.map((x) => (x == null ? null : Number(x)));
-  if (time === 'name' && (h == null || mi == null || s == null)) return { why: 'calendar' };
+  const day = `${pad(y, 4)}:${pad(mo)}:${pad(d)}`;
+  if (exifMs(day + ' 00:00:00') == null) return { why: 'calendar', text: day };
+  if (time === 'name' && (h == null || mi == null || s == null)) return { why: 'clock', text: day };
   if (time === 'noon' || time === 'number') { h = 12; mi = 0; s = 0; }
   if (time === 'number') { n = Number(p[6]); if (number) { mi = Math.floor(n / 60); s = n % 60; h += Math.floor(mi / 60); mi %= 60; } }
-  const text = `${pad(y, 4)}:${pad(mo)}:${pad(d)} ${pad(h)}:${pad(mi)}:${pad(s)}`;
-  if (exifMs(text) == null) return { why: 'calendar', text };
+  const text = `${day} ${pad(h)}:${pad(mi)}:${pad(s)}`;
+  if (exifMs(text) == null) return { why: 'clock', text: day };
   if (y < FIRST_YEAR) return { why: 'old', text };
   if (today && text.slice(0, 10) > today) return { why: 'future', text };
   return { date: text, n };
@@ -109,23 +149,39 @@ function judge(c, { today, number, localOf }) {
 // dateFromName: the date in a name, or null when no form matches. today: "YYYY:MM:DD" (a later day is refused);
 // number: WhatsApp's running number as seconds after noon (keeps the order of one day's files); maybe: also the forms
 // marked maybe; localOf(ms) -> [y, mo, d, h, mi, s] for a Unix time.
+// left: for a date read without a time, the digits after it that were not read as one ("2103" of IMG_20230514_2103), so
+// the page does not say the name holds no time; others: the other dates of the name (a form marked maybe only when it is
+// a date).
 export function dateFromName(name, { today = null, number = true, maybe = false, localOf = LOCAL } = {}) {
   const s = String(name == null ? '' : name).slice(0, LIMIT_NAME).normalize('NFKC');
   const found = [];
   NAME_FORMS.forEach((form, order) => {
-    for (const re of form.re) for (const m of s.matchAll(re)) found.push({ form, order, start: m.index, end: m.index + m[0].length, text: m[0], parts: form.get(m) });
+    for (const re of form.re) for (const m of s.matchAll(re)) {
+      const parts = form.get(m);
+      let start = m.index, end = m.index + m[0].length, dayFirst = false;
+      const half = form.time === 'name' && !form.half && halfAfter(s.slice(end, end + 12), form);
+      if (half) { parts[3] = clock12(parts[3], half[1]); end += half[0].length; }
+      // (a day in one run of digits, "12_03_20230514-210312", can only start with its year)
+      const before = form.bare && s[start + 4] === '-' ? dayFirstLength(s.slice(Math.max(0, start - 20), start)) : 0;
+      if (before) { dayFirst = true; start -= before; }
+      found.push({ form, order, start, end, text: s.slice(start, end), parts, dayFirst });
+    }
   });
   if (!found.length) return null;
   found.sort((a, b) => a.order - b.order || a.start - b.start);
   // the matches of later forms that overlap a match kept before are the same date read another way: dropped
   const kept = [];
   for (const c of found) if (!kept.some((k) => c.start < k.end && k.start < c.end)) kept.push(c);
-  const sure = kept.filter((c) => !c.form.maybe), pool = sure.length ? sure : kept;
-  const c = pool[0], j = judge(c, { today, number, localOf });
-  const others = pool.slice(1).map((o) => { const x = judge(o, { today, number, localOf }); return { text: o.text, form: o.form.id, date: x.date || null, why: x.why || null }; });
+  const c = kept.find((k) => !k.form.maybe) || kept[0], j = judge(c, { today, number, localOf });
+  const others = kept.filter((k) => k !== c).map((o) => { const x = judge(o, { today, number, localOf }); return { text: o.text, form: o.form.id, maybe: !!o.form.maybe, date: x.date || null, why: x.why || null }; }).filter((o) => !o.maybe || o.date);
+  let left = null;
+  if (c.form.time === 'noon') {
+    const m = DIGITS_LEFT.exec(s.slice(c.end).replace(/\.(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{1,5}$/, '')), at = m && c.end + m.index;
+    if (m && !kept.some((k) => k !== c && at < k.end && k.start < at + m[0].length)) left = m[0];
+  }
   return {
     form: c.form.id, maybe: !!c.form.maybe, text: c.text, date: (c.form.maybe && !maybe) ? null : j.date || null, why: j.why || ((c.form.maybe && !maybe) ? 'maybe' : null),
-    seen: j.date || j.text || null, time: c.form.time, number: j.n, others,
+    seen: j.date || j.text || null, time: c.form.time, number: j.n, left, others,
   };
 }
 
@@ -203,18 +259,43 @@ function dateText(t, e, le) {
   const at = u32(e, 8, le);
   return at + 19 <= t.length ? str(t, at, 19) : null;
 }
+// a value of the file as the page shows it, and '' when there is nothing in it but blanks and zeros (an unknown date)
+const clean = (x) => x.split('\0')[0].replace(/[^\x20-\x7e]/g, ' ').trim().slice(0, 40);
+const filled = (x) => { const c = clean(x); return /^[ 0:./TZ+-]*$/.test(c) ? '' : c; };
+// whatever a date entry holds, as text (a date written another way, a short one, one of another type), or '' when it is
+// blank, zeros or not text: a date taken that is there but is not an Exif date must not pass for an empty field
+function anyText(t, e, le) {
+  const count = u32(e, 4, le), n = Math.min(count, 64);
+  return filled(count <= 4 ? str(e, 8, n) : str(t, u32(e, 8, le), n));
+}
+// what an Exif block holds that shiftDates (src/photo-dates.js) does not report. any: a date taken as text, whatever the
+// type or the length of its field, in the Exif directory or the main one; far: the same in the thumbnail's directory,
+// which addToExif does not write; zone: the time zone of the date taken (OffsetTimeOriginal)
+function exifExtras(t) {
+  const le = str(t, 0, 2) === 'II', i0 = readEntries(t, u32(t, 4, le), le), ptr = i0 && i0.list.find((e) => tagOf(e, le) === 0x8769);
+  const ie = ptr && readEntries(t, u32(ptr, 8, le), le), i1 = i0 && readEntries(t, i0.next, le);
+  const dateIn = (...dirs) => {
+    for (const d of dirs) for (const [tag, field] of [[0x9003, 'DateTimeOriginal'], [0x9004, 'CreateDate']]) for (const e of d ? d.list : []) { const value = tagOf(e, le) === tag && anyText(t, e, le); if (value) return { field, value }; }
+    return null;
+  };
+  const z = ie && ie.list.find((e) => tagOf(e, le) === 0x9011), n = z ? u32(z, 4, le) : 0, zone = n > 4 ? /^[+-]\d\d:\d\d/.exec(str(t, u32(z, 8, le), Math.min(n, 6))) : null;
+  return { any: dateIn(ie, i0), far: dateIn(i1), zone: zone && zone[0] };
+}
 export function addToExif(t, date, { overwrite = false, facts = { w: 0, h: 0, icc: false } } = {}) {
   if (t.length < 8) throw damaged('a short Exif block');
   const bo = str(t, 0, 2), le = bo === 'II';
   if ((bo !== 'II' && bo !== 'MM') || u16(t, 2, le) !== 42) throw damaged('an Exif block with a damaged header');
-  const i0 = readEntries(t, u32(t, 4, le), le);
+  const i0 = u32(t, 4, le) < 8 ? null : readEntries(t, u32(t, 4, le), le); // (a directory inside the 8-byte header is none)
   if (!i0) throw damaged('an Exif directory that does not fit in its block');
   const ptr = i0.list.find((e) => tagOf(e, le) === 0x8769), exifOff = ptr ? u32(ptr, 8, le) : 0;
   const ie = exifOff ? readEntries(t, exifOff, le) : { list: [], next: 0 };
   if (!ie) throw damaged('an Exif directory that does not fit in its block');
   const valid = (list, tag) => { const e = list.find((x) => tagOf(x, le) === tag); const v = e && dateText(t, e, le); return v != null && exifMs(v) != null ? v : null; };
-  const before = { 0x0132: valid(i0.list, 0x0132), 0x9003: valid(ie.list, 0x9003), 0x9004: valid(ie.list, 0x9004) };
-  const write = [0x0132, 0x9003, 0x9004].filter((tag) => overwrite || before[tag] == null);
+  // (a date taken in the main directory, where it does not belong: replaced like one in the Exif directory)
+  const before = { 0x0132: valid(i0.list, 0x0132), 0x9003: valid(ie.list, 0x9003) ?? valid(i0.list, 0x9003), 0x9004: valid(ie.list, 0x9004) ?? valid(i0.list, 0x9004) };
+  // (a DateTime that holds something else than an Exif date is there all the same: kept)
+  const dt = i0.list.find((e) => tagOf(e, le) === 0x0132), dtThere = !!dt && (before[0x0132] != null || anyText(t, dt, le) !== '');
+  const write = [0x0132, 0x9003, 0x9004].filter((tag) => overwrite || (tag === 0x0132 ? !dtThere : before[tag] == null));
   // the new bytes after the old ones (on an even offset): the date texts, the Exif IFD, IFD0
   const start = t.length + (t.length & 1);
   const at = {}; let p = start;
@@ -225,7 +306,7 @@ export function addToExif(t, date, { overwrite = false, facts = { w: 0, h: 0, ic
   if (!exifOff) exifEntries.push(...exifMandatory(le, facts));
   const exifAt = p, exifIfd = ifd(le, exifEntries, ie.next);
   p += exifIfd.length;
-  const ifd0Entries = i0.list.filter((e) => tagOf(e, le) !== 0x8769 && !(tagOf(e, le) === 0x0132 && write.includes(0x0132))).map((e) => Uint8Array.from(e));
+  const ifd0Entries = i0.list.filter((e) => tagOf(e, le) !== 0x8769 && !write.includes(tagOf(e, le))).map((e) => Uint8Array.from(e));
   if (write.includes(0x0132)) ifd0Entries.push(entry(le, 0x0132, 2, 20, at[0x0132]));
   ifd0Entries.push(entry(le, 0x8769, 4, 1, exifAt));
   const ifd0At = p, ifd0b = ifd(le, ifd0Entries, i0.next);
@@ -248,7 +329,7 @@ async function jpegHead(blob) {
     const segs = jpegSegments(head);
     if (segs && segs.some((s) => s.m === 0xda)) return { head, segs };
     if (head.length >= blob.size) throw damaged('no picture data was found');
-    if (n >= MAX_HEAD) throw damaged(`more than ${MAX_HEAD / 1048576} MB of data before the picture`);
+    if (n >= MAX_HEAD) throw damaged(`more than ${MAX_HEAD / 1048576} MiB of data before the picture`);
   }
 }
 // the picture's size from its frame header (SOF0 to SOF15 but DHT, JPG and DAC). Not crop-engine.js jpegFacts: that
@@ -277,53 +358,69 @@ async function otherKind(blob) {
 }
 export const WRITES = ['jpeg'];
 // what shiftDates notes that matters here: dates this tool leaves as they are (IPTC), and XMP it could not look into
-// for a date taken (so a date there may stay beside the new one). Its GPS notes are about moving GPS times: not used.
+// for a date taken (so a date there may stay beside the new one). The GPS notes are
+// about moving GPS times: not used. photoDate adds 'zone' itself.
 export const NOTES = ['iptc', 'xmp16', 'xmpPacked', 'xmpExtended'];
 // photoDate: what the file holds now, and (date given) what this tool does with it; edit: the copy as a Blob
 //   kind: jpeg | png | webp | heic | gif | mp4 | mov
-//   now: the date taken shown for the file (Exif form) or null, nowField: where it is
+//   now: the date taken shown for the file (Exif form, or as written when it is not one) or null, nowField: where it is
 //   has: a date taken is there (Exif DateTimeOriginal or DateTimeDigitized, or XMP), xmp: one is in XMP
-//   action (date given): add | overwrite | same | has | xmp | format
-//   changes: [{ field, from, to }] (from null: the field was not there or not a date), notes: from shiftDates
+//   action (date given): add | overwrite | same | has | odd (a date taken not written as an Exif date) | far (overwrite
+//   asked, but a date taken is where this engine does not write: a second Exif block, the thumbnail) | xmp | format
+//   changes: [{ field, from, to }] (from null: the field was not there or not a date), notes: from shiftDates, and 'zone':
+//   the file has a time zone for its date taken (zone: "+09:00"), which stays as it is beside the date written
 export async function photoDate(blob, name, { date = null, overwrite = false, edit = false } = {}) {
   if (!blob.size) throw new DateError('empty');
   const other = await otherKind(blob);
-  if (other) return { kind: other, now: null, nowField: null, has: false, xmp: false, notes: [], action: date ? 'format' : null, changes: [], blob: null };
+  if (other) return { kind: other, now: null, nowField: null, has: false, xmp: false, zone: null, notes: [], action: date ? 'format' : null, changes: [], blob: null };
   const r = await shiftDates(blob, name, { seconds: 0 }); // what is there now (and a file cut short or damaged refused)
   const taken = r.changes.filter((c) => (c.where === 'Exif' && DATE_TAKEN.test(c.field)) || (c.where === 'XMP' && XMP_TAKEN.test(c.field)));
-  const xmp = taken.some((c) => c.where === 'XMP');
-  const res = { kind: r.kind, now: r.main, nowField: null, has: taken.length > 0, xmp, notes: r.notes.filter((x) => NOTES.includes(x)), action: null, changes: [], blob: null };
+  // a date taken field that holds something else than a date shiftDates can move ("2020-01-02 03:04:05" in Exif, a year
+  // alone in XMP); blanks and zeros are an unknown date, not one
+  const odd = r.skipped.filter((c) => c.why !== 'blank' && filled(c.value) && ((c.where === 'Exif' && DATE_TAKEN.test(c.field)) || (c.where === 'XMP' && XMP_TAKEN.test(c.field))));
+  const xmp = [...taken, ...odd].some((c) => c.where === 'XMP');
+  const res = { kind: r.kind, now: r.main, nowField: null, has: taken.length + odd.length > 0, xmp, zone: null, notes: r.notes.filter((x) => NOTES.includes(x)), action: null, changes: [], blob: null };
   const m = ['DateTimeOriginal', 'CreateDate', 'ModifyDate'].map((f) => r.changes.find((c) => c.where === 'Exif' && c.field === f && c.from === r.main)).find(Boolean) || r.changes.find((c) => c.where === 'XMP');
   if (r.main && m) res.nowField = m.field;
   // a date taken only in XMP, without a time (photoshop:DateCreated="2020-01-02"): shiftDates gives no main date for it;
   // it is shown as written
   if (!res.now && taken.length) { res.now = taken[0].from; res.nowField = taken[0].field; }
+  if (!taken.length && odd.length) { res.now = filled(odd[0].value); res.nowField = odd[0].field; }
   if (!date) return res;
   if (r.kind !== 'jpeg') { res.action = 'format'; return res; }
   const dto = taken.find((c) => c.where === 'Exif' && c.field === 'DateTimeOriginal');
-  if (res.has && !overwrite) { res.action = dto && dto.from === date ? 'same' : xmp ? 'xmp' : 'has'; return res; }
+  if (res.has && !overwrite) { res.action = dto && dto.from === date ? 'same' : xmp ? 'xmp' : taken.length ? 'has' : 'odd'; return res; }
   if (xmp) { res.action = 'xmp'; return res; } // overwrite asked, but the date taken in XMP would stay: left alone
-  res.action = res.has ? (dto && dto.from === date && taken.every((c) => c.from === date) ? 'same' : 'overwrite') : 'add';
+  res.action = res.has ? (dto && dto.from === date && !odd.length && taken.every((c) => c.from === date) ? 'same' : 'overwrite') : 'add';
   if (res.action === 'same') return res;
   const { head, segs } = await jpegHead(blob);
-  const ex = segs.find((s) => s.m === 0xe1 && segKind(head, s) === 'exif');
+  const exs = segs.filter((s) => s.m === 0xe1 && segKind(head, s) === 'exif'), ex = exs[0], tiffOf = (s) => head.subarray(s.data[0] + 6, s.data[1]);
+  const t = ex ? tiffOf(ex) : null, extra = t ? exifExtras(t) : null;
+  if (res.action === 'add' && extra && extra.any) { // a date taken of another type or too short, which shiftDates did not report
+    Object.assign(res, { has: true, now: extra.any.value, nowField: extra.any.field, action: overwrite ? 'overwrite' : 'odd' });
+    if (!overwrite) return res;
+  }
+  // a date taken this engine would leave beside the new one: in a second Exif block (shiftDates reads the first), or in the
+  // thumbnail's directory. There is a date taken then; it is not replaced
+  const far = extra && (extra.far || exs.slice(1).map((s) => exifExtras(tiffOf(s)).any).find(Boolean));
+  if (far) { Object.assign(res, { has: true, now: far.value, nowField: far.field, action: overwrite ? 'far' : 'has' }); return res; }
   let parts;
   const fx = frameSize(head, segs), icc = segs.some((s) => s.m === 0xe2 && segKind(head, s) === 'icc');
   if (!fx || !fx.w || !fx.h) throw damaged('no frame header before the picture data');
   // the new APP1 segment and the bytes of the file it takes the place of ([at, end): the old Exif segment, or nothing)
   let seg, at, end, before;
   if (ex) {
-    const t = head.subarray(ex.data[0] + 6, ex.data[1]);
-    const a = addToExif(t, date, { overwrite, facts: { w: fx.w, h: fx.h, icc } });
+    if (extra.zone) { res.zone = extra.zone; res.notes.push('zone'); }
+    const a = addToExif(t, date, { overwrite: res.action === 'overwrite', facts: { w: fx.w, h: fx.h, icc } });
     res.changes = a.changes;
     seg = app1(a.bytes); at = ex.start; end = ex.end; before = blob.slice(0, at);
   } else {
     const res0 = jfifRes(head, segs) || {};
-    const t = newExif({ date, w: fx.w, h: fx.h, ...res0, icc });
+    const fresh = newExif({ date, w: fx.w, h: fx.h, ...res0, icc });
     res.changes = ['DateTime', 'DateTimeOriginal', 'DateTimeDigitized'].map((field) => ({ field, from: null, to: date }));
     // after the start of the file, and after an APP0 (JFIF) right there (crop-engine.js insertMetadata)
     at = end = segs[0] && segs[0].m === 0xe0 && segs[0].start === 2 ? segs[0].end : 2;
-    seg = app1(t);
+    seg = app1(fresh);
     before = insertMetadata(head.subarray(0, at), []);
   }
   // A Multi-Picture block (MPF, APP2: Ultra HDR gain maps, other pictures stored after this one) gives the length of

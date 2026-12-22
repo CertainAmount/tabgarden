@@ -113,7 +113,7 @@ const TOOL_TESTS = {
   'compress-image': { mobile: ['a.jpg', 'b.png'], offline: ['a.jpg'], early: ['a.jpg'], notes: 'none: its reader keeps no count of what it left out (search of 2026-12-02)', hostile: 'none: its PNG reader runs as WebAssembly in a worker', indep: 'none: no check on record', heavy: 'debt: no Stop; JPG and WebP on the page thread; progress per file' },
   'resize-image': { mobile: ['a.jpg', 'b.png'], offline: ['a.jpg'], early: ['a.jpg'], notes: 'none: its reader keeps no count of what it left out (search of 2026-12-02)', hostile: { read: 'src/exif-orientation.js#shownSize', arg: 'bytes', seed: ['tests/hostile-seeds/resize-image.mjs#jpeg', 'tests/hostile-seeds/resize-image.mjs#png'], open: 'hex:ffd8', deep: 'hex:ffe00002', lie: 'hex:ffd8ffe1ffff' }, indep: 'none: no reader of its own (the browser decodes the image)', heavy: { big: 'tests/resize-image-heavy.cjs#heavyCase' } },
   'crop-image': { mobile: ['a.jpg'], offline: ['a.jpg'], early: ['a.jpg'], notes: 'none: its reader keeps no count of what it left out (search of 2026-12-02)', hostile: { read: 'src/crop-engine.js#jpegFacts', arg: 'bytes', seed: ['tests/hostile-seeds/crop-image.mjs#jpeg', 'tests/hostile-seeds/crop-image.mjs#jpegBadOrientation'], open: 'hex:ffd8', deep: 'hex:ffe00002', lie: 'hex:ffd8ffe1ffff' }, indep: 'none: no check on record', heavy: 'debt: no Stop; progress not counted; no quiet timer on its worker' },
-  'add-photo-date-from-filename': { samples: 'add-photo-date-from-filename-samples.cjs', mobile: ['dev:IMG-20230514-WA0007.jpg', 'dev:KakaoTalk_20230514_210312123.jpg'], offline: ['dev:Screenshot_20230514-210312.jpg'], early: ['dev:IMG_20230514_210312.jpg'], flags: ['options-after-file'], notes: { from: ['src/name-dates.js#photoDate:return', 'src/name-dates.js#dateFromName:return'], said: ['src/tools/add-photo-date-from-filename.js#*', 'src/name-dates-text.js#*'], quiet: { 'photoDate.has': 'said through action (has, same, xmp)', 'photoDate.xmp': 'said through action xmp', 'photoDate.blob': 'the copy itself, not a count', 'dateFromName.maybe': 'said through why maybe', 'dateFromName.date': 'the date itself, shown in its column' } }, hostile: { seed: 'tests/hostile-seeds/add-photo-date-from-filename.mjs#jpeg', read: 'src/name-dates.js#photoDate', arg: 'blob', rest: ['IMG-20230514-WA0007.jpg', { date: '2023:05:14 12:00:07', edit: 1 }], errors: 'src/photo-dates.js#DateError', open: 'hex:ffd8', lie: 'hex:ffd8ffe1ffff' }, indep: 'public:motion-photo', heavy: { big: 'tests/add-photo-date-from-filename-heavy.cjs#heavyCase' } },
+  'add-photo-date-from-filename': { samples: 'add-photo-date-from-filename-samples.cjs', mobile: ['dev:IMG-20230514-WA0007.jpg', 'dev:KakaoTalk_20230514_210312123.jpg'], offline: ['dev:Screenshot_20230514-210312.jpg'], early: ['dev:IMG_20230514_210312.jpg'], notes: { from: ['src/name-dates.js#photoDate:return', 'src/name-dates.js#dateFromName:return'], said: ['src/tools/add-photo-date-from-filename.js#*', 'src/name-dates-text.js#*'], quiet: { 'photoDate.has': 'said through action (has, same, xmp)', 'photoDate.xmp': 'said through action xmp', 'photoDate.blob': 'the copy itself, not a count', 'dateFromName.maybe': 'said through why maybe', 'dateFromName.date': 'the date itself, shown in its column' } }, hostile: { seed: 'tests/hostile-seeds/add-photo-date-from-filename.mjs#jpeg', read: 'src/name-dates.js#photoDate', arg: 'blob', rest: ['IMG-20230514-WA0007.jpg', { date: '2023:05:14 12:00:07', edit: 1 }], errors: 'src/photo-dates.js#DateError', open: 'hex:ffd8', lie: 'hex:ffd8ffe1ffff' }, indep: 'public:motion-photo', heavy: { big: 'tests/add-photo-date-from-filename-heavy.cjs#heavyCase' } },
   'rename-photos-by-date-taken': { samples: 'rename-photos-samples.cjs', mobile: ['dev:fields/j01-original.jpg', 'dev:pairs/IMG_2001.HEIC', 'dev:pairs/IMG_2001.MOV'], offline: ['dev:video/v04-apple.mov', 'dev:burst-a/IMG_0001.JPG'], early: ['dev:fields/j08-big-endian-offset.jpg'], flags: ['options-after-file'], notes: { from: ['src/rename-plan.js#counts'], said: ['src/tools/rename-photos-by-date-taken.js#countsLine'] }, hostile: { seed: ['tests/hostile-seeds/rename-photos-by-date-taken.mjs#jpeg', 'tests/hostile-seeds/rename-photos-by-date-taken.mjs#tiff', 'tests/hostile-seeds/rename-photos-by-date-taken.mjs#mp4'], read: 'src/rename-dates.js#readDates', arg: 'blob', errors: 'src/rename-dates.js#RenameError', open: 'hex:ffd8', lie: 'hex:ffd8ffe1ffff' }, indep: 'public:heic', heavy: { big: 'tests/rename-photos-heavy.cjs#heavyCase' } },
   'raw-pcm-to-wav': { samples: 'raw-pcm-samples.cjs', mobile: ['dev:s16le-mono-speech-16k.raw'], offline: ['dev:u8-mono-speech-8k.raw'], early: ['dev:s16le-stereo-music.raw'], flags: ['options-after-file'], notes: { from: ['src/raw-pcm.js#planWav:return'], said: ['src/tools/raw-pcm-to-wav.js#*'], quiet: { 'planWav.total': 'the size of the whole WAV; said through the too-big refusal (RawError info.total) when it is over the limit' } }, hostile: { seed: 'tests/hostile-seeds/raw-pcm-to-wav.mjs#sound', read: 'src/raw-pcm.js#lookAt', arg: 'blob', errors: 'src/raw-pcm.js#RawError', open: 'hex:00000000' }, indep: 'library:python@3.12.10 (its wave module) and ffmpeg@8.1.1 (a second WAV reader in Python written from the format descriptions checked every header field and the audio bytes of 51 WAV files against the raw files, and Python’s own wave module read the plain PCM ones; ffprobe gave the codec, channels and rate of all 51 and ffmpeg decoded 49 to the same sample values as the page; afinfo on macOS 26.5.2 opened all 51; mu-law and A-law decoding the same as Python audioop for all 256 bytes: research/raw-pcm-to-wav/check.py, tests/raw-pcm.mjs)', heavy: { big: 'tests/raw-pcm-heavy.cjs#heavyCase' } },
   'whatsapp-chat-to-excel': { samples: 'wa-chat-samples.cjs', mobile: ['dev:c01-brackets-dmy.txt'], offline: ['dev:c02-dash-mdy-12h.txt'], early: ['dev:c08-export.zip'], flags: ['options-after-file'], notes: { from: ['src/wa-chat-read.js#newCounts'], said: ['src/wa-chat-sheet.js#NOTE_COUNT', 'src/wa-chat-sheet.js#summaryRows', 'src/tools/whatsapp-chat-to-excel.js#*'], quiet: { 'newCounts.messages': 'the messages read; said as the count of messages (read.n)', 'newCounts.lines': 'the lines of the file, a total of what was read' } }, hostile: { seed: 'tests/hostile-seeds/whatsapp-chat-to-excel.mjs#chat', read: 'tests/hostile-seeds/whatsapp-chat-to-excel.mjs#read', arg: 'blob', errors: 'src/wa-chat-read.js#ChatError', open: '[01/02/2024, 10:00:00] ' }, indep: 'library:python@3.12.10 (a second reader of the chat lines written in Python from the rules on the page, with its own expressions, read every made-up file and the .xlsx and CSV the page saved (zipfile, ElementTree, csv): research/whatsapp-chat-to-excel/check.py, tests/wa-chat.mjs; no export made by WhatsApp itself, said under Not tested)', heavy: { big: 'tests/wa-chat-heavy.cjs#heavyCase' } },
@@ -775,6 +775,80 @@ PDFDocument.prototype.copyPages = function (...a) {
       }
       fs.rmSync(dir, { recursive: true, force: true });
       results.push('en/compress-image: a picture past 16,383 px refused for Auto (WebP), WebP and a target, with the limit and no file; JPG at its own size; with two others (first, middle, last): skipped with its sentence in its place, the others compressed and zipped');
+    }
+    { // a file that ends early (an interrupted download): until 2026-12-22 the canvas got nothing of such a JPEG, and the
+      // result was white all over. Pictures are compared on 200 x 150 copies (white under them, so a blank one differs):
+      // mean difference per channel of the first 25 rows from the whole picture, and of the last 25 rows from grey (128).
+      const os = require('os'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-cmp-cut-')), read = (f) => fs.readFileSync(path.join(FIX, f));
+      const look = (pg, whole) => pg.evaluate(async (b64) => {
+        const small = async (blob) => { const bm = await createImageBitmap(blob), c = new OffscreenCanvas(200, 150), g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 200, 150); g.imageSmoothingQuality = 'high'; g.drawImage(bm, 0, 0, 200, 150); bm.close(); return g; };
+        const rows = (g, y) => g.getImageData(0, y, 200, 25).data, mean = (d, of) => { let s = 0; for (let i = 0; i < d.length; i++) if (i % 4 < 3) s += Math.abs(d[i] - of(i)); return s / (d.length * 0.75); };
+        const got = await small(await (await fetch(document.querySelector('#output a.dl').href)).blob()), src = rows(await small(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))])), 0);
+        return { top: mean(rows(got, 0), (i) => src[i]), bottom: mean(rows(got, 125), () => 128) };
+      }, whole.toString('base64'));
+      // the comparison under the links: Before and After both drawn (a picture that drew nothing leaves its canvas empty)
+      const bothDrawn = async (pg, what) => {
+        const drawn = await WAIT.poll(pg, () => { const l = [...document.querySelectorAll('#output .rp-half canvas')]; return l.length === 2 ? l.map((c) => c.getContext('2d').getImageData(c.width >> 1, 2, 1, 1).data[3]) : null; }, null, 15000);
+        assert.deepEqual(drawn, [255, 255], `${what}: Before and After both show the picture`);
+      };
+      const cut = read('trunc.jpg'), a = read('a.jpg'), said = [];
+      for (const [what, setup, name] of [
+        ['Auto', async () => {}, 'trunc-small.jpg'],
+        ['WebP', async (pg) => { await pg.selectOption('#format', 'image/webp'); }, 'trunc-small.webp'],
+        ['a target', set(String(Math.floor(cut.length / 1024 / 2))), 'trunc-small.jpg']]) {
+        let r = null;
+        await toolWith('compress-image', ['trunc.jpg'], setup, async (pg) => { r = await look(pg, a); await bothDrawn(pg, `cut JPG, ${what}`); }, async (b, st) => {
+          assert.equal(b[0].name, name); assert.ok(b[0].buf.length < cut.length, `cut JPG, ${what}: compressed`);
+          assert.ok(/trunc\.jpg ends early \(the JPG, PNG or WebP file looks cut off\)/.test(st), st);
+          assert.ok(r.top <= 12 && r.bottom <= 12, `cut JPG, ${what}: its top as in the whole picture, its missing part grey: ${JSON.stringify(r)}`);
+          said.push(`${what} top ${r.top.toFixed(1)} bottom ${r.bottom.toFixed(1)}`);
+        });
+      }
+      // given back unchanged (within the target; a PNG format chosen): the chosen file's own bytes, without the marker
+      for (const setup of [set('1000', 'MB'), async (pg) => { await pg.selectOption('#format', 'png-same'); }]) {
+        await toolWith('compress-image', ['trunc.jpg'], setup, (pg) => bothDrawn(pg, 'cut JPG given back'), async (b) => { assert.ok(b[0].buf.equals(cut), 'cut JPG given back: its own bytes'); });
+      }
+      // cut in other places and kinds: the part that is there, or (a WebP, of which Chromium draws nothing) refused by name with
+      // no file; which of the two is fixed below
+      const how = {};
+      const seg = (m) => { let o = 2; while (a[o + 1] !== m) o += 2 + a.readUInt16BE(o + 2); return o; }; // where a.jpg's segment FF m starts
+      const files = { 'after-ff.jpg': [Buffer.concat([cut, Buffer.from([0xff])]), a], 'in-table.jpg': [Buffer.concat([cut, Buffer.from([0xff, 0xc4, 0xff, 0xff, 0, 0])]), a], 'no-scan.jpg': [a.subarray(0, seg(0xda)), a], 'half.webp': [read('c.webp').subarray(0, read('c.webp').length >> 1), read('c.webp')], 'half.png': [read('trunc.png'), read('b.png')] };
+      for (const [name, [buf, whole]] of Object.entries(files)) {
+        fs.writeFileSync(path.join(dir, name), buf);
+        const ctx = await browser.newContext(); const pg = await ctx.newPage();
+        pg.on('pageerror', (e) => errors.push(`compress-image cut ${name}: ${e}`));
+        await pg.goto(`${base}/en/compress-image/`, { waitUntil: 'networkidle' });
+        await pg.setInputFiles('#file', path.join(dir, name)); await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 60000 });
+        const [cls, st, links] = await pg.evaluate(() => { const s = document.getElementById('status'); return [s.className, s.textContent, document.querySelectorAll('#output a.dl').length]; });
+        if (/\berr\b/.test(cls)) { assert.ok(st.includes(`${name} could not be read as an image.`), `${name}: refused by name: ${st}`); assert.equal(links, 0, `${name}: refused, no file`); how[name] = 'refused'; }
+        else {
+          const r = await look(pg, whole); how[name] = 'drawn';
+          assert.ok(st.includes(`${name} ends early`), `${name}: the note: ${st}`); assert.ok(r.top <= 12, `${name}: its top as in the whole picture: ${JSON.stringify(r)}`); said.push(`${name} drawn, top ${r.top.toFixed(1)}`);
+        }
+        await ctx.close();
+      }
+      assert.deepEqual(how, { 'after-ff.jpg': 'drawn', 'in-table.jpg': 'drawn', 'no-scan.jpg': 'refused', 'half.webp': 'refused', 'half.png': 'drawn' }, 'what comes of each cut file');
+      said.push('refused: ' + Object.keys(how).filter((k) => how[k] === 'refused').join(', '));
+      fs.rmSync(dir, { recursive: true, force: true });
+      // whole files: the bytes the browser writes for the picture drawn as it is, and no note
+      const whole = ['a.jpg', 'rot6.jpg', 'b.png', 'c.webp']; let same = null;
+      await toolWith('compress-image', whole, async () => {}, async (pg) => {
+        same = await pg.evaluate(async (list) => {
+          const links = [...document.querySelectorAll('#output a.dl:not([data-all])')], out = [];
+          for (const [k, b64] of list.entries()) {
+            const img = new Image(), url = URL.createObjectURL(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]));
+            await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = url; }); URL.revokeObjectURL(url);
+            // (the original where the picture written again is not smaller, as the page says)
+            const got = await (await fetch(links[k].href)).arrayBuffer(), src = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), type = src[0] === 0xff ? 'image/jpeg' : 'image/webp', c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+            const g = c.getContext('2d'); if (type === 'image/jpeg') { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); } g.drawImage(img, 0, 0);
+            const made = new Uint8Array(await (await new Promise((ok) => c.toBlob(ok, type, 0.75))).arrayBuffer()), want = made.length < src.length ? made : src, have = new Uint8Array(got);
+            out.push(have.length === want.length && have.every((v, i) => v === want[i]));
+          }
+          return out;
+        }, whole.map((f) => read(f).toString('base64')));
+      }, async (b, st) => { assert.ok(!/ends early/.test(st), 'whole files: no note about an early end: ' + st); });
+      assert.deepEqual(same, whole.map(() => true), 'whole files: the same bytes as the picture drawn and written by the browser: ' + whole.join(', '));
+      results.push(`en/compress-image: a file that ends early (${said.join('; ')}); given back with its own bytes; whole files the same bytes as before`);
     }
     results.push('en/compress-image target size: reached (full size at a lower quality when it looks closer, fewer pixels, quality only, MB unit, WebP), a lost-detail note, unreachable said with its size, original kept when within, bad entries refused');
   }
@@ -5895,6 +5969,60 @@ PDFDocument.prototype.copyPages = function (...a) {
     await tool('en', 'images-to-pdf', ['anim.gif', 'a.jpg'], null, async (b, st) => { assert.equal(await pdfPages(b[0].buf), 2); assert.ok(/anim\.gif is animated/.test(st) && !/a\.jpg is animated/.test(st), st); });
     // a cut-off JPG goes through the canvas (drawn like a viewer shows it) and is still a JPG inside the PDF
     await tool('en', 'images-to-pdf', ['trunc.jpg'], null, async (b, st) => { assert.ok(/trunc\.jpg ends early/.test(st), st); assert.ok(b[0].buf.includes(Buffer.from('/DCTDecode')), 'embedded as JPEG'); });
+    { // a JPG that ends early: until 2026-12-22 its page was white all over (the canvas got nothing of it). Pages drawn
+      // by Poppler at 24 dpi, compared with the page of the whole picture: mean difference per channel of the first sixth of
+      // the rows, and of the last sixth from grey (128). The whole JPG beside it goes in with its own bytes.
+      const os = require('os'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-pdf-cut-')), read = (f) => fs.readFileSync(path.join(FIX, f)), said = [];
+      const page = (buf, n) => {
+        const f = path.join(dir, 'got.pdf'); fs.writeFileSync(f, buf);
+        const b = require('child_process').spawnSync('pdftoppm', ['-r', '24', '-f', String(n), '-l', String(n), '-singlefile', f], { maxBuffer: 1 << 24 }).stdout; // (a PPM, written to stdout)
+        const m = /^P6\s+(\d+)\s+(\d+)\s+255\s/.exec(b.subarray(0, 40).toString('latin1')); assert.ok(m, 'pdftoppm drew page ' + n);
+        return { row: m[1] * 3, h: +m[2], px: b.subarray(m[0].length) };
+      };
+      const mean = (p, from, to, of) => { let s = 0; for (let i = from * p.row; i < to * p.row; i++) s += Math.abs(p.px[i] - of(i)); return s / ((to - from) * p.row); };
+      const ends = (cut, whole) => { const k = Math.floor(cut.h / 6); assert.deepEqual([cut.row, cut.h], [whole.row, whole.h], 'the same page size'); return { top: mean(cut, 0, k, (i) => whole.px[i]), bottom: mean(cut, cut.h - k, cut.h, () => 128) }; };
+      // the picture in the list: drawn, not an empty canvas
+      const listed = async (pg) => assert.equal(await WAIT.poll(pg, () => { const c = document.querySelector('#filelist li:first-child .fthumb canvas'); return c && c.getContext('2d').getImageData(c.width >> 1, 2, 1, 1).data[3] === 255 ? 'drawn' : null; }, null, 15000), 'drawn', 'cut JPG: its picture in the list');
+      await tool('en', 'images-to-pdf', ['trunc.jpg', 'a.jpg'], listed, async (b, st) => {
+        assert.ok(/trunc\.jpg ends early/.test(st) && !/a\.jpg ends early/.test(st), st);
+        const r = ends(page(b[0].buf, 1), page(b[0].buf, 2));
+        assert.ok(r.top <= 12 && r.bottom <= 12, `cut JPG: the top of its page as in the whole picture, the missing part grey: ${JSON.stringify(r)}`);
+        assert.ok(b[0].buf.includes(read('a.jpg')), 'the whole JPG beside it: its own bytes in the PDF');
+        said.push(`JPG drawn, top ${r.top.toFixed(1)} bottom ${r.bottom.toFixed(1)}`);
+      });
+      // a whole JPG turned by its Exif: the bytes the browser writes for the picture drawn on white at quality 0.92
+      let want = null;
+      await tool('en', 'images-to-pdf', ['rot6.jpg'], async (pg) => {
+        want = Buffer.from(await pg.evaluate(async (b64) => {
+          const img = new Image(), url = URL.createObjectURL(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]));
+          await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = url; }); URL.revokeObjectURL(url);
+          const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+          const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0);
+          const u = new Uint8Array(await (await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.92))).arrayBuffer()); let s = ''; for (const v of u) s += String.fromCharCode(v); return btoa(s);
+        }, read('rot6.jpg').toString('base64')), 'base64');
+      }, async (b, st) => { assert.ok(b[0].buf.includes(want), 'a whole turned JPG: the bytes as before'); assert.ok(!/ends early/.test(st), st); });
+      // cut PNG: the part that is there; a WebP (Chromium draws nothing of it) and a JPG without picture data: refused by name, no file
+      const how = {};
+      const a = read('a.jpg'), c = read('c.webp'); let sos = 2; while (a[sos + 1] !== 0xda) sos += 2 + a.readUInt16BE(sos + 2);
+      for (const [name, buf, whole] of [['half.png', read('trunc.png'), 'b.png'], ['half.webp', c.subarray(0, c.length >> 1), 'c.webp'], ['no-scan.jpg', a.subarray(0, sos), 'a.jpg']]) {
+        fs.writeFileSync(path.join(dir, name), buf);
+        const ctx = await browser.newContext(); const pg = await ctx.newPage();
+        pg.on('pageerror', (e) => errors.push(`images-to-pdf cut ${name}: ${e}`));
+        await pg.goto(`${base}/en/images-to-pdf/`, { waitUntil: 'networkidle' });
+        await pg.setInputFiles('#file', [path.join(dir, name), path.join(FIX, whole)]); await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 60000 });
+        const [cls, st, b64] = await pg.evaluate(async () => { const s = document.getElementById('status'), l = document.querySelector('#output a.dl'); let t = null; if (l) { t = ''; for (const v of new Uint8Array(await (await fetch(l.href)).arrayBuffer())) t += String.fromCharCode(v); t = btoa(t); } return [s.className, s.textContent, t]; });
+        if (/\berr\b/.test(cls)) { assert.ok(st.includes(`${name} could not be read as an image.`), `${name}: refused by name: ${st}`); assert.equal(b64, null, `${name}: refused, no file`); how[name] = 'refused'; }
+        else {
+          how[name] = 'drawn'; const buf2 = Buffer.from(b64, 'base64'), r = ends(page(buf2, 1), page(buf2, 2));
+          assert.ok(st.includes(`${name} ends early`), `${name}: the note: ${st}`); assert.ok(r.top <= 12, `${name}: the top of its page as in the whole picture: ${JSON.stringify(r)}`); said.push(`${name} drawn, top ${r.top.toFixed(1)}`);
+        }
+        await ctx.close();
+      }
+      assert.deepEqual(how, { 'half.png': 'drawn', 'half.webp': 'refused', 'no-scan.jpg': 'refused' }, 'what comes of each cut file');
+      said.push('refused: ' + Object.keys(how).filter((k) => how[k] === 'refused').join(', '));
+      fs.rmSync(dir, { recursive: true, force: true });
+      results.push(`en/images-to-pdf: files that end early (${said.join('; ')}); whole JPGs with the same bytes as before`);
+    }
     }
     async function errorAndListChecks() {
     // errors written for people, naming the file

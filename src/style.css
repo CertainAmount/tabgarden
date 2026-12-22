@@ -960,6 +960,8 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 /* Photo Date from Filename: the counted line with its Stop button, the table of files below the button */
 .pfn-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .pfn-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
+.options .pfn-sample { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; } .options .pfn-sample[hidden] { display: none; } /* the example pictures' row: there from the first paint (--o holds its height), gone while files are chosen */
+[data-tool=add-photo-date-from-filename] { --o: 48px; } @media (max-width: 848px) { [data-tool=add-photo-date-from-filename] { --o: 74.39px; } } @media (max-width: 607px) { [data-tool=add-photo-date-from-filename] { --o: 96.78px; } } @media (max-width: 342px) { [data-tool=add-photo-date-from-filename] { --o: 119.17px; } } /* drawn heights, 282 to 1920 px in 1 px steps with touch, Chromium 128 (2026-12-22); with a mouse: below */
 .tool .pfn-view { margin: 12px 0 0; } .pfn-view > p { overflow-wrap: anywhere; }
 .pfn-view .cx-err { color: var(--err); }
 .pfn-table tbody th { min-width: 11em; } /* a file name is not folded one letter a line on a phone: the table scrolls sideways */
@@ -1467,6 +1469,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
   [data-tool=compress-image] { --o: 136.78px; }
   [data-tool=resize-image] { --o: 82px; } @media (max-width: 961px) { [data-tool=resize-image] { --o: 126px; } }
   [data-tool=repair-wav] { --o: 40px; }
+  [data-tool=add-photo-date-from-filename] { --o: 40px; } @media (max-width: 844px) { [data-tool=add-photo-date-from-filename] { --o: 66.39px; } }
   [data-tool=shift-photo-dates] { --o: 203.17px; } @media (max-width: 977px) { [data-tool=shift-photo-dates] { --o: 247.17px; } } @media (max-width: 786px) { [data-tool=shift-photo-dates] { --o: 269.56px; } }
   [data-tool=heic-to-jpg] { --o: 66.39px; } @media (max-width: 1203px) { [data-tool=heic-to-jpg] { --o: 88.78px; } } @media (max-width: 777px) { [data-tool=heic-to-jpg] { --o: 132.78px; } }
   [data-tool=tiff-to-pdf] { --o: 40px; }

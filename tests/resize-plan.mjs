@@ -8,7 +8,7 @@ import assert from 'assert';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { sizePlan, targetSize, halvings, canvasFits, overSource, CANVAS_SIDE, CANVAS_AREA, SOURCE_MP } from '../src/resize-plan.js';
+import { sizePlan, targetSize, halvings, canvasFits, overSource, noPixel, CANVAS_SIDE, CANVAS_AREA, SOURCE_MP } from '../src/resize-plan.js';
 
 const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
 const common = fs.readFileSync(path.join(SRC, 'common.js'), 'utf8'), plan = fs.readFileSync(path.join(SRC, 'resize-plan.js'), 'utf8');
@@ -63,4 +63,9 @@ assert.equal(overSource(10000, 10000), false, '100,000,000 pixels: taken');
 assert.equal(overSource(10000, 10001), true, 'one row more: over');
 assert.equal(sizePlan(10000, 10001, PX, true, 'image/png').over, true);
 assert.equal(canvasFits(32767, 8192), true); assert.equal(canvasFits(32768, 1), false); assert.equal(canvasFits(16384, 16385), false);
+{ // noPixel: a context of w x h whose only visible pixel is at row y (none: null), and the rows it was asked for
+  const ctx = (w, h, y) => ({ asked: 0, getImageData(x0, y0, dw, dh) { assert.ok(y0 + dh <= h && dw === w, 'inside the canvas'); this.asked += dh; const d = new Uint8ClampedArray(dw * dh * 4); if (y != null && y >= y0 && y < y0 + dh) d[((y - y0) * dw + dw - 1) * 4 + 3] = 1; return { data: d }; } });
+  for (const [w, h, y] of [[5, 3, 0], [5, 3, 2], [40000, 700, 699], [40000, 700, 256]]) assert.equal(noPixel(ctx(w, h, y), w, h), false, `a pixel in row ${y} of ${w} x ${h} is seen`);
+  const none = ctx(40000, 700, null); assert.equal(noPixel(none, 40000, 700), true, 'no pixel'); assert.equal(none.asked, 700, 'every row looked at');
+}
 console.log(`resize-plan (tests/resize-plan.mjs): canvas limits = src/common.js, the halving loop = resizeCanvas, steps on 5 sizes, the size rules on 20 cases and ${GRID.toLocaleString('en-US')} sizes of a grid against integer rounding, the 100-megapixel limit at and one row past it`);

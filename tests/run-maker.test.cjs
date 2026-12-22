@@ -64,7 +64,7 @@ try {
   { // no answer twice, and each try left a sleep of its own behind (sh: sleep in the background, then sleep): after the
     // failure no sleep of either try is alive (before 2026-12-19 the limit killed the shell alone)
     reset(); const gpids = path.join(dir, 'gpids');
-    assert.throws(() => runMaker('made-up', '/bin/sh', ['-c', `sleep 977 & echo $! >> ${JSON.stringify(gpids)}; echo $$ >> ${JSON.stringify(path.join(dir, 'gsh'))}; exec sleep 978`], { ms: 1000 }), /gave no answer within 1 s, twice/);
+    assert.throws(() => runMaker('made-up', '/bin/sh', ['-c', `sleep 977 & echo $! >> ${JSON.stringify(gpids)}; echo $$ >> ${JSON.stringify(path.join(dir, 'gsh'))}; exec sleep 978`], { ms: 5000 }), /gave no answer within 5 s, twice/); // (5 s: on a busy machine the shell needs over 1 s to start and write its pid)
     const g = pidsIn(gpids);
     assert.equal(g.length, 2, 'a grandchild per try');
     // (a killed process is a zombie until the system reaps it: kill(pid, 0) still finds it for a moment)

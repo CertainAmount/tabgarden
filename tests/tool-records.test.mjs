@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 import { argPaths, readJson } from './guard-common.mjs';
 
-const UNIQUE_MAX = 18, REVIEW_MAX = 49; // lowered with the debt list each time a tool leaves it (resize-image left both, 2026-12-22); was 19 and 50 on 2026-12-22: 75 tools; grades 대조함 52, 주장만 14, 없음 4, 잰 것 4, 쪽 글만 1; review_files empty 50
+const UNIQUE_MAX = 18, REVIEW_MAX = 48; // lowered with the debt list each time a tool leaves it (resize-image left both, add-photo-date-from-filename left review, 2026-12-22); was 19 and 50 on 2026-12-22: 75 tools; grades 대조함 52, 주장만 14, 없음 4, 잰 것 4, 쪽 글만 1; review_files empty 50
 export const GOOD_GRADES = ['대조함', '잰 것'];
 const RULE = 'new-tool checklist 3-6, 「색인이 흔들릴 때의 규칙」 audit rows 4 and 6';
 

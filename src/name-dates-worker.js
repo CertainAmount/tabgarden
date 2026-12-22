@@ -4,7 +4,7 @@
 // the connection drops.
 //
 // Job ({ id, job }): { files: [File], opts: { today, number, maybe, overwrite }, edit }
-//   -> { rows: [{ name, size, read, kind, now, nowField, action, changes, notes, error, blob }] }
+//   -> { rows: [{ name, size, read, kind, now, nowField, zone, action, changes, notes, error, blob }] }
 //   read: what the name gave (src/name-dates.js dateFromName, with the form's app name), or null
 //   error: { code, why } when the file could not be read (a DateError's code; 'read' when the browser could not read it)
 //   blob: the copy (edit only, and only for a file that gets a date)
@@ -22,10 +22,10 @@ self.onmessage = async (e) => {
   for (const [i, f] of files.entries()) {
     self.postMessage({ id, progress: { done: i, total: files.length, file: f.name } });
     const read = dateFromName(f.name, { today: opts.today, number: opts.number !== false, maybe: !!opts.maybe });
-    const row = { name: f.name, size: f.size, read: read && { ...read, app: APP[read.form] }, kind: null, now: null, nowField: null, action: null, changes: [], notes: [], error: null, blob: null };
+    const row = { name: f.name, size: f.size, read: read && { ...read, app: APP[read.form] }, kind: null, now: null, nowField: null, zone: null, action: null, changes: [], notes: [], error: null, blob: null };
     try {
       const r = await photoDate(f, f.name, { date: read ? read.date : null, overwrite: !!opts.overwrite, edit });
-      Object.assign(row, { kind: r.kind, now: r.now, nowField: r.nowField, action: r.action, changes: r.changes, notes: r.notes, blob: r.blob });
+      Object.assign(row, { kind: r.kind, now: r.now, nowField: r.nowField, zone: r.zone, action: r.action, changes: r.changes, notes: r.notes, blob: r.blob });
     } catch (x) {
       if (x instanceof DateError) row.error = { code: x.code, why: (x.info && x.info.why) || '', real: x.info && x.info.real, ext: x.info && x.info.ext, realExt: x.info && x.info.realExt };
       else if (x instanceof RangeError) row.error = { code: 'memory' };
@@ -36,11 +36,11 @@ self.onmessage = async (e) => {
   }
   self.postMessage({ id, progress: { done: files.length, total: files.length, file: '' } });
   if (edit) { // the totals before the copies go to the page (a ZIP of them must fit): over a limit, none goes
-    const made = rows.filter((r) => r.blob);
+    const made = rows.filter((r) => r.blob), size = made.reduce((s, r) => s + r.blob.size, 0);
     try { outputTotals(made.map((r) => ({ size: r.blob.size, name: r.name }))); } catch (x) {
       if (!(x instanceof DateError)) throw x;
       for (const r of rows) r.blob = null;
-      self.postMessage({ id, error: { code: x.code, ...x.info, bytes: made.reduce((s, r) => s + r.size, 0) } });
+      self.postMessage({ id, error: { code: x.code, ...x.info, bytes: size } });
       return;
     }
   }

@@ -25,10 +25,10 @@ export const over = {
   cases: {
     // comment blocks before the picture, more bytes of them than are read to find it
     MAX_HEAD: { code: 'damaged', make: () => jpegOf(...Array.from({ length: Math.ceil(MAX_HEAD / 65535) + 1 }, () => seg(0xfe, new Uint8Array(65533)))), says: refused,
-      shows: `${MAX_HEAD / 1048576} MB of data before the picture`, why: 'the page writes sizes in MB of 1,048,576 bytes' },
+      shows: `${MAX_HEAD / 1048576} MiB of data before the picture`, why: 'the limit in bytes (16 x 1,048,576) is written as 16 MiB' },
     // an Exif block so full that the dates and their two new directories do not fit in it
     MAX_TIFF: { code: 'exifFull', make: () => jpegOf(exif(1, MAX_TIFF - 40)), says: refused,
-      shows: 'an Exif block holds at most 64 KB', why: 'the limit is what one APP1 segment holds (65,535 bytes with its length) less the Exif mark, said as 64 KB' },
+      shows: 'an Exif block holds at most 65,535 bytes', why: 'the limit is what one APP1 segment holds (65,535 bytes with its length) less the length and the Exif mark' },
     // a first directory of one entry more than the limit (refused while the dates now there are read: src/photo-dates.js)
     MAX_ENTRIES: { what: 'an Exif directory of', code: 'damaged', make: () => jpegOf(exif(MAX_ENTRIES + 1, 0)), says: refused },
     LIMIT_NAME: 'skip: the characters of a file name looked at for a date, not a limit of reading the file; a longer name is looked at in its first part',

@@ -1,6 +1,6 @@
 import { ssim } from '../ssim.js';
 import { overWebp } from '../image-plan.js';
-import { T, el, fmt, importAgain, filePicker, run, addDownload, zipAndDownload, preloadZip, baseName, loadImage, canvasToBlob, humanSize, makeCanvas, freeCanvas, freeImage, resizeCanvas, isCutOff, isAnimated, withFile, progress, mimeOf, FORMAT_LABEL, UserError } from '../common.js';
+import { T, el, fmt, importAgain, filePicker, run, addDownload, zipAndDownload, preloadZip, baseName, loadImage, canvasToBlob, humanSize, makeCanvas, freeCanvas, freeImage, resizeCanvas, isCutOff, isAnimated, sniff, canvasFits, withFile, progress, mimeOf, FORMAT_LABEL, UserError } from '../common.js';
 preloadZip(); // the ZIP writer, fetched when idle after load and used only for "Download all"
 
 const opts = document.getElementById('options');
@@ -237,6 +237,35 @@ const kb = (n) => (n / 1024).toFixed(1) + ' KB';
 class Skip extends UserError {}
 const skipRow = (text) => { const p = el('p', { class: 'hint img-skip' }, text); p.style.overflowWrap = 'anywhere'; document.getElementById('output').append(p); return p; };
 
+// ---------- a file that ends early (src/common.js isCutOff) ----------
+// The page's Image of a JPEG without its end loads (its size is in the header), but a canvas made without
+// willReadFrequently gets nothing of it (Chromium 128, 2026-12-22, half of an 800 x 600 JPEG: 0 % of the pixels, 47.7 % with
+// READ): the result was white all over, and being so small it was the one given back. With the end-of-image marker (ITU-T T.81 EOI, FF D9) added, as
+// src/resize-worker.js does, the browser draws the part that is there and leaves the rest grey. Only the copy that is
+// drawn gets the marker: sizes, and an original given back, are those of the chosen file.
+async function drawable(f) {
+  if ((await sniff(f)) !== 'image/jpeg') return f;
+  const g = new File([f, new Uint8Array([0xff, 0xd9])], f.name, { type: 'image/jpeg' });
+  Object.defineProperty(g, 'size', { value: f.size }); // (the size the comparison under the links writes)
+  return g;
+}
+// Is there no pixel at all in what the browser draws of it? Such a file is refused as damaged: a result with no
+// drawn pixel is not given (transparency only is looked at: a picture drawn all white passes). Asked on the kind of canvas the result is drawn on (kind: its options; the two kinds differ, see above). Read a
+// strip at a time, up to the first pixel that is not fully transparent.
+function drawsNothing(img, kind) {
+  const w = img.naturalWidth, h = img.naturalHeight;
+  if (!canvasFits(w, h)) return false; // (the run says so itself, with the size)
+  const [c, x] = makeCanvas(w, Math.min(h, Math.max(256, Math.floor(8e6 / w))), kind);
+  try {
+    for (let y = 0; y < h; y += c.height) {
+      x.clearRect(0, 0, w, c.height); x.drawImage(img, 0, -y);
+      const d = x.getImageData(0, 0, w, c.height).data;
+      for (let i = 3; i < d.length; i += 4) if (d[i]) return false;
+    }
+    return true;
+  } finally { freeCanvas(c); }
+}
+
 // After a run the page shows the results with their first row in view (src/common.js run); when the status line above
 // them, which names what was skipped or noted, is then above the screen and it fits together with that first row, the
 // page scrolls back up to it (a scroll, not a layout shift; measured 2026-12-20 at 360 px with one picture skipped, the
@@ -257,15 +286,21 @@ document.getElementById('run').addEventListener('click', () => { ran = false; re
   for (const [k, f] of files.entries()) {
     progress(k + 1, files.length);
     const had = out.length;
+    let view = f; // the chosen file as it is drawn: the file itself, or its copy with an end when it ends early
     try { await withFile(f, 'image', async () => {
+      const cut = await isCutOff(f);
+      if (cut) view = await drawable(f);
       if (fmtSel.value.startsWith('png')) return (await png()).one(f, fmtSel.value, note, out);
-      if (await isCutOff(f)) note(fmt(T.warnTruncated, { file: f.name }));
+      if (cut) note(fmt(T.warnTruncated, { file: f.name }));
       if (await isAnimated(f)) note(fmt(T.warnAnimated, { file: f.name }));
       const src = mimeOf(f);
-      const img = await loadImage(f);
-      try { await compressOne(f, img, src, limit, target, note, out); } finally { freeImage(img); }
+      const img = await loadImage(view);
+      try {
+        if (cut && drawsNothing(img, limit ? READ : undefined)) throw new UserError(fmt(T.errBadImage, { file: f.name }), 'nothing drawn of a file that ends early');
+        await compressOne(f, img, src, limit, target, note, out);
+      } finally { freeImage(img); }
     }, T.hintCanvasImage); } catch (e) { if (!(e instanceof Skip)) throw e; skipped.push({ f, row: skipRow(e.message) }); }
-    for (const o of out.slice(had)) pairs.push({ before: f, after: o.blob, name: o.name }); // the file each result came from
+    for (const o of out.slice(had)) pairs.push({ before: view, after: o.blob === f ? view : o.blob, name: o.name }); // the file each result came from
   }
   if (!out.length && skipped.length) { for (const s of skipped) s.row.remove(); throw new UserError(skipped.map((s) => s.row.textContent).join(' ')); }
   if (skipped.length) note(fmt(T.cmSkipped, { files: namesOf(skipped.map((s) => s.f)) }));

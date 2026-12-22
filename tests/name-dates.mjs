@@ -30,9 +30,9 @@ for (const f of M.NAME_FORMS) { const r = read(f.example, { maybe: true }); ok(r
 eq(read('IMG-20230514-WA0007.jpg').date, '2023:05:14 12:00:07', 'number as seconds'); eq(read('IMG-20230514-WA0007.jpg', { number: false }).date, '2023:05:14 12:00:00', 'number off: noon');
 eq(read('IMG-20230514-WA9999.jpg').date, '2023:05:14 14:46:39', 'the largest number stays in the day');
 ok(read('IMG-20230514-WA0002.jpg').date > read('IMG-20230514-WA0001.jpg').date, 'order kept');
-// 12-hour clocks: 12 AM is midnight, 12 PM noon; a 13 with PM is no time
+// 12-hour clocks: 12 AM is midnight, 12 PM noon; an hour of 13 or more with PM or AM is a 24-hour clock's (the review of 2026-12-22), 0 PM is no time
 eq(read('Screenshot 2023-05-14 at 12.00.01 AM.png').date, '2023:05:14 00:00:01', '12 AM'); eq(read('Screenshot 2023-05-14 at 12.00.01 PM.png').date, '2023:05:14 12:00:01', '12 PM');
-eq(read('Screenshot 2023-05-14 at 13.00.01 PM.png').why, 'calendar', '13 PM'); eq(read('스크린샷 2023-05-14 오전 12.30.00.png').date, '2023:05:14 00:30:00', '오전 12');
+eq(read('Screenshot 2023-05-14 at 13.00.01 PM.png').date, '2023:05:14 13:00:01', '13 PM'); eq(read('Screenshot 2023-05-14 at 0.00.01 PM.png').why, 'clock', '0 PM'); eq(read('스크린샷 2023-05-14 오전 0.30.00.png').date, '2023:05:14 00:30:00', '오전 0'); eq(read('스크린샷 2023-05-14 오전 12.30.00.png').date, '2023:05:14 00:30:00', '오전 12');
 // refused: not on the calendar, before 1990, after today; "maybe" forms only when asked
 eq(read('IMG_20230229_120000.jpg').why, 'calendar', '2023 has no 29 February'); eq(read('IMG_20240229_120000.jpg').date, '2024:02:29 12:00:00', 'leap day');
 eq(read('IMG_19891231_235959.jpg').why, 'old', 'before 1990'); eq(read('IMG_19900101_000000.jpg').date, '1990:01:01 00:00:00', 'first day taken');
@@ -42,6 +42,37 @@ eq(read('1684098192.jpg', { maybe: true, localOf: (ms) => UTC(ms + 9 * 3600000) 
 eq(read('holiday.jpg'), null, 'no date'); eq(read(''), null, 'empty name'); eq(read(null), null, 'no name');
 // two dates: the first form wins and the other is reported
 { const r = read('Screenshot_20230514-210312_KakaoTalk_20230101_101010123.jpg'); eq([r.form, r.date, r.others.map((o) => o.date)], ['kakaotalk', '2023:01:01 10:10:10', ['2023:05:14 21:03:12']], 'two dates'); }
+// two days in one name: the second is not read as the time of the first (2023-05-14-2023-05-16 gave 20:23:05)
+for (const sep of ['-', ' ', '_']) { const r = read(`2023-05-14${sep}2023-05-16.jpg`); eq([r.form, r.date, r.others.map((o) => o.date), r.left], ['other-date', '2023:05:14 12:00:00', ['2023:05:16 12:00:00'], null], `two days parted by "${sep}"`); }
+for (const [t, d] of [['21-03-12', '21:03:12'], ['21.03.12', '21:03:12'], ['21:03:12', '21:03:12'], ['21_03_12', '21:03:12'], ['210312', '21:03:12'], ['000123', '00:01:23']]) eq(read(`x 2023-05-14-${t}.jpg`).date, `2023:05:14 ${d}`, `a time written ${t}`);
+// the day or the month first: the year is not read with the numbers after it (14-05-2023-10-11-12 gave 2023-10-11)
+for (const [name, text] of [['14-05-2023-10-11-12.jpg', '14-05-2023-10-11'], ['05-14-2023-10-11.jpg', '05-14-2023-10-11'], ['IMG_14.05.2023-10-11.jpg', '14.05.2023-10-11']]) { const r = read(name); eq([r.date, r.why, r.text], [null, 'order', text], name); }
+// AM and PM after a time in the other forms, p.m. too, and not the first letters of a word
+for (const [name, d] of [['2023-05-14 09.03.12 PM.jpg', '21:03:12'], ['2023-05-14 12.03.12 AM.jpg', '00:03:12'], ['WhatsApp Image 2023-05-14 at 9.03.12 p.m..jpeg', '21:03:12'], ['Screenshot 2023-05-14 at 9.03.12 p. m..png', '21:03:12'], ['Screenshot 2023-05-14 at 12.03.12 Amy.png', '12:03:12'], ['scan 2023-05-14-090312pm.jpg', '21:03:12']]) eq(read(name).date, `2023:05:14 ${d}`, name);
+eq(read('2023-05-14 09.03.12 PM.jpg').text, '2023-05-14 09.03.12 PM', 'the text read holds the PM');
+// the German "am" is not AM ("12-30-00 am Meer" gave 00:30, "140000 am Strand" was refused); at the end of a name, in
+// capitals, with dots, and in the names of apps that write AM themselves it is
+for (const [name, d] of [['2023-05-14_12-30-00 am Meer.jpg', '12:30:00'], ['2023-05-14_12-30-00 Am Meer.jpg', '12:30:00'], ['2023-05-14_12-30-00_am_Ärmelkanal.jpg', '12:30:00'], ['IMG_20230514_140000 am Strand.jpg', '14:00:00'], ['IMG_20230514_120000 am Strand.jpg', '12:00:00'],
+  ['2023-05-14_12-30-00 am.jpg', '00:30:00'], ['2023-05-14_12-30-00 AM Meer.jpg', '00:30:00'], ['2023-05-14_12-30-00 a.m. Meer.jpg', '00:30:00'], ['Screenshot 2023-05-14 at 12.30.00 am copy.png', '00:30:00'], ['WhatsApp Image 2023-05-14 at 12.30.00 am copy.jpeg', '00:30:00'], ['IMG_20230514_140000 PM.jpg', '14:00:00']]) eq(read(name).date, `2023:05:14 ${d}`, name);
+// AM and PM after an underscore or a hyphen, and after an hour of one digit
+for (const [name, d] of [['2023-05-14 09-03-12_PM.jpg', '21:03:12'], ['2023-05-14 09-03-12-PM.jpg', '21:03:12'], ['IMG_20230514_090312_PM.jpg', '21:03:12'], ['2023-05-14 9.03.12 PM.jpg', '21:03:12'], ['2023-05-14 9-03-12_am.jpg', '09:03:12'], ['2023-05-14 9.03.12 p.m..jpg', '21:03:12']]) eq([read(name).date, read(name).left], [`2023:05:14 ${d}`, null], name);
+// numbers in front of the year: refused with spaces too, and not for a version or a counter
+for (const name of ['14 05 2023-10-11-12.jpg', '14 - 05 - 2023-10-11-12.jpg', '14. 05. 2023-10-11.jpg', '5-14-2023-10-11.jpg', '10-11-2023-05-14.jpg', 'Trip_12_03_2023-05-14 10.11.12.jpg']) eq([read(name).date, read(name).why], [null, 'order'], name);
+for (const name of ['v1.2_2023-05-14.jpg', 'IMG_1_2_2023-05-14.jpg', 'Kapitel 3_12_2023-05-14.jpg', '12-03_2023-05-14.jpg', '100-05-2023-05-14.jpg']) eq(read(name).date, '2023:05:14 12:00:00', name);
+eq(read('Trip_12_03_20230514-210312.jpg').date, '2023:05:14 21:03:12', 'a day in one run of digits starts with its year');
+// the page's table lists the forms in the order they are tried ("the first form in this list wins")
+{ const md = fs.readFileSync(path.join(ROOT, 'content/en/add-photo-date-from-filename.md'), 'utf8'), names = [...md.split('## Names it reads')[1].split('\nThe name is compared')[0].matchAll(/^\| [^|]+ \| `([^`]+)` \|/gm)].map((m) => m[1]);
+  const at = names.map((x) => M.NAME_FORMS.findIndex((f) => f.id === read(x, { maybe: true }).form)); eq([names.length, at], [21, [...at].sort((a, b) => a - b)], 'the order of the page\'s table is the order of the code'); }
+// a day that exists with a time that does not: said as a time, not as a day
+eq([read('IMG_20230514_256199.jpg').why, read('IMG_20230514_256199.jpg').seen], ['clock', '2023:05:14'], 'a time not on the clock');
+// milliseconds after the time, and an underscore in an Android screenshot's name
+for (const [name, form] of [['IMG_20230514_210312123.jpg', 'android-camera'], ['20230514_210312123.jpg', 'camera-digits'], ['Screenshot_20230514_210312_App.jpg', 'screenshot-android']]) eq([read(name).form, read(name).date], [form, '2023:05:14 21:03:12'], name);
+// digits after a date that were not read as its time are kept for the page's sentence
+for (const [name, left] of [['scan 2023-05-14 2103.jpg', '2103'], ['2023-05-14 오후 9.03.12.jpg', '9.03.12'], ['2023-05-14 9.03.12', '9.03.12'], ['scan 2023-05-14.jpg', null], ['scan 2023-05-14 (2).jpg', null], ['scan 2023-05-14.mp4', null]]) eq([read(name).date, read(name).left], ['2023:05:14 12:00:00', left], name);
+eq(read('IMG_20230514_2103.jpg', { maybe: true }).left, '2103', 'eight digits and four more');
+// the other date of a name: also one in a form read only when asked, when it is a date; also when the first is refused
+eq(read('20230514 scan 2019-01-01.jpg').others.map((o) => o.text), ['20230514'], 'a second date of eight digits'); eq(read('12345678 scan 2019-01-01.jpg').others, [], 'eight digits that are no date');
+eq([read('IMG-20230230-WA0001 2024-01-02.jpg').why, read('IMG-20230230-WA0001 2024-01-02.jpg').others.map((o) => o.text)], ['calendar', ['2024-01-02']], 'the first refused, the other named');
 // look-alike characters: full-width digits and U+202F are read after NFKC; a name of 100,000 characters is cut at 1,024
 eq(read('IMG_２０２３０５１４_２１０３１２.jpg').date, '2023:05:14 21:03:12', 'full-width digits');
 eq(read('x'.repeat(2000) + 'IMG_20230514_210312.jpg'), null, 'only the first 1,024 characters are looked at');
@@ -90,6 +121,55 @@ for (const s of samples) {
 // the date shown for a file now, and which field it is (DateTimeOriginal before CreateDate before ModifyDate)
 for (const [f, want] of [['IMG-20230601-WA0023.jpg', ['2020:01:02 03:04:05', 'DateTimeOriginal']], ['IMG-20230601-WA0025.jpg', ['2021:07:08 09:10:11', 'ModifyDate']], ['IMG-20230601-WA0026.jpg', ['2019:02:03 04:05:06', 'XMP exif:DateTimeOriginal']]]) {
   const r = await M.photoDate(blobOf(path.join(TMP, 'in', f)), f); eq([r.now, r.nowField], want, f + ': the date now');
+}
+// what the date fields hold when it is not an Exif date: made here byte by byte (little-endian; IFD0 at 8, an Exif IFD
+// after it), in front of the picture of a plain test file; a copy is read back with exiftool
+{
+  const plain = fs.readFileSync(path.join(TMP, 'in', 'IMG-20230514-WA0007.jpg')), u16 = (n) => [n & 255, n >> 8], u32 = (n) => [n & 255, (n >> 8) & 255, (n >> 16) & 255, n >>> 24];
+  const segOf = (m, b) => Buffer.concat([Buffer.from([0xff, m, (b.length + 2) >> 8, (b.length + 2) & 255]), b]);
+  const jpegOf = (...segs) => new Blob([plain.subarray(0, 2), ...segs, plain.subarray(2)]);
+  const exifOf = (ifd0, exif) => { // each list: [tag, text, type]
+    const size = (l) => 2 + 12 * l.length + 4, a = [...ifd0, [0x8769]], at1 = 8 + size(a); let p = at1 + size(exif); const vals = [];
+    const dir = (l) => [...u16(l.length), ...l.flatMap(([tag, text, type = 2]) => { if (tag === 0x8769) return [...u16(tag), ...u16(4), ...u32(1), ...u32(at1)]; const v = Buffer.from(text + '\0', 'latin1'), at = p; vals.push(v); p += v.length; return [...u16(tag), ...u16(type), ...u32(v.length), ...u32(at)]; }), ...u32(0)];
+    const d0 = dir(a), d1 = dir(exif); return segOf(0xe1, Buffer.concat([Buffer.from('Exif\0\0II*\0', 'latin1'), Buffer.from(u32(8)), Buffer.from(d0), Buffer.from(d1), ...vals]));
+  };
+  const xmpOf = (attrs) => segOf(0xe1, Buffer.from('http://ns.adobe.com/xap/1.0/\0<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:exif="http://ns.adobe.com/exif/1.0/" ' + attrs + '/></rdf:RDF></x:xmpmeta>', 'latin1'));
+  const NAME = 'IMG-20230601-WA0041.jpg', D = '2023:06:01 12:00:41', run = (b, o = {}) => M.photoDate(b, NAME, { date: D, edit: true, ...o });
+  const dates = async (blob) => { const p = path.join(TMP, 'odd.jpg'); fs.writeFileSync(p, Buffer.from(await blob.arrayBuffer())); const j = JSON.parse(execFileSync('exiftool', ['-j', '-n', '-EXIF:DateTimeOriginal', '-EXIF:CreateDate', '-EXIF:OffsetTimeOriginal', p], { encoding: 'utf8' }))[0]; return [j.DateTimeOriginal, j.CreateDate, j.OffsetTimeOriginal]; };
+  // a date taken that is not written as an Exif date was overwritten without a word: it is left alone, and replaced when asked
+  for (const [text, type] of [['2020-01-02 03:04:05'], ['2020:01:02 03:04:60'], ['2020:01:02'], ['2020:01:02 03:04:05', 7]]) {
+    const b = jpegOf(exifOf([], [[0x9003, text, type || 2]])), r = await run(b);
+    eq([r.action, r.now, r.nowField, r.blob], ['odd', text, 'DateTimeOriginal', null], `a date taken "${text}" of type ${type || 2}: left alone and shown`);
+    const o = await run(b, { overwrite: true }); eq([o.action, (await dates(o.blob)).slice(0, 2)], ['overwrite', [D, D]], `"${text}": replaced when asked`);
+  }
+  // blanks, zeros and NULs are an unknown date: the name's date goes in
+  for (const text of ['    :  :     :  :  ', '0000:00:00 00:00:00', '\0'.repeat(19)]) { const r = await run(jpegOf(exifOf([], [[0x9003, text]]))); eq([r.action, (await dates(r.blob)).slice(0, 2)], ['add', [D, D]], 'an unknown date: ' + JSON.stringify(text)); }
+  // a ModifyDate written another way stays, as one written as an Exif date does
+  { const r = await run(jpegOf(exifOf([[0x0132, '2021-07-08 09:10:11']], []))); eq([r.action, r.changes.map((c) => c.field)], ['add', ['DateTimeOriginal', 'DateTimeDigitized']], 'a ModifyDate written another way: kept'); }
+  // a time zone field beside a new time: kept, and said
+  { const r = await run(jpegOf(exifOf([], [[0x9003, '    :  :     :  :  '], [0x9011, '+09:00']]))); eq([r.zone, r.notes.includes('zone'), await dates(r.blob)], ['+09:00', true, [D, D, '+09:00']], 'the time zone field'); }
+  // a year, or a year and a month, in XMP is a date taken too
+  for (const v of ['2020', '2020-01']) { const b = jpegOf(xmpOf(`exif:DateTimeOriginal="${v}"`)); eq((await run(b)).action, 'xmp', `XMP date "${v}"`); eq([(await run(b, { overwrite: true })).action, (await run(b)).now], ['xmp', v], `XMP date "${v}": not replaced`); }
+  // Replace ticked and no date taken there: a ModifyDate stays all the same, and every other answer is as without it
+  const DT = '2021:07:08 09:10:11', OLD = '2001:02:03 04:05:06', modify = async (r) => { const p = path.join(TMP, 'odd.jpg'); fs.writeFileSync(p, Buffer.from(await r.blob.arrayBuffer())); return execFileSync('exiftool', ['-s3', '-EXIF:ModifyDate', p], { encoding: 'utf8' }).trim(); };
+  for (const overwrite of [false, true]) { const r = await run(jpegOf(exifOf([[0x0132, DT]], [])), { overwrite }); eq([r.action, r.changes.map((c) => c.field), await modify(r), (await dates(r.blob)).slice(0, 2)], ['add', ['DateTimeOriginal', 'DateTimeDigitized'], DT, [D, D]], `a ModifyDate alone, overwrite ${overwrite}: kept`); }
+  for (const [what, b, off, on] of [['a blank date', jpegOf(exifOf([[0x0132, DT]], [[0x9003, '0000:00:00 00:00:00']])), 'add', 'add'], ['no Exif', jpegOf(), 'add', 'add'], ['the same date', jpegOf(exifOf([[0x0132, DT]], [[0x9003, D], [0x9004, D]])), 'same', 'same'],
+    ['a date in XMP', jpegOf(exifOf([[0x0132, DT]], []), xmpOf('exif:DateTimeOriginal="2020-01-02"')), 'xmp', 'xmp'], ['another date', jpegOf(exifOf([[0x0132, DT]], [[0x9003, OLD]])), 'has', 'overwrite'], ['a date written another way', jpegOf(exifOf([[0x0132, DT]], [[0x9003, '2020-01-02']])), 'odd', 'overwrite'],
+    ['a PNG', blobOf(path.join(TMP, 'in', samples.find((s) => s.action === 'format' && /\.png$/.test(s.file)).file)), 'format', 'format']]) {
+    const n1 = what === 'a PNG' ? 'a.png' : NAME, got = []; for (const overwrite of [false, true]) { const r = await M.photoDate(b, n1, { date: D, edit: true, overwrite }); got.push(r.action); if (r.action === 'add' && what !== 'no Exif') eq(await modify(r), DT, `${what}, overwrite ${overwrite}: ModifyDate kept`); else if (r.action !== 'add' && r.action !== 'overwrite') eq(r.blob, null, `${what}: no copy`); }
+    eq(got, [off, on], `${what}: Replace off and on`);
+  }
+  // two Exif blocks: a date taken in the second is there (it was added to the first, and the file held two)
+  { const none = exifOf([[0x010f, 'M']], []), has = exifOf([], [[0x9003, OLD]]);
+    for (const [what, b] of [['in the second block', jpegOf(none, has)], ['in both', jpegOf(has, has)]]) { const a = await run(b), o = await run(b, { overwrite: true }); eq([a.action, a.now, a.blob, o.action, o.now, o.blob], ['has', OLD, null, 'far', OLD, null], `a date taken ${what}: left alone, also with Replace`); }
+    const r = await run(jpegOf(has, none), { overwrite: true }); eq([r.action, (await dates(r.blob)).slice(0, 2)], ['overwrite', [D, D]], 'in the first block alone: replaced');
+    const e = await run(jpegOf(none, none)); eq([e.action, (await dates(e.blob)).slice(0, 2)], ['add', [D, D]], 'in neither: added');
+    for (const tail of ['', 'II*\0', 'II*\0\xff\xff\xff\xff']) eq((await run(jpegOf(none, segOf(0xe1, Buffer.from('Exif\0\0' + tail, 'latin1'))))).action, 'add', 'a second block with nothing to read'); }
+  // a date taken in the main directory: replaced there too (the old one stayed beside the new)
+  { const b = jpegOf(exifOf([[0x9003, OLD]], [])), a = await run(b), r = await run(b, { overwrite: true }), p = path.join(TMP, 'odd.jpg'); eq([a.action, a.now], ['has', OLD], 'a date taken in the main directory: there'); fs.writeFileSync(p, Buffer.from(await r.blob.arrayBuffer()));
+    eq([r.action, r.changes.find((c) => c.field === 'DateTimeOriginal').from, execFileSync('exiftool', ['-a', '-G1', '-s', '-DateTimeOriginal', '-CreateDate', p], { encoding: 'utf8' }).trim().split('\n').map((x) => x.replace(/ +/g, ' '))], ['overwrite', OLD, [`[ExifIFD] DateTimeOriginal : ${D}`, `[ExifIFD] CreateDate : ${D}`]], 'and replaced, with one value left'); }
+  // a directory said to be inside the header of its block: refused
+  { const t = new Uint8Array(600); t.set([0x49, 0x49, 42, 0, 2, 0, 0, 0]); let e = null; try { M.addToExif(t, D); } catch (x) { e = x; } eq(e && e.code, 'damaged', 'an Exif directory at 2, inside the header'); }
 }
 // public camera files (Apache-2.0, fixtures/public-samples/motion-photo): given a name in a date form
 const PUB = [['pixel-motion-photo-without-exif-shortened.jpg', 'PXL_20201217_100300123.jpg', false, 'add'], ['non-motion-photo-shortened.jpg', 'PXL_20210109_080000000.jpg', true, 'overwrite'],
@@ -157,11 +237,12 @@ eq(judged.length, runs.length, 'every copy judged');
   const reads = [null, { form: 'whatsapp', app: 'WhatsApp (Android)', text: 'IMG-20230514-WA0007', date: '2023:05:14 12:00:07', time: 'number', number: 7, others: [] },
     { form: 'whatsapp', app: null, text: null, date: '2023:05:14 12:00:00', time: 'number', number: null, others: [{ text: null }, { text: '' }] },
     { form: 'unix-s', text: '1684098192', date: null, why: 'maybe', seen: null, others: [] }, { form: 'x', text: '', date: null, why: 'calendar', seen: null },
+    { form: 'other-date', text: '2023-05-14', date: '2023:05:14 12:00:00', time: 'noon', left: '2103', others: [] }, { form: 'x', text: null, date: null, why: 'clock', seen: '2023:05:14', others: [{ text: '2024-01-02' }] }, { form: 'x', text: '14-05-2023-10-11', date: null, why: 'order', seen: null, others: [] },
     { form: 'x', text: 'IMG_19850514', date: null, why: 'old', seen: '1985:05:14 12:00:00', others: [] }, { form: 'pixel', text: 'PXL_1', date: '2023:05:14 21:03:12', time: 'name', others: [{ text: '2024-01-02' }] }];
   const ends = [];
   let made = 0;
-  for (const read of reads) for (const action of ['add', 'overwrite', 'same', 'has', 'xmp', 'format', null, 'other']) for (const now of [null, '', '2020:01:02 03:04:05', '2020-01-02']) for (const changes of [[], [{ field: 'DateTimeOriginal' }], [{}]])
-    for (const kind of [null, 'jpeg', 'png', 'zzz']) for (const notes of [[], ['iptc', 'unknown-note']]) for (const flags of [{ number: true, overwrite: false }, { number: false, overwrite: true }]) {
+  for (const read of reads) for (const action of ['add', 'overwrite', 'same', 'has', 'odd', 'far', 'xmp', 'format', null, 'other']) for (const now of [null, '', '2020:01:02 03:04:05', '2020-01-02']) for (const changes of [[], [{ field: 'DateTimeOriginal' }], [{}]])
+    for (const kind of [null, 'jpeg', 'png', 'gif', 'zzz']) for (const notes of [[], ['iptc', 'zone', 'unknown-note']]) for (const flags of [{ number: true, overwrite: false }, { number: false, overwrite: true }]) {
       const x = X.rowText({ name: 'a.jpg', read, action, now, nowField: now ? null : undefined, changes, kind, notes, error: null }, T, flags);
       ends.push(...Object.values(x)); made++;
     }
@@ -170,6 +251,15 @@ eq(judged.length, runs.length, 'every copy judged');
       for (const name of ['', null, 'b.jpg']) { ends.push(...Object.values(X.rowText({ name, read: null, error: err }, T))); made++; }
   ends.push(X.countsLine([], T), X.countsLine([{ error: { code: 'mpf' } }, { action: null }, { kind: 'png' }], T));
   const bad = ends.filter((t) => typeof t !== 'string' || !t.trim() || /[,:;]\s*$|\s$|\bundefined\b|\bnull\b|NaN|\{\w+\}|, ,|, \.|: \.|\(\s*\)/.test(t));
+  const cell = (name, o = {}) => X.rowText({ name, read: read(name, o), action: 'add', kind: 'jpeg', notes: [], changes: [] }, T).date;
+  eq(cell('scan 2023-05-14 2103.jpg'), '2023-05-14 12:00:00 (12:00: “2103” after the date was not read as a time)', 'digits left: said');
+  eq(cell('IMG-20230230-WA0001 2024-01-02.jpg'), '“IMG-20230230-WA0001” is not a date on the calendar. The name also holds 2024-01-02, which is not used.', 'the first refused, the other named');
+  eq(cell('IMG_20230514_256199.jpg'), '“IMG_20230514_256199” holds a time that is not on the clock, so its date is not used either', 'a time not on the clock: said');
+  eq([X.rowText({ name: 'a.gif', kind: 'gif', action: 'format' }, T).now, X.sortRow({ action: 'odd', kind: 'jpeg' })], ['Not looked for in this format', 'has'], 'a GIF\'s own date is not looked for; an odd date counts as one there');
+  eq(cell('scan 2023-05-14.jpg'), '2023-05-14 12:00:00 (12:00: no time was read from the name)', 'noon: said as what was read');
+  // the size over the limit is said with the page's own number
+  { const lim = Math.ceil(M.OUT_LIMITS.bytes / 1048576).toLocaleString('en-US'), md = fs.readFileSync(path.join(ROOT, 'content/en/add-photo-date-from-filename.md'), 'utf8'), js = fs.readFileSync(path.join(ROOT, 'src/tools/add-photo-date-from-filename.js'), 'utf8');
+    eq([lim, md.includes(`or ${lim} MiB or more together`), T.pfnOutBig.includes('must stay under {limit} MiB'), js.includes('limit: num(Math.ceil(r.error.limit / MIB))')], ['4,080', true, true, true], 'one number for the size limit'); }
   eq([...new Set(bad)].slice(0, 5), [], `sentences from ${made} rows with empty values`);
 }
 
