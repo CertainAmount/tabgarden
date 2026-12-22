@@ -9118,5 +9118,83 @@
    "s": "Hidden sheets are in All sheets too: {list}.",
    "basis": "tests/xlsx-markdown.mjs e07 all sheets: the hidden sheet named"
   }
+ ],
+ "compare-excel-files": [
+  {
+   "s": "Rows and columns that were put in or taken out are lined up first, so a single inserted row shows as one added row rather than as every cell below it changed.",
+   "basis": "tests/xlsx-compare.mjs each pair against its answers (p03-rows: two rows added, one removed, the cells under them not listed)"
+  },
+  {
+   "s": "Save as picks an Excel workbook or a CSV file, and Save differences writes every difference, not only the ones on the screen.",
+   "basis": "tests/xlsx-compare-e2e.cjs the CSV saved on the page against the answers; tests/xlsx-compare.mjs the saved .xlsx holds each difference once"
+  },
+  {
+   "s": "Microsoft's Spreadsheet Inquire add-in compares workbooks too (its help lists an article called \"Compare workbooks using Spreadsheet Inquire\"), and Microsoft's page on turning the add-in on says: \"Spreadsheet Inquire is available only in Excel for Windows in Microsoft 365 Apps for enterprise plans and equivalent editions\".",
+   "basis": "research/compare-excel-files/SOURCES.md:7 (Microsoft's words, quoted)"
+  },
+  {
+   "s": "Text is compared exactly, capital letters included.",
+   "basis": "tests/xlsx-compare.mjs each pair against its answers (p01-values A5: Item 4 against item 4, a value changed)"
+  },
+  {
+   "s": "Every cell in it is text, so a formula from your file is written as its text and nothing is calculated.",
+   "basis": "tests/xlsx-compare.mjs every saved cell is text, never a formula"
+  },
+  {
+   "s": "It wrote down each difference with its kind and both addresses: the page found all 449, with none missing and none extra.",
+   "basis": "tests/xlsx-compare.mjs missed and wrong differences (13 pairs, 449 differences)"
+  },
+  {
+   "s": "It found the same cells, of the same kinds, in all 13 pairs and in the 60,000-row pair below.",
+   "basis": "tests/xlsx-compare.mjs check.py on the CSV of each pair; check.py on the heavy pair"
+  },
+  {
+   "s": "Seven .xls workbooks made with the xlwt library were compared with the .xlsx copies that this site's XLS to XLSX page makes of them: 429 cells, no difference except one formula the .xls reader cannot give as text, which is listed as not compared.",
+   "basis": "tests/xlsx-compare.mjs against its .xlsx copy (x08: one formula not read as text)"
+  },
+  {
+   "s": "The list keeps 1,000,000 differences, a limit not tried at that size, only set lower; any past it are counted, and the page and the saved Summary say how many.",
+   "basis": "tests/xlsx-compare.mjs the list set low: said in the Summary; research/compare-excel-files/limits.csv:7"
+  },
+  {
+   "s": "The first {n} of {all} differences shown; Save differences writes the whole list.",
+   "basis": "tests/xlsx-compare-e2e.cjs the CSV saved on the page against the answers (the worker saves its whole list, not the rows shown)"
+  },
+  {
+   "s": "{n} more are not shown here; Save differences writes the whole list.",
+   "basis": "tests/xlsx-compare-e2e.cjs the CSV saved on the page against the answers (the worker saves its whole list, not the rows shown)"
+  },
+  {
+   "s": "Rows left over between two fixed points are paired with the rows most like them, a pair counting only when at least 3 in 10 of their cells agree, and the rest are listed as added or removed.",
+   "basis": "tests/xlsx-compare.mjs each pair against its answers (p11-replaced: one row out, two unlike rows in: added and removed); research/compare-excel-files/mutate.mjs leftover rows paired only when alike"
+  },
+  {
+   "s": "When both files have as many rows there and none is more like a row in another place than the one in its own, they are paired in order, so a row typed over in place shows as changed cells.",
+   "basis": "tests/xlsx-compare.mjs each pair against its answers (p11-replaced: a row replaced in its place, its cells changed)"
+  },
+  {
+   "s": "When a row was taken out just after a changed row and another put in just before it, the changed row is paired with itself one place down: one row added, one removed, and only the cells that changed.",
+   "basis": "tests/xlsx-compare.mjs each pair against its answers (p13-out-and-in); tests/xlsx-compare.mjs rows lined up as the steps say"
+  },
+  {
+   "s": "A second program in Python read each pair again with its own reader, spread the shared formulas, moved the references and compared every pair of cells on its own.",
+   "basis": "research/compare-excel-files/check.py:2 (its own reader, shared-formula spreading and formula mover)"
+  },
+  {
+   "s": "A JavaScript script that reads none of the page's code made 300 more pairs from a fixed seed: one sheet of 8 to 40 rows, each with an id of its own, with rows taken out, rows put in and cells of the kept rows changed at random, the counts written down from those steps.",
+   "basis": "tests/xlsx-compare.mjs rows lined up as the steps say (tests/xlsx-compare-oracle.mjs, ORACLE_PAIRS 300)"
+  },
+  {
+   "s": "None of these steps put a row in at the very place a row was taken out, which the page lists as changed cells.",
+   "basis": "tests/xlsx-compare.mjs rows lined up as the steps say (tests/xlsx-compare-oracle.mjs: a slot where a row was taken out is not used)"
+  },
+  {
+   "s": "Every pair above was written by a script; none was saved by Excel, LibreOffice, Google Sheets or Numbers, and none came from a real exchange of versions between people.",
+   "basis": "research/compare-excel-files/make_samples.py:1 (the pairs are written part by part); tests/xlsx-compare-oracle.mjs:1"
+  },
+  {
+   "s": "Lining up is limited to 40,000,000 steps per pair of sheets, a limit not tried at that size: none of the pairs measured below reached it, the 100,000 rows put into a random order included, and the tests set it lower.",
+   "basis": "research/compare-excel-files/limits.csv:6"
+  }
  ]
 }

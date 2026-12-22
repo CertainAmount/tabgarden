@@ -1133,6 +1133,35 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
   .cfr-table td::before { content: attr(data-h) ": "; font-weight: 600; }
   .cfr-table td.cfr-blank { display: none; }
 }
+/* Compare Two Excel Files: which file is older and Swap, the settings, the line per sheet, the filters and the table
+   of differences (old and new side by side; a formula under its value in a monospace font; the change named in words,
+   with a bar of its colour for the eye only) */
+.xc-pair, .xc-settings, .xc-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.xc-pair p, .xc-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; } .xc-pair p.hint { flex-basis: 100%; }
+.xc-settings .hint { flex-basis: 100%; margin: 0; }
+.xc-view { flex-basis: 100%; margin: 12px 0 0; min-width: 0; } .xc-view p, .xc-view li { overflow-wrap: anywhere; }
+.xc-total { color: var(--fg); font-size: 1em; font-weight: 600; }
+.xc-sheets, .xc-notes { margin: 8px 0 0; padding-left: 1.2em; } .xc-notes li { font-size: var(--fs-sm); color: var(--muted); }
+.xc-filters { margin: 12px 0 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); display: flex; flex-wrap: wrap; gap: 6px 16px; min-width: 0; }
+.xc-filters legend { padding: 0 4px; font-size: var(--fs-sm); font-weight: 600; }
+.xc-table { margin: 8px 0 0; } .xc-table td { max-width: 22em; overflow-wrap: anywhere; vertical-align: top; }
+.xc-table .xc-f { display: block; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--fs-sm); color: var(--muted); }
+.xc-table .xc-v + .xc-f { margin-top: 2px; }
+.xc-table td.xc-kind { white-space: nowrap; box-shadow: inset 3px 0 0 var(--line-strong); }
+.xc-table td.xc-k-value, .xc-table td.xc-k-both, .xc-table td.xc-k-formula { box-shadow: inset 3px 0 0 var(--accent); }
+.xc-table td.xc-k-added, .xc-table td.xc-k-rowAdded, .xc-table td.xc-k-colAdded, .xc-table td.xc-k-sheetAdded { box-shadow: inset 3px 0 0 var(--ok); }
+.xc-table td.xc-k-removed, .xc-table td.xc-k-rowRemoved, .xc-table td.xc-k-colRemoved, .xc-table td.xc-k-sheetRemoved { box-shadow: inset 3px 0 0 var(--err); }
+.xc-not { margin: 12px 0 0; } .xc-not summary { cursor: pointer; } .xc-not-table { margin: 8px 0 0; }
+@media (min-width: 701px) { .xc-table table { width: 100%; } .xc-table th { white-space: nowrap; } .xc-table td.xc-place { white-space: nowrap; } }
+@media (max-width: 700px) {
+  .xc-table table, .xc-table caption, .xc-table tbody, .xc-table tr, .xc-table td { display: block; width: auto; }
+  .xc-table thead tr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .xc-table tbody tr { padding: 6px 0; border-top: 1px solid var(--line); }
+  .xc-table td { max-width: none; padding: 1px 8px; border: 0; }
+  .xc-table td::before { content: attr(data-h) ": "; font-weight: 600; }
+  .xc-table td.xc-blank { display: none; }
+  .xc-table td.xc-kind { white-space: normal; }
+}
 /* Merge EPUB: the cover pictures in the list, the merged book's details, the contents tree, the read-back table */
 .filelist.thumbs .fthumb img.me-thumb { display: block; max-width: 56px; max-height: 56px; box-shadow: 0 0 0 1px var(--line); }
 .me-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }

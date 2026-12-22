@@ -16,6 +16,7 @@
   "whatsapp-chat-to-excel": ["whatsapp", "chat", "excel", "csv", "export", "convert", "txt", "xlsx"],
   "bibtex-to-csv": ["bibtex", "bib", "csv", "excel", "convert", "table", "xlsx"],
   "excel-to-markdown": ["excel", "markdown", "table", "xlsx", "convert", "github", "links", "merged"],
+  "compare-excel-files": ["compare", "excel", "sheets", "differences", "formulas", "diff", "workbooks"],
   "json-to-excel": ["json", "excel", "xlsx", "convert", "converter", "nested", "arrays", "sheets", "jsonl"],
   "guides/edit-mp3-without-re-encoding": ["edit", "mp3", "encoding", "cut", "join", "volume", "tag"],
   "guides/extract-pages-from-pdf": ["extract", "extraction", "pages", "pdf", "select", "take"],
