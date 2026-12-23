@@ -13,7 +13,8 @@
 #     hash, and every file the site serves under both names must equal the file in that tarball.
 #     Exception: files the manifest lists as "replaced" (Liberation Sans 2.1.5 in standard_fonts/, in place of the
 #     1.07.4 files of pdfjs-dist) must equal the file of that name in this repository (fonts/).
-#  3. Every page in sitemap.xml and the 404 page: each script is either the page's import map, a JSON data block
+#  3. Every page the manifest lists ("pages"; sitemap.xml has the same ones without those kept out of search results) and
+#     the 404 page: each script is either the page's import map, a JSON data block
 #     (structured data, interface strings) or a module whose address is a hashed path from the manifest; the import
 #     map maps each name to exactly the hashed path in the manifest; every script, style sheet and preload the page
 #     names is a hashed path from the manifest; no inline event handlers and no javascript: links.
@@ -117,7 +118,11 @@ const mapWant = Object.fromEntries([...Object.entries(files), ...Object.entries(
 const sameOriginPath = (v) => { try { const u = new URL(v, BASE + '/'); return u.origin === ORIGIN ? u.pathname : null; } catch { return null; } };
 const attrs = (t) => Object.fromEntries([...t.matchAll(/([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)].slice(1).map((m) => [m[1].toLowerCase(), m[2] ?? m[3] ?? m[4] ?? '']));
 const sitemap = (await get('/sitemap.xml')).toString();
-const pages = [...new Set([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]).pathname))];
+const listed = [...new Set([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]).pathname))];
+const pages = Object.keys(man.pages || {}), outOfSearch = man.outOfSearch || [];
+if (!pages.length) bad('the manifest lists no pages');
+for (const p of listed) if (!pages.includes(p)) { bad(`${p} is in sitemap.xml but not in the manifest's pages`); pages.push(p); }
+for (const p of pages) if (!listed.includes(p) && !outOfSearch.includes(p)) bad(`${p} is not in sitemap.xml, and the manifest does not say it is kept out of search`);
 pages.push('/verify-live-no-such-page');
 let edge = 0;
 for (const p of pages) {

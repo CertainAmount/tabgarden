@@ -78,9 +78,8 @@ def sim(a, b):
     if not a and not b: return None
     return 1-lev(a, b)/max(len(a), len(b))
 
-# ---- pages: the sitemap's, typed by path ----
-sm = open(os.path.join(DIST, 'sitemap.xml'), encoding='utf-8').read()
-paths = [re.sub(r'^https?://[^/]+', '', u) for u in re.findall(r'<loc>([^<]+)</loc>', sm)]
+# ---- pages: every page of the build (assets/manifest.json "pages"; sitemap.xml leaves out the ones kept out of search), typed by path ----
+paths = list(json.load(open(os.path.join(DIST, 'assets', 'manifest.json'), encoding='utf-8'))['pages'])
 def typ(p):
     m = re.fullmatch(r'/en/([a-z0-9-]+)/', p)
     if m and m.group(1) in IDS: return 'tool'

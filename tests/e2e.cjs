@@ -34,6 +34,8 @@ const KO_PAGES = ['/ko/', ...KO_IDS.map((id) => `/ko/${id}/`)];
 // pages with both versions: the English one and its Korean one (hreflang pairs)
 const PAIRED = ['/', '/ko/', ...KO_IDS.flatMap((id) => [`/en/${id}/`, `/ko/${id}/`])];
 const langOf = (p) => (p.startsWith('/ko/') ? 'ko' : 'en');
+// every page of the built site, the ones kept out of sitemap.xml included (tools.mjs `search: false`): the build's own list
+const { pagesOf, builtPages } = require('./site-pages.cjs');
 // where a page in a language links a page: its own version, or the English one (with hreflang="en" and the mark)
 const hrefIn = (lang, slug) => { const l = lang === 'en' || slug === '' || KO_IDS.includes(slug) ? lang : 'en'; return slug === '' ? (l === 'en' ? '/' : `/${l}/`) : `/${l}/${slug}/`; };
 // Title and description length on Korean pages: the English pages' limits (title 40 to 60, description 110 to 155
@@ -879,11 +881,14 @@ PDFDocument.prototype.copyPages = function (...a) {
     const man = JSON.parse((await get('/manifest.webmanifest')).text); assert.ok(man.name && man.icons.length >= 2, 'manifest');
     const sm = (await get('/sitemap.xml')).text; const locs = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]).pathname);
     assert.ok(locs.includes('/') && !locs.includes('/en/'), 'sitemap lists / as home, not /en/');
+    // the pages every check below goes through; the ones kept out of search are the tools that say so in tools.mjs
+    const siteList = pagesOf(JSON.parse((await get('/assets/manifest.json')).text), sm), pages = siteList.all;
+    const OUT = PAGE_IDS.filter((id) => TOOLS.find((x) => x.id === id).search === false).flatMap((id) => [`/en/${id}/`, ...(KO_IDS.includes(id) ? [`/ko/${id}/`] : [])]);
     const home = (await get('/')).text;
     const sel = (html, re) => (html.match(re) || [, null])[1];
     assert.equal(new URL(sel(home, /<link rel="canonical" href="([^"]+)"/)).pathname, '/', 'home canonical is /');
     assert.ok(!/games/i.test(home), 'no games teaser on home');
-    for (const p of locs) {
+    for (const p of pages) {
       const html = (await get(p)).text;
       const title = sel(html, /<title>([^<]*)<\/title>/); const desc = sel(html, /<meta name="description" content="([^"]*)"/);
       assert.ok(title && desc, p + ' title/description');
@@ -917,15 +922,16 @@ PDFDocument.prototype.copyPages = function (...a) {
       } else assert.ok(/<html lang="en">/.test(html) && html.includes('<meta property="og:locale" content="en_US">'), p + ': lang en, og:locale en_US');
     }
     { // sitemap: every loc answers 200 itself, is the page's canonical, not noindex, listed once; every public page
-      // is listed (no orphans); laid out for reading (indented, fixed order); hreflang only with 2+ languages;
+      // is listed (no orphans) but the ones kept out of search (OUT), which are noindex and in the list of pages;
+      // laid out for reading (indented, fixed order); hreflang only with 2+ languages;
       // lastmod = the git commit time (W3C datetime with offset), the same as a guide's dateModified and visible date
       const urls = [...sm.matchAll(/<url>([\s\S]*?)<\/url>/g)].map((m) => m[1]);
       assert.ok(Buffer.byteLength(sm) < 50 * 1024 * 1024 && urls.length <= 50000 && /^<\?xml version="1.0" encoding="UTF-8"\?>\n/.test(sm), 'sitemap size, count, encoding');
       assert.equal(new Set(locs).size, locs.length, 'no duplicate loc');
-      assert.ok(locs.includes('/en/organize-pdf/'), 'new tool page in the sitemap');
+      assert.ok(locs.includes('/en/split-pdf/'), 'a tool page in the sitemap');
       // layout: declaration, a comment pointing people to the HTML site map, urlset, then one element per line
       const lines = sm.split('\n');
-      assert.ok(/^<!-- TabGarden: \d+ pages\. A list for people: https?:\/\/[^ ]+\/en\/sitemap\/ -->$/.test(lines[1]), 'comment line: ' + lines[1]);
+      assert.ok(/^<!-- TabGarden: \d+ pages\. A list for people: https?:\/\/[^ ]+\/en\/sitemap\/ -->$/.test(lines[1]) && lines[1].includes(` ${urls.length} pages.`), 'comment line: ' + lines[1]);
       assert.equal(lines[2], '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">', 'urlset with the xhtml namespace (pages in two languages)');
       const LINE = [/^  <url>$/, /^  <\/url>$/, /^    <loc>[^<]+<\/loc>$/, /^    <lastmod>[^<]+<\/lastmod>$/, /^    <xhtml:link rel="alternate" hreflang="(en|ko|x-default)" href="[^"]+"\/>$/];
       const bad = lines.slice(3, -2).filter((l) => !LINE.some((re) => re.test(l)));
@@ -933,7 +939,9 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.ok(!/changefreq|priority/.test(sm), 'no changefreq/priority (Google ignores them)');
       const guideSlugs = fs.readdirSync(path.join(ROOT, 'content/en/guides')).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3)).sort();
       const order = ['/', '/ko/', ...PAGE_IDS.flatMap((id) => [`/en/${id}/`, ...(KO_IDS.includes(id) ? [`/ko/${id}/`] : [])]), '/en/guides/', ...guideSlugs.map((g) => `/en/guides/${g}/`), ...['how-we-measure', 'about', 'contact', 'terms', 'privacy', 'sitemap'].map((x) => `/en/${x}/`)];
-      assert.deepEqual(locs, order, 'sitemap order: home, tools, guide list, guides, method, about, contact, terms, privacy, site map; a Korean page right after its English one');
+      assert.deepEqual(pages, order, 'order of the pages: home, tools, guide list, guides, method, about, contact, terms, privacy, site map; a Korean page right after its English one');
+      assert.deepEqual(siteList.out, order.filter((p) => OUT.includes(p)), 'manifest.json outOfSearch = the pages of the tools with search: false in tools.mjs');
+      assert.deepEqual(locs, order.filter((p) => !OUT.includes(p)), 'sitemap.xml: every page in that order, without the ones kept out of search');
       // dates: W3C datetime to the second with a time zone; a commit time of a source (or the build time for
       // uncommitted sources); never before the last commit of the page's own files
       const { execFileSync: ex } = require('child_process');
@@ -971,11 +979,11 @@ PDFDocument.prototype.copyPages = function (...a) {
       const MEAS = R.inner(/^export const MEASURED = \{$/, /^\};$/);
       // Keys of a tools.mjs block that its page does not show (2026-12-21): a commit that changed only those does not
       // date the page (scripts/line-dates.mjs linesDate hidden). A tool entry's group (the menu group: the site menu,
-      // the list above the footer, which Related tools it picks) and uses (the shared scripts dated as whole files in
-      // bound; the list is not on the page) and GROUPS near (Related tools only); the home pages
+      // the list above the footer, which Related tools it picks), uses (the shared scripts dated as whole files in
+      // bound; the list is not on the page) and search (a robots tag, no text) and GROUPS near (Related tools only); the home pages
       // count the groups by GROUPS ids and coming. The blocks are found here as in R, by their own text.
       const HIDDEN = {
-        tool: (id) => ({ find: (ls) => { const i = ls.findIndex((l) => l.includes(`id: '${id}'`)); const j = i < 0 ? -1 : ls.findIndex((l, k) => k > i && /^  \},$/.test(l)); return j < 0 ? null : [i + 1, j]; }, open: '({', close: '})', drop: (v) => { const o = { ...v }; delete o.group; delete o.uses; return o; } }),
+        tool: (id) => ({ find: (ls) => { const i = ls.findIndex((l) => l.includes(`id: '${id}'`)); const j = i < 0 ? -1 : ls.findIndex((l, k) => k > i && /^  \},$/.test(l)); return j < 0 ? null : [i + 1, j]; }, open: '({', close: '})', drop: (v) => { const o = { ...v }; delete o.group; delete o.uses; delete o.search; return o; } }),
         groups: { find: (ls) => { const i = ls.findIndex((l) => /^export const GROUPS = \[$/.test(l)); const j = i < 0 ? -1 : ls.findIndex((l, k) => k > i && /^\];$/.test(l)); return j < 0 ? null : [i + 2, j]; }, open: '[', close: ']', drop: (gs) => gs.map((g) => { const o = { ...g }; delete o.near; return o; }) },
       };
       const GROUPS_R = Object.assign(R.inner(/^export const GROUPS = \[$/, /^\];$/), { hidden: HIDDEN.groups });
@@ -1026,17 +1034,19 @@ PDFDocument.prototype.copyPages = function (...a) {
       const record = PD.readRecord(process.env[PD.RECORD_ENV]), kept = [];
       const given = record ? `; this run was given the last deploy's record (${PD.RECORD_ENV}): was dist/ built with it?` : `; no record of the last deploy was given to this run (${PD.RECORD_ENV}): was dist/ built with one?`;
       const lastmods = {}; let exact = 0, bounded = 0, toolDated = 0;
-      for (const u of urls) {
-        const loc = u.match(/<loc>([^<]+)<\/loc>/)[1], p = new URL(loc).pathname;
-        assert.equal(new URL(loc).origin, new URL(urls[0].match(/<loc>([^<]+)/)[1]).origin, loc + ' same origin');
+      const origin = new URL(urls[0].match(/<loc>([^<]+)/)[1]).origin, urlOf = new Map(urls.map((u) => [new URL(u.match(/<loc>([^<]+)<\/loc>/)[1]).pathname, u]));
+      for (const p of pages) { // the pages kept out of search too: their date is the one of manifest.json
+        const out = OUT.includes(p), u = urlOf.get(p); assert.equal(!u, out, p + (out ? ': kept out of search, so not in sitemap.xml' : ': in sitemap.xml'));
+        const loc = u ? u.match(/<loc>([^<]+)<\/loc>/)[1] : origin + p;
+        assert.equal(new URL(loc).origin, origin, loc + ' same origin');
         const r = await fetch(base + p, { redirect: 'manual' }); const html = await r.text();
         assert.equal(r.status, 200, p + ' status'); assert.equal(r.headers.get('x-robots-tag'), null, p + ' X-Robots-Tag');
-        assert.ok(!/<meta name="robots" content="noindex">/.test(html), p + ' noindex');
+        assert.deepEqual(html.match(/<meta\b[^>]*name="[a-z-]*(?:robots|bot)[a-z-]*"[^>]*>/gi) || [], out ? ['<meta name="robots" content="noindex">'] : [], p + (out ? ': kept out of search: noindex, once' : ' noindex'));
         assert.equal(sel(html, /<link rel="canonical" href="([^"]+)"/), loc, p + ' canonical = loc');
         // hreflang links and the language menu only on a page with an English and a Korean version (PAIRED)
         assert.equal(/<link rel="alternate" hreflang=/.test(html) && /class="langs"/.test(html), PAIRED.includes(p), p + (PAIRED.includes(p) ? ': hreflang links and language menu (two versions)' : ': no hreflang links or language menu (one version)'));
         assert.ok(html.includes(p === '/en/sitemap/' ? '<a href="/en/sitemap/" aria-current="page">Site map</a>' : langOf(p) === 'ko' ? '<a href="/en/sitemap/" hreflang="en">사이트맵 (영어)</a>' : '<a href="/en/sitemap/">Site map</a>'), p + ': footer links the site map'); // on the site map itself, marked as the current page; from a Korean page, the English one marked
-        const lm = (u.match(/<lastmod>([^<]+)<\/lastmod>/) || [])[1]; lastmods[p] = lm;
+        const lm = u ? (u.match(/<lastmod>([^<]+)<\/lastmod>/) || [])[1] : siteList.lastmod[p]; lastmods[p] = lm;
         assert.ok(W3C.test(lm) && Date.parse(lm) <= Date.now() + 60e3, p + ' lastmod ' + lm);
         const own = ownFiles(p), was = PD.keptDate(record, p, html);
         if (was !== null) { assert.equal(lm, was, `${p}: the page says what it said in the last deploy, so its lastmod is the one recorded there${given}`); kept.push(p); }
@@ -1062,19 +1072,20 @@ PDFDocument.prototype.copyPages = function (...a) {
           assert.ok(vis && vis[1] === lm && vis[2] === new Date(lm.slice(0, 10) + 'T00:00:00Z').toLocaleDateString(langOf(p) === 'ko' ? 'ko-KR' : 'en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }), `${p}: visible date = lastmod ${lm}`); toolDated++;
         }
       }
-      // the site map page lists every other sitemap page once, in the same order, each with its lastmod as its date
+      // the site map page lists every other page once (the ones kept out of search too: it is for people), in the same
+      // order, each with its lastmod as its date
       const smPage = (await get('/en/sitemap/')).text;
       const items = [...smPage.match(/<main[\s\S]*<\/main>/)[0].matchAll(/<li><a href="([^"]+)">([^<]+)<\/a><span>([^<]+)<\/span><span class="meta">[^<]*<time datetime="([^"]+)">[^<]+<\/time><\/span><\/li>/g)].map((m) => ({ p: m[1], name: m[2], desc: m[3], t: m[4] }));
-      const enLocs = locs.filter((p) => !KO_PAGES.includes(p));
-      assert.deepEqual(items.map((x) => x.p), enLocs.filter((p) => p !== '/en/sitemap/'), 'site map page lists the other English sitemap pages in order: ' + items.map((x) => x.p).join(' '));
+      const enPages = pages.filter((p) => !KO_PAGES.includes(p));
+      assert.deepEqual(items.map((x) => x.p), enPages.filter((p) => p !== '/en/sitemap/'), 'site map page lists the other English pages in order: ' + items.map((x) => x.p).join(' '));
       for (const x of items) { assert.equal(x.t, lastmods[x.p], x.p + ': date on the site map page = lastmod'); assert.ok(x.desc.length >= 40, x.p + ': one-line summary on the site map page'); }
       assert.equal(new Set(items.map((x) => x.desc)).size, items.length, 'site map summaries differ');
       const newest = items.map((x) => x.t).reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
       assert.equal(lastmods['/en/sitemap/'], newest, 'site map page lastmod is the newest date it shows');
       assert.ok(/<a href="\/sitemap\.xml">sitemap\.xml<\/a>/.test(smPage), 'site map page links sitemap.xml');
       const orphans = [];
-      (function walk(dir, rel) { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { if (e.isDirectory()) walk(path.join(dir, e.name), rel + e.name + '/'); else if (e.name === 'index.html' && !/noindex/.test(fs.readFileSync(path.join(dir, e.name), 'utf8').match(/<meta name="robots"[^>]*>/)?.[0] || '') && !locs.includes('/' + rel) && !(rel === 'en/')) orphans.push('/' + rel); } })(DIST, '');
-      assert.deepEqual(orphans, [], 'public pages missing from the sitemap');
+      (function walk(dir, rel) { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { if (e.isDirectory()) walk(path.join(dir, e.name), rel + e.name + '/'); else if (e.name === 'index.html' && !locs.includes('/' + rel) && !OUT.includes('/' + rel) && !(rel === 'en/')) orphans.push('/' + rel); } })(DIST, '');
+      assert.deepEqual(orphans, [], 'public pages missing from the sitemap (and not kept out of search)');
       const robots = (await get('/robots.txt')).text; assert.ok(robots.split('\n').includes(`Sitemap: ${new URL(sm.match(/<loc>([^<]+)/)[1]).origin}/sitemap.xml`), 'robots.txt Sitemap line');
       { // two languages (Korean pages since 2026-12-03, LANGS en and ko): hreflang on exactly the pages with both versions
         // (PAIRED); every set lists itself and the other version, one x-default = the English page, points only at pages
@@ -1112,7 +1123,12 @@ PDFDocument.prototype.copyPages = function (...a) {
       const r = spawnSync('node', [path.join(ROOT, 'build.mjs'), '--release'], { env: { ...process.env, SITE_URL: 'https://tabgarden.com', CONTACT_EMAIL: 'contact@example.com', OUT_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-nogit-')), GIT_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-nogitdir-')), SITEMAP_ALLOW_UNCOMMITTED: '' }, encoding: 'utf8' });
       assert.ok(r.status !== 0 && /sitemap lastmod cannot be trusted/.test(r.stderr), 'release without git history must fail: ' + r.status + ' ' + r.stderr.slice(0, 200));
       results.push(`sitemap dates: ${gitAsked} git questions, ${memo.size} asked of git (the rest answered from this section's own earlier answers)`);
-      results.push(`sitemap: ${urls.length} URLs, indented, in menu order, all 200 / canonical / indexable / unique, no orphan pages, hreflang only on the pages with two versions; lastmod W3C datetime on all, ${bounded} with committed sources = the date by the build's comment rule worked out here, between their own files' last commit and the newest commit of all their sources, ${exact} guides = git${record ? ' (or the record)' : ''} = dateModified = visible date, ${toolDated} tool pages lastmod = WebPage dateModified = visible date; ${record ? `${kept.length} pages say what they said in the last deploy and have exactly the date recorded there` : `no record of the last deploy given (${PD.RECORD_ENV})`}; site map page lists all with the same dates; robots.txt line; release without git history refused`);
+      { // the same pages flagged, noindex and out of sitemap.xml, reached from every menu, the home page and the site map for
+        // people, not shut by robots.txt; with copies of this build broken on purpose (tests/search-out.test.mjs)
+        const so = spawnSync(process.execPath, [path.join(__dirname, 'search-out.test.mjs'), '--dist', DIST], { encoding: 'utf8', timeout: 120000 });
+        assert.equal(so.status, 0, 'tests/search-out.test.mjs:\n' + so.stdout + so.stderr); results.push(so.stdout.trim().split('\n').pop());
+      }
+      results.push(`sitemap: ${pages.length} pages checked, ${urls.length} URLs in sitemap.xml and ${OUT.length} kept out of search (noindex); indented, in menu order, all 200 / canonical / indexable but those / unique, no orphan pages, hreflang only on the pages with two versions; lastmod W3C datetime on all, ${bounded} with committed sources = the date by the build's comment rule worked out here, between their own files' last commit and the newest commit of all their sources, ${exact} guides = git${record ? ' (or the record)' : ''} = dateModified = visible date, ${toolDated} tool pages lastmod = WebPage dateModified = visible date; ${record ? `${kept.length} pages say what they said in the last deploy and have exactly the date recorded there` : `no record of the last deploy given (${PD.RECORD_ENV})`}; site map page lists all with the same dates; robots.txt line; release without git history refused`);
     }
     const contact = (await get('/en/contact/')).text;
     if (!/contact address pending/.test(contact)) assert.ok(/href="mailto:/.test(contact), 'contact mailto link');
@@ -1148,7 +1164,7 @@ PDFDocument.prototype.copyPages = function (...a) {
     assert.ok(/before any advertising/.test(hm) && /7 of the 7 tools then on the site finished/.test(hm) && /Tools added after November 28, 2026 were measured on a local copy of this site before they were published\. Most of them were tested again on the live site on November 30, 2026, after they were published; each tool page says where its own figures come from\./.test(hm) && /Merge PDF loaded with 11 requests and 242\.3 KB and Organize PDF Pages with 14 requests and 758\.1 to 758\.2 KB/.test(hm) && !/all seven tools on the site|7 of 7 tools|local test|before publishing|added afterwards|23 pages/.test(hm) && /5 to 22/.test(hm) && /95 to 99/.test(hm) && /all 24 pages/.test(hm) && /11 Tab presses/.test(hm) && hm.includes(MEASURED.toolKb) && hm.includes(MEASURED.pdfToImagesKb) && hm.includes(MEASURED.organizeKb) && hm.includes(MEASURED.when) && !/\{\{M:/.test(hm) && (hm.match(/<table>/g) || []).length === 2 && /<th scope="row">/.test(hm), 'method page content');
     // source code link: footer of every page, about and method page, with the verify-live.sh note
     const SRC = 'href="https://github.com/CertainAmount/tabgarden"';
-    for (const p of locs) assert.ok(/<footer>[\s\S]*href="https:\/\/github\.com\/CertainAmount\/tabgarden"[\s\S]*<\/footer>/.test((await get(p)).text), p + ' footer source link');
+    for (const p of pages) assert.ok(/<footer>[\s\S]*href="https:\/\/github\.com\/CertainAmount\/tabgarden"[\s\S]*<\/footer>/.test((await get(p)).text), p + ' footer source link');
     const about = (await get('/en/about/')).text;
     for (const [n, h] of [['about', about], ['how-we-measure', hm]]) assert.ok(h.includes(SRC) && /verify-live\.sh/.test(h), n + ': source link and verify-live.sh');
     // the About page's table of the tools whose file code was written for this site (2026-12-22): rows, links, and counts of
@@ -1172,14 +1188,14 @@ PDFDocument.prototype.copyPages = function (...a) {
       }
     }
     assert.ok(fenced.length >= 2, 'pages with ``` blocks: ' + fenced.join(' '));
-    { const wide = []; for (const p of locs) if (/<div class="with-toc toc-wide">/.test((await get(p)).text)) wide.push(p);
+    { const wide = []; for (const p of pages) if (/<div class="with-toc toc-wide">/.test((await get(p)).text)) wide.push(p);
       assert.deepEqual(wide.sort(), [...TOC_WIDE].sort(), 'pages built with .toc-wide (the list beside the text from 1280 px): the fixed list TOC_WIDE');
       results.push(`.toc-wide: ${wide.length} pages, the fixed list (${wide.join(', ')})`); }
     results.push(`code blocks: ${fenced.length} pages (${fenced.join(', ')}), each block a <pre>, no \`\`\` left as text`);
   }
   // (out of siteChecks 2026-12-02 so the two halves can run in two jobs at once; both run in every scope)
   async function siteBuildChecks() {
-    const locs = [...fs.readFileSync(path.join(DIST, 'sitemap.xml'), 'utf8').matchAll(/<loc>[^<]+<\/loc>/g)]; // (the count in the line below)
+    const pages = builtPages(DIST).all; // (the count in the line below)
     // release and ad-mode builds, written to a temp dir (dist/ stays the preview build that was tested)
     const { execFileSync } = require('child_process'); const os = require('os');
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-build-'));
@@ -1226,7 +1242,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       results.push('adsense verify mode: ads.txt and account meta on every page, no ad script, CSP kept');
     }
     fs.rmSync(tmp, { recursive: true, force: true });
-    results.push('site checks: 404, redirects, icons, manifest, metadata, JSON-LD ok (' + locs.length + ' sitemap pages); _headers (HSTS, nosniff, referrer, permissions, pages.dev noindex); measured block, tool lines, method page; release build email_off and privacy sections; ad mode without manual slots, site map page without ads');
+    results.push('site checks: 404, redirects, icons, manifest, metadata, JSON-LD ok (' + pages.length + ' pages); _headers (HSTS, nosniff, referrer, permissions, pages.dev noindex); measured block, tool lines, method page; release build email_off and privacy sections; ad mode without manual slots, site map page without ads');
   }
 
   // axe-core (0 violations, light and dark) and a keyboard-only path to the file input and through a run.
@@ -1975,12 +1991,12 @@ PDFDocument.prototype.copyPages = function (...a) {
       // tools.mjs GROUPS) + Guides. At 360 px every tool link is on screen (scrolled into view inside the panel at most,
       // the page not scrolled) and is what a tap there hits after ONE tap on Tools, with and without JavaScript; the
       // header is one row with the site name (<= 60 px at 360; 101 px with three group buttons); no sideways scroll open;
-      // every page in the sitemap has exactly one aria-current, on the link to itself (a guide: Guides, "true"); the
+      // every page has exactly one aria-current, on the link to itself (a guide: Guides, "true"); the
       // group of the current tool is marked; Esc closes the open group and puts focus back on its button; focus
       // leaving the group or a tap elsewhere closes it.
       const html = (u) => fetch(base + u).then((r) => r.text());
-      const locs = [...(await html('/sitemap.xml')).matchAll(/<loc>https?:\/\/[^/]+(\/[^<]*)<\/loc>/g)].map((m) => m[1]);
-      assert.ok(locs.length >= PAGE_IDS.length + 5, 'sitemap pages: ' + locs.length);
+      const { all: pages, listed: locs } = pagesOf(JSON.parse(await html('/assets/manifest.json')), await html('/sitemap.xml'));
+      assert.ok(pages.length >= PAGE_IDS.length + 5, 'pages: ' + pages.length);
       // tool list above the footer (2026-11-30): every page but the home page has one, outside <main> and before
       // <footer>, with each tool linked exactly once, in TOOL_IDS (header) order, grouped like the header; on a tool
       // page its own link there carries aria-current="page" too (checked here, then left out of the one-per-page count)
@@ -2014,7 +2030,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.ok(Object.values(perGroup).every((n) => n <= 2), 'home: at most 2 tools per group in the short list ' + JSON.stringify(perGroup));
         assert.ok(!/home-start/.test(await html('/ko/')), 'Korean home: no short list (English only)'); }
       let indexed = 0;
-      for (const u of [...locs, '/404.html']) {
+      for (const u of [...pages, '/404.html']) {
         const h = await html(u), m = h.match(indexRe);
         if (u === '/' || u === '/ko/') { assert.equal(m, null, u + ': home: no tool list above the footer'); continue; }
         assert.ok(m, u + ': tool list above the footer');
@@ -2038,7 +2054,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         assert.equal(new Set(names).size, names.length, u + ': navigation landmark names unique ' + JSON.stringify(names));
         indexed++;
       }
-      for (const u of locs) {
+      for (const u of pages) {
         const h0 = await html(u), h = h0.replace(indexRe, ''), cur = [...h.matchAll(/<a [^>]*aria-current="(page|true)"[^>]*>/g)];
         assert.equal(cur.length, 1, `${u}: aria-current ${cur.length}`);
         const href = (cur[0][0].match(/href="([^"]+)"/) || [])[1];
@@ -2143,7 +2159,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       assert.ok(await pg.$eval('.tools-nav details.here > summary', (e) => e.textContent === 'Tools' && getComputedStyle(e).borderBottomColor !== 'rgba(0, 0, 0, 0)'), 'on a tool page the Tools button is underlined');
       await ctx.close();
       results.push(`groups: ${GG.length} (${GG.map((g) => `${g.id} ${NAV_IDS.filter((id) => TT.find((x) => x.id === id).group === g.id).length}`).join(', ')}), home sections and coming lines as text; tool list above the footer: ${indexed} pages (all but home, 404 included) with the ${PAGE_IDS.length} tools once each in header order and groups, own link aria-current, unique navigation landmark names; one column and links >= 48 px at 360, groups side by side at 768, hidden in print`);
-      results.push(`header menu: ${locs.length} sitemap pages with one aria-current each; at 360 px all ${PAGE_IDS.length} tool links + Guides on screen after one tap on Tools, with and without JavaScript, header one row <= 60 px; Tools panel 3 columns at 768, a column per group at 1280; Enter/Tab/Esc, Tab out and click outside close the group; 320 px with WCAG 1.4.12 spacing no sideways scroll; JavaScript off: focus in the page hides the panel; print hides the menu; dark panel edge 3.2:1`);
+      results.push(`header menu: ${pages.length} pages with one aria-current each; at 360 px all ${PAGE_IDS.length} tool links + Guides on screen after one tap on Tools, with and without JavaScript, header one row <= 60 px; Tools panel 3 columns at 768, a column per group at 1280; Enter/Tab/Esc, Tab out and click outside close the group; 320 px with WCAG 1.4.12 spacing no sideways scroll; JavaScript off: focus in the page hides the panel; print hides the menu; dark panel edge 3.2:1`);
     }
     // a note and the automatic save in the same status line
     await tool('en', 'compress-image', ['trunc.jpg'], null, async (b, st) => { assert.ok(/Done\. Please note: trunc\.jpg ends early.*Your browser usually starts saving trunc-small\.jpg now/.test(st), st); assert.equal(st.split('trunc.jpg ends early').length, 2, 'one note, said once: ' + st); });
@@ -6324,7 +6340,7 @@ PDFDocument.prototype.copyPages = function (...a) {
   }
   async function pageChecklistChecks() {
       // ---------- page checklist (bets/webtools/improve/2026-11-29-page-checklist.md, 25 items) ----------
-      // The items a machine can judge that no other section covers, on every sitemap page of the built site:
+      // The items a machine can judge that no other section covers, on every page of the built site:
       //   3  no empty page: <main> has text and a paragraph (word counts are recorded, not judged: no official minimum)
       //   4  7-gram overlap between tool and guide pages, limits A <= 10% and B <= 20% (tests/page-checklist.py)
       //   5  heading order similarity between pages of the same type <= 0.35 (tests/page-checklist.py)
@@ -6349,8 +6365,7 @@ PDFDocument.prototype.copyPages = function (...a) {
         '21-breadcrumb-name tool pages': 'BreadcrumbList names "Home"; the page links / only as "TabGarden" (no breadcrumb line shown)',
         '21-breadcrumb-name other pages': 'the guide list: BreadcrumbList names "Home"; the page links / only as "TabGarden"',
       };
-      const sm = fs.readFileSync(path.join(DIST, 'sitemap.xml'), 'utf8');
-      const paths = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]).pathname);
+      const paths = builtPages(DIST).all;
       const read = (p) => fs.readFileSync(path.join(DIST, p, 'index.html'), 'utf8');
       const unesc = (s) => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
         .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, '\u00a0').replace(/&amp;/g, '&');
@@ -6408,7 +6423,7 @@ PDFDocument.prototype.copyPages = function (...a) {
       fs.writeFileSync(tj, JSON.stringify(TOOLS.map((t) => ({ id: t.id, name: t.name.en, ...(t.name.ko ? { name_ko: t.name.ko } : {}) }))));
       const pc = JSON.parse(require('child_process').execFileSync('python3', ['-I', path.join(__dirname, 'page-checklist.py'), DIST, tj], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 120000 }));
       fs.rmSync(tj, { force: true });
-      assert.equal(Object.keys(pc.pages).length, paths.length, 'page-checklist.py read every sitemap page');
+      assert.deepEqual(Object.keys(pc.pages), paths, 'page-checklist.py read every page');
       // the searchers' words in each English tool and guide page's head, read from the sources and from this build
       // (tests/head-terms.test.mjs, 2026-12-11)
       const ht = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'head-terms.test.mjs'), '--dist', DIST], { encoding: 'utf8', timeout: 120000 });

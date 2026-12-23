@@ -101,7 +101,7 @@ async function xlsxLinksChecks({ browser, base, results, external, errors, axeJs
       'This table is what is written in the file; the file is not changed.', 'Elsewhere in the file', 'Parts of the file that could not be searched, because they are damaged or over a limit of this page: 1 (xl/later/broken.xml).',
       'HYPERLINK formulas whose address is put together from cells or texts: 2.', 'Data connections that name no file or address (a database server, or data inside the workbook): 1.', 'inside the workbook): 5.', 'a server with its instance: 1. The connection does not say which', 'this workbook has a place written like this', 'Defined names in Excel for Windows: Formulas > Name Manager, the Refers To column.', 'Data validation: Microsoft’s steps for adding and removing a rule open it with Data > Data Validation',
       'Conditional formats in Excel for Windows: Home > Conditional Formatting > Manage Rules.', 'Charts in Excel for Windows: select the chart title or a data series', 'Shapes and text boxes in Excel for Windows: Ctrl+G, Special, Objects', 'In Excel for Windows, Data > Queries and Connections > Workbook Links',
-      'In Excel for the web the same pane has Find next link and Break links, and there breaking can be undone.', 'Microsoft’s article gives no steps for Excel for Mac.',
+      'In Excel for the web the same pane has Find next link and Break links, and there breaking can be undone.', 'For Excel for Mac, Microsoft’s article shows where the linked workbooks are listed and gives no steps for finding the cells that use them.',
       'Hyperlinks to files among them, listed apart under the table of places: 3.',
       'Excel|C:\\Old\\prices.xls', 'Excel 4.0 macro sheet', 'VBA macro code', 'Power Query queries and the Data Model'])
       assert.ok(t.includes(must), 'the list: missing ' + must + ' in ' + t.slice(0, 5000));
@@ -142,12 +142,17 @@ async function xlsxLinksChecks({ browser, base, results, external, errors, axeJs
     filled(t, 'the example');
     for (const must of ['example-budget.xlsx', 'Found 5 places pointing at 3 files or addresses.', 'file:///C:\\Reports\\Annual%20report.xlsx', '../Shared/Rates.xlsx', 'All 4 places', 'Growth', 'D2:D3', 'Hyperlinks to files (1)', 'The 1 place found'])
       assert.ok(t.includes(must), 'the example: missing ' + must + ' in ' + t.slice(0, 3000));
+    // the example table in the page's text: cell by cell the places the tool shows for the same workbook, hyperlinks last
+    const bodyOf = (sel) => pg.$$eval(sel, (l) => l.map((r) => [...r.querySelectorAll('th, td')].map((e) => e.textContent.trim())));
+    const told = await bodyOf('article.article table tbody tr'), tool = [...await bodyOf('.fx-file .fx-table:not(:first-of-type):not(.fx-links .fx-table) tbody tr'), ...await bodyOf('.fx-file .fx-links .fx-table tbody tr')];
+    assert.equal(told.length, 5, 'the example table on the page: 5 places');
+    assert.deepEqual(told, tool, 'the example table on the page is what the tool shows: ' + JSON.stringify([told, tool]));
     const [cls, st] = await start(pg);
     assert.ok(/\bok\b/.test(cls), st);
     assert.deepEqual((await links(pg)).map((x) => x[0]), ['example-budget-external-links.xlsx'], 'example: its list is saved like any other');
     assert.deepEqual(reqs.filter((u) => /^https?:/.test(u) && !/\/assets\/|\/vendor\//.test(u)), [], 'example: made in the tab');
     await ctx.close();
-    out.push('the example workbook: made in the tab, 5 places in 3 files listed, its list saved; the offer gone once a file is chosen');
+    out.push('the example workbook: made in the tab, 5 places in 3 files listed, the same as the table in the page’s text, its list saved; the offer gone once a file is chosen');
   }
   { // more files than the screen shows: 5,000 formulas, each to a file of its own
     const f = path.join(tmp, 'm-files.xlsx');

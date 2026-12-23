@@ -127,6 +127,15 @@ async function editChecks({ browser, base, results, external, errors, axeJs }) {
     await choose(pg, D('e04-epub2-bare.epub'));
     assert.equal(await pg.$eval('#em-series', (x) => x.disabled), true, 'EPUB 2 without a series: no series field');
     assert.ok((await optsText(pg)).includes('EPUB 2 has no element for a series'), 'why said');
+    // a page's name in the ZIP written with backslashes (the same length, in both of its headers): said before and after saving
+    { const from = Buffer.from('EPUB/c.xhtml'), to = Buffer.from('EPUB/c.xhtml'.replace(/\//g, '\\')), b = fs.readFileSync(D('e03-bare.epub')); let at = -1, changed = 0; while ((at = b.indexOf(from, at + 1)) >= 0) { to.copy(b, at); changed++; }
+      assert.equal(changed, 2, 'the name stands in the local header and in the list of the ZIP');
+      const p = path.join(tmp, 'bent.epub'), line = 'Files whose path in the ZIP starts with / or holds a backslash, saved without the / in front and with / for each backslash: 1.'; fs.writeFileSync(p, b);
+      await choose(pg, p);
+      assert.ok((await optsText(pg)).includes(line), 'a name with backslashes: said before saving');
+      await pg.fill('#em-title', 'Bent Names');
+      const [c4, s4] = await start(pg);
+      assert.ok(/\bok\b/.test(c4) && (await pg.$eval('#output', (x) => x.textContent)).includes(line), 'and after saving: ' + s4); }
     const photo = path.join(tmp, 'photo.jpg'); fs.writeFileSync(photo, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
     await pg.goto(URL_, { waitUntil: 'networkidle' }); await pg.setInputFiles('#file', photo);
     assert.ok(/Skipped, not an \.epub file by its name or type: photo\.jpg/.test(await pg.$eval('#status', (e) => e.textContent)), 'other types skipped in words');

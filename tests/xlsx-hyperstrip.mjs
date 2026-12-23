@@ -18,6 +18,7 @@ import assert from 'assert';
 import { execFileSync, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { linear } from './timing.mjs';
+import { partsKept } from './zip-parts.mjs';
 import { pageCode } from './hostile-seeds/limits.mjs';
 import { zip } from './hostile-seeds/common.mjs';
 import { pageRules, labelRules } from './xlsx-hyperstrip-rules.mjs';
@@ -70,7 +71,10 @@ async function judgeAll(folder, files, out, { expected = true } = {}) {
       runs[`${f}|${ch}`] = x;
       if (x.error) continue;
       const ext = path.extname(f);
-      fs.writeFileSync(path.join(out, `${f.slice(0, -ext.length)}.${ch}${ext}`), Buffer.from(await x.blob.arrayBuffer()));
+      const copy = Buffer.from(await x.blob.arrayBuffer());
+      fs.writeFileSync(path.join(out, `${f.slice(0, -ext.length)}.${ch}${ext}`), copy);
+      const d = partsKept(bytes(p), copy, { removed: x.removed, changed: x.changed }, `${f} ${ch}`); // what is left out or written again is what the engine names
+      eq(x.copied, d.before - x.changed.length - x.removed.length, `${f} ${ch}: the parts said to be copied as they were`);
       results[`${f}|${ch}`] = kept(x.counts);
       copies++;
     }

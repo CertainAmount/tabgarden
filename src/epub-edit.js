@@ -53,7 +53,8 @@ export const newSummary = () => ({
   refinesRemoved: 0,   // of those, the ones refining an author, subject or series taken out (taken out with it)
   sortNamesKept: 0,    // authors renamed whose sort name (file-as) was kept as it was
   notXml: 0,           // values typed with characters XML cannot hold (written as U+FFFD)
-  unsafe: 0,           // ZIP names with .., an absolute path or a control character (left out)
+  unsafe: 0,           // ZIP names with .. or a control character (left out)
+  renamed: 0,          // files whose name in the ZIP starts with / or holds a \ (saved under the path with / only)
   dupNames: 0,         // names given twice in the ZIP (the second left out)
   extra: 0,            // files in the ZIP that the manifest does not list (kept as they were)
   mimetypeFixed: 0,    // a mimetype that was missing, not first, compressed or wrong, written first
@@ -298,7 +299,7 @@ async function structureOf(src, L, book) {
   counts.signatures = book.counts.signatures;
   counts.obfuscated = book.counts.obfuscated;
   counts.notTested = book.notTested.slice();
-  for (const n of exact.keys()) if (unsafeName(n)) counts.unsafe++;
+  for (const n of exact.keys()) { if (unsafeName(n)) counts.unsafe++; else if (!n.endsWith('/') && book.rawOf.get(n) !== n) counts.renamed++; }
   // the identifier is locked when fonts are obscured: their key is made from it (EPUB 3.3 4.4.3); which method
   let idLock = null;
   if (book.counts.obfuscated) {

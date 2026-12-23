@@ -36,10 +36,11 @@ export const CELL_WHY = {
   metadata: 'a dynamic array or linked data type (the cell carries metadata this page does not rewrite)',
   oddType: 'the cell is stored in a way this page does not rewrite',
   dataTable: 'a what-if data table',
+  called: 'it calls a name that points into another workbook, a function there perhaps, so it is not turned into a value',
 };
 // Why a defined name that names another workbook is left (src/xlsx-break.js breakLinks names[].why)
 export const NAME_WHY = {
-  used: 'something in the workbook still uses this name',
+  used: 'something in the workbook still uses this name, or has the same word (a function, a table’s column, a sheet)',
   builtin: 'one of Excel’s own names (a print area, print titles or a filter range)',
   off: 'the box to remove names was not ticked',
   macros: 'the workbook has macros, which may use the name',
@@ -133,6 +134,8 @@ export function outcome(x) {
     leftRows.push({ kind: r.kind, sheet: r.sheet, place: r.place, target: t ? targetText(t) : '', text: r.text, ...leftWords(r.kind, reason), ...(t && t.unsure ? { why: `${KIND_WHY[r.kind] || KIND_WHY.other}; its source is ${UNSURE}` } : {}) });
     leftBy[r.kind] = (leftBy[r.kind] || 0) + 1;
   }
+  // the formulas that call a name of another workbook (Fx(2), Fx being [1]!Fx): the reader lists the name, not these cells
+  for (const c of x.called || []) { leftRows.push({ kind: 'cell', sheet: c.sheet, place: c.place, target: '', text: c.text, ...leftWords('cell', 'called') }); leftBy.cell = (leftBy.cell || 0) + 1; }
   // entries of the list that nothing uses but stay, because an entry after them is used (their numbers would move)
   // or for another reason: the number was found in a part the reader does not read, or that could not be told
   const named = new Map((x.named || []).map((n) => [n.index, n.part])), listedBy = {};
@@ -143,7 +146,7 @@ export function outcome(x) {
     leftBy.listed = (leftBy.listed || 0) + 1;
     listedBy[why] = (listedBy[why] || 0) + 1;
   }
-  const over = copy.counts.over || 0;
+  const over = (copy.counts.over || 0) + ((x.counts.called || 0) - (x.called || []).length);
   const broken = x.counts.frozen + x.counts.namesRemoved + x.counts.validationRemoved + x.counts.formatsRemoved;
   return Object.assign(x, { leftRows, leftBy, listedBy, hyperlinks, over, broken, unseen: unseen(copy), leftCount: leftRows.length + over, whole: !copy.counts.missingParts && !copy.counts.unreadSheets && !copy.counts.longFormulas && !copy.counts.unsearched });
 }

@@ -1203,7 +1203,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .me-preview { flex-basis: 100%; min-width: 0; margin: 8px 0 0; } .me-preview h2 { font-size: 1em; margin: 0 0 4px; }
 .me-treebox { max-height: 360px; overflow: auto; border: 1px solid var(--line); padding: 6px 8px; }
 .me-tree, .me-tree ol { margin: 0; padding-left: 1.2em; } .me-tree li { overflow-wrap: anywhere; } .me-tree .me-booknode > span { font-weight: 600; }
-.me-checks, .me-left { margin: 4px 0 0; padding-left: 1.2em; } .me-table { margin: 8px 0 0; } .me-table td { max-width: 24em; overflow-wrap: anywhere; }
+.me-checks, .me-left { margin: 4px 0 0; padding-left: 1.2em; } .me-check { margin: 8px 0 0; } .me-check > summary { padding-block: 13px; } .me-table { margin: 8px 0 0; } .me-table td { max-width: 24em; overflow-wrap: anywhere; }
 /* Edit EPUB Metadata: the book's line and notes, the cover (now and new, side by side), the details; author rows wrap on a phone */
 .em-busy { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .em-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
 .em-view { flex-basis: 100%; min-width: 0; } .em-view p, .em-view li { overflow-wrap: anywhere; } .em-notes { margin: 8px 0 0; padding-left: 1.2em; }
@@ -1381,6 +1381,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
    after Break links, the tables of what was done and what is left */
 .options[data-tool=break-links-in-excel] .bl-view, .options[data-tool=break-links-in-excel] #bl-error, .options[data-tool=break-links-in-excel] .bl-warn { flex-basis: 100%; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .options[data-tool=break-links-in-excel] .bl-view p { overflow-wrap: anywhere; } .bl-table { margin: 8px 0 0; } .bl-table td { max-width: 24em; overflow-wrap: anywhere; vertical-align: top; }
+.options .bl-plan { margin: 8px 0 0; }
 .options[data-tool=break-links-in-excel] fieldset.bl-choices { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; margin: 0; padding: 4px 12px 8px; border: 1px solid var(--control); border-radius: var(--r-sm); }
 .options[data-tool=break-links-in-excel] fieldset.bl-choices > * { flex: none; } .options[data-tool=break-links-in-excel] fieldset.bl-choices label > span { min-width: 0; overflow-wrap: anywhere; }
 .bl-places, .bl-more { margin: 8px 0 0; } :is(.fx-links, .fx-looked, .bl-places, .bl-more) > summary { padding-block: 13px; } /* 48 px high with one line of words */

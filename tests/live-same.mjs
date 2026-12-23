@@ -7,14 +7,15 @@
 //  - every file of dist/assets/manifest.json under its plain and its content-hashed path (the scripts, style sheets,
 //    WebAssembly and vendored files verify-live.sh checks), SHA-256 equal to the dist file
 //  - every file inside each manifest folder (PDF.js character maps, standard fonts) under the plain and the hashed folder
-//  - every page of dist/sitemap.xml and the 404 page: names every hashed path the dist page names (the live page also
-//    carries Cloudflare's analytics tag, so its bytes are not compared)
+//  - every page of the site (tests/site-pages.cjs: the ones kept out of sitemap.xml too) and the 404 page: names every
+//    hashed path the dist page names (the live page also carries Cloudflare's analytics tag, so its bytes are not compared)
 // A pass asks only for what has not matched yet; between passes it waits --interval seconds; after --max seconds it
 // stops with exit 1 and lists what still differs; it also stops once --max-requests requests were sent (a site that
 // stays different everywhere is not asked 509 x 30 times). Exit 0: everything matched (one line: checks, passes, seconds).
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import SP from './site-pages.cjs';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? Number(args[i + 1]) : d; };
@@ -39,7 +40,7 @@ for (const [plain, d] of Object.entries(man.dirs || {})) {
   }
 }
 const HASHED = /\/(?:assets|vendor)\/[^"'\s<>()]*\.[0-9a-f]{10}(?:\.h\.[a-z]+|\/)/g;
-const pages = [...fs.readFileSync(path.join(DIST, 'sitemap.xml'), 'utf8').matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]).pathname);
+const pages = SP.builtPages(DIST).all;
 // the 404 page: the host answers /404.html with a redirect (308 to /404), so ask for a path that does not exist and
 // expect status 404 with the page that dist/404.html is
 const NO_PAGE = '/live-same-no-such-page';

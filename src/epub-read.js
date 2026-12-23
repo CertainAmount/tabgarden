@@ -9,8 +9,11 @@
 //   readBook(input, { limits, cover }) -> { error: { code, … } } or the book (below)
 //   openBook(src, limits) -> the same, with the ZIP entries (for the merge)
 //
-// A book: { version, opf, title, authors, language, items, spine, toc, tocFrom, cover, fixed, rendition, ppd, counts,
-//   notTested, key } — items: [{ id, path, mediaType, properties, fallback, overlay, entry, remote, keep }]
+// A book: { version, opf, title, authors, language, items, spine, toc, tocFrom, cover, fixed, rendition, ownFonts, ppd, counts,
+//   notTested, key, left, rawOf } — items: [{ id, path, mediaType, properties, fallback, overlay, entry, remote, keep }]
+//   lost: [{ path, why }] what its package document and contents hold that a merge does not take over (lostParts below)
+//   left: [{ path, why }] every file of the ZIP that a merge does not copy, by the name the ZIP gives it (the parts the
+//     merged book has its own of, mimetype, container.xml, the package document and a listed NCX, are not in it)
 //   toc: [{ label, path, frag, kids }] (path: the file in the ZIP, or null for a heading without a link)
 import { ReadError, byteSource, openZip, entryBytes, ZIP_LIMITS } from './sheet-read/zip.js';
 import { parseXml, XmlError, NS, attr, kids, kid, textOf, walk, oneSpace } from './epub-xml.js';
@@ -36,8 +39,12 @@ const DRM_FILES = ['meta-inf/rights.xml', 'meta-inf/sinf.xml', 'meta-inf/license
 
 export const newCounts = () => ({
   missing: 0,        // manifest items whose file is not in the ZIP (left out)
-  extra: 0,          // files in the ZIP that the manifest does not list (not copied; META-INF and mimetype apart)
-  unsafe: 0,         // manifest items or ZIP names with .., an absolute path or a control character (left out)
+  extra: 0,          // files in the ZIP that the manifest does not list (not copied)
+                     // META-INF and mimetype apart: a manifest must not list those, EPUB 3.3 4.2.2
+  metaInf: 0,        // files of META-INF that are of this one book only (not copied: metaWhy below)
+                     // container.xml, signatures.xml and the list of obscured fonts left out with them apart
+  unsafe: 0,         // ZIP names with .. or a control character, and manifest addresses with those, a leading / or a \ (left out)
+  renamed: 0,        // files copied whose name in the ZIP starts with / or holds a \ (copied under the path with / only)
   remote: 0,         // manifest items on another host (kept as an address; nothing to copy)
   obfuscated: 0,     // obscured fonts (left out: their key is this book's identifier)
   caseFixed: 0,      // manifest items found only with another case in the ZIP (taken under the ZIP's name)
@@ -54,6 +61,93 @@ export const newCounts = () => ({
   noMimetype: 0,     // no mimetype file, or one that does not say application/epub+zip
   guide: 0,          // an EPUB 2 guide (not carried)
 });
+
+// Why a file of the ZIP is not copied into a merged book (left, above). Two books' files of META-INF cannot both keep
+// their place there, and they speak of the book they came with. EPUB 3.3 4.2.6 reserves the folder for configuration
+// files and names six; an application may put others there, and a reader must not fail on one (EPUB Reading Systems 3.3, 4.1.3).
+//   display    settings a reading app keeps for a book (com.apple.ibooks.display-options.xml): Apple's Asset Guide 5.3.1
+//              has them in this file for EPUB 2 and in the package document for EPUB 3, which a merged book is
+//   marks      bookmarks a reading program saved in the file (calibre_bookmarks.txt): places of the book they came with
+//   container  metadata.xml and manifest.xml: of the container, and no reader uses the second (EPUB 3.3 4.2.6.3.3, 4.2.6.3.4)
+//   meta       any other file of META-INF
+//   fontlist   encryption.xml, when it lists obscured fonts only: they are left out too
+//   address    listed in the manifest by an address this page does not follow (a leading / or a \): counted in unsafe
+//   font, signature, extra, unsafe, twice   counted above as obfuscated, signatures, extra, unsafe (ZIP names), dupNames
+// What a merge takes over of a package document and its contents, and what it says it does not (lost, above): the merged
+// book has one title, one set of authors and one language of its own (chosen on the page), a new identifier and date, one
+// navigation document and one spine.
+//   detail  an element of the metadata, by a key the page has words for ('dc:description', 'series', 'accessibility') or
+//           by its own name
+//   part    an element of the package document beside metadata, manifest, spine and guide (counted: guide)
+//   list    a list beside the contents: page numbers of a printed edition, landmarks, a list of pictures … A book may have
+//           one page list only (EPUB 3.3, 7.4.3), and page 12 of two books would stand in it twice with nothing to tell
+//           which book is meant: so it is said, not joined
+const CARRIED = /^(rendition:(layout|orientation|spread|flow)|media:(duration|active-class|playback-active-class)|ibooks:specified-fonts|dcterms:modified)$/;
+// The merged book's own words for a book: its title, authors, language and identifier. What such an element holds beside its
+// text is said too: a sort name or another spelling ('spellings', in EPUB 2 an attribute, in EPUB 3 an element that refines
+// it), and by its own name anything else but title-type main and role aut, which say what the merged book says as well. An
+// element that refines one left out goes with that one, however long the chain. An author's sort name has { author, as }:
+// a merge can take it over (src/epub-merge.js sortNames), and says it when it does not.
+const SPELLING = /^(file-as|alternate-script|alt-rep)$/;
+const ITEM_ATTRS = /^(id|href|media-type|properties|fallback|media-overlay|idref|linear)$/;
+function lostParts({ pkg, meta, main, uid, isAuthor, manifest, spineEl, navRoot, tocNav, ncxRoot }) {
+  const out = [], seen = new Set();
+  const say = (why, path) => { const k = `${why}\n${path}`; if (!seen.has(k)) { seen.add(k); out.push({ why, path }); } };
+  const els = [], byId = new Map(), fate = new Map(), sorts = new Map(); // fate: 'gone' (said) | 'taken' | what the merged book has its own of
+  walk(meta, (x) => { if (x === meta || x.local === 'dc-metadata' || x.local === 'x-metadata') return true; els.push(x); const id = attr(x, 'id'); if (id && !byId.has(id)) byId.set(id, x); return false; });
+  const items = new Set([...kids(manifest, 'item'), ...kids(spineEl, 'itemref')].map((x) => attr(x, 'id')).filter(Boolean));
+  const spelling = (x, value) => { // a sort name of an author: the first one given can be taken over
+    const author = oneSpace(textOf(x)), as = oneSpace(value);
+    if (!author || !as || sorts.get(author) === as) return;
+    if (sorts.has(author)) say('detail', 'spellings'); else { sorts.set(author, as); out.push({ why: 'detail', path: 'spellings', author, as }); }
+  };
+  let language = false;
+  const plain = (x) => { // an element that refines no other one
+    if (x.ns === NS.dc) {
+      if (x === main) return 'title';
+      if (x === uid) return 'identifier'; // (one is the book's; which one changes nothing here: the others are said by their kind)
+      if (x.local === 'creator' && isAuthor(x)) return 'author';
+      if (x.local === 'language' && !language) { language = true; return 'language'; }
+      say('detail', `dc:${x.local}`); return 'gone';
+    }
+    if (x.local !== 'meta') { say('detail', x.local); return 'gone'; }
+    const p = (attr(x, 'property') || '').trim(), n = (attr(x, 'name') || '').trim();
+    if (CARRIED.test(p) || (!p && n === 'cover')) return 'taken';
+    say('detail', p === 'belongs-to-collection' || /^calibre:series/.test(n) ? 'series' : /^(schema:access|a11y:)/.test(p || n) ? 'accessibility' : p || n || 'meta');
+    return 'gone';
+  };
+  for (const x of els) if (x.local !== 'meta' || !attr(x, 'refines')) fate.set(x, plain(x));
+  for (const x of els) for (const a of x.attrs) if (SPELLING.test(a.local) && a.value.trim()) { const f = fate.get(x); if (f === 'author' && a.local === 'file-as') spelling(x, a.value); else if (f === 'author' || f === 'title') say('detail', 'spellings'); }
+  const refining = (x, f, target) => { // what becomes of an element that refines one of this fate (null: a file, a place in the book, or nothing)
+    const p = (attr(x, 'property') || '').trim(), v = oneSpace(textOf(x));
+    if (f === 'gone' || f === 'identifier' || f === 'taken') return f;
+    if ((f === 'title' && p === 'title-type' && v === 'main') || (f === 'author' && p === 'role' && v === 'aut')) return 'taken';
+    if (f === null && p === 'media:duration' && target && items.has(target)) return 'taken';
+    if (f === 'author' && p === 'file-as') spelling(byId.get(target), v); else say('detail', SPELLING.test(p) ? 'spellings' : p || 'meta');
+    return 'gone';
+  };
+  for (const x of els) {
+    const chain = new Set(); let y = x, target = null, f = null;
+    while (y && !fate.has(y) && !chain.has(y)) { chain.add(y); const r = attr(y, 'refines').trim(); target = r[0] === '#' ? r.slice(1) : null; y = target ? byId.get(target) : null; }
+    if (y && fate.has(y)) f = fate.get(y);
+    for (const z of [...chain].reverse()) { const r = attr(z, 'refines').trim(); f = refining(z, f, r[0] === '#' ? r.slice(1) : null); fate.set(z, f); }
+  }
+  for (const x of pkg.kids) if (typeof x !== 'string' && !['metadata', 'manifest', 'spine', 'guide'].includes(x.local)) say('part', x.local);
+  for (const x of [...kids(manifest, 'item'), ...kids(spineEl, 'itemref')]) for (const a of x.attrs) if (!a.ns && a.name !== 'xmlns' && !ITEM_ATTRS.test(a.local)) say('part', a.local);
+  if (navRoot) walk(navRoot, (x) => { if (x.local !== 'nav') return true; if (x !== tocNav) say('list', (attr(x, 'type', NS.epub) || '').trim().split(/\s+/)[0] || 'nav'); return false; });
+  if (ncxRoot) for (const [el, name] of [['pageList', 'page-list'], ['navList', 'navList']]) if (kid(ncxRoot, el)) say('list', name);
+  if (attr(spineEl, 'page-map')) say('list', 'page-list'); // (Adobe's page map: the file is copied, what makes it the book's list of pages is not)
+  return out;
+}
+// the sort names a merge writes: [...] of an author's name and sort name, by the name without upper and lower case
+export const sortKey = (author, as) => `${oneSpace(author).toLowerCase()}\n${as}`;
+// what is said of a book, each kind once; written: the sort names the merged book has (null: before a merge, all of them)
+export function lostOf(lost, written = null) {
+  const seen = new Set();
+  return lost.filter((x) => { if (x.author && (!written || written.has(sortKey(x.author, x.as)))) return false; const k = `${x.why}\n${x.path}`; return seen.has(k) ? false : seen.add(k); });
+}
+
+const metaWhy = (base) => (/\.display-options\.xml$/.test(base) ? 'display' : base === 'calibre_bookmarks.txt' ? 'marks' : base === 'metadata.xml' || base === 'manifest.xml' ? 'container' : 'meta');
 
 const PKG = 'application/oebps-package+xml', NCX = 'application/x-dtbncx+xml';
 // what a font is, by its media type or its name (the font method of encryption.xml is meant for fonts only)
@@ -107,7 +201,8 @@ const countAll = (list) => { let n = 0; const todo = [...list]; while (todo.leng
 export const tocSize = countAll;
 
 // the contents of an EPUB 3 navigation document: the nav whose epub:type holds "toc" (else the first nav), its ol
-function navToc(root, base) {
+// the nav element that is the contents: the first of type toc, else the first
+function tocNavOf(root) {
   let nav = null, first = null;
   walk(root, (x) => {
     if (nav) return false;
@@ -117,7 +212,9 @@ function navToc(root, base) {
     }
     return true;
   });
-  nav ||= first;
+  return nav || first;
+}
+function navToc(nav, base) {
   if (!nav) return null;
   const ol = kid(nav, 'ol');
   if (!ol) return [];
@@ -184,34 +281,34 @@ export async function openBook(src, limits = LIMITS) {
   }
 }
 
-// The entries of names that differ only in case from an earlier one. The shared reader keeps the first entry of each
-// lower-cased name (a spreadsheet's parts are looked up without case); a book can hold A.xhtml and a.xhtml as two
-// files, each with its own text. Only when such names are there, the central directory (already checked by the shared
-// reader) is read again here for them: the same layout (APPNOTE 4.3.12, 4.3.16, 4.5.3 ZIP64), the same names.
+// The central directory (already checked by the shared reader) read again: the same layout (APPNOTE 4.3.12, 4.3.16, 4.5.3
+// ZIP64), for two things the shared reader does not give. (1) It keeps the first entry of each lower-cased name (a
+// spreadsheet's parts are looked up without case); a book can hold A.xhtml and a.xhtml as two files, each with its own
+// text (exactEntries). (2) It reads a \ in a name as / and drops a / in front (APPNOTE 4.4.17.1 allows neither): the name
+// as the ZIP has it is wanted to say which files were left out and how many are copied under another path (read, below).
 const r16 = (b, o) => b[o] | (b[o + 1] << 8);
 const r32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16)) + b[o + 3] * 0x1000000;
 const r64 = (b, o) => r32(b, o) + r32(b, o + 4) * 0x100000000;
-async function caseTwins(src, want) {
+// name: as the shared reader gives it; raw: as the ZIP has it.
+async function directory(src) {
   const size = src.size, tailLen = Math.min(size, 22 + 0xffff + 20), tail = await src.read(size - tailLen, tailLen);
   let e = -1;
   for (let i = tail.length - 22; i >= 0; i--) if (tail[i] === 0x50 && tail[i + 1] === 0x4b && tail[i + 2] === 5 && tail[i + 3] === 6 && i + 22 + r16(tail, i + 20) <= tail.length) { e = i; break; }
   if (e < 0) throw new ReadError('damaged', 'no end of central directory');
   let count = r16(tail, e + 10), cdSize = r32(tail, e + 12), cdOff = r32(tail, e + 16);
   if (e >= 20 && r32(tail, e - 20) === 0x07064b50) { const r = await src.read(r64(tail, e - 12), 56); count = r64(r, 32); cdSize = r64(r, 40); cdOff = r64(r, 48); }
-  const cd = await src.read(cdOff, cdSize), dec = new TextDecoder('utf-8'), out = new Map();
+  const cd = await src.read(cdOff, cdSize), dec = new TextDecoder('utf-8'), out = [];
   for (let k = 0, p = 0; k < count && p + 46 <= cd.length; k++) {
     const nlen = r16(cd, p + 28), xlen = r16(cd, p + 30), clen = r16(cd, p + 32);
-    const name = dec.decode(cd.subarray(p + 46, p + 46 + nlen)).replace(/\\/g, '/').replace(/^\/+/, '');
-    if (want.has(name) && !out.has(name)) {
-      let csize = r32(cd, p + 20), usize = r32(cd, p + 24), lho = r32(cd, p + 42);
-      for (let x = p + 46 + nlen, xe = x + xlen; x + 4 <= xe;) {
-        const id = r16(cd, x), len = r16(cd, x + 2);
-        if (x + 4 + len > xe) break;
-        if (id === 1) { let q = x + 4; if (usize === 0xffffffff) { usize = r64(cd, q); q += 8; } if (csize === 0xffffffff) { csize = r64(cd, q); q += 8; } if (lho === 0xffffffff) lho = r64(cd, q); }
-        x += 4 + len;
-      }
-      out.set(name, { name, flags: r16(cd, p + 8), method: r16(cd, p + 10), crc: r32(cd, p + 16), csize, usize, lho });
+    const raw = dec.decode(cd.subarray(p + 46, p + 46 + nlen)), name = raw.replace(/\\/g, '/').replace(/^\/+/, '');
+    let csize = r32(cd, p + 20), usize = r32(cd, p + 24), lho = r32(cd, p + 42);
+    for (let x = p + 46 + nlen, xe = x + xlen; x + 4 <= xe;) {
+      const id = r16(cd, x), len = r16(cd, x + 2);
+      if (x + 4 + len > xe) break;
+      if (id === 1) { let q = x + 4; if (usize === 0xffffffff) { usize = r64(cd, q); q += 8; } if (csize === 0xffffffff) { csize = r64(cd, q); q += 8; } if (lho === 0xffffffff) lho = r64(cd, q); }
+      x += 4 + len;
     }
+    out.push({ raw, name, flags: r16(cd, p + 8), method: r16(cd, p + 10), crc: r32(cd, p + 16), csize, usize, lho });
     p += 46 + nlen + xlen + clen;
   }
   return out;
@@ -226,7 +323,7 @@ export async function exactEntries(src, zip) {
     const k = n.toLowerCase(), e = zip.entries.get(k);
     if (e && e.name === n && !firstOf.has(k)) { exact.set(n, e); firstOf.add(k); } else { exact.set(n, null); twins.add(n); }
   }
-  if (twins.size) for (const [n, e] of await caseTwins(src, twins)) exact.set(n, e);
+  if (twins.size) for (const e of await directory(src)) if (twins.has(e.name) && !exact.get(e.name)) exact.set(e.name, e);
   for (const n of twins) if (!exact.get(n)) exact.delete(n);
   return { exact, twice };
 }
@@ -296,17 +393,24 @@ async function read(src, L) {
   const titles = dcs('title');
   const main = titles.find((t) => (refines.get(attr(t, 'id')) || []).some((r) => r.property === 'title-type' && r.value === 'main'));
   const title = oneSpace(textOf(main || titles[0]));
+  // (a creator with no role given is taken as an author)
+  const roleOf = (c) => { const role = (refines.get(attr(c, 'id')) || []).find((r) => r.property === 'role'), r2 = attr(c, 'role', NS.opf); return role && role.value !== 'aut' ? role.value : r2 || 'aut'; };
   const authors = [];
   for (const c of dcs('creator')) {
-    const role = (refines.get(attr(c, 'id')) || []).find((r) => r.property === 'role');
-    const r2 = attr(c, 'role', NS.opf);
-    if ((role && role.value !== 'aut') || (r2 && r2 !== 'aut')) continue;
+    if (roleOf(c) !== 'aut') continue;
     const name = oneSpace(textOf(c));
     if (name && !authors.includes(name)) authors.push(name);
   }
   const language = oneSpace(textOf(dcs('language')[0]));
   const rendition = {};
-  for (const m of metaEls) { const p = attr(m, 'property') || ''; if (/^rendition:(layout|orientation|spread)$/.test(p) && !attr(m, 'refines')) rendition[p.slice(10)] = oneSpace(textOf(m)); }
+  for (const m of metaEls) { const p = attr(m, 'property') || ''; if (/^rendition:(layout|orientation|spread|flow)$/.test(p) && !attr(m, 'refines')) rendition[p.slice(10)] = oneSpace(textOf(m)); }
+  // Apple Books' settings for a whole book. Its Asset Guide 5.3.1 has them in the package document of an EPUB 3 book and
+  // calls ibooks:specified-fonts (the book's own fonts and text alignment are used) and rendition:layout equivalent to
+  // specified-fonts and fixed-layout in the display options file of an EPUB 2 book
+  const apple = await appleOptions(get('META-INF/com.apple.ibooks.display-options.xml'), xmlOf);
+  const fontsMeta = metaEls.find((m) => attr(m, 'property') === 'ibooks:specified-fonts' && !attr(m, 'refines'));
+  const ownFonts = (fontsMeta ? oneSpace(textOf(fontsMeta)) : apple.get('specified-fonts')) === 'true';
+  if (/^2\./.test(version) && !rendition.layout && apple.get('fixed-layout') === 'true') rendition.layout = 'pre-paginated';
   let fixed = rendition.layout === 'pre-paginated'; // (or on spine entries, below)
   const coverMeta = metaEls.find((m) => attr(m, 'name') === 'cover');
   // media overlays: the durations the package gives (copied with the items they refine), and the class names
@@ -322,7 +426,7 @@ async function read(src, L) {
   const items = [], byId = new Map(), copied = new Set(), byFile = new Map();
   const ids = new Set();
   const obscuredNames = new Set([...obscured].map((p) => (get(p) || {}).name).filter(Boolean));
-  const listed = new Set([opf]);
+  const listed = new Set([opf]), addressed = new Set();
   for (const it of kids(manifest, 'item')) {
     let id = (attr(it, 'id') || '').trim();
     if (!id || ids.has(id)) { counts.dupIds++; let k = 2; const b = id || 'item'; while (ids.has(`${b}-${k}`)) k++; id = `${b}-${k}`; }
@@ -333,7 +437,12 @@ async function read(src, L) {
     const item = { id, oldId: attr(it, 'id'), href, mediaType, properties: props, fallback: attr(it, 'fallback'), overlay: attr(it, 'media-overlay'), path: null, entry: null, remote: null, keep: false };
     const r = resolveHref(opf, href);
     if (r.remote) { item.remote = r.remote; counts.remote++; item.keep = true; }
-    else if (r.unsafe || !r.path || unsafeName(r.path)) counts.unsafe++;
+    else if (r.unsafe || !r.path || unsafeName(r.path)) {
+      counts.unsafe++;
+      // the file it means, when it only starts with / or holds a \ (to say why that file is not copied)
+      const h = href.trim().replace(/%5c|\\/gi, '/'), m = resolveHref(h.startsWith('/') ? '' : opf, h.replace(/^\/+/, '')), e = m.path && !m.self ? get(m.path) : null;
+      if (e) addressed.add(e.name);
+    }
     else {
       const e = get(r.path);
       if (!e) counts.missing++;
@@ -361,11 +470,26 @@ async function read(src, L) {
     if (attr(it, 'id') && !byId.has(attr(it, 'id'))) byId.set(attr(it, 'id'), item); // (an id given twice: the first item keeps it)
     if (item.keep && item.path) copied.add(item.path);
   }
-  for (const n of exact.keys()) {
+  // every file of the ZIP that is not copied, with why (folders apart: they hold no bytes)
+  const left = [], rawOf = new Map();
+  const fonts = new Set(items.filter((x) => x.entry && obscuredNames.has(x.path)).map((x) => x.path));
+  for (const { raw, name: n } of await directory(src)) {
+    if (n.endsWith('/')) continue;
+    if (rawOf.has(n)) { left.push({ path: raw, why: 'twice' }); continue; }
+    rawOf.set(n, raw);
     const k = n.toLowerCase();
-    if (n.endsWith('/') || k === 'mimetype' || k.startsWith('meta-inf/') || listed.has(n)) continue;
-    if (unsafeName(n)) counts.unsafe++; else counts.extra++;
+    if (fonts.has(n)) { left.push({ path: raw, why: 'font' }); continue; }
+    if (listed.has(n) || k === 'mimetype' || n === cont.name) continue;
+    let why = 'extra';
+    if (unsafeName(n)) { why = 'unsafe'; counts.unsafe++; }
+    else if (k === 'meta-inf/signatures.xml') why = 'signature';
+    else if (k === 'meta-inf/encryption.xml') { why = 'fontlist'; if (!fonts.size) counts.metaInf++; }
+    else if (k.startsWith('meta-inf/')) { why = metaWhy(k.slice(9)); counts.metaInf++; }
+    else if (addressed.has(n)) why = 'address';
+    else counts.extra++;
+    left.push({ path: raw, why });
   }
+  for (const it of items) if (it.keep && it.entry && !it.sameAs && rawOf.get(it.path) !== it.path) counts.renamed++;
   // the spine
   const spine = [], inSpine = new Set();
   for (const ir of kids(spineEl, 'itemref')) {
@@ -390,14 +514,17 @@ async function read(src, L) {
   // the contents: the navigation document, else the NCX, else none (the page gives the book one line)
   let toc = null, tocFrom = 'none';
   const navItem = items.find((x) => x.properties.includes('nav') && x.entry);
-  if (navItem) { try { toc = navToc(await xmlOf(navItem.entry), navItem.path); if (toc) tocFrom = 'nav'; } catch (e) { if (!(e instanceof XmlError)) throw e; toc = null; } }
-  if (!toc) {
-    const ncxItem = byId.get(attr(spineEl, 'toc')) || items.find((x) => x.mediaType === NCX);
-    if (ncxItem && ncxItem.entry) { try { toc = ncxToc(await xmlOf(ncxItem.entry), ncxItem.path); if (toc) tocFrom = 'ncx'; } catch (e) { if (!(e instanceof XmlError)) throw e; toc = null; } }
+  let navRoot = null, tocNav = null, ncxRoot = null;
+  if (navItem) { try { navRoot = await xmlOf(navItem.entry); tocNav = tocNavOf(navRoot); toc = navToc(tocNav, navItem.path); if (toc) tocFrom = 'nav'; } catch (e) { if (!(e instanceof XmlError)) throw e; toc = null; } }
+  // (the NCX beside a navigation document is read for its other lists only: one that cannot be read has none)
+  const ncxItem = byId.get(attr(spineEl, 'toc')) || items.find((x) => x.mediaType === NCX);
+  if (ncxItem && ncxItem.entry) {
+    try { ncxRoot = await xmlOf(ncxItem.entry); if (!toc) { toc = ncxToc(ncxRoot, ncxItem.path); if (toc) tocFrom = 'ncx'; } } catch (e) { if (!(e instanceof XmlError || (toc && e instanceof ReadError))) throw e; }
   }
+  const lost = lostParts({ pkg, meta, main: main || titles[0], uid: dcs('identifier')[0], isAuthor: (c) => roleOf(c) === 'aut', manifest, spineEl, navRoot, tocNav, ncxRoot });
   toc = toc ? cleanToc(toc, copied, counts, L) : [];
   if (tocFrom !== 'none' && !toc.length) tocFrom = 'empty';
-  // the features this page carries over without having tried them in a reading app
+  // the book's features not tried in a reading app (Edit EPUB Metadata keeps them all; a merge, those of MERGED_FEATURES)
   const notTested = [];
   if (fixed) notTested.push('fixed-layout');
   if (items.some((x) => x.overlay) || items.some((x) => x.mediaType === 'application/smil+xml')) notTested.push('media-overlays');
@@ -407,8 +534,26 @@ async function read(src, L) {
   let h = 0;
   for (const n of zip.names) { const e = zip.entries.get(n.toLowerCase()); if (e) h = (Math.imul(h, 31) + e.crc + e.usize) >>> 0; }
   const key = `${src.size}:${zip.names.length}:${h}`;
-  return { version, epub2: /^2\./.test(version), opf, title, authors, language, items, spine, toc, tocFrom, cover, fixed, rendition, ppd, media, counts, notTested, key, entries: zip.entries };
+  return { version, epub2: /^2\./.test(version), opf, title, authors, language, items, spine, toc, tocFrom, cover, fixed, rendition, ownFonts, ppd, media, counts, notTested, key, left, lost, rawOf, entries: zip.entries };
 }
+
+// the options Apple's display options file gives for every device (platform "*"); a file that cannot be read gives none
+async function appleOptions(entry, xmlOf) {
+  const out = new Map();
+  if (!entry) return out;
+  let root;
+  try { root = await xmlOf(entry); } catch (e) { if (e instanceof XmlError || e instanceof ReadError) return out; throw e; }
+  walk(root, (x) => {
+    if (x.local === 'platform') return attr(x, 'name') === '*';
+    if (x.local === 'option') { const n = attr(x, 'name') || ''; if (!out.has(n)) out.set(n, oneSpace(textOf(x))); return false; }
+    return true;
+  });
+  return out;
+}
+
+const countToc = (list) => { let n = 0; const todo = [...list]; while (todo.length) { const e = todo.pop(); n++; for (const c of e.kids) todo.push(c); } return n; };
+// what a merge takes over of the features in notTested (bindings and collections are in lost)
+export const MERGED_FEATURES = ['fixed-layout', 'media-overlays'];
 
 // For the list: the book without its ZIP entries (what a worker sends to the page), with the cover picture's bytes
 export async function readBook(input, { limits = LIMITS, cover: withCover = true } = {}) {
@@ -423,8 +568,8 @@ export async function readBook(input, { limits = LIMITS, cover: withCover = true
   }
   return {
     version: b.version, epub2: b.epub2, title: b.title, authors: b.authors, language: b.language,
-    chapters: b.spine.length, toc: b.toc, tocFrom: b.tocFrom, hasCover: !!b.cover, picture, pictureOver: !!(withCover && b.cover && b.cover.entry && b.cover.entry.usize > L.cover), fixed: b.fixed, counts: b.counts, notTested: b.notTested, key: b.key,
-    files: b.items.filter((x) => x.keep && x.path).length, unpacked: b.items.filter((x) => x.keep && x.entry).reduce((a, x) => a + x.entry.usize, 0),
+    chapters: b.spine.length, toc: b.toc, tocFrom: b.tocFrom, hasCover: !!b.cover, picture, pictureOver: !!(withCover && b.cover && b.cover.entry && b.cover.entry.usize > L.cover), fixed: b.fixed, counts: b.counts, notTested: b.notTested.filter((x) => MERGED_FEATURES.includes(x)), key: b.key,
+    leaves: b.left.length, lost: lostOf(b.lost).length, tocEntries: countToc(b.toc), largest: b.items.reduce((a, x) => (x.keep && x.entry ? Math.max(a, x.entry.usize) : a), 0), files: b.items.filter((x) => x.keep && x.path).length, unpacked: b.items.filter((x) => x.keep && x.entry).reduce((a, x) => a + x.entry.usize, 0),
     firstPath: (b.spine.find((s) => s.linear) || b.spine[0] || {}).item?.path || null,
   };
 }

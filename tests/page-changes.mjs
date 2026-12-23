@@ -2,8 +2,9 @@
 // What a deploy changes on the pages people and search engines see, against the last deploy: bets/webtools/IMPROVE.md
 // 「색인이 흔들릴 때의 규칙」 (5) and (7) (2026-12-22; audit improve/2026-12-22-guideline-vs-device-audit.md rows 2 and 3:
 // a site-wide change three times in one week, and a change with no visible letter that moved 30 pages' lastmod).
-// For each page of dist/sitemap.xml: a hash of its seen text (scripts/page-text.mjs: title, meta description, the visible
-// body without the page's own "Last updated" date), its own date and its sitemap lastmod; the same of the last deploy
+// For each page of dist (tests/site-pages.cjs: the build's own list, so a page kept out of sitemap.xml is still compared and
+// is not "gone"): a hash of its seen text (scripts/page-text.mjs: title, meta description, the visible
+// body without the page's own "Last updated" date), its own date and its lastmod; the same of the last deploy
 // is kept in bets/webtools/improve/data/deploy-pages/last.json (written by deploy.sh once wrangler has uploaded).
 //   own content: the hash of scripts/page-text.mjs mainText (main without aside lists; menus, the tool index and the footer
 //               are outside main). The whole seen text is counted beside it in the log and the state (not judged on).
@@ -35,6 +36,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { seen } from '../scripts/page-text.mjs';
 import { hash, ownHash, sameOwn, stateProblem, isSiteMap, newestListed } from '../scripts/page-dates.mjs';
+import SP from './site-pages.cjs';
 import { readings, readJson, readText, GuardInput, argPaths, addDays, daysBetween, utcToday, pct, exceptions, STALE_DAYS } from './guard-common.mjs';
 
 // IMPROVE.md 「색인이 흔들릴 때의 규칙」 (5): "쪽 10개 이상의 보이는 HTML이 함께 바뀌는 배포", "주 1회까지",
@@ -51,7 +53,8 @@ export { hash, stateProblem }; // one hash and one reading of the state for the 
 // a page with no <main> has no own content to tell apart: it is counted by its whole seen text and named in the log
 export const pageOf = (html, lastmod) => { const s = seen(html); return { text: hash(s.text), main: ownHash(s), ...(s.hasMain ? {} : { noMain: true }), lastmod, time: s.ownTime, ...(s.listedTimes.length ? { listed: newestListed(s) } : {}), head: { title: s.title, description: s.description, h1: s.h1 } }; };
 const headKey = (h) => (h ? JSON.stringify([h.title, h.description, h.h1]) : null);
-export const sitemapOf = (xml) => [...xml.matchAll(/<url>\s*<loc>([^<]+)<\/loc>\s*<lastmod>([^<]+)<\/lastmod>/g)].map((m) => [new URL(m[1].replace(/&amp;/g, '&')).pathname, m[2]]);
+// [[path, lastmod], …] of every page; a list that does not fit sitemap.xml: cannot tell
+const listOf = (what, manifest, xml) => { try { const s = SP.pagesOf(JSON.parse(manifest), xml); return s.all.map((p) => [p, s.lastmod[p]]); } catch (e) { throw new GuardInput(`${what}: ${e.message}`); } };
 
 // the index fall of rule (5): -> { last, stale, fallen: { from, to } | null, stable }
 // in tenths of a percentage point, whole numbers: "more than 5 points" is more than 50, exactly 5.0 is not a fall
@@ -139,15 +142,14 @@ export function stateOf(file) {
   return s;
 }
 export function readBuilt(dist) {
-  const map = sitemapOf(readText(path.join(dist, 'sitemap.xml')));
-  if (!map.length) throw new GuardInput(`${dist}/sitemap.xml lists no page`);
+  const map = listOf(dist, readText(path.join(dist, 'assets', 'manifest.json')), readText(path.join(dist, 'sitemap.xml')));
   return Object.fromEntries(map.map(([p, lastmod]) => {
     const f = path.join(dist, p, 'index.html');
     return [p, pageOf(readText(f), lastmod)];
   }));
 }
 
-const STATE_ABOUT = 'Seen-text hashes, own dates and sitemap lastmod of every sitemap page as of the last deploy, and the dates of site-wide deploys (10 or more changed pages); read and written by the deploy script, stage c2 (rules 5 and 7 of the index section of the improvement plan). Not edited by hand.';
+const STATE_ABOUT = 'Seen-text hashes, own dates and lastmod of every page as of the last deploy, and the dates of site-wide deploys (10 or more changed pages); read and written by the deploy script, stage c2 (rules 5 and 7 of the index section of the improvement plan). Not edited by hand.';
 const write = (f, st) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify({ _: STATE_ABOUT, ...st }, null, 1) + '\n'); };
 
 // plain curl (its own User-Agent), the body on stdout and the status on the last line
@@ -168,17 +170,17 @@ if (isMain) {
   if (cmd === 'seed') {
     const live = opt('live'); if (!live) { console.error('page-changes seed: --live <site> is needed'); process.exit(2); }
     {
-      const map = sitemapOf(curl(`${live}/sitemap.xml`));
+      const map = listOf(live, curl(`${live}/assets/manifest.json`), curl(`${live}/sitemap.xml`));
       const pages = {};
       // headSince from --head-since <json: page -> date or null> (worked out once from the history of the sources); a page
       // it does not name gets today, the careful side (rule 8)
       const since = opt('head-since') ? readJson(opt('head-since')) : {};
       for (const [p, lastmod] of map) pages[p] = { ...pageOf(curl(live + p), lastmod), headSince: p in since ? since[p] : utcToday() };
-      // the site-wide deploys of the last 14 days, as far as the live sitemap tells: a UTC day on which 10 or more
+      // the site-wide deploys of the last 14 days, as far as the live pages' lastmod tells: a UTC day on which 10 or more
       // pages have their lastmod (a page shows only its last change, so older days count low)
       const today = utcToday(), byDay = {};
       for (const [, lm] of map) { const d = new Date(lm).toISOString().slice(0, 10); byDay[d] = (byDay[d] || 0) + 1; }
-      const sitewide = Object.entries(byDay).filter(([d, n]) => n >= SITEWIDE_PAGES && daysBetween(d, today) <= 14).sort().map(([date, changed]) => ({ date, commit: null, changed, basis: 'seed: live sitemap lastmod on that UTC day' }));
+      const sitewide = Object.entries(byDay).filter(([d, n]) => n >= SITEWIDE_PAGES && daysBetween(d, today) <= 14).sort().map(([date, changed]) => ({ date, commit: null, changed, basis: 'seed: live lastmod on that UTC day' }));
       write(state, { commit: opt('commit'), at: new Date().toISOString(), source: `live seed ${live}`, pages, sitewide });
       console.log(`page-changes seed: ${map.length} live pages read from ${live}; site-wide days ${sitewide.map((s) => `${s.date} (${s.changed})`).join(', ') || 'none'}; wrote ${state}`);
     }

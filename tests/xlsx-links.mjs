@@ -138,6 +138,8 @@ for (const [f, want] of CASES) eq(R(f), want, `refsIn ${f}`);
 for (const [f, want] of [
   ['HYPERLINK("a.xlsx")', [{ path: 'a.xlsx' }]], ['hyperlink( "a""b.txt" , "x")', [{ path: 'a"b.txt' }]], ['HYPERLINK("C:\\"&A1)', [{ start: 'C:\\' }]], ['HYPERLINK(A1,"x")', [{ start: '' }]],
   ['"HYPERLINK(""a.txt"")"', []], ['MYHYPERLINK("a.txt")', []], ["'HYPERLINK('!A1", []], ['IF(1,HYPERLINK("a.txt"),HYPERLINK("b.txt","y"))', [{ path: 'a.txt' }, { path: 'b.txt' }]], ['HYPERLINK("a', [{ path: 'a' }]],
+  // (a ' or " in the name of a table's column is no quoted sheet and no text)
+  ["SUM(T['# Items])&HYPERLINK(\"C:\\a.xlsx\")", [{ path: 'C:\\a.xlsx' }]], ['T[Width "]&HYPERLINK("C:\\a.xlsx")', [{ path: 'C:\\a.xlsx' }]], ["T[a']b]&HYPERLINK(\"C:\\a.xlsx\")", [{ path: 'C:\\a.xlsx' }]],
 ]) eq(X.hyperlinkCalls(f), want, `hyperlinkCalls ${f}`);
 for (const [c, want] of [
   ['Provider=Microsoft.ACE.OLEDB.12.0;Data Source=C:\\d\\a.accdb;Mode=Read', ['C:\\d\\a.accdb']], ['DSN=x;DBQ=E:\\o\\y.xls;DefaultDir=E:\\o', ['E:\\o\\y.xls']], ['DSN=x;DefaultDir=E:\\o;', ['E:\\o']],
@@ -299,6 +301,63 @@ for (const [v, , now] of SHAPES_CONNECTION.map(([c, v, b, now]) => [[c, v], b, n
   eq([S.placeRows(f).rows.filter((x) => x[7].includes(S.UNSURE)).map((x) => x[5]), S.fileRows(f).rows.filter((x) => x[4] === S.UNSURE).map((x) => x[0])], [['Either'], ['box\\sales']], 'said on the row and the file');
   ok(S.noteLines(r).some((x) => /^Data connections whose source may be a file or folder, or a server with its instance: 1\./.test(x.text)), 'said in the notes');
 }
+// ---------- the text of the page ----------
+// the example table in the page's text is what the reader gives for the example workbook, in the order of the page's
+// tables (the hyperlinks to files last, as they are folded under the places); what the text says of its cells is in the
+// workbook; a hidden sheet is read like the others; the numbers of the check are the ones counted above
+{
+  const md = fs.readFileSync(path.join(ROOT, 'content/en/find-external-links-in-excel.md'), 'utf8');
+  const cellsOf = (l) => l.replace(/^\||\|$/g, '').split('|').map((c) => c.trim().replace(/^`(.*)`$/, '$1'));
+  const tableOf = (t) => { const l = t.split('\n'), at = l.findIndex((x) => /^Table: .*`example-budget\.xlsx`/.test(x)); ok(at >= 0, 'the page has the example table'); const end = l.findIndex((x, i) => i > at && !/^\|.*\|$/.test(x)); return l.slice(at + 1, end).filter((x) => !/^\|[\s:|-]+\|$/.test(x)).map(cellsOf); };
+  const [head, ...shown] = tableOf(md);
+  const book = S.exampleWorkbook(fflate), parts = fflate.unzipSync(book), e = await X.findLinks(new File([book], S.EXAMPLE_NAME));
+  const given = [...e.rows.filter((x) => x.kind !== 'hyperlink'), ...e.rows.filter((x) => x.kind === 'hyperlink')].map((x) => [S.KIND[x.kind], x.sheet, x.place, S.targetText(e.targets[x.t]), x.text]);
+  eq(head, ['Place type', 'Sheet', 'Place', 'Target', 'Formula or text'], 'the example table: the columns of the page’s table of places');
+  eq(shown, given, 'the example table: row by row what the reader gives');
+  const sheet = txt(parts['xl/worksheets/sheet1.xml']);
+  ok(/<c r="C2"><f>B2\*\(1\+Growth\)<\/f>/.test(sheet) && md.includes('Cell C2 holds `B2*(1+Growth)`') && !e.rows.some((x) => x.place === 'C2'), 'the example: C2 uses the name, with no file name in its formula and no row of its own');
+  for (const state of ['hidden', 'veryHidden']) {
+    const w = txt(parts['xl/workbook.xml']), h = w.replace('sheetId="1"', `sheetId="1" state="${state}"`);
+    ok(h !== w, `the example with its sheet ${state}`);
+    const g = await X.findLinks(fflate.zipSync({ ...parts, 'xl/workbook.xml': bin(h) }));
+    eq(tuples(g), tuples(e), `a ${state} sheet: the same places`);
+  }
+  // the numbers of «How far to trust the list», in words with these numbers and no others
+  const sameSheet = (await read(path.join(dir, 's10-many.xlsx'))).rows.filter((x) => x.kind === 'cell').length;
+  const kinds = Object.values(REAL).reduce((o, [k, c]) => ({ ...o, [k]: (o[k] || 0) + c }), {}), num = (x) => x.toLocaleString('en-US');
+  for (const must of [`In ${Object.keys(got).length} made-up workbooks with ${num(places)} links planted in known places, both gave the same ${num(places)}; ${num(sameSheet)} of them are plain linked cells in one sheet.`,
+    `In ${files.length} test workbooks saved by real programs`, `both gave the same ${realPlaces} places: ${kinds['book/cell']} cell formulas, ${kinds['file/hyperlink']} hyperlinks on cells and ${kinds['conn/connection']} data connection.`,
+    `${num(X.LIMITS.bytes / 1e6)} MB per file`, `${num(X.LIMITS.entries)} parts`, `${num(X.LIMITS.unpacked / 1048576)} MiB of XML per file`, `One list holds ${num(X.LIMITS.rows)} places`])
+    ok(md.includes(must), 'the page’s text: ' + must);
+  // what the page says a damaged part does, and what Link type File is: a sheet, a linked file's part and an ordinary chart
+  // cut at any of 19 lengths refuse the file; a chart of a newer type leaves the rest with a note; the styles part holds no
+  // formula and changes nothing
+  {
+    const cuts = async (p, k) => { const s = new Set(); for (let i = 1; i < 20; i++) { const g = await X.findLinks(fflate.zipSync({ ...p, [k]: p[k].slice(0, Math.floor(p[k].length * i / 20)) })); s.add(g.error ? `refused: ${g.error.code}` : `${g.rows.length} places; ${S.readWhole({ read: g }) ? 'whole' : S.noteLines(g).map((x) => x.text).filter((x) => x.includes(k)).join()}`); } return [...s]; };
+    for (const k of ['xl/worksheets/sheet1.xml', 'xl/externalLinks/externalLink1.xml', 'xl/externalLinks/_rels/externalLink1.xml.rels']) eq(await cuts(parts, k), ['refused: damaged'], `${k} cut: refused`);
+    ok((await cuts(parts, 'xl/styles.xml')).every((x) => x.startsWith('5 places; ')), 'the styles part cut: the same places');
+    const pics = fflate.unzipSync(new Uint8Array(fs.readFileSync(path.join(dir, 's11-pictures.xlsx'))));
+    eq(await cuts(pics, 'xl/charts/chart1.xml'), ['refused: damaged'], 'an ordinary chart cut: refused');
+    const later = await cuts(pics, 'xl/charts/chartEx1.xml');
+    ok(later.length > 0 && later.every((x) => /^[1-9][0-9]* places; Parts of the file that could not be searched, .*xl\/charts\/chartEx1\.xml/.test(x)), 'a newer chart cut: the places found, with the part named: ' + later.join(' | '));
+    ok(md.includes('A file with a damaged sheet or a damaged list of linked files is refused. After **Stop**, or when the damage is in a chart of a newer type, you get the places found and a note'), 'the page says both');
+    const g = await X.findLinks(fflate.zipSync(pics)), asFile = new Set(g.rows.filter((x) => S.TYPE[g.targets[x.t].type] === 'File').map((x) => x.kind));
+    ok(['picture', 'chart', 'hyperlink'].every((k) => asFile.has(k)), 'Link type File: a hyperlink, a picture and a chart’s data');
+    for (const [at, flag] of [['Budget!A1', true], ['Sheet2!A1', false]]) {
+      const h = await X.findLinks(fflate.zipSync({ ...parts, 'xl/worksheets/sheet1.xml': bin(sheet.replace('<f>B2*(1+Growth)</f>', `<f>HYPERLINK("${at}")</f>`)) })), x = h.rows.find((q) => q.place === 'C2');
+      eq([x.kind, S.TYPE[h.targets[x.t].type], x.flags.includes('here')], ['hyperlink', 'File', flag], `HYPERLINK("${at}") with no #: a file, whether or not the workbook has that sheet`);
+    }
+    eq(g.rows.filter((x) => x.flags.includes('camera')).map((x) => S.KIND[x.kind]).filter((x) => x !== 'Shape or text box'), [], 'a picture of cells is a Shape or text box');
+    ok(g.rows.some((x) => x.flags.includes('camera')), 'a picture of cells is in the samples');
+  }
+  // the words of the place type column: each kind the list can show is explained on the page
+  for (const k of [...X.KINDS, 'listed']) ok(md.includes(`**${S.KIND[k]}**`), `the page explains the place type ${S.KIND[k]}`);
+  // the record of the check, kept beside the scripts and no longer on the page
+  const src = fs.readFileSync(path.join(RES, 'SOURCES.md'), 'utf8').replace(/\s+/g, ' ');
+  for (const must of ['73 branches broken one at a time, 72 gave a wrong list.', '7 files refused with their reason', '16 of the 18 were saved by Excel (versions 12 to 16) and 2 by Apache POI', '64 MiB in any other part', 'read in 3.25 s of processor time with a peak of 283 MiB', 'from Node on a Mac, not from a browser', 'Texts that only look like links'])
+    ok(src.includes(must), 'SOURCES.md: ' + must);
+}
+
 // ---------- every count has its sentence ----------
 const said = new Set(S.NOTES.map((x) => x[0]));
 for (const k of Object.keys(X.newCounts())) ok(said.has(k) || ['rows', 'over'].includes(k), `count ${k} is said`);

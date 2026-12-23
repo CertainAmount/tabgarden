@@ -11,8 +11,10 @@
 //   b01/…, b02/…             each book's files at their own paths inside its folder, bytes unchanged (a deflated
 //                            entry is copied as it is; a stored one is deflated, unless it is a picture, font, sound
 //                            or video, which is stored again), so the links inside a book still work
-// Left out, and counted: obscured fonts (their key is the book's own identifier), each book's old NCX, files the
-// manifest does not list, manifest items whose file is missing, unsafe paths.
+// Left out, and counted: obscured fonts (their key is the book's own identifier), files the manifest does not list, the
+// files of META-INF that are of one book only (src/epub-read.js metaWhy), manifest items whose file is missing, unsafe
+// paths; summary.left names the files, book by book. Each book's old NCX, package document, container.xml and mimetype
+// are replaced by the merged book's own.
 //
 //   mergeBooks(books, choices, { limits, onProgress }) -> { blob, summary, check }
 //     books: [{ input (Blob or bytes), name }] in order; choices: { title, authors: [], language, cover (index of the
@@ -20,7 +22,7 @@
 //   checkEpub(input) -> the six checks, read back from the bytes of a file (also used on any EPUB by the tests)
 import { ReadError, byteSource, openZip, entryChunks, entryBytes, crc32 } from './sheet-read/zip.js';
 import { parseXml, XmlError, NS, attr, kids, kid, walk, textOf, oneSpace } from './epub-xml.js';
-import { openBook, resolveHref, exactEntries, LIMITS as BOOK_LIMITS } from './epub-read.js';
+import { openBook, resolveHref, exactEntries, LIMITS as BOOK_LIMITS, MERGED_FEATURES, lostOf, sortKey } from './epub-read.js';
 import { tally } from './heavy.js';
 import { xmlText, xmlAttr, fileStem } from './safe-out.js';
 
@@ -123,10 +125,26 @@ const STEP = 4 * 1048576;
 
 export const newSummary = () => ({
   books: 0, chapters: 0, toc: 0, files: 0, images: 0, fonts: 0, styles: 0, deflated: 0, copied: 0, stored: 0,
-  obfuscated: 0, missing: 0, extra: 0, unsafe: 0, remote: 0, spineMissing: 0, tocDropped: 0, tocDeep: 0, tocCut: 0, fragments: 0,
+  obfuscated: 0, missing: 0, extra: 0, metaInf: 0, unsafe: 0, renamed: 0, remote: 0, spineMissing: 0, tocDropped: 0, tocDeep: 0, tocCut: 0, fragments: 0,
   rootfiles: 0, signatures: 0, guide: 0, epub2: 0, fixed: 0, noToc: 0, noCover: 0, covers: 0, dupIds: 0, dupNames: 0, sameFile: 0, spineTwice: 0, caseFixed: 0, noMimetype: 0,
   directionDropped: 0, mediaClasses: 0, durationNotSummed: 0, languageReplaced: 0, coverDropped: 0, notTested: [],
+  fixedWhole: 0, ownFonts: 0, fontsWhole: 0, // fixed layout and the specified-fonts of Apple Books written for the whole merged book; ownFonts: the books that have the second
+  left: [], // what of the books is not in the merged book: [{ book, name, kinds: [{ why, n, names }] }], one line for each book that has some
 });
+
+// what of one book is not in the merged book (src/epub-read.js left and lost), put together by why, with the first names of
+// each: file names, or the kinds of details, parts and lists (these few by nature: more are shown)
+export const LEFT_NAMES = 5, LOST_NAMES = 24;
+export function leftKinds(left) {
+  const kinds = new Map();
+  for (const { path, why } of left) {
+    if (!kinds.has(why)) kinds.set(why, { why, n: 0, names: [] });
+    const k = kinds.get(why);
+    k.n++;
+    if (k.names.length < (/^(detail|part|list)$/.test(why) ? LOST_NAMES : LEFT_NAMES)) k.names.push(path);
+  }
+  return [...kinds.values()];
+}
 
 // ---------- the merge ----------
 export async function mergeBooks(books, choices, { limits = LIMITS, bookLimits = BOOK_LIMITS, onProgress = null } = {}) {
@@ -153,7 +171,7 @@ export async function mergeBooks(books, choices, { limits = LIMITS, bookLimits =
     for (const key of Object.keys(book.counts)) if (key in sum) sum[key] += book.counts[key];
     if (book.epub2) sum.epub2++;
     if (book.fixed) sum.fixed++;
-    for (const x of book.notTested) if (!sum.notTested.includes(x)) sum.notTested.push(x);
+    for (const x of book.notTested) if (MERGED_FEATURES.includes(x) && !sum.notTested.includes(x)) sum.notTested.push(x);
     if (book.tocFrom === 'none' || book.tocFrom === 'empty') sum.noToc++;
     if (!book.cover) sum.noCover++;
     // the files: unpacked once through the shared reader (CRC checked, sizes counted), then copied
@@ -232,7 +250,10 @@ export async function mergeBooks(books, choices, { limits = LIMITS, bookLimits =
   const tocList = buildToc(out, C.toc);
   t.add('toc', countEntries(tocList));
   sum.toc = countEntries(tocList);
-  const opf = packageText(out, C, sum);
+  const sorts = sortNames(out, C.authors || []);
+  const opf = packageText(out, C, sum, sorts);
+  const written = new Set([...sorts].map(([name, as]) => sortKey(name, as)));
+  out.forEach((o, k) => { const kinds = leftKinds([...o.book.left, ...lostOf(o.book.lost, written)]); if (kinds.length) sum.left.push({ book: k + 1, name: books[k].name, kinds }); });
   const nav = navText(tocList, C);
   const ncx = ncxText(tocList, C);
   const container = '<?xml version="1.0" encoding="UTF-8"?>\n<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">\n  <rootfiles>\n    <rootfile full-path="content.opf" media-type="application/oebps-package+xml"/>\n  </rootfiles>\n</container>\n';
@@ -254,16 +275,42 @@ function buildToc(out, mode) {
 }
 function countEntries(list) { let n = 0; const todo = [...list]; while (todo.length) { const e = todo.pop(); n++; for (const c of e.kids) todo.push(c); } return n; }
 
-function packageText(out, C, sum) {
+// The settings of a whole book, by the values a page of a merged book can be given (EPUB 3.3 8.2.2, 8.3.1). When every
+// book has the same one, it is written once for the merged book: Apple Books takes fixed layout for a whole book only,
+// from the package's metadata, and not page by page (Asset Guide 5.3.1). Otherwise each page of a book gets its book's.
+const SETTINGS = { layout: ['pre-paginated'], orientation: ['landscape', 'portrait'], spread: ['none', 'landscape', 'both'], flow: ['paginated', 'scrolled-continuous', 'scrolled-doc'] };
+const settingOf = (o, k) => (SETTINGS[k].includes(o.book.rendition[k]) ? o.book.rendition[k] : null);
+
+// the sort name (file-as) of each author of the merged book: when the books that name this author give one and the same;
+// two different ones are not chosen from, and are said as left out
+function sortNames(out, authors) {
+  const given = new Map(), of = new Map();
+  for (const o of out) for (const x of o.book.lost) if (x.author) { const k = x.author.toLowerCase(); if (!given.has(k)) given.set(k, new Set()); given.get(k).add(x.as); }
+  for (const a of authors) { const k = oneSpace(a).toLowerCase(), v = given.get(k); if (v && v.size === 1) of.set(k, [...v][0]); }
+  return of;
+}
+
+function packageText(out, C, sum, sorts) {
   const L = [];
+  const shared = Object.keys(SETTINGS).filter((k) => settingOf(out[0], k) && out.every((o) => settingOf(o, k) === settingOf(out[0], k)));
+  // Apple's ibooks:specified-fonts is for a whole book too, with no form for one page: only when every book has it
+  sum.ownFonts = out.filter((o) => o.book.ownFonts).length;
+  const fonts = sum.ownFonts === out.length;
   L.push('<?xml version="1.0" encoding="UTF-8"?>');
-  L.push(`<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid" xml:lang="${xmlAttr(C.language)}">`);
+  L.push(`<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"${fonts ? ' prefix="ibooks: http://vocabulary.itunes.apple.com/rdf/ibooks/vocabulary-extensions-1.0/"' : ''} xml:lang="${xmlAttr(C.language)}">`);
   L.push('  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">');
   L.push(`    <dc:identifier id="uid">${xmlText(C.id)}</dc:identifier>`);
   L.push(`    <dc:title>${xmlText(C.title)}</dc:title>`);
   L.push(`    <dc:language>${xmlText(C.language)}</dc:language>`);
-  for (const a of C.authors || []) if (oneSpace(a)) L.push(`    <dc:creator>${xmlText(oneSpace(a))}</dc:creator>`);
+  (C.authors || []).map(oneSpace).filter(Boolean).forEach((a, k) => {
+    const as = sorts.get(a.toLowerCase());
+    L.push(`    <dc:creator${as ? ` id="author-${k + 1}"` : ''}>${xmlText(a)}</dc:creator>`);
+    if (as) L.push(`    <meta refines="#author-${k + 1}" property="file-as">${xmlText(as)}</meta>`);
+  });
   L.push(`    <meta property="dcterms:modified">${(C.now || new Date()).toISOString().replace(/\.\d+Z$/, 'Z')}</meta>`);
+  for (const k of shared) L.push(`    <meta property="rendition:${k}">${settingOf(out[0], k)}</meta>`);
+  if (shared.includes('layout')) sum.fixedWhole = 1;
+  if (fonts) { L.push('    <meta property="ibooks:specified-fonts">true</meta>'); sum.fontsWhole = 1; }
   const coverBook = C.cover >= 0 ? out[C.cover] : null;
   const coverId = coverBook && coverBook.book.cover ? coverBook.book.cover.newId : null;
   if (coverId) { L.push(`    <meta name="cover" content="${xmlAttr(coverId)}"/>`); sum.covers = 1; }
@@ -300,15 +347,12 @@ function packageText(out, C, sum) {
   if (dirs.size > 1) sum.directionDropped++;
   L.push(`  <spine toc="ncx"${ppd !== 'default' ? ` page-progression-direction="${xmlAttr(ppd)}"` : ''}>`);
   for (const o of out) {
-    // a fixed-layout book's layout, orientation and spread, given to each of its spine entries (the package's own are
-    // those of a reflowable book)
-    const r = o.book.rendition, extra = [];
-    if (r.layout === 'pre-paginated') extra.push('rendition:layout-pre-paginated');
-    if (/^(landscape|portrait)$/.test(r.orientation || '')) extra.push(`rendition:orientation-${r.orientation}`);
-    if (/^(none|landscape|both)$/.test(r.spread || '')) extra.push(`rendition:spread-${r.spread}`);
+    // a book's layout, orientation, spread and flow, given to each of its spine entries when the books do not share them
+    // (an entry's own value goes before its book's)
+    const extra = Object.keys(SETTINGS).filter((k) => !shared.includes(k) && settingOf(o, k));
     for (const s of o.book.spine) {
       const own = s.properties;
-      const props = [...own, ...extra.filter((x) => !own.some((p) => p.startsWith(x.replace(/-[a-z]+$/, '-'))))];
+      const props = [...own, ...extra.filter((k) => !own.some((p) => p.startsWith(`rendition:${k}-`))).map((k) => `rendition:${k}-${settingOf(o, k)}`)];
       L.push(`    <itemref idref="${xmlAttr(s.item.newId)}"${s.linear ? '' : ' linear="no"'}${props.length ? ` properties="${xmlAttr(props.join(' '))}"` : ''}/>`);
     }
   }

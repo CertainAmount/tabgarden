@@ -4,6 +4,9 @@
 // has none); `guides` are hand-picked related guide slugs shown on the tool page.
 // `uses`: shared scripts (besides src/tools/<id>.js) whose behaviour the page describes, so a change to them moves
 // the page's Last updated date and lastmod (build.mjs, and tests/e2e.cjs checks the same list against the imports).
+// `search: false`: the tool's page is kept out of search results (noindex in its head, not in sitemap.xml) and is otherwise
+// like any other: menus, home page, lists, dates. Take the line out and it is back. tests/search-out.test.mjs,
+// tests/registration.test.mjs.
 // Public languages. Korean (2026-12-03): only the pages written in Korean are built (content/ko/; build.mjs hasVersion),
 // every other link from a Korean page goes to the English page and says so.
 export const LANGS = ['en', 'ko'];
@@ -41,6 +44,7 @@ export const GROUPS = [
 export const TOOLS = [
   {
     id: 'images-to-pdf', group: 'pdf', accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true,
+    search: false, // 2026-12-23
     measured: 'toolMeasuredLive', // live site November 28 (round6-live): one of the 7 tools on the site then
     name: { en: 'Images to PDF', ko: '이미지를 PDF로' },
     short: { en: 'Put photos and other pictures into one PDF.', ko: '사진과 다른 이미지를 PDF 하나로 묶습니다.' },
@@ -52,6 +56,7 @@ export const TOOLS = [
   },
   {
     id: 'pdf-to-images', group: 'pdf', accept: 'application/pdf', multiple: false,
+    search: false, // 2026-12-23
     measured: 'toolMeasuredLive', // live site November 28 (round6-live): one of the 7 tools on the site then
     name: { en: 'PDF to Images', ko: 'PDF를 이미지로' },
     short: { en: 'Turn each PDF page into a PNG or JPG image.', ko: 'PDF의 각 페이지를 PNG나 JPG 이미지로 바꿉니다.' },
@@ -63,6 +68,7 @@ export const TOOLS = [
   },
   {
     id: 'merge-pdf', group: 'pdf', accept: 'application/pdf', multiple: true,
+    search: false, // 2026-12-23
     name: { en: 'Merge PDF', ko: 'PDF 합치기' },
     short: { en: 'Join several PDF files into one, in the order you choose.', ko: '여러 PDF 파일을 원하는 순서로 하나로 합칩니다.' },
     title: { en: 'Merge PDF Files in Your Browser, No Upload Needed' },
@@ -112,6 +118,7 @@ export const TOOLS = [
   },
   {
     id: 'organize-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,
+    search: false, // 2026-12-23
     name: { en: 'Organize PDF Pages', ko: 'PDF 쪽 정리' },
     short: { en: 'Preview PDF pages, then rotate, remove, reorder or resize them to A4 or US Letter.', ko: 'PDF의 모든 쪽을 보면서 돌리고, 빼고, 순서를 바꿔 저장합니다.' },
     title: { en: 'Organize PDF Pages: Rotate, Delete and Reorder, No Upload' },
@@ -128,6 +135,7 @@ export const TOOLS = [
   },
   {
     id: 'compress-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,
+    search: false, // 2026-12-23
     name: { en: 'Compress PDF', ko: 'PDF 용량 줄이기' },
     short: { en: 'Make a PDF smaller by re-saving its scans and photos at a lower quality, or to fit a size limit you type in.', ko: 'PDF 안의 스캔·사진을 낮은 화질로 다시 저장해 용량을 줄입니다.' },
     title: { en: 'Compress PDF: Shrink Scans and Photos Without Uploading' },
@@ -142,6 +150,7 @@ export const TOOLS = [
   },
   {
     id: 'watermark-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,
+    search: false, // 2026-12-23
     name: { en: 'Watermark PDF', ko: 'PDF 워터마크' },
     short: { en: 'Stamp a word like DRAFT or CONFIDENTIAL across PDF pages as text.', ko: 'DRAFT나 CONFIDENTIAL 같은 낱말을 PDF 쪽 위에 글자로 찍습니다.' },
     title: { en: 'Add a Text Watermark to a PDF in Your Browser, No Upload' },
@@ -154,6 +163,7 @@ export const TOOLS = [
   },
   {
     id: 'sign-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,
+    search: false, // 2026-12-23
     name: { en: 'Sign PDF' },
     short: { en: 'Draw, type or pick a picture of your signature, put it on PDF pages with a date, text or check marks, and save one PDF.' },
     title: { en: 'Sign PDF: Put a Drawn or Typed Signature on a PDF, No Upload' },
@@ -222,6 +232,7 @@ export const TOOLS = [
   },
   {
     id: 'add-page-numbers', group: 'pdf', accept: 'application/pdf', multiple: false,
+    search: false, // 2026-12-23
     name: { en: 'Add Page Numbers to PDF', ko: 'PDF에 쪽 번호 넣기' },
     short: { en: 'Put 1, 2, 3 or Page 1 of N in a corner or the middle of each PDF page, upright on turned pages too.', ko: 'PDF 쪽마다 고른 자리에 1, 2, 3이나 Page 1 of N을 넣습니다.' },
     title: { en: 'Add Page Numbers to a PDF in Your Browser, No Upload' },
@@ -295,6 +306,7 @@ export const TOOLS = [
   },
   {
     id: 'crop-pdf', group: 'pdf', accept: 'application/pdf', multiple: false,
+    search: false, // 2026-12-23
     name: { en: 'Crop PDF' },
     short: { en: 'Trim the margins of PDF pages: drag a box on the page or type how much to cut from each edge.' },
     title: { en: 'Crop PDF Pages: Drag a Box or Type the Margins, No Upload' },
@@ -529,6 +541,7 @@ export const TOOLS = [
   },
   {
     id: 'convert-image', group: 'image', accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif,image/heic,image/heif,image/tiff,image/svg+xml', multiple: true,
+    search: false, // 2026-12-23
     name: { en: 'Convert Image', ko: '이미지 형식 바꾸기' },
     short: { en: 'Change pictures to JPG, PNG or WebP; pick the colour behind transparent areas and read, file by file, what happened to the colour profile, rotation and location.', ko: '그림을 JPG·PNG·WebP로 바꿉니다. 투명한 곳의 배경색을 고르고, 색 프로필·방향·위치 정보가 어떻게 됐는지 파일마다 봅니다.' },
     title: { en: 'Convert PNG, WebP and Other Images to JPG or PNG, No Upload' },
@@ -607,6 +620,7 @@ export const TOOLS = [
   },
   {
     id: 'heic-to-jpg', group: 'image', accept: 'image/heic,image/heif,.heic,.heif,.hif,image/avif,image/webp,image/png', multiple: true,
+    search: false, // 2026-12-23
     name: { en: 'HEIC to JPG', ko: 'HEIC를 JPG로' },
     short: { en: 'Turn HEIC photos into JPG or PNG; AVIF and WebP are taken too.', ko: '아이폰 HEIC 사진을 JPG나 PNG로 바꿉니다. AVIF·WebP도 받습니다.' },
     title: { en: 'HEIC to JPG: Convert iPhone Photos Without Uploading Them' },
@@ -621,6 +635,7 @@ export const TOOLS = [
   },
   {
     id: 'compress-image', group: 'image', accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true,
+    search: false, // 2026-12-23
     measured: 'toolMeasuredLive', // live site November 28 (round6-live): one of the 7 tools on the site then
     name: { en: 'Compress Image', ko: '이미지 용량 줄이기' },
     short: { en: 'Shrink pictures as JPG or WebP (quality or size in KB) or PNG (same pixels or fewer colours).', ko: '화질 슬라이더로 이미지를 JPG나 WebP로 다시 저장해 용량을 줄입니다.' },
@@ -2674,6 +2689,7 @@ export const TOOLS = [
   },
   {
     id: 'xlsx-to-csv', group: 'data', accept: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12,application/vnd.ms-excel,.xlsx,.xlsm,.xls', multiple: true,
+    search: false, // 2026-12-23
     name: { en: 'XLSX to CSV', ko: 'XLSX를 CSV로' },
     short: { en: 'Save the sheets of an Excel workbook (.xlsx, .xlsm or .xls) as CSV files: pick the sheets, the delimiter and the encoding; several sheets also come as one ZIP.', ko: '엑셀 통합 문서(.xlsx·.xlsm·.xls)의 시트를 CSV 파일로 저장합니다. 시트·구분자·인코딩을 고르고, 시트가 여럿이면 ZIP 하나로도 받습니다.' },
     title: { en: 'XLSX to CSV: Pick Sheets, Delimiter and Encoding, One ZIP' },
@@ -3037,7 +3053,7 @@ export const TOOLS = [
       fxLinksSum: 'Hyperlinks to files ({n})',
       fxLookedSum: 'Places looked at and not looked at',
       fxLookedHead: 'This page looks at:', fxNotLookedHead: 'It does not look at:',
-      fxRouteLinks: 'In Excel for Windows, Data > Queries and Connections > Workbook Links lists the linked workbooks. Find next goes to a place that uses one; the menu (...) beside a workbook holds Break links, which turns the formulas that use it into their current values, and Microsoft says that there it cannot be undone. In Excel for the web the same pane has Find next link and Break links, and there breaking can be undone. Microsoft’s article gives no steps for Excel for Mac.',
+      fxRouteLinks: 'In Excel for Windows, Data > Queries and Connections > Workbook Links lists the linked workbooks. Find next goes to a place that uses one; the menu (...) beside a workbook holds Break links, which turns the formulas that use it into their current values, and Microsoft says that there it cannot be undone. In Excel for the web the same pane has Find next link and Break links, and there breaking can be undone. For Excel for Mac, Microsoft’s article shows where the linked workbooks are listed and gives no steps for finding the cells that use them.',
       fxRouteCell: 'Cell formulas in Excel for Windows: Ctrl+F, Options, Find what .xl, Within Workbook, Look in Formulas, Find All.',
       fxRouteName: 'Defined names in Excel for Windows: Formulas > Name Manager, the Refers To column.',
       fxRouteShape: 'Shapes and text boxes in Excel for Windows: Ctrl+G, Special, Objects, OK; press Tab to go from one to the next and read the formula bar.',
@@ -3162,6 +3178,7 @@ export const TOOLS = [
   },
   {
     id: 'pdf-to-text', group: 'pdf', accept: 'application/pdf,.pdf', multiple: true,
+    search: false, // 2026-12-23
     name: { en: 'PDF to Text', ko: 'PDF 글자 뽑기' },
     short: { en: 'Get the text out of one PDF or many: read it here, copy it or save it as .txt, with page lines, a page range, and the pages that have no text named.', ko: 'PDF 하나나 여럿의 글을 꺼내 화면에서 읽고, 복사하거나 .txt로 저장합니다. 쪽 번호 줄과 쪽 범위를 고를 수 있고 글자가 없는 쪽은 번호로 알려 줍니다.' },
     title: { en: 'PDF to Text: Read, Copy or Save a PDF’s Text as .txt' },
@@ -3278,15 +3295,16 @@ export const TOOLS = [
       meOverUnpacked: 'Not merged: with it the books above would unpack to more than {gib} GiB together, the most merged at once.',
       meOverFiles: 'Not merged: with it the merged book would hold more than {limit} files, the most this page writes in one file.',
       meOverEntry: 'Not merged: one of its files unpacks to more than {gib} GiB, the most this page copies as one file.',
+      meOverToc: 'Not merged: with it the merged book would have more than {limit} contents entries, the most this page writes.',
       meOverOut: 'Not merged: with it the merged file would be over {mb} MB, the most this page writes.',
       meWillMerge: 'Merging {n} of {all} books, in the order of the list (Up and Down change it).',
       meNeedTwo: 'Merging needs at least two EPUB files that can be merged. Add another book.',
-      meNoteObf: 'Obscured fonts left out: {n}. Their key is the identifier of the book they came with, which the merged book does not keep, so their text shows in the reading app’s own font.',
-      meNoteFixed: 'Fixed-layout books: {n}. Their layout is given to each of their pages in the merged book; not tested in reading apps.',
+      meNoteObf: 'Obscured fonts left out: {n}. In the method of the EPUB standard their key is made from the identifier of the book they came with, which the merged book does not keep. Their text shows in another font.',
+      meNoteFixed: 'Fixed-layout books: {n}. Their layout is kept in the merged book: for the whole book when every book states it for the whole book, else for each of their pages. Not tested in reading apps.',
       meNoteEpub2: 'EPUB 2 books: {n}. Their pages are put in as they are, not changed to EPUB 3.',
       meNoteNoToc: 'Books with no contents of their own: {n}. Each gets one line, to its first chapter.',
       meNoteNotTested: 'Carried over, not tested in reading apps: {list}.',
-      meFeature: { 'media-overlays': 'read-aloud audio (media overlays)', bindings: 'bindings', collections: 'collections', 'fixed-layout': 'fixed layout' },
+      meFeature: { 'media-overlays': 'read-aloud audio (media overlays)', 'fixed-layout': 'fixed layout' },
       meBookLegend: 'Merged book', meTitle: 'Title', meAuthors: 'Authors (separate with ;)', meLanguage: 'Language',
       meLanguageHint: 'A language code such as en, en-US, ko or fr, from book 1. Left empty, the book says und (not given).',
       meCover: 'Cover', meCoverOf: 'Cover picture of book {i}: {title}', meCoverNone: 'No cover',
@@ -3301,16 +3319,19 @@ export const TOOLS = [
       meEngineMerge: 'The worker of this page could not be started, so nothing was merged. Check your internet connection and reload the page.',
       meFailed: 'Merging failed; nothing was saved.',
       meDone: '{out}: {books} books, {chapters} chapters, {toc} contents entries. Of its {files} files from the books ({images} pictures, {fonts} fonts, {styles} style sheets), {copied} keep their compressed bytes as they were, {deflated} were compressed here and {stored} are stored uncompressed.',
-      meCheckOk: 'Read back from the merged file, all six checks below hold ({total} items checked).',
+      meCheckOk: 'Read back from the merged file: all six checks hold ({total} items checked)',
       meCheckWrong: 'Read back from the merged file, {wrong} of {total} items checked did not hold: {list}. The file is given as it is.',
       meCheckName: { mimetype: 'mimetype is the first file, stored', container: 'META-INF/container.xml names the package', manifest: 'the manifest and the files in the ZIP match', spine: 'each chapter of the reading order is in the manifest', links: 'each contents link reaches its file and #id', ids: 'no manifest id is repeated' },
       meCheckLine: '{name}: {checked} checked, {wrong} not holding.',
       meCheckNot: 'These six checks are what this page reads back; they are not a check against the whole EPUB specification.',
       meCheckNote: '{n} items of the checks did not hold (listed under the result).',
-      meLeftObf: 'Obscured fonts left out: {n}.',
+      meLeftHead: 'Also in this merge:',
+      meLeftObf: 'Obscured fonts left out, and with them their list in each book (META-INF/encryption.xml): {n}.',
       meLeftMissing: 'Files a book lists but does not hold, left out: {n}.',
       meLeftExtra: 'Files in the books that their manifests do not list, not copied: {n}.',
-      meLeftUnsafe: 'Files with an unsafe path (.., an absolute path or a control character), not copied: {n}.',
+      meLeftMetaInf: 'Files in the books’ META-INF folders, not copied: {n}.',
+      meLeftUnsafe: 'Files with a path this page does not use (one with .. or a control character, or a manifest address that starts with / or holds a backslash), not copied: {n}.',
+      meNoteRenamed: 'Files whose path in the ZIP starts with / or holds a backslash, saved without the / in front and with / for each backslash: {n}.',
       meLeftSpine: 'Chapters in a book’s reading order whose file is not in the book, left out: {n}.',
       meLeftToc: 'Contents entries pointing at a file not in the merged book, left out (or kept as a heading for the entries under them): {n}.',
       meLeftFragments: 'Contents links to an #id their page does not have: {n}. They now open the page at its top.',
@@ -3331,8 +3352,16 @@ export const TOOLS = [
       meNoteMimetype: 'Books without a proper mimetype file, read by their container instead: {n}.',
       meNoteEpub2Done: 'EPUB 2 books, their pages unchanged (not converted to EPUB 3): {n}.',
       meNoteFixedDone: 'Fixed-layout books, their layout given to each of their pages: {n}. Not tested in reading apps.',
+      meNoteFixedWhole: 'Fixed-layout books: {n}, that is every book, so the layout is set for the whole merged book. Not tested in reading apps.',
+      meNoteFontsWhole: 'Books that ask Apple Books to show their own fonts: {n}, that is every book, so the merged book asks it too. Not tested in Apple Books.',
+      meNoteFontsNot: 'Books that ask Apple Books to show their own fonts: {n}. The merged book does not ask it: the setting is for a whole book, and not every book has it.',
       meNoteNoTocDone: 'Books with no contents, given one line each: {n}.',
       meNoteNoCoverDone: 'Books without a cover picture: {n}.',
+      meNoteLeaves: 'Files of these books that will not be in the merged book: {n}. The result names them book by book, up to {names} of a kind in a book and up to {books} books, and counts the others.',
+      meNoteLost: 'Books with details or lists that will not be in the merged book, such as a description, a series or a list of page numbers: {n}. The result names them book by book, for up to {books} books, and counts them for all when there are more.',
+      meOutHead: 'What the books held that is not in the merged book:', meOutBook: 'Book {i}, {file}: {list}.', meOutKind: '{names} ({what})', meOutKindMore: '{names} and {more} more ({what})', meOutMore: '{n} more books also held things that are not in the merged book.', meOutMore1: '1 more book also held things that are not in the merged book.', meOutAll: 'Of all these {all} books, the number that had each detail or list: {list}.', meOutCount: '{what} {n}', meOutOthers: 'and others',
+      meOutWhy: { display: 'display settings of a reading app', marks: 'bookmarks a reading program saved', container: 'a note about the container', meta: 'a META-INF file of a kind this page does not know', fontlist: 'the list of obscured fonts', font: 'obscured font', signature: 'signature', extra: 'not in the book’s manifest', address: 'listed in the manifest by an address this page does not follow', detail: 'details of the book', part: 'parts of its package document', list: 'lists beside the table of contents', unsafe: 'a path this page does not use', twice: 'a second file under a name already used' },
+      meOutName: { 'dc:identifier': 'other identifiers (such as an ISBN)', spellings: 'sort names and other spellings', 'display-seq': 'order of display', 'dc:title': 'further titles', 'dc:creator': 'people with a role other than author', 'dc:contributor': 'contributors', 'dc:language': 'further languages', 'dc:publisher': 'publisher', 'dc:date': 'date', 'dc:description': 'description', 'dc:subject': 'subjects', 'dc:rights': 'rights', 'dc:source': 'source', 'dc:type': 'type', 'dc:format': 'format', 'dc:relation': 'relation', 'dc:coverage': 'coverage', series: 'series', accessibility: 'accessibility details', link: 'linked records', bindings: 'bindings', collection: 'collections', 'page-list': 'list of page numbers', landmarks: 'landmarks', loi: 'list of illustrations', lot: 'list of tables', navList: 'a further list of the EPUB 2 contents file' },
       meNoCover: 'The merged book has no cover picture.',
       meKeep: 'Your original files are not changed. Keep them until you have opened the merged book in your reading app.',
       meReadBack: 'Contents read back from the merged file’s nav.xhtml: {n} entries', meReadBackSome: 'The first {n} of {total} contents entries, read back from the merged file’s nav.xhtml',
@@ -3423,7 +3452,8 @@ export const TOOLS = [
       emKeptSignatures: 'This book is signed. The signature is copied as it is but will not match the changed package document.',
       emNoteExtra: 'Files in the book that its manifest does not list, copied as they are: {n}.',
       emNoteDupNames: 'Names given twice in the book’s ZIP: {n}. Only the first file of each name is kept.',
-      emNoteUnsafe: 'Files with an unsafe path (.., an absolute path or a control character), not copied: {n}.',
+      emNoteUnsafe: 'Files with a path this page does not use (one with .. or a control character), not copied: {n}.',
+      emNoteRenamed: 'Files whose path in the ZIP starts with / or holds a backslash, saved without the / in front and with / for each backslash: {n}.',
       emNoteEpub2: 'An EPUB 2 book: it stays EPUB 2. Its details are changed in the EPUB 2 way.',
       emNoteNotTested: 'Copied as they are, not tested in reading apps: {list}.',
       emFeature: { 'media-overlays': 'read-aloud audio (media overlays)', bindings: 'bindings', collections: 'collections', 'fixed-layout': 'fixed layout' },
@@ -4020,6 +4050,9 @@ export const TOOLS = [
       blKindsCap: 'What the copy will get, by kind of place',
       blColKind: 'Place type', blColPlaces: 'Places', blColCopy: 'In the copy', blColSheet: 'Sheet', blColPlace: 'Place', blColTarget: 'Target', blColText: 'Formula or text', blColWhy: 'Why it is left', blColExcel: 'In Excel', blColWhat: 'Done', blColCount: 'Count',
       blListedDoes: 'Taken out of the list when nothing uses it and no used entry comes after it',
+      blPlan: 'Cell formulas that will become their saved values: {n}.', blPlanNames: 'Of them, formulas that use a defined name that points at another workbook: {n}. The table has the name, not these cells. They become values also when the box for defined names is not ticked.',
+      blPlanRules: 'Rules that use such a name, not in the table either: data validation {v}, conditional formatting {f}. They stay unless you tick their box below.',
+      blPlanNone: 'The cell formulas that will become values were not counted: the second reading of the file was stopped or did not finish. The table above is from the first. After Break links the page says their number.',
       blPlaces1: 'The 1 place found', blPlacesAll: 'All {n} places', blPlacesSome: 'The first {n} of {total} places',
       blOver: 'More places, counted but not listed: {n} (this page lists {limit} at once).',
       blHyper: 'Hyperlinks to files: {n}. They are not workbook links and stay as they are.',
@@ -4028,7 +4061,7 @@ export const TOOLS = [
       blNames: 'Defined names that point at another workbook, when nothing in this workbook uses them',
       blValidation: 'Data validation rules that point at another workbook (the drop-down or check goes with them)',
       blFormats: 'Conditional formatting rules that point at another workbook (the formatting goes with them)',
-      blWarn: 'Formulas that read another workbook become the result saved with them in your file, so the copy no longer updates from that workbook. If the file was not updated before it was saved, those results are old ones. Your file is not changed.',
+      blWarn: 'Formulas that read another workbook, themselves or through a defined name, become the result saved with them in your file, so the copy no longer updates from that workbook. If the file was not updated before it was saved, those results are old ones. Your file is not changed.',
       blChecking: 'Checking {file} · sheet {sheet} of {sheets}, {done} of {total} MB', blWriting: 'Writing the copy of {file} · sheet {sheet} of {sheets}, {done} of {total} MB', blVerifying: 'Reading the copy of {file} again · part {part} of {parts}', blVerifyingStart: 'Reading the copy of {file} again',
       blBreakStopped: 'Stopped; no copy was made.',
       blLeftNone: 'Links left in the copy: 0. The copy was read again: none of the places this page looks at points at another workbook, and no part it searched names a linked file that was taken out.',
@@ -4038,7 +4071,7 @@ export const TOOLS = [
       blDone: '{out}: places changed {broken}, links left {left}.',
       blReport: 'Save the report (CSV)', blReportDone: '{out}: {n} rows, one for each change and each link left.',
       blDoneCap: 'What was done in the copy',
-      blDidFrozen: 'Cell formulas turned into their saved values', blDidShared: 'of them, shared formulas changed with all their cells', blDidArrays: 'of them, array formulas', blDidNames: 'Defined names removed', blDidValidation: 'Data validation rules removed', blDidFormats: 'Conditional formatting rules removed', blDidList: 'Entries taken out of the list of linked files', blDidParts: 'Parts of the file',
+      blDidFrozen: 'Cell formulas turned into their saved values', blDidShared: 'of them, shared formulas changed with all their cells', blDidArrays: 'of them, array formulas', blDidViaName: 'of them, formulas that use a defined name that points at another workbook', blDidNames: 'Defined names removed', blDidValidation: 'Data validation rules removed', blDidFormats: 'Conditional formatting rules removed', blDidList: 'Entries taken out of the list of linked files', blDidParts: 'Parts of the file',
       blParts: '{changed} written again, {removed} taken out, {copied} copied unchanged', blOfList: '{n} of {all}',
       blLeftCap: 'Links left in the copy: all {n}', blLeftCapSome: 'Links left in the copy: the first {n} of {total}',
       blLeftMore: 'More links left, not shown here: {n}. The report has all of them.',
@@ -4050,7 +4083,7 @@ export const TOOLS = [
       blMetadata: 'Cell formulas left because the cell is a dynamic array or a linked data type: {n}.',
       blDataTable: 'What-if data tables left as they were: {n}.',
       blOddType: 'Cell formulas left because they are stored in a way this page does not rewrite: {n}.',
-      blNamesUsed: 'Defined names left because something in the workbook still uses them: {n}.',
+      blNamesUsed: 'Defined names left because something in the workbook still uses them, or has the same word (a function, a table’s column, a sheet): {n}.',
       blNamesMacros: 'Defined names left because the workbook has macros, which may use them: {n}.',
       blNamesUnsure: 'Defined names left because a part of the workbook could not be searched for their use: {n}.',
       blNamesBuiltin: 'Excel’s own names (print area, print titles, filter range) that point at another workbook, left: {n}.',
@@ -5040,6 +5073,7 @@ export const TOOLS = [
     // page strings are only those below. Listed under File tools for now: a fourth header button made the 360 px header
     // two rows (149 px, limit 105; improve/data/2026-11-30-cardep/nav-width.txt)
     id: 'car-depreciation', group: 'calc', kind: 'calc', accept: '', multiple: false,
+    search: false, // 2026-12-23
     name: { en: 'Korea Car Depreciation Chart', ko: '지방세 시가표준액 잔가율 차트(중고차 감가)' },
     short: { en: 'Chart a vehicle’s yearly value with South Korea’s statutory residual rates. Not the market price itself.', ko: '지방세 시가표준액 기준의 차량 잔가율로 해마다 법정 기준액을 차트로 봅니다. 시세가 아닙니다.' },
     title: { en: 'Korea Car Depreciation Chart: Tax Rates, Not Market Price' },
@@ -5884,7 +5918,7 @@ export const UI = {
     homeStart: { title: 'Start with a tool', ids: ['split-pdf', 'unlock-pdf', 'trello-json-to-excel', 'repair-wav', 'xml-xslt-viewer', 'shift-photo-dates', 'resize-image', 'fix-csv-for-excel'] },
     homeTitle: 'TabGarden: Private PDF, Image and File Tools in Your Browser',
     homeDescription: 'Free tools to merge, split and compress PDFs, resize images, repair WAV files and fix ZIP file names. All of it runs in your browser; nothing is uploaded.',
-    siteMap: 'Site map', siteMapIntro: 'The pages of TabGarden we want you to find: the tools, the guides and the pages about the site, each with what it is for and the date it last changed.', siteMapSite: 'Start', siteMapTools: 'Tools', siteMapGuideList: 'All guides', siteMapAbout: 'About this site', siteMapXml: 'The same list for search engines:',
+    siteMap: 'Site map', siteMapIntro: 'The pages of TabGarden we want you to find: the tools, the guides and the pages about the site, each with what it is for and the date it last changed.', siteMapSite: 'Start', siteMapTools: 'Tools', siteMapGuideList: 'All guides', siteMapAbout: 'About this site', siteMapXml: 'A list for search engines:',
     notFoundTitle: 'Page not found', notFoundLead: 'There is no page at this address. It may have moved, or the link may have a typo.', notFoundTools: 'Try one of the tools or guides instead:',
     pageDescriptions: {
       about: 'Who runs TabGarden, why the tools process files in your browser instead of uploading them, and the open-source libraries the site is built on.',
@@ -5994,7 +6028,7 @@ export const UI = {
     cpLimitLossyOver: '{file} 파일의 그 가장 작은 결과는 그림이 최대 {dpi} dpi, JPEG {q}로 「더 작게」 설정({sdpi} dpi, JPEG {sq})보다 낮습니다. 스캔과 사진이 흐려지고 스캔 안의 글자는 읽기 어려울 수 있습니다.',
     cpHintLimit: '용량 한도를 넣은 동안에는 쓰지 않습니다. 해상도와 JPEG 품질은 한도가 정합니다.',
     cpLimitSummaryAlready: '{file}: {size}({bytes}바이트), 한도 {limit} 안이라 그대로 돌려드립니다.',
-    siteMap: '사이트맵', siteMapIntro: '찾아보시라고 내놓은 TabGarden 페이지입니다. 도구, 가이드, 사이트 소개 페이지마다 무엇을 하는 곳인지와 마지막으로 바뀐 날짜를 적었습니다.', siteMapSite: '시작', siteMapTools: '도구', siteMapGuideList: '가이드 전체', siteMapAbout: '사이트 정보', siteMapXml: '검색엔진용 같은 목록:',
+    siteMap: '사이트맵', siteMapIntro: '찾아보시라고 내놓은 TabGarden 페이지입니다. 도구, 가이드, 사이트 소개 페이지마다 무엇을 하는 곳인지와 마지막으로 바뀐 날짜를 적었습니다.', siteMapSite: '시작', siteMapTools: '도구', siteMapGuideList: '가이드 전체', siteMapAbout: '사이트 정보', siteMapXml: '검색엔진용 목록:',
     psOffBox: '주석(링크, 메모, 양식 상자) {n}개는 쪽의 보이는 부분 밖에 있어 보이지 않던 것입니다. 쪽과 함께 옮기면 보이게 되므로 새 파일에서 뺐습니다.',
     psOffBoxOne: '주석(링크, 메모, 양식 상자) 1개는 쪽의 보이는 부분 밖에 있어 보이지 않던 것입니다. 쪽과 함께 옮기면 보이게 되므로 새 파일에서 뺐습니다.',
     notFoundTitle: '페이지를 찾을 수 없습니다', notFoundLead: '이 주소에는 페이지가 없습니다. 옮겨졌거나 주소에 오타가 있을 수 있습니다.', notFoundTools: '아래 도구나 가이드를 이용해 보세요:',

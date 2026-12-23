@@ -1,7 +1,7 @@
 import { T, el, fmt, filePicker, run, addDownload, afterLoad, UserError } from '../common.js';
 import { workerJobs, progressLine, clip } from '../heavy.js';
 import { LIMITS as BOOK } from '../epub-read.js';
-import { LIMITS as MERGE, CHECKS, validLanguage, bookName } from '../epub-merge.js';
+import { LIMITS as MERGE, CHECKS, LEFT_NAMES, validLanguage, bookName } from '../epub-merge.js';
 
 // Merge EPUB. The person adds two or more EPUB files; a worker (src/epub-worker.js, with src/epub-read.js) reads each
 // one for the list: its cover picture, title, authors, chapters and contents, and anything that keeps it out of the
@@ -14,7 +14,7 @@ import { LIMITS as MERGE, CHECKS, validLanguage, bookName } from '../epub-merge.
 // put in the page.
 const num = (n) => Number(n).toLocaleString('en-US');
 const MB = 1000000, MiB = 1048576, GiB = 1073741824;
-const SHOW = 300, ROWS = 200, QUIET = 120000, CELL = 160;
+const SHOW = 300, ROWS = 200, QUIET = 120000, CELL = 160, OUT_BOOKS = 50, OUT_KINDS = 12;
 const opts = document.getElementById('options');
 const saveData = !!(navigator.connection && navigator.connection.saveData);
 
@@ -27,7 +27,7 @@ if (!saveData) afterLoad(warm);
 // a book not merged, in words: the reader's or the worker runner's code
 const WHY = { empty: 'meEmpty', 'too-big': 'meTooBig', 'not-epub': 'meNotEpub', drm: 'meDrm', 'zip-encrypted': 'meZipEncrypted', damaged: 'meDamaged', 'no-opf': 'meNoOpf', entries: 'meEntries',
   'part-big': 'mePartBig', 'xml-big': 'meXmlBig', unreadable: 'meUnreadable', time: 'meTime', crashed: 'meCrashed', engine: 'meEngine', stopped: 'meNotReadStop', 'no-chapters': 'meNoChapters', 'obscured-content': 'meObscuredContent',
-  books: 'meOverBooks', input: 'meOverInput', unpacked: 'meOverUnpacked', outEntries: 'meOverFiles', entry: 'meOverEntry', out: 'meOverOut' };
+  books: 'meOverBooks', input: 'meOverInput', unpacked: 'meOverUnpacked', outEntries: 'meOverFiles', entry: 'meOverEntry', out: 'meOverOut', toc: 'meOverToc' };
 const why = (code, limit) => fmt(T[WHY[code] || 'meDamaged'], { mb: num((limit || 0) / MB), mib: num((limit || 0) / MiB), gib: num((limit || 0) / GiB), limit: num(limit || 0), minutes: num(QUIET / 60000) });
 
 // File -> { read, error, thumb, meta, url } (read once; a File chosen twice is one entry)
@@ -51,7 +51,7 @@ function forget(files) {
 // one merge counted down the list (a book past a limit is not merged, and the books after it are still counted)
 function plan() {
   const files = order(), rows = [];
-  let n = 0, input = 0, unpacked = 0, entries = 5;
+  let n = 0, input = 0, unpacked = 0, entries = 5, toc = 0;
   const seen = new Map();
   files.forEach((f, k) => {
     const e = entry(f), r = e.read;
@@ -61,9 +61,9 @@ function plan() {
     if (!r) { row.code = current && current.stopped ? 'stopped' : null; return; }
     if (!r.chapters) { row.code = 'no-chapters'; return; }
     if (seen.has(r.key)) row.same = seen.get(r.key); else seen.set(r.key, k + 1);
-    const over = n + 1 > MERGE.books ? ['books', MERGE.books] : input + f.size > MERGE.input ? ['input', MERGE.input] : unpacked + r.unpacked > MERGE.unpacked ? ['unpacked', MERGE.unpacked] : entries + r.files > MERGE.outEntries ? ['outEntries', MERGE.outEntries] : null;
+    const over = r.largest > MERGE.entry ? ['entry', MERGE.entry] : n + 1 > MERGE.books ? ['books', MERGE.books] : input + f.size > MERGE.input ? ['input', MERGE.input] : unpacked + r.unpacked > MERGE.unpacked ? ['unpacked', MERGE.unpacked] : entries + r.files > MERGE.outEntries ? ['outEntries', MERGE.outEntries] : toc + r.tocEntries + 1 > MERGE.toc ? ['toc', MERGE.toc] : null;
     if (over) { row.code = over[0]; row.limit = over[1]; return; }
-    n++; input += f.size; unpacked += r.unpacked; entries += r.files;
+    n++; input += f.size; unpacked += r.unpacked; entries += r.files; toc += r.tocEntries + 1; // (+ 1: the book's own line)
     row.ok = true;
   });
   return rows;
@@ -200,6 +200,9 @@ function notesBefore(rows) {
   const sum = (k) => ok.reduce((a, r) => a + (r.e.read.counts[k] || 0), 0);
   const nBooks = (f) => ok.filter(f).length;
   if (sum('obfuscated')) out.push(el('li', {}, fmt(T.meNoteObf, { n: num(sum('obfuscated')) })));
+  const leaves = ok.reduce((a, r) => a + r.e.read.leaves, 0);
+  if (leaves) out.push(el('li', {}, fmt(T.meNoteLeaves, { n: num(leaves), names: num(LEFT_NAMES), books: num(OUT_BOOKS) })));
+  if (nBooks((r) => r.e.read.lost)) out.push(el('li', {}, fmt(T.meNoteLost, { n: num(nBooks((r) => r.e.read.lost)), books: num(OUT_BOOKS) })));
   if (nBooks((r) => r.e.read.fixed)) out.push(el('li', {}, fmt(T.meNoteFixed, { n: num(nBooks((r) => r.e.read.fixed)) })));
   if (nBooks((r) => r.e.read.epub2)) out.push(el('li', {}, fmt(T.meNoteEpub2, { n: num(nBooks((r) => r.e.read.epub2)) })));
   if (nBooks((r) => r.e.read.tocFrom === 'none' || r.e.read.tocFrom === 'empty')) out.push(el('li', {}, fmt(T.meNoteNoToc, { n: num(nBooks((r) => r.e.read.tocFrom === 'none' || r.e.read.tocFrom === 'empty')) })));
@@ -260,14 +263,19 @@ function checkLines(check) {
   const head = wrong ? fmt(T.meCheckWrong, { wrong: num(wrong), total: num(total), list: CHECKS.filter((k) => check[k].wrong).map((k) => T.meCheckName[k]).join('; ') }) : fmt(T.meCheckOk, { total: num(total) });
   return { wrong, head, list: CHECKS.map((k) => fmt(T.meCheckLine, { name: T.meCheckName[k], checked: num(check[k].checked), wrong: num(check[k].wrong) })) };
 }
-// what was left out or changed, counted by the merge (each count of src/epub-merge.js newSummary said here)
+// what was left out or changed, counted by the merge (each count of src/epub-merge.js newSummary said here); files that the
+// lines book by book name already are not counted here again, unless there are more books than lines
 function leftOut(s) {
   const L = [];
   const add = (n, key, v = {}) => { if (n) L.push(fmt(T[key], { n: num(n), ...v })); };
-  add(s.obfuscated, 'meLeftObf');
+  const named = (...whys) => (s.left.length > OUT_BOOKS ? 0 : s.left.reduce((a, b) => a + b.kinds.reduce((c, k) => c + (whys.includes(k.why) ? k.n : 0), 0), 0));
+  const rest = (n, key, ...whys) => { if (n > named(...whys)) add(n, key); };
+  rest(s.obfuscated, 'meLeftObf', 'font');
   add(s.missing, 'meLeftMissing');
-  add(s.extra, 'meLeftExtra');
-  add(s.unsafe, 'meLeftUnsafe');
+  rest(s.extra, 'meLeftExtra', 'extra');
+  rest(s.metaInf, 'meLeftMetaInf', 'display', 'marks', 'container', 'meta', 'fontlist');
+  rest(s.unsafe, 'meLeftUnsafe', 'unsafe', 'address');
+  add(s.renamed, 'meNoteRenamed');
   add(s.spineMissing, 'meLeftSpine');
   add(s.tocDropped, 'meLeftToc');
   add(s.fragments, 'meLeftFragments');
@@ -289,12 +297,31 @@ function leftOut(s) {
   add(s.spineTwice, 'meLeftSpineTwice');
   add(s.noMimetype, 'meNoteMimetype');
   add(s.epub2, 'meNoteEpub2Done');
-  add(s.fixed, 'meNoteFixedDone');
+  add(s.fixed, s.fixedWhole ? 'meNoteFixedWhole' : 'meNoteFixedDone');
+  add(s.ownFonts, s.fontsWhole ? 'meNoteFontsWhole' : 'meNoteFontsNot');
   add(s.noToc, 'meNoteNoTocDone');
   add(s.noCover, 'meNoteNoCoverDone');
   if (!s.covers) L.push(T.meNoCover);
   const nt = s.notTested.filter((x) => x !== 'fixed-layout');
   if (nt.length) L.push(fmt(T.meNoteNotTested, { list: nt.map((x) => T.meFeature[x] || x).join(', ') }));
+  return L;
+}
+// what is left out, book by book: a line for each book that has some, files, details and lists put together by what they are
+function leftByBook(list) {
+  const LOST = /^(detail|part|list)$/; // (named by what they are; the others are file names)
+  const called = (x) => (Object.hasOwn(T.meOutName, x) ? T.meOutName[x] : clip(x, CELL).text);
+  const line = (b) => fmt(T.meOutBook, { i: num(b.book), file: clip(b.name, 80).text, list: b.kinds.map((k) => fmt(k.n > k.names.length ? T.meOutKindMore : T.meOutKind, { what: T.meOutWhy[k.why], names: k.names.map((x) => (LOST.test(k.why) ? called(x) : clip(x, CELL).text)).join(', '), more: num(k.n - k.names.length) })).join('; ') });
+  const L = list.slice(0, OUT_BOOKS).map(line);
+  if (list.length > OUT_BOOKS) {
+    // more books than lines: how many there are, and for all of them together how many had each detail or list (their files
+    // are counted by leftOut)
+    const by = new Map(), more = list.length - OUT_BOOKS;
+    let others = false;
+    for (const b of list) for (const k of b.kinds) if (LOST.test(k.why)) { for (const x of k.names) by.set(x, (by.get(x) || 0) + 1); others ||= k.n > k.names.length; }
+    const top = [...by].sort((a, b) => b[1] - a[1]).slice(0, OUT_KINDS).map(([x, n]) => fmt(T.meOutCount, { what: called(x), n: num(n) }));
+    if (others || by.size > OUT_KINDS) top.push(T.meOutOthers);
+    L.push(fmt(more === 1 ? T.meOutMore1 : T.meOutMore, { n: num(more) }) + (top.length ? ` ${fmt(T.meOutAll, { all: num(list.length), list: top.join(', ') })}` : ''));
+  }
   return L;
 }
 function contentsTable(rows) {
@@ -304,6 +331,23 @@ function contentsTable(rows) {
     el('caption', { id: 'me-rcap' }, rows.length > ROWS ? fmt(T.meReadBackSome, { n: num(ROWS), total: num(rows.length) }) : fmt(T.meReadBack, { n: num(rows.length) })),
     el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, T.meColLevel), el('th', { scope: 'col' }, T.meColTitle), el('th', { scope: 'col' }, T.meColOpens))),
     el('tbody', {}, ...shown.map((r) => el('tr', {}, el('td', {}, levelText(r.depth)), el('td', {}, clip(r.label, CELL).text), el('td', {}, clip(decodeURIComponentSafe(r.href), CELL).text))))));
+}
+// what stands under the download, in the order a visitor needs it: one line on the file, what is not in it, what else was
+// done, its contents, and the six checks: one folded line when all hold, else before everything but the first line, open
+function resultParts(r, name) {
+  const s = r.summary, lines = (list) => list.map((x) => el('li', {}, x));
+  const out = [el('p', { class: 'sl-result', id: 'me-done' }, fmt(T.meDone, { out: name, books: num(s.books), chapters: num(s.chapters), toc: num(s.toc), files: num(s.files), images: num(s.images), fonts: num(s.fonts), styles: num(s.styles), deflated: num(s.deflated), copied: num(s.copied), stored: num(s.stored) }))];
+  const ch = checkLines(r.check), checks = [el('ul', { class: 'me-checks', id: 'me-checks' }, ...lines(ch.list)), el('p', { class: 'hint' }, T.meCheckNot)];
+  if (ch.wrong) out.push(el('p', { class: 'cx-err', id: 'me-check' }, ch.head), ...checks);
+  if (s.left.length) out.push(el('p', { class: 'hint', id: 'me-out-head' }, T.meOutHead), el('ul', { class: 'me-left', id: 'me-out', 'aria-labelledby': 'me-out-head' }, ...lines(leftByBook(s.left))));
+  const left = leftOut(s);
+  if (left.length) out.push(el('p', { class: 'hint', id: 'me-left-head' }, T.meLeftHead), el('ul', { class: 'me-left', id: 'me-left', 'aria-labelledby': 'me-left-head' }, ...lines(left)));
+  if (r.contents && r.contents.length) {
+    out.push(contentsTable(r.contents), el('p', { class: 'hint', id: 'me-scroll', hidden: '' }, T.meScroll));
+    if (r.contents.length > ROWS) out.push(el('p', { class: 'hint' }, fmt(T.meReadBackMore, { n: num(r.contents.length - ROWS) })));
+  }
+  if (!ch.wrong) out.push(el('details', { class: 'me-check', id: 'me-check' }, el('summary', {}, ch.head), ...checks));
+  return out;
 }
 // a table wider than its box scrolls sideways inside it: said under it while it is so
 function scrollHint() {
@@ -355,20 +399,10 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
     if (e.code === 'engine') throw new UserError(T.meEngineMerge);
     throw new UserError(T.meFailed, info.detail);
   }
-  const s = r.summary;
   const name = outName(form.title.value || choices.title);
-  const a = addDownload(r.blob, name);
-  const out = a.parentElement;
-  out.append(el('p', { class: 'sl-result', id: 'me-done' }, fmt(T.meDone, { out: name, books: num(s.books), chapters: num(s.chapters), toc: num(s.toc), files: num(s.files), images: num(s.images), fonts: num(s.fonts), styles: num(s.styles), deflated: num(s.deflated), copied: num(s.copied), stored: num(s.stored) })));
-  const ch = checkLines(r.check);
-  out.append(el('p', { class: ch.wrong ? 'cx-err' : 'hint', id: 'me-check' }, ch.head), el('ul', { class: 'me-checks', id: 'me-checks' }, ...ch.list.map((x) => el('li', {}, x))), el('p', { class: 'hint' }, T.meCheckNot));
-  const left = leftOut(s);
-  if (left.length) out.append(el('ul', { class: 'me-left', id: 'me-left' }, ...left.map((x) => el('li', {}, x))));
-  if (r.contents && r.contents.length) {
-    out.append(contentsTable(r.contents), el('p', { class: 'hint', id: 'me-scroll', hidden: '' }, T.meScroll));
-    if (r.contents.length > ROWS) out.append(el('p', { class: 'hint' }, fmt(T.meReadBackMore, { n: num(r.contents.length - ROWS) })));
-    scrollHint();
-  }
+  addDownload(r.blob, name).parentElement.append(...resultParts(r, name));
+  scrollHint();
+  const wrong = CHECKS.reduce((n, k) => n + r.check[k].wrong, 0);
   note(T.meKeep);
-  if (ch.wrong) note(fmt(T.meCheckNote, { n: num(ch.wrong) }));
+  if (wrong) note(fmt(T.meCheckNote, { n: num(wrong) }));
 }));

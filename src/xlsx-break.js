@@ -3,6 +3,7 @@
 // (tests/xlsx-break.mjs) both use it. The file chosen is never changed; the copy is new.
 //
 //   breakLinks(input, { names, validation, formats, onProgress }) -> { error } or the result below
+//   planBreak(input, { onProgress }) -> { error } or how many cell formulas will become values, before it is done
 //
 // What it changes (and nothing else):
 //   - a cell formula that names another workbook ([n]Sheet!A1, '[Book.xlsx]Sheet'!A1, a path, [n]!Name) or a defined
@@ -34,6 +35,7 @@
 // block or the sheet's extension list is held at once, each within its limit.
 //
 // The result: { blob, changed: [part], removed: [part], copied: n, counts, frozen: [row], left: Map(key -> reason),
+//   called: [{ sheet, place, text }] (formulas left that call a name of another workbook; counts.called: all of them),
 //   names: [{ name, sheet, local (localSheetId or null), text, action, why }], rules: [{ kind, sheet, place }] (rules removed), macros (a VBA
 //   project is in the file), signed (it holds a digital signature), copy (the reader's result for the copy: src/xlsx-links.js findLinks), listWhy (why the entries
 //   nothing uses stay: 'before', 'missing', 'notWhole', 'unsearched' or 'check'), named: [{ index, part }] (numbers the search
@@ -41,7 +43,7 @@
 
 import { ReadError, byteSource, entryChunks, entryBytes, crc32 } from './sheet-read/zip.js';
 import { parseXml, parseAttrs, decodeEntities, XML_LIMITS } from './sheet-read/xml.js';
-import { refsIn, findLinks, searchPackage, numbersIn, hyperlinkCalls, LIMITS as READ } from './xlsx-links.js';
+import { refsIn, pieceEnd, STARTS, findLinks, searchPackage, numbersIn, hyperlinkCalls, LIMITS as READ } from './xlsx-links.js';
 
 // The limits (src/xlsx-break-limits.js, where each is explained): also exported from here for the tests.
 import { LIMITS } from './xlsx-break-limits.js';
@@ -147,16 +149,24 @@ function setAttr(tag, name, value) {
 // ---------- names in a formula ----------
 const NAME_CH = (c) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 46 || c === 92 || c === 63 || c >= 128;
 const NAME_START = (c) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 92 || c >= 128;
-// The words of a formula that could be a defined name (lowercase), outside text in double quotes and quoted sheet
-// names, each given to `each` with whether it is written right after a sheet (Sheet2!Foo). One pass: a long formula
-// costs its length.
+// Two readings of the words, each safe for its own question (2026-12-23 review: one reading for both turned
+// GROWTH(…), Table1[Growth] and Growth!B2 into values when a name Growth pointed at another workbook):
+//   wordsIn   is a name used? Wide: any word that could be it, so that a name something may use is not taken out
+//   namesIn   does the formula read another workbook through a name? Only words that stand where a name can stand, so
+//             that a formula is not turned into a value for a function, a column of a table or a sheet of the same text
+// wordsIn: the words of a formula (lowercase), outside text in double quotes and quoted sheet names, each given to
+// `each` with whether it is written right after a sheet (Sheet2!Foo). The words in brackets count, and so does every
+// word after a quote or bracket that never ends. One pass: a long formula costs its length.
 export function wordsIn(f, each) {
   const n = f.length;
-  let i = 0;
+  let i = 0, plain = 0; // before `plain` no character starts a piece
   while (i < n) {
     const c = f.charCodeAt(i);
-    if (c === 34) { i++; while (i < n) { if (f.charCodeAt(i) === 34) { if (f.charCodeAt(i + 1) === 34) { i += 2; continue; } break; } i++; } i++; continue; }
-    if (c === 39) { i++; while (i < n) { if (f.charCodeAt(i) === 39) { if (f.charCodeAt(i + 1) === 39) { i += 2; continue; } break; } i++; } i++; continue; }
+    if (i >= plain && STARTS(c)) {
+      const e = pieceEnd(f, i);
+      if (e > 0 && c !== 91) { i = e; continue; }
+      plain = e < 0 ? n : e; i++; continue;
+    }
     if (NAME_START(c) && !(i > 0 && NAME_CH(f.charCodeAt(i - 1)))) {
       let j = i + 1;
       while (j < n && NAME_CH(f.charCodeAt(j))) j++;
@@ -167,13 +177,74 @@ export function wordsIn(f, each) {
   }
   return false;
 }
-// a formula names another workbook: a reference the reader finds (not [0], the workbook itself), or a word that
-// viaName(word, afterSheet) says names one
-function linkedFormula(f, viaName) {
-  if (!f) return false;
-  if ((f.indexOf('[') >= 0 || f.indexOf("'") >= 0) && refsIn(f).some((r) => r.index !== 0)) return true;
-  return wordsIn(f, (w, after) => viaName(w, after) === true);
+// the texts in double quotes of a formula ("" a quote inside). After a piece that never ends: none, wordsIn counts its words
+export function textsIn(f, each) {
+  for (let i = 0; i < f.length; i++) {
+    const c = f.charCodeAt(i);
+    if (!STARTS(c)) continue;
+    const e = pieceEnd(f, i);
+    if (e < 0) return;
+    if (c === 34) each(f.slice(i + 1, e - 1).replace(/""/g, '"'));
+    i = e - 1;
+  }
 }
+// namesIn: each word that stands where a defined name can stand, given to `each` as (word, sheet, called), lowercase.
+// sheet: the sheet it is written after (Data!Rate, 'Sales Report'!Rate), '' after [0]! (this workbook), null after none.
+// called: a ( follows, spaces between or not: a function, unless the name is a LAMBDA. Passed over: text in double
+// quotes; a sheet before its !, and the first sheet of a 3-D reference (Jan:Sales!B2); a table and the brackets of its
+// columns (Table1[Growth], Table1[[#This Row],[Growth]], ' before a character of a column's name); columns ($X$5, X:X);
+// error values (#REF!, #N/A). One pass, with a look at the next word after a colon.
+const ERROR = /#(?:N\/A|DIV\/0!|[A-Za-z_]+[!?])/y;
+const COLUMN = /^[A-Za-z]{1,3}$/;
+export function namesIn(f, each) {
+  const n = f.length;
+  let i = 0, sheet = null;
+  while (i < n) {
+    const c = f.charCodeAt(i), at = sheet;
+    sheet = null;
+    if (STARTS(c)) {
+      const e = pieceEnd(f, i);
+      if (e < 0) return false; // (what comes after is not known to be a name)
+      if (c !== 34 && f.charCodeAt(e) === 33) sheet = c === 91 ? '' : f.slice(i + 1, e - 1).replace(/^\[0\]/, '').replace(/''/g, "'").toLowerCase();
+      i = sheet === null ? e : e + 1; continue;
+    }
+    if (c === 35) { ERROR.lastIndex = i; if (ERROR.test(f)) { i = ERROR.lastIndex; sheet = '#ref!'; } else i++; continue; } // (#REF!A1: a sheet that is gone)
+    if (c !== 36 && !NAME_CH(c)) { i++; continue; }
+    const s = c === 36 ? i + 1 : i;
+    let j = s;
+    while (j < n && NAME_CH(f.charCodeAt(j))) j++;
+    const next = f.charCodeAt(j);
+    if (next === 58) { // :
+      const t = f.charCodeAt(j + 1) === 36 ? j + 2 : j + 1;
+      let k = t;
+      while (k < n && NAME_CH(f.charCodeAt(k))) k++;
+      const end = f.charCodeAt(k);
+      if (end === 33) { if (at === null) { i = j + 1; continue; } }
+      else if (end !== 40 && end !== 91 && COLUMN.test(f.slice(s, j)) && COLUMN.test(f.slice(t, k))) { i = k; continue; }
+    }
+    if (next === 33) { sheet = f.slice(s, j).toLowerCase(); i = j + 1; continue; }
+    if (c !== 36 && next !== 36 && next !== 91 && NAME_START(c)) {
+      let k = j;
+      while (k < n && f.charCodeAt(k) <= 32) k++;
+      if (each(f.slice(s, j).toLowerCase(), at, f.charCodeAt(k) === 40) === true) return true;
+    }
+    i = j;
+  }
+  return false;
+}
+// a definition that is a name of another workbook and nothing else ([1]!Fn, '[1]S'!Fn; after a sheet not a cell, [1]S!A1): it
+// may be a function there
+const WORD = /^[\w.\\?\u0080-\uffff]*$/;
+function outerName(f) {
+  if (!namesOther(f)) return false;
+  const t = f.trim(), c = t.charCodeAt(0), e = c === 39 || c === 91 ? pieceEnd(t, 0) : -1;
+  const at = e < 0 ? -1 : t.indexOf('!', e), sheet = at < 0 ? '' : t.slice(e, at), name = t.slice(at + 1);
+  if (at < 0 || !WORD.test(sheet) || !WORD.test(name) || !NAME_START(name.charCodeAt(0))) return false;
+  return (c === 91 && !sheet) || !/^[A-Za-z]{1,3}[0-9]{1,7}$/.test(name);
+}
+// a formula names another workbook itself, not through a defined name: a reference the reader finds (not [0], which is
+// this workbook)
+const namesOther = (f) => !!f && (f.indexOf('[') >= 0 || f.indexOf("'") >= 0) && refsIn(f).some((r) => r.index !== 0);
 
 // ---------- the ZIP package ----------
 const u16 = (b, o) => b[o] | (b[o + 1] << 8);
@@ -222,6 +293,10 @@ async function dataStart(src, x) {
   if (start + x.csize > src.size) throw new BreakError('damaged', 'entry runs past the end of the file');
   return start;
 }
+// an entry for a folder (its name ends in / and it holds nothing), as some programs write: no part of the workbook, so
+// not searched for names; it is copied like the rest (2026-12-23: read as an XML part it could not be, and each name
+// stayed as one whose use is not known). One that holds something is still read as a part.
+const isFolder = (x) => x.name.endsWith('/') && x.usize === 0;
 const asEntry = (x) => ({ name: x.name, flags: x.flags, method: x.method, crc: x.crc, csize: x.csize, usize: x.usize, lho: x.lho });
 const wrapRead = (err, what, max) => (err instanceof ReadError ? new BreakError(err.code === 'too-big' ? 'too-big' : err.code === 'encrypted' ? 'encrypted' : 'damaged', err.code === 'too-big' ? `${what}:${max}` : err.why) : err);
 async function partText(src, x, L) {
@@ -327,17 +402,28 @@ function without(raw, parent, drop) {
 // ---------- the order of the work ----------
 export const newCounts = () => ({
   frozen: 0, frozenText: 0, frozenErrors: 0, sharedGroups: 0, arrays: 0, // cells turned into their saved values
+  viaName: 0, // of frozen: formulas that name no other workbook themselves and use a defined name that does
   noValue: 0, sharedLeft: 0, metadata: 0, oddType: 0, dataTable: 0, // cell formulas left (linked ones; oddType also a formula whose text could not be read), by why
-  namesRemoved: 0, namesUsed: 0, namesBuiltin: 0, namesMacros: 0, namesOff: 0, namesUnsure: 0,
+  called: 0, namesRemoved: 0, namesUsed: 0, namesBuiltin: 0, namesMacros: 0, namesOff: 0, namesUnsure: 0,
   validationRemoved: 0, validationLeft: 0, formatsRemoved: 0, formatsLeft: 0,
   indirect: 0, // formulas with INDIRECT of something that is not one text: a name removed may be what it builds
   calcChain: false, linksRemoved: 0, linksListed: 0, over: 0, cut: 0, // over: cells changed past the report's rows; cut: report rows with a formula or value shortened
 });
 
+// What Break links will do to the cell formulas, counted before it is pressed by the first of its two reads (the same
+// decisions on the same text): { cells, viaName, rules: { validation, format } } or { error }. cells: the cells that become
+// their saved values, a shared formula's cells each counted; viaName: those of them that name no other workbook
+// themselves and use a defined name that does, which the list of places does not hold (it has the name); rules: the
+// rules that use such a name, as they are not in the list either. The choices change none of these numbers.
+export async function planBreak(input, { onProgress = null, limits = LIMITS } = {}) {
+  return attempt(() => run(input, { names: false, validation: false, formats: false, onProgress, plan: true }, { ...LIMITS, ...limits }));
+}
 export async function breakLinks(input, { names = true, validation = false, formats = false, onProgress = null, limits = LIMITS } = {}) {
-  const L = { ...LIMITS, ...limits };
+  return attempt(() => run(input, { names, validation, formats, onProgress }, { ...LIMITS, ...limits }));
+}
+async function attempt(work) {
   try {
-    return await run(input, { names, validation, formats, onProgress }, L);
+    return await work();
   } catch (err) {
     if (err instanceof BreakError) return { error: { code: err.code, detail: err.detail } };
     if (err instanceof ReadError) return { error: { code: err.code === 'too-big' ? 'too-big' : err.code === 'encrypted' ? 'encrypted' : 'damaged', detail: err.why } };
@@ -389,9 +475,10 @@ async function run(input, opt, L) {
   // (2026-12-13 review: keyed by text alone, a sheet's Foo that names another workbook took the workbook's Foo with it,
   // and a formula of another sheet that uses the workbook's Foo was turned into its value). A word of a formula is
   // resolved as Excel does: the name of the formula's own sheet first, then the workbook's. When that cannot be told
-  // (the word written after a sheet, as in Sheet2!Foo; a formula of no sheet, such as a chart's or a name of the
-  // workbook while the same text also names a sheet's name), the word stands for every name of that text: each counts
-  // as used, and a formula is taken as naming another workbook through it only when all of them do.
+  // (a formula of no sheet, such as a chart's or a name of the workbook while the same text also names a sheet's name),
+  // the word stands for every name of that text: each counts as used, and a formula is taken as naming another workbook
+  // through it only when all of them do. A word written after a sheet (Sheet2!Foo) counts every name of that text as
+  // used too; whether the formula reads another workbook through it is asked of that sheet's name (readAs).
   const byKey = new Map(); // text -> { all: [names], global: name | null, local: Map(sheet index -> name) }
   for (const nm of allNames) {
     if (!byKey.has(nm.key)) byKey.set(nm.key, { all: [], global: null, local: new Map() });
@@ -408,27 +495,53 @@ async function run(input, opt, L) {
     if (own) return [own];
     return e.global ? [e.global] : [];
   };
-  // each word of a formula as the names it stands for
+  // the same for a word namesIn gives, to decide: after a sheet, that sheet's name, then the workbook's (none when the
+  // workbook has no such sheet); called, a name only when it is a LAMBDA
+  const sheetAt = new Map(sheets.map((s) => [s.name.toLowerCase(), s.idx])), lambdas = new Set();
+  const standsFor = (w, at, sheet) => {
+    const e = byKey.get(w);
+    if (!e) return [];
+    let r = [];
+    if (sheet === null) r = resolve(w, at);
+    else {
+      const k = sheetAt.get(sheet), own = k === undefined ? null : e.local.get(k);
+      if (own) r = [own]; else if (e.global && (k !== undefined || sheet === '')) r = [e.global];
+    }
+    return r;
+  };
+  const readAs = (w, at, sheet, called) => { const r = standsFor(w, at, sheet); return called && !r.every((o) => lambdas.has(o)) ? [] : r; };
+  // each word of a formula as the names it may stand for: to find the names in use
   const namesOf = (f, at, each) => { if (f && byKey.size) wordsIn(f, (w, after) => { const r = resolve(w, at, after); if (r.length) each(r); }); };
   // the names that name another workbook: directly, or through names they surely use (followed until none is added)
   // Each word waits for its names (one, or all of one text); a name found is told to the words that wait for it, so a
   // chain of names costs its length (2026-12-23: gone through again for every link of the chain, 20,000 names took 21 s)
-  const ext = new Set(), found = [], waits = new Map(), inWait = new Map();
-  const hit = (nm) => { if (!ext.has(nm)) { ext.add(nm); found.push(nm); } };
-  for (const nm of allNames) if (linkedFormula(nm.text, () => false)) hit(nm);
-  if (found.length) {
-    for (const nm of allNames) if (!ext.has(nm)) namesOf(nm.text, nm.local, (r) => {
+  const spread = (into, first, follow) => {
+    const found = [], waits = new Map(), inWait = new Map();
+    const hit = (nm) => { if (!into.has(nm)) { into.add(nm); found.push(nm); } };
+    for (const nm of allNames) if (first(nm)) hit(nm);
+    if (!found.length) return;
+    for (const nm of allNames) if (!into.has(nm) && follow(nm)) namesIn(nm.text, (w, sheet, called) => {
+      const r = readAs(w, nm.local, sheet, called);
+      if (!r.length) return;
       const key = r.length === 1 ? r[0] : r;
-      let w = waits.get(key);
-      if (!w) { waits.set(key, w = { left: r.length, users: [] }); for (const o of r) { if (!inWait.has(o)) inWait.set(o, []); inWait.get(o).push(w); } }
-      if (w.users[w.users.length - 1] !== nm) w.users.push(nm);
+      let x = waits.get(key);
+      if (!x) { waits.set(key, x = { left: r.length, users: [] }); for (const o of r) { if (!inWait.has(o)) inWait.set(o, []); inWait.get(o).push(x); } }
+      if (x.users[x.users.length - 1] !== nm) x.users.push(nm);
     });
     while (found.length) for (const w of inWait.get(found.pop()) || []) if (--w.left === 0) w.users.forEach(hit);
-  }
+  };
+  // names that can be called: a LAMBDA in the definition, or another word for such a name (no parenthesis in it)
+  spread(lambdas, (nm) => namesIn(nm.text, (w, sheet, called) => called && /^(?:_xlfn\.)?lambda$/.test(w)), (nm) => nm.text.indexOf('(') < 0);
+  const ext = new Set();
+  spread(ext, (nm) => namesOther(nm.text), () => true);
+  // names for something in another workbook that may be a function there: a formula that calls one stays (it cannot be told
+  // from a function of Excel's own of that name) and is listed with the links left
+  const outers = new Set();
+  spread(outers, (nm) => outerName(nm.text), (nm) => nm.text.indexOf('(') < 0);
+  const callsAt = (at) => (f) => !!f && outers.size > 0 && namesIn(f, (w, sheet, called) => called && standsFor(w, at, sheet).some((o) => outers.has(o)));
   const extNames = allNames.filter((nm) => ext.has(nm));
   // a formula of sheet `at` names another workbook: a reference the reader finds, or a word whose every name does
-  // (a word written after a sheet is never that word: it is not resolved, so the formula keeps it and its name stays)
-  const linkedAt = (at) => (f) => linkedFormula(f, (w, after) => { if (after) return false; const r = resolve(w, at, after); return r.length > 0 && r.every((o) => ext.has(o)); });
+  const linkedAt = (at) => (f) => namesOther(f) || (!!f && ext.size > 0 && namesIn(f, (w, sheet, called) => { const r = readAs(w, at, sheet, called); return r.length > 0 && r.every((o) => ext.has(o)); }));
   // names that may be taken out: named another workbook, not Excel's own, the choice on, no VBA project
   const cand = new Set();
   for (const nm of extNames) {
@@ -443,7 +556,7 @@ async function run(input, opt, L) {
     namesOf(f, at, each);
     // INDIRECT("Name") and HYPERLINK("#Name") use a name through a text: the texts of such a formula count too
     if (/(?:indirect|hyperlink)\s*\(/i.test(f)) {
-      for (const m of f.matchAll(/"([^"]*)"/g)) namesOf(m[1].replace(/^#/, ''), at, each);
+      textsIn(f, (t) => namesOf(t.replace(/^#/, ''), at, each));
       if (hyperlinkCalls(f, 'INDIRECT').some((c) => c.path === undefined)) counts.indirect++;
     }
   };
@@ -453,25 +566,29 @@ async function run(input, opt, L) {
   const work = sheets.filter((s) => s.path).map((s) => ({ ...s, x: dir.byName.get(s.path.toLowerCase()), groups: new Map(), todo: false, drop: new Set(), droppedIds: new Set() }));
   const total1 = work.reduce((a, w) => a + w.x.usize, 0);
   let done1 = 0, base1 = 0;
-  const stats = { counts, frozen: [], left: new Map(), rules: [] };
+  const plan = { cells: 0, viaName: 0, rules: { validation: 0, format: 0 } };
+  const stats = { counts, plan, frozen: [], left: new Map(), called: [], rules: [] };
   for (const [k, w] of work.entries()) {
     say({ what: 'check', sheet: k + 1, sheets: work.length, done: done1, total: total1 });
-    await readSheet(src, w, L, counter((n) => { done1 += n; say({ what: 'check', sheet: k + 1, sheets: work.length, done: done1, total: total1 }); }), sheetHandler(w, { linked: linkedAt(w.idx), opt, noteUses: usesAt(w.idx), decide: true, stats }));
+    await readSheet(src, w, L, counter((n) => { done1 += n; say({ what: 'check', sheet: k + 1, sheets: work.length, done: done1, total: total1 }); }), sheetHandler(w, { linked: linkedAt(w.idx), calls: callsAt(w.idx), opt, noteUses: usesAt(w.idx), decide: true, stats }));
     base1 += w.x.usize; done1 = base1; say({ what: 'check', sheet: k + 1, sheets: work.length, done: done1, total: total1 });
     // a shared formula that names another workbook is changed only when each of its cells has a saved result
     for (const g of w.groups.values()) {
       g.freeze = g.linked && g.allValues && !g.odd && g.master;
-      if (g.freeze) { w.todo = true; continue; }
+      if (g.freeze) { w.todo = true; g.viaName = !namesOther(g.text); plan.cells += g.cells; if (g.viaName) plan.viaName += g.cells; continue; }
       if (g.master) usesAt(w.idx)(g.text);
+      if (g.master && !g.linked && callsAt(w.idx)(g.text)) calledOut(stats, w.name, g.place, g.text);
       if (g.linked) { counts.sharedLeft++; if (stats.left.size < 100000) stats.left.set(`cell\u0000${w.name}\u0000${g.place}`, g.odd ? 'metadata' : 'sharedLeft'); }
     }
   }
+  if (opt.plan) return plan;
   // the names searched in the other parts that hold formulas (charts, drawings, controls, tables, PivotTable caches,
-  // macro sheets; the older VML drawings as plain text, since they are often not well-formed XML)
+  // macro sheets; the older VML drawings text by text, since they are often not well-formed XML)
   let namesUnsure = false;
   if (cand.size) {
     const sheetSet = new Set(work.map((w) => w.x.name.toLowerCase()));
     for (const x of dir.list) {
+      if (isFolder(x)) continue;
       const n = x.name.toLowerCase();
       // (a document property can take its value from a name: linkTarget)
       if ((!n.startsWith('xl/') && n !== 'docprops/custom.xml') || sheetSet.has(n) || n === wbPath.toLowerCase()) continue;
@@ -480,7 +597,7 @@ async function run(input, opt, L) {
       if (/^xl\/(externallinks|theme|media|printersettings|persons|threadedcomments)\//.test(n) || /(^|\/)(sharedstrings|styles|calcchain)\.xml$/.test(n) || /\.(bin|png|jpe?g|gif|emf|wmf|tiff?|bmp)$/.test(n)) continue;
       try {
         const t = await partText(src, x, L);
-        if (/\.vml$/.test(n) || /vmldrawing/.test(n)) noteUses(t);
+        if (/\.vml$/.test(n) || /vmldrawing/.test(n)) vmlTexts(t, noteUses);
         else formulasInPart(t, noteUses);
       } catch { namesUnsure = true; }
     }
@@ -613,8 +730,9 @@ async function run(input, opt, L) {
   const changed = [...out.rep.keys()].map((k) => dir.byName.get(k).name);
   const removedParts = [...out.rem].map((k) => dir.byName.get(k).name);
   return {
-    blob: out.blob, changed, removed: removedParts, copied: dir.list.length - changed.length - removedParts.length,
-    counts, frozen: stats.frozen, left: stats.left, names: nameRows, rules: stats.rules, macros, copy,
+    // (copied: parts, so an entry for a folder is not one)
+    blob: out.blob, changed, removed: removedParts, copied: dir.list.filter((x) => !isFolder(x)).length - changed.length - removedParts.length,
+    counts, frozen: stats.frozen, left: stats.left, called: stats.called, names: nameRows, rules: stats.rules, macros, copy,
     signed, listWhy, named: [...named].map(([index, part]) => ({ index, part })), unsearched,
   };
 }
@@ -634,6 +752,18 @@ function formulasInPart(text, each) {
     text: (t) => { if (into !== null && into.length < 1 << 20) into += t; },
   });
 }
+
+// The texts between the tags of an older VML drawing (the formulas of its controls are such texts, and so are the words on
+// its buttons, which count too) and its attributes that begin with # (a link to a name), each on its own: a ' in one is
+// not the start of a quoted sheet that ends in another
+function vmlTexts(text, each) {
+  const say = (t) => { let s = t; try { s = decodeEntities(t); } catch { /* as it is written */ } each(s); };
+  const t = text.replace(/<!\[CDATA\[|\]\]>/g, '');
+  for (const m of t.matchAll(/>([^<]+)/g)) if (m[1].trim()) say(m[1].trim());
+  for (const m of t.matchAll(/=\s*(?:"#([^"<]*)"|'#([^'<]*)')/g)) say(m[1] || m[2] || '');
+}
+// a formula left because it calls a name that is a name of another workbook
+function calledOut(stats, sheet, place, text) { stats.counts.called++; if (stats.called.length < LIMITS.rows) stats.called.push({ sheet, place, text: cut(text) }); }
 
 // ---------- one worksheet ----------
 // The sheet's XML through a raw-text stream: the elements the handler wants (cells, the rules blocks, the extension
@@ -711,7 +841,7 @@ const SEEN = { __proto__: null, controlPr: ['macro', 'linkedCell', 'listFillRang
 
 // The handler of one worksheet's stream. decide: the first read (shared formula groups, the names used, whether the
 // sheet changes); otherwise the second read writes. Both reads take the same decisions from the same text.
-function sheetHandler(w, { linked, opt, noteUses, decide, stats, onChange = () => {} }) {
+function sheetHandler(w, { linked, calls = () => false, opt, noteUses, decide, stats, onChange = () => {} }) {
   const counts = stats.counts, sheet = w.name;
   const leave = (place, why) => { if (decide) { counts[why]++; if (stats.left.size < 100000) stats.left.set(`cell\u0000${sheet}\u0000${place}`, why); } };
   return {
@@ -751,8 +881,9 @@ function sheetHandler(w, { linked, opt, noteUses, decide, stats, onChange = () =
       const si = fa.si;
       let g = w.groups.get(si);
       if (decide) {
-        if (!g) { g = { linked: false, allValues: true, odd: false, master: false, text: '', place: '' }; w.groups.set(si, g); }
+        if (!g) { g = { cells: 0, viaName: false, linked: false, allValues: true, odd: false, master: false, text: '', place: '' }; w.groups.set(si, g); }
         if (text) { g.master = true; g.text = text; g.linked = linked(text); g.place = fa.ref || ref; }
+        g.cells++;
         if (!hasValue) g.allValues = false;
         if (odd) g.odd = true;
         return null;
@@ -760,13 +891,13 @@ function sheetHandler(w, { linked, opt, noteUses, decide, stats, onChange = () =
       if (!g || !g.freeze) return null;
       return freeze(raw, c, f, v, type, ref, text || null, g);
     }
-    if (text === null) { if (decide) leave(ref, 'oddType'); return null; }
-    if (!linked(text)) { if (decide) noteUses(text); return null; }
+    if (text === null) { if (decide) { leave(ref, 'oddType'); noteUses(raw.slice(f.oe, f.cs)); } return null; }
+    if (!linked(text)) { if (decide) { noteUses(text); if (calls(text)) calledOut(stats, sheet, kind === 'array' && fa.ref ? fa.ref : ref, text); } return null; }
     const place = kind === 'array' && fa.ref ? fa.ref : ref;
-    if (kind === 'dataTable') { leave(place, 'dataTable'); return null; }
+    if (kind === 'dataTable') { leave(place, 'dataTable'); if (decide) noteUses(text); return null; }
     if (odd) { leave(place, odd); if (decide) noteUses(text); return null; }
     if (!hasValue) { leave(place, 'noValue'); if (decide) noteUses(text); return null; }
-    if (decide) { w.todo = true; return null; }
+    if (decide) { w.todo = true; stats.plan.cells++; if (!namesOther(text)) stats.plan.viaName++; return null; }
     if (kind === 'array') counts.arrays++;
     return freeze(raw, c, f, v, type, ref, text, null);
   }
@@ -775,6 +906,7 @@ function sheetHandler(w, { linked, opt, noteUses, decide, stats, onChange = () =
     onChange();
     counts.frozen++;
     if (type === 'e') counts.frozenErrors++;
+    if (group ? group.viaName : !namesOther(text)) counts.viaName++;
     if (group && text) counts.sharedGroups++;
     const vRaw = raw.slice(v.oe, v.cs), value = type === 'str' ? textOf(raw, v) || '' : decodeEntities(vRaw);
     if (stats.frozen.length < LIMITS.rows && (long(text) || long(value))) counts.cut++;
@@ -798,6 +930,7 @@ function sheetHandler(w, { linked, opt, noteUses, decide, stats, onChange = () =
       if (n.name !== 'dataValidation') continue;
       const fs = textsUnder(raw, n, new Set(['formula1', 'formula2']));
       if (!linkedRule(fs)) { if (decide) fs.forEach(noteUses); continue; }
+      if (decide && !fs.some(namesOther)) stats.plan.rules.validation++;
       if (opt.validation) { drop.add(n); if (decide) { w.todo = true; counts.validationRemoved++; rule('validation', attrsOf(raw, n).sqref); } }
       else { if (decide) { counts.validationLeft++; fs.forEach(noteUses); } }
     }
@@ -817,6 +950,7 @@ function sheetHandler(w, { linked, opt, noteUses, decide, stats, onChange = () =
       // (the limits of a colour scale, data bar or icon set: a number or a formula in val)
       for (const k of n.kids) if (k.name === 'colorScale' || k.name === 'dataBar' || k.name === 'iconSet') for (const v of k.kids) if (v.name === 'cfvo') { const val = attrsOf(raw, v).val; if (val) fs.push(val); }
       if (!linkedRule(fs)) { if (decide) fs.forEach(noteUses); continue; }
+      if (decide && !fs.some(namesOther)) stats.plan.rules.format++;
       if (opt.formats) {
         drop.add(n);
         // (the Excel 2010 copy of this rule in the extension list, named by its id, goes with it)
@@ -849,6 +983,7 @@ function sheetHandler(w, { linked, opt, noteUses, decide, stats, onChange = () =
             if (n.name !== 'dataValidation') continue;
             const fs = textsUnder(raw, n, F);
             const formulas = n.kids.filter((k) => k.name === 'formula1' || k.name === 'formula2').flatMap((k) => textsUnder(raw, k, F));
+            if (decide && linkedRule(formulas) && !formulas.some(namesOther)) stats.plan.rules.validation++;
             if (linkedRule(formulas) && opt.validation) { dropKid(box, n); if (decide) { counts.validationRemoved++; rule('validation', sqrefOf(raw, n)); } }
             else { left++; if (decide) { if (linkedRule(formulas)) counts.validationLeft++; fs.forEach(noteUses); } }
           }
@@ -863,6 +998,7 @@ function sheetHandler(w, { linked, opt, noteUses, decide, stats, onChange = () =
               const formulas = textsUnder(raw, r, F);
               const id = attrsOf(raw, r).id;
               const linked = linkedRule(formulas);
+              if (decide && linked && !formulas.some(namesOther)) stats.plan.rules.format++;
               if ((linked && opt.formats) || (id && w.droppedIds.has(id.trim()))) { dropKid(cf, r); if (decide && linked && opt.formats) { counts.formatsRemoved++; rule('format', sqrefOf(raw, cf)); } }
               else { leftRules++; if (decide) { if (linked) counts.formatsLeft++; formulas.forEach(noteUses); } }
             }

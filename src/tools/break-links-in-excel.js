@@ -17,7 +17,7 @@ const MB = 1000000, MiB = 1048576;
 const SHOW = 200, CELL = 120, NOTES_SHOWN = 3, QUIET = 120000;
 const opts = document.getElementById('options');
 const saveData = !!(navigator.connection && navigator.connection.saveData);
-let current = null; // { file, reading, read, rows, error, ctrl, stopped, line }
+let current = null; // { file, reading, read, rows, plan, uncounted, error, ctrl, stopped, line }
 let breaking = null;
 
 const jobs = workerJobs(import.meta.resolve('../xlsx-break-worker.js'), { quiet: QUIET });
@@ -55,10 +55,14 @@ async function readLinks(c) {
     if (current !== c) return;
     if (p.what === 'rows') { for (const x of p.rows) rows.push(x); for (const t of p.targets) targets[t.id] = t; return; }
     if (p.what === 'read') { c.result = p.read; return; }
+    if (p.what === 'plan') { c.plan = p.plan; c.uncounted = !p.plan; return; }
+    if (c.line && p.what === 'check') { c.line.say(stepWords(c.file.name, p), p.done === p.total); return; }
     if (c.line && p.what === 'part' && p.parts) c.line.say(fmt(T.blReadingPart, { file: c.file.name, part: num(p.part), parts: num(p.parts), done: (p.done / MB).toFixed(1), total: (p.total / MB).toFixed(1) }), p.done === p.total);
   } });
-  if (r.error) { if (r.error.code === 'stopped') c.stopped = true; else c.error = why(c.file.name, r.error); return; }
   const read = c.result;
+  // (the list was read and the second reading, which counts the cells, was stopped or failed: the list stays)
+  if (r.error && read && !read.error) c.uncounted = true;
+  else if (r.error) { if (r.error.code === 'stopped') c.stopped = true; else c.error = why(c.file.name, r.error); return; }
   if (!read || read.error) { c.error = why(c.file.name, (read && read.error) || { code: 'damaged' }); return; }
   c.read = read; c.rows = rows;
 }
@@ -111,6 +115,12 @@ function draw() {
   const kinds = byKind(links);
   if (listedOnly) kinds.push(['listed', listedOnly]);
   kids.push(tableOf('bl-kcap', T.blKindsCap, [T.blColKind, T.blColPlaces, T.blColCopy], kinds.map(([k, n]) => [KIND[k] || k, num(n), k === 'listed' ? T.blListedDoes : DOES[k] || DOES.other]), 'bl-kinds'));
+  // what the table does not say: the cells that become values, those that use a name with a link among them (the table has
+  // the name, not its cells), and the rules that use one
+  const plan = c.plan;
+  if (c.uncounted) kids.push(el('p', { class: 'hint bl-plan', id: 'bl-plan-none' }, T.blPlanNone));
+  if (plan && plan.cells) kids.push(el('p', { class: 'hint bl-plan', id: 'bl-plan' }, fmt(T.blPlan, { n: num(plan.cells) }) + (plan.viaName ? ' ' + fmt(T.blPlanNames, { n: num(plan.viaName) }) : '')));
+  if (plan && (plan.rules.validation || plan.rules.format)) kids.push(el('p', { class: 'hint bl-plan', id: 'bl-plan-rules' }, fmt(T.blPlanRules, { v: num(plan.rules.validation), f: num(plan.rules.format) })));
   // the places themselves, folded
   const head = [T.blColKind, T.blColSheet, T.blColPlace, T.blColTarget, T.blColText];
   const byId = new Map(r.targets.map((t) => [t.id, t]));
@@ -258,6 +268,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   if (k.frozen) done.push([T.blDidFrozen, num(k.frozen)]);
   if (k.sharedGroups) done.push([T.blDidShared, num(k.sharedGroups)]);
   if (k.arrays) done.push([T.blDidArrays, num(k.arrays)]);
+  if (k.viaName) done.push([T.blDidViaName, num(k.viaName)]);
   if (k.namesRemoved) done.push([T.blDidNames, num(k.namesRemoved)]);
   if (k.validationRemoved) done.push([T.blDidValidation, num(k.validationRemoved)]);
   if (k.formatsRemoved) done.push([T.blDidFormats, num(k.formatsRemoved)]);

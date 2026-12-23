@@ -193,6 +193,7 @@ function notesBefore(r) {
   add(s.extra, 'emNoteExtra');
   add(s.dupNames, 'emNoteDupNames');
   add(s.unsafe, 'emNoteUnsafe');
+  add(s.renamed, 'emNoteRenamed');
   if (r.epub2) out.push(el('li', {}, T.emNoteEpub2));
   if (s.notTested.length) out.push(el('li', {}, fmt(T.emNoteNotTested, { list: s.notTested.map((x) => T.emFeature[x] || x).join(', ') })));
   return out;
@@ -292,6 +293,7 @@ function savedNotes(s) {
   add(s.mimetypeFixed, 'emDoneMimetype');
   add(s.notXml, 'emDoneNotXml');
   add(s.unsafe, 'emNoteUnsafe');
+  add(s.renamed, 'emNoteRenamed');
   add(s.modifiedSet, 'emDoneModified');
   return L;
 }

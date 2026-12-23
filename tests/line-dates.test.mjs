@@ -148,11 +148,11 @@ t('a log without commit hashes: a comment-only commit cannot be checked against 
   assert.equal(kOf(M.lastContentChange(g(['log', '--format=%x00%H %cI', '--no-color', '--no-ext-diff', '-L', '2,2:tools.mjs']), () => null)), 2);
 });
 // Keys a page does not show (linesDate hidden, build.mjs TOOL_LINES and GROUPS_LINES): a commit that changed only a
-// tool's menu group or uses list, or only a group's near list, leaves the date alone; a visible key on the same line, the block's
-// other lines, a block that cannot be evaluated on its own and a range read without hidden all count.
+// tool's menu group, uses list or search flag, or only a group's near list, leaves the date alone; a visible key on the
+// same line, the block's other lines, a block that cannot be evaluated on its own and a range read without hidden all count.
 {
   const tl = (id) => (lines) => { const i = lines.findIndex((l) => l.includes(`id: '${id}'`)); if (i < 0) return null; const j = lines.findIndex((l, k) => k > i && l === '  },'); return j < 0 ? null : [i + 1, j]; };
-  const TOOL_HIDDEN = { find: tl('a'), open: '({', close: '})', drop: ({ group, uses, ...rest }) => rest };
+  const TOOL_HIDDEN = { find: tl('a'), open: '({', close: '})', drop: ({ group, uses, search, ...rest }) => rest };
   const gl = (lines) => { const i = lines.findIndex((l) => l === 'export const GROUPS = ['); if (i < 0) return null; const j = lines.findIndex((l, k) => k > i && l === '];'); return j < 0 || j < i + 2 ? null : [i + 2, j]; };
   const GROUPS_HIDDEN = { find: gl, open: '[', close: ']', drop: (gs) => gs.map(({ near, ...g }) => g) };
   // a tools.mjs like the real one: the line with id, group and accept; a uses list built with a one-line template string
@@ -171,6 +171,8 @@ t('a log without commit hashes: a comment-only commit cannot be checked against 
     ['tool block: name changed, then group', [tools(), tools({ name: 'A2' }), tools({ name: 'A2', group: 'excel' })], TOOL_HIDDEN, 2],
     ['tool block: only the uses list changed (its scripts are dated as files)', [tools(), tools({ uses: "...['zip'].map((f) => `src/r/${f}.js`)" })], TOOL_HIDDEN, 1],
     ['tool block: only accept changed', [tools(), tools({ accept: '.xls,.xlsx' })], TOOL_HIDDEN, 2],
+    ['tool block: search: false added on its own line', [tools(), tools({ extra: '\n    search: false, // 2026-12-23' })], TOOL_HIDDEN, 1],
+    ['tool block: search: false taken out again', [tools(), tools({ extra: '\n    search: false, // 2026-12-23' }), tools()], TOOL_HIDDEN, 1],
     ['tool block: a key added on its own line', [tools(), tools({ extra: "\n    run: { en: 'Convert' }," })], TOOL_HIDDEN, 2],
     ['tool block: a function in the block changed', [tools({ extra: '\n    check: (x) => x > 1,' }), tools({ extra: '\n    check: (x) => x > 2,' })], TOOL_HIDDEN, 2],
     ['tool block: only group changed, block names a constant defined elsewhere', [tools({ extra: '\n    limit: LIMIT,' }), tools({ group: 'excel', extra: '\n    limit: LIMIT,' })], TOOL_HIDDEN, 2],

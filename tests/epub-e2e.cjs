@@ -7,6 +7,7 @@ require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away
 const WAIT = require('./wait.cjs'); // the shared waits of the browser tests
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { spawnSync } = require('child_process');
+const { pathToFileURL } = require('url');
 const ROOT = path.join(__dirname, '..');
 const RES = path.join(ROOT, 'research/merge-epub');
 const PUB = path.join(ROOT, '..', 'fixtures/public-samples/epub');
@@ -41,6 +42,8 @@ async function epubChecks({ browser, base, results, external, errors, axeJs }) {
   const ready = (pg) => until(pg, () => !!document.querySelector('#me-ready'), 'the list');
   const choose = async (pg, files) => { await pg.goto(URL_, { waitUntil: 'networkidle' }); await pg.setInputFiles('#file', files); await ready(pg); };
   const start = async (pg) => { await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 300000 }); return pg.$eval('#status', (e) => [e.className, e.textContent]); };
+  // the files the result names under these words, over its lines book by book
+  const namesOf = (lines, what) => lines.flatMap((l) => l.replace(/^Book \d+, [^:]*: /, '').replace(/\.$/, '').split('; ')).filter((x) => x.endsWith(` (${what})`)).flatMap((x) => x.slice(0, -what.length - 3).split(', '));
   const links = (pg) => pg.$$eval('#output a.dl', (l) => l.map((a) => [a.getAttribute('download'), a.href]));
   const optsText = (pg) => pg.$eval('#options', (e) => e.textContent);
   const outText = (pg) => pg.$eval('#output', (e) => e.textContent);
@@ -58,7 +61,9 @@ async function epubChecks({ browser, base, results, external, errors, axeJs }) {
     filled(t, 'the list');
     for (const must of [`Merging ${goods.length} of ${all.length} books, in the order of the list`, 'r01-empty.epub: Not merged: the file is empty (0 bytes).', 'r02-drm.epub: Protected (DRM): not merged.', 'r03-rights.epub: Protected (DRM): not merged.', 'r09-lcp.epub: Protected (DRM): not merged.',
       'r04-text.epub: Not merged: not an EPUB', 'r05-odt.epub: Not merged: not an EPUB', 'r06-cut.epub: Not merged: could not be read; the file is damaged or cut off.', 'r07-no-opf.epub: Not merged: could not be read; META-INF/container.xml names no package document',
-      'r08-zip-password.epub: Not merged: files inside it are protected with a ZIP password.', 'r10-obscured-page.epub: Not merged: encryption.xml marks a file that is not a font with the font method', 'Obscured fonts left out: 1.', 'Fixed-layout books: 1.', 'EPUB 2 books: 2. Their pages are put in as they are', 'Books with no contents of their own: 1.',
+      'r08-zip-password.epub: Not merged: files inside it are protected with a ZIP password.', 'r10-obscured-page.epub: Not merged: encryption.xml marks a file that is not a font with the font method', 'Obscured fonts left out: 1.', 'Fixed-layout books: 1.', 'EPUB 2 books: 3. Their pages are put in as they are', 'Books with no contents of their own: 1.',
+      'Files of these books that will not be in the merged book: 17. The result names them book by book, up to 5 of a kind in a book and up to 50 books, and counts the others.',
+      'Books with details or lists that will not be in the merged book, such as a description, a series or a list of page numbers: 3. The result names them book by book, for up to 50 books, and counts them for all when there are more.',
       'Carried over, not tested in reading apps: read-aloud audio (media overlays)', `Contents of the merged book: ${sumToc + goods.length} entries`])
       assert.ok(t.includes(must), 'the list: missing ' + must + ' in ' + t.slice(0, 5000));
     const meta = await pg.$$eval('#filelist li .fmeta', (l) => l.map((e) => e.textContent));
@@ -74,9 +79,34 @@ async function epubChecks({ browser, base, results, external, errors, axeJs }) {
     const o = await outText(pg);
     filled(o, 'the result');
     assert.ok(o.includes(`All Test Books.epub: ${goods.length} books,`) && o.includes(`${sumToc + goods.length} contents entries`), 'the result line: ' + o.slice(0, 1500));
-    assert.ok(/Read back from the merged file, all six checks below hold \([\d,]+ items checked\)\./.test(o), 'the six checks said: ' + o.slice(0, 2000));
-    for (const must of ['mimetype is the first file, stored: 1 checked, 0 not holding.', 'Obscured fonts left out: 1.', 'Contents links to an #id their page does not have: 1.', 'not a check against the whole EPUB specification'])
+    assert.ok(/Read back from the merged file: all six checks hold \([\d,]+ items checked\)/.test(o), 'the six checks said: ' + o.slice(0, 2000));
+    for (const must of ['mimetype is the first file, stored: 1 checked, 0 not holding.', 'Contents links to an #id their page does not have: 1.', 'not a check against the whole EPUB specification'])
       assert.ok(o.includes(must), 'the result: missing ' + must + ' in ' + o.slice(0, 4000));
+    // what was left out: named book by book, a line for each book that has some (and not counted a second time), then the counts of the rest
+    for (const must of ['Books that ask Apple Books to show their own fonts: 1. The merged book does not ask it: the setting is for a whole book, and not every book has it.', 'Files whose path in the ZIP starts with / or holds a backslash, saved without the / in front and with / for each backslash: 2.'])
+      assert.ok(o.includes(must), 'the result: missing ' + must + ' in ' + o.slice(0, 5000));
+    const at = (f) => `Book ${goods.indexOf(f) + 1}, ${f}: `, outLines = await pg.$$eval('#me-out li', (l) => l.map((e) => e.textContent));
+    assert.deepEqual(outLines, [
+      at('s02-epub2.epub') + 'people with a role other than author (details of the book).',
+      at('s04-obfuscated.epub') + 'META-INF/encryption.xml (the list of obscured fonts); EPUB/fonts/display.otf (obscured font).',
+      at('s06-odd.epub') + 'META-INF/signatures.xml (signature); EPUB/alt.opf, EPUB/notes/scratch.txt (not in the book’s manifest).',
+      at('s12-meta-inf.epub') + 'META-INF/com.apple.ibooks.display-options.xml (display settings of a reading app); META-INF/calibre_bookmarks.txt (bookmarks a reading program saved); META-INF/metadata.xml (a note about the container); META-INF/rights.txt (a META-INF file of a kind this page does not know).',
+      at('s13-bent-paths.epub') + '/loose.txt, EPUB/notes.txt (not in the book’s manifest); ../out.txt, META-INF/../../up.txt (a path this page does not use); EPUB/notes.txt (a second file under a name already used); EPUB/text/three.xhtml, EPUB/text/four.xhtml (listed in the manifest by an address this page does not follow).',
+      at('s14-full-record.epub') + 'EPUB/record.xml (not in the book’s manifest); other identifiers (such as an ISBN), further titles, people with a role other than author, contributors, publisher, date, description, subjects, rights, source, series, accessibility details, linked records, sort names and other spellings (details of the book); bindings, collections (parts of its package document); list of page numbers, landmarks, list of illustrations (lists beside the table of contents).',
+      at('s15-old-record.epub') + 'further languages, other identifiers (such as an ISBN), date, type, series, generator (details of the book); tours (parts of its package document); list of page numbers, a further list of the EPUB 2 contents file (lists beside the table of contents).',
+    ], 'what was left out, named book by book');
+    assert.deepEqual([['obscured font'], ['not in the book’s manifest'], ['display settings of a reading app', 'bookmarks a reading program saved', 'a note about the container', 'a META-INF file of a kind this page does not know'], ['a path this page does not use', 'listed in the manifest by an address this page does not follow']].map((l) => l.flatMap((w) => namesOf(outLines, w)).length), [1, 5, 4, 4], 'named: the obscured font, unlisted files, META-INF files, files with a path or an address not used');
+    const notes = await pg.$eval('#me-left', (e) => e.textContent);
+    assert.ok(!/Obscured fonts left out|META-INF folders|manifests do not list|a path this page does not use/.test(notes), 'what the lines name is not counted again under them: ' + notes);
+    // the order under the download, and the checks: one folded line of 48 px or more that opens to the six
+    assert.deepEqual(await pg.$eval('#me-done', (e) => [...e.parentElement.children].map((x) => x.id || x.className).filter((x) => /^me-|me-table/.test(x))), ['me-done', 'me-out-head', 'me-out', 'me-left-head', 'me-left', 'cx-table me-table', 'me-scroll', 'me-check'], 'the order of the result');
+    const six = () => pg.$$eval('#me-checks li', (l) => l.filter((x) => x.checkVisibility()).length), box = await (await pg.$('#me-check > summary')).boundingBox();
+    assert.ok(box.height >= 48, 'the line of the checks is 48 px high: ' + box.height);
+    const shut = await six(); await pg.click('#me-check > summary');
+    assert.deepEqual([shut, await six()], [0, 6], 'the six checks: folded, then open');
+    const { readZip, textOf } = await import(pathToFileURL(path.join(RES, 'mutate.mjs')).href), pkg = textOf(readZip(new Uint8Array(fs.readFileSync(p))).find((x) => x.name === 'content.opf'));
+    assert.deepEqual([...pkg.matchAll(/property="file-as">([^<]*)/g)].map((m) => m[1]), ['Fourteen, Writer', 'Fifteen, Writer'], 'the sort names of the two authors that have one, with the authors as the page filled them in');
+    assert.ok(!/bindings|collections/.test((await optsText(pg)) + o.split('What the books held')[0]), 'bindings and collections are not said to be carried over');
     assert.ok(await pg.$('.me-table[data-result-preview="table"] tbody tr'), 'the contents read back, as a table');
     const j = judge(p, ['--sources', ...goods.map(D), '--expect', JSON.stringify({ books: goods.length, toc: sumToc + goods.length, top: goods.length, title: 'All Test Books', language: EXP[goods[0]].language, cover_folder: 'b01', files_per_folder: goods.map((f) => EXP[f].files) })]);
     assert.equal(j.status, 0, 'check.py on the page\'s merged file:\n' + j.stdout + j.stderr);
@@ -117,6 +147,11 @@ async function epubChecks({ browser, base, results, external, errors, axeJs }) {
     const [ctx, pg] = await open();
     await choose(pg, [D('s01-nested.epub')]);
     assert.ok((await optsText(pg)).includes('Merging needs at least two EPUB files that can be merged.'), 'one book: said');
+    const { replaceEntry } = await import(pathToFileURL(path.join(RES, 'mutate.mjs')).href), huge = path.join(tmp, 'huge.epub');
+    fs.writeFileSync(huge, replaceEntry(new Uint8Array(fs.readFileSync(D('s01-nested.epub'))), 'EPUB/text/ch2.xhtml', require('zlib').deflateRawSync(Buffer.from('x')), 1073741825));
+    await choose(pg, [huge, D('s01-nested.epub'), D('s02-epub2.epub')]);
+    const told = await optsText(pg);
+    assert.ok(told.includes('huge.epub: Not merged: one of its files unpacks to more than 1 GiB, the most this page copies as one file.') && told.includes('Merging 2 of 3 books'), 'a file over 1 GiB: refused in the list, the others merged: ' + told.slice(0, 1500));
     await choose(pg, [D('s01-nested.epub'), D('s01-nested.epub'), D('s02-epub2.epub')]);
     assert.ok((await pg.$$eval('#filelist li .fmeta', (l) => l.map((e) => e.textContent))).some((m) => m.includes('same file as #1')), 'the same book twice is marked');
     const coverOf2 = await pg.$$eval('#me-cover option', (l) => l.map((o) => [o.value, o.textContent]));
@@ -136,7 +171,7 @@ async function epubChecks({ browser, base, results, external, errors, axeJs }) {
     const [pp] = await save(pg, 'public.epub');
     const jp = judge(pp, ['--sources', ...real.map((f) => path.join(PUB, f)), '--expect', JSON.stringify({ books: real.length, top: real.length })]);
     assert.equal(jp.status, 0, 'check.py on the merged real books:\n' + jp.stdout + jp.stderr);
-    assert.ok((await outText(pg)).includes('Obscured fonts left out: 3.'), 'the real book\'s obscured fonts counted');
+    assert.equal(namesOf(await pg.$$eval('#me-out li', (l) => l.map((e) => e.textContent)), 'obscured font').length, 3, 'the real book\'s obscured fonts named');
     await ctx.close();
     out.push(`one book alone: said; the same book twice (marked, two folders) with the cover of book 3: check.py the same; other types skipped in words; the ${real.length} real books merged: check.py, ${JSON.parse(jp.stdout).facts.bytes_same} files with their bytes, 3 obscured fonts said`);
   }

@@ -368,12 +368,12 @@ const MEASURED_LINES = lineRange.block(/^export const MEASURED = \{$/, '};');
 // above the footer and the home page show (the home page counts the groups by its own lines) and which picks the
 // Related tools, a list of other tools' names and lines that does not date the page either (a new tool there does
 // not). `uses` lists the shared scripts that date the page (their own commits count as whole files, below); the list
-// itself is not on the page, the tool's script loads them. GROUPS on the home page: `near` only picks Related tools on
-// tool pages. Every other key is on the page as text, an attribute or what its script is given: id, accept, multiple,
-// name, short, title, description, limit, run, runAgain, startDisabled, credit, note, kind, measured, guides, next,
+// itself is not on the page, the tool's script loads them. `search` is a robots tag in the head, no text. GROUPS on the
+// home page: `near` only picks Related tools on tool pages. Every other key is on the page as text, an attribute or
+// what its script is given: id, accept, multiple, name, short, title, description, limit, run, runAgain, startDisabled, credit, note, kind, measured, guides, next,
 // strings, jsKeys (2026-12-21).
 const withHidden = (fn, open, close, drop) => Object.assign((lines) => fn(lines), { hidden: { find: fn, open, close, drop } });
-const TOOL_LINES = (id) => withHidden(lineRange.tool(id), '({', '})', ({ group, uses, ...rest }) => rest);
+const TOOL_LINES = (id) => withHidden(lineRange.tool(id), '({', '})', ({ group, uses, search, ...rest }) => rest);
 const GROUPS_LINES = withHidden(lineRange.block(/^export const GROUPS = \[$/, '];'), '[', ']', (gs) => gs.map(({ near, ...g }) => g));
 // a tool's Korean texts (tools.mjs TOOLS_KO, an entry "  '<id>': {" … "  },"), the lines inside its braces
 const koToolLines = (id) => (lines) => { const a = lines.indexOf('export const TOOLS_KO = {'); if (a < 0) return null; const i = lines.findIndex((l, k) => k > a && l === `  '${id}': {`); if (i < 0) return null; const j = lines.findIndex((l, k) => k > i && l === '  },'); return j < 0 ? null : [i + 2, j]; };
@@ -445,6 +445,13 @@ const longDate = (d, lang) => new Date(d.slice(0, 10) + 'T00:00:00Z').toLocaleDa
   }
   for (const lang of ALL_LANGS) for (const g of ids) if (!UI[lang].navGroups?.[g]) { console.error(`tools.mjs: UI.${lang}.navGroups has no name for the tool group '${g}'`); process.exit(1); }
 }
+// Tools kept out of search results (tools.mjs `search: false`, 2026-12-23): the page has a noindex tag (page() below) and no
+// line in sitemap.xml, and stays in the menus, the lists, the site map page and the page dates like every other. Nothing in
+// robots.txt or _headers: a crawler must be able to open the page to read the tag, and the tag is said in one place. The
+// whole list of pages, these included, goes into assets/manifest.json, so that what goes through the site's pages (the
+// tests, verify-live.sh) does not lose them with sitemap.xml (tests/site-pages.cjs).
+const OUT_OF_SEARCH = new Set(TOOLS.filter((x) => x.search === false).map((x) => x.id));
+for (const x of TOOLS) if (x.search !== undefined && x.search !== false) { console.error(`tools.mjs: ${x.id} has search: ${JSON.stringify(x.search)}; write search: false (kept out of search results) or leave it out`); process.exit(1); }
 // What each tool gives back and how its page shows it (tools.mjs RESULTS, 2026-12-01): every tool has one line with
 // known values; preview 'none' needs its reason (previewWhyNone) on a tool that was not on the site on 2026-12-01.
 // PREVIEW_NONE_2026_12_01 is the list of that day (bets/webtools/improve/2026-12-01-result-form-sweep.md): it may only
@@ -528,7 +535,8 @@ function page({ lang, slug = '', title, description, body, script, type = 'websi
   const versions = LANGS.filter((l) => hasVersion(l, slug)); // a guide not yet translated links no other language
   const langLinks = noindex || versions.length < 2 ? '' : `<nav class="langs" aria-label="${esc(t.language)}">${versions.map((l) => l === lang ? `<strong>${l.toUpperCase()}</strong>` : `<a href="${relPath(l, slug)}" hreflang="${l}">${l.toUpperCase()}</a>`).join(' · ')}</nav>`;
   const canonical = url(lang, slug);
-  const seoHead = noindex ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${canonical}">
+  const outOfSearch = OUT_OF_SEARCH.has(slug) ? '<meta name="robots" content="noindex">\n' : ''; // a tool page kept out of search: this line only, the rest of its head stays
+  const seoHead = noindex ? '<meta name="robots" content="noindex">' : `${outOfSearch}<link rel="canonical" href="${canonical}">
 ${alternates(slug)}<meta property="og:type" content="${type}">
 <meta property="og:site_name" content="${esc(SITE_NAME)}">
 <meta property="og:title" content="${esc(title)}">
@@ -1003,6 +1011,7 @@ write('manifest.webmanifest', JSON.stringify({
 // - order: home, tools, guide list, guides, then the method, about, contact, terms, privacy and site map pages, the
 //   order of the menu and footer. For Google it is only for reading: "You don't have to worry about the order of
 //   the URLs in your sitemap, it doesn't matter to Google" (build-sitemap). Each language version follows the other.
+// - without the tools kept out of search (OUT_OF_SEARCH): their pages are noindex. manifest.json has every page.
 // - no changefreq or priority: "Google ignores <priority> and <changefreq> values" (build-sitemap).
 // - the xhtml namespace and hreflang links only when a page has two or more language versions (see altList).
 // - every value is escaped (sitemaps.org: entity-escape & ' " < >), though our URLs hold none of them.
@@ -1013,7 +1022,7 @@ function loadGuideSlugs() { return [...new Set(LANGS.flatMap((l) => Object.keys(
   const placed = SITEMAP_ORDER.flatMap((x) => LANGS.filter((l) => sitemapDates[l]?.[x]).map((l) => `${l} ${x}`));
   if (listed.length !== placed.length) { console.error('sitemap: pages outside SITEMAP_ORDER: ' + listed.filter((x) => !placed.includes(x)).join(', ')); process.exit(1); }
   const multi = SITEMAP_ORDER.some((x) => altList(x).length);
-  const entries = SITEMAP_ORDER.flatMap((x) => LANGS.filter((l) => sitemapDates[l]?.[x]).map((l) => ['  <url>', `    <loc>${esc(url(l, x))}</loc>`, `    <lastmod>${sitemapDates[l][x]}</lastmod>`,
+  const entries = SITEMAP_ORDER.filter((x) => !OUT_OF_SEARCH.has(x)).flatMap((x) => LANGS.filter((l) => sitemapDates[l]?.[x]).map((l) => ['  <url>', `    <loc>${esc(url(l, x))}</loc>`, `    <lastmod>${sitemapDates[l][x]}</lastmod>`,
     ...altList(x).map(([h, u]) => `    <xhtml:link rel="alternate" hreflang="${h}" href="${esc(u)}"/>`), '  </url>'].join('\n')));
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<!-- ${SITE_NAME}: ${entries.length} pages. A list for people: ${url('en', 'sitemap')} -->\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"${multi ? ' xmlns:xhtml="http://www.w3.org/1999/xhtml"' : ''}>\n${entries.join('\n')}\n</urlset>\n`;
   // limits: 50,000 URLs and 50 MB uncompressed per file (build-sitemap, sitemaps.org); split into an index before that
@@ -1047,14 +1056,19 @@ for (const [p, a] of Object.entries(ASSETS)) if (sha256(fs.readFileSync(path.joi
 // can tell its own fresh build (and, on the live site, its own deployment) from an older one with the same files.
 const BUILD = process.env.BUILD_COMMIT ? { commit: process.env.BUILD_COMMIT, time: process.env.BUILD_TIME || '' } : null;
 if (BUILD && (!/^[0-9a-f]{40}$/.test(BUILD.commit) || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(BUILD.time))) { console.error('BUILD_COMMIT must be a full commit hash and BUILD_TIME a UTC time like 2026-11-28T06:00:00Z'); process.exit(1); }
+const PAGES = SITEMAP_ORDER.flatMap((x) => LANGS.filter((l) => sitemapDates[l]?.[x]).map((l) => [relPath(l, x), x, sitemapDates[l][x]])); // [address, slug, lastmod], in the sitemap's order
 write('assets/manifest.json', `{
- "about": "Published path -> content-hashed path and SHA-256 of the bytes. The hashed file is the source file unchanged; pages map plain to hashed paths with an import map. A folder's sha256 is the SHA-256 of its lines 'relative name NUL sha256 LF', names sorted.",${BUILD ? `\n "build": ${JSON.stringify(BUILD)},` : ''}
+ "about": "Published path -> content-hashed path and SHA-256 of the bytes. The hashed file is the source file unchanged; pages map plain to hashed paths with an import map. A folder's sha256 is the SHA-256 of its lines 'relative name NUL sha256 LF', names sorted. pages: every page of the site with its lastmod; sitemap.xml has the same pages without the ones in outOfSearch, which are noindex.",${BUILD ? `\n "build": ${JSON.stringify(BUILD)},` : ''}
  "files": {
 ${Object.entries(ASSETS).map(([p, a]) => `  ${JSON.stringify(p)}: ${JSON.stringify({ url: a.url, sha256: a.sha256, source: a.source })}`).join(',\n')}
  },
  "dirs": {
 ${Object.entries(ASSET_DIR).map(([p, a]) => `  ${JSON.stringify(p)}: ${JSON.stringify({ url: a.url, sha256: a.sha256, source: a.source, files: dirFiles(a.file).length, ...(Object.keys(replacedIn(a.file)).length ? { replaced: replacedIn(a.file) } : {}) })}`).join(',\n')}
- }
+ },
+ "pages": {
+${PAGES.map(([p, , lm]) => `  ${JSON.stringify(p)}: ${JSON.stringify(lm)}`).join(',\n')}
+ },
+ "outOfSearch": ${JSON.stringify(PAGES.filter(([, x]) => OUT_OF_SEARCH.has(x)).map(([p]) => p))}
 }
 `);
 copy('src/icons/favicon.ico', 'favicon.ico');

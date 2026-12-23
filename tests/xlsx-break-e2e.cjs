@@ -112,6 +112,51 @@ async function breakLinksChecks({ browser, base, results, external, errors, axeJ
     await ctx.close();
     out.push('the list on choosing: places by kind with what the copy gets, names on and rules off, the warning before Break links');
   }
+  { // the number of cell formulas said before Break links is the number in the table after it: the example workbook of Find
+    // External Links in Excel (two cells with a link of their own, a third through the name Growth) with the box for names
+    // on and off, shared formulas (one place, several cells), and names
+    const { exampleWorkbook } = await import(require('url').pathToFileURL(path.join(ROOT, 'src/xlsx-links-sheet.js')).href);
+    const ex = path.join(tmp, 'example-budget.xlsx'); fs.writeFileSync(ex, exampleWorkbook(await import('fflate')));
+    const said = [];
+    for (const [file, names, want] of [[ex, true, [2, 3, 1]], [ex, false, [2, 3, 1]], [D('b02-shared.xlsx'), true], [D('b03-names.xlsx'), true], [D('b03-names.xlsx'), false]]) {
+      const [ctx, pg] = await open(), what = `${path.basename(file)}, names ${names ? 'on' : 'off'}`;
+      await choose(pg, file);
+      const n = (t, re) => { const m = re.exec(t); return m ? Number(m[1].replace(/,/g, '')) : 0; };
+      const rows = (sel) => pg.$$eval(sel + ' tbody tr', (l) => Object.fromEntries(l.map((r) => [...r.children].slice(0, 2).map((c) => c.textContent))));
+      const line = await text(pg, '#bl-plan'), before = [n(line, /will become their saved values: ([\d,]+)\./), n(line, /a defined name that points at another workbook: ([\d,]+)\./)];
+      const places = Number((await rows('.bl-kinds'))['Cell formula'] || 0);
+      await pg.setChecked('#bl-names', names);
+      const [cls, st] = await start(pg);
+      assert.ok(/\bok\b/.test(cls), `${what}: ${st}`);
+      const done = await rows('.bl-done');
+      assert.deepEqual([Number(done['Cell formulas turned into their saved values']), Number(done['of them, formulas that use a defined name that points at another workbook'] || 0)], before, `${what}: the number said before Break links, and the number changed`);
+      assert.ok(before[0] > 0, `${what}: some cells`);
+      if (want) assert.deepEqual([places, ...before], want, `${what}: places in the table, cells said, of them through a name`);
+      said.push(`${what}: ${before[0]} (${before[1]} through a name)`);
+      await ctx.close();
+    }
+    out.push('cell formulas said before and changed after, the same: ' + said.join('; '));
+  }
+  { // Stop while the cells are counted, after the list was read (the worker's messages of the second reading are held back
+    // here, so the moment does not depend on the machine): the list stays, the number is said not to be there, and
+    // Break links works
+    const [ctx, pg] = await open();
+    await pg.addInitScript(() => { const W = window.Worker; window.hold = true; window.Worker = class extends W { set onmessage(fn) { super.onmessage = (e) => { const d = e.data || {}; if (window.hold && (d.done || (d.progress && ['check', 'plan'].includes(d.progress.what)))) { window.held = true; return; } fn(e); }; } }; });
+    await pg.goto(URL_, { waitUntil: 'networkidle' });
+    const stop = await WAIT.pressWhen(pg, '#bl-stop', () => window.held === true && !!document.querySelector('#bl-stop'), null, { what: 'Stop while the cells are counted' });
+    await pg.setInputFiles('#file', D('b01-cells.xlsx'));
+    await stop.done();
+    await until(pg, () => !!document.querySelector('#bl-ready, #bl-error, #bl-none'), 'the list after Stop');
+    const t = await text(pg, '#options');
+    assert.ok(/^Places that point at another file: [1-9]/.test(await text(pg, '#bl-ready')) && (await pg.$$('.bl-kinds tbody tr')).length > 0, 'stopped while counting: the list is there: ' + t.slice(0, 600));
+    assert.equal(await text(pg, '#bl-plan-none'), 'The cell formulas that will become values were not counted: the second reading of the file was stopped or did not finish. The table above is from the first. After Break links the page says their number.');
+    assert.equal(await pg.$('#bl-plan, #bl-error'), null, 'stopped while counting: no number and no error');
+    await pg.evaluate(() => { window.hold = false; });
+    const [cls, st] = await start(pg);
+    assert.ok(/\bok\b/.test(cls) && (await text(pg, '.bl-done')).includes('Cell formulas turned into their saved values'), 'Break links after it: ' + st);
+    await ctx.close();
+    out.push('Stop while the cells are counted: the list stays, no number, Break links works');
+  }
   { // a workbook whose links all go under the default choices: no link left, the name says so (0 left when the engine runs it in Node)
     const r = await breakOne(D('b07-all.xlsx'), 'default');
     assert.ok(/-no-links\.xlsx$/.test(r.copyName), r.copyName);

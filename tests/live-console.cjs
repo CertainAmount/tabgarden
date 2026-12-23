@@ -1,11 +1,12 @@
-// After a deploy: open every page in the live sitemap and fail on any console error or page error.
+// After a deploy: open every page of the live site and fail on any console error or page error. The pages come from the
+// live manifest.json, not from sitemap.xml, which leaves out the pages kept out of search (tests/site-pages.cjs).
 // The local test server cannot reproduce what the hosting platform adds (e.g. Early Hints Link headers).
 // Each page is opened RUNS times, each time in a fresh browser context (empty cache): once an error
 // ("An import map is added after module script load was triggered") showed up on 0 to 3 of 3 loads of the
 // same page, so one load per page can miss it. A response from this site that carries a Link header also
 // fails the check: Pages turns <link rel=modulepreload> into such headers (Early Hints), which is what made
 // the browser fetch modules before the import map and caused that error; build.mjs asks Pages not to send them.
-// Every sitemap page must also answer 200 at its own address.
+// Every page must also answer 200 at its own address.
 // Ad, ad measurement and visit-statistics requests are stopped (tests/ad-block.cjs: listed hosts resolve to nothing,
 // service workers blocked, listed URLs aborted; list in tests/ad-hosts.json), so these loads show no ads and count no
 // visits. Chromium's console message about such a stopped request (ERR_BLOCKED_BY_CLIENT at a URL this context aborted,
@@ -17,10 +18,11 @@
 // Pages are checked LIVE_CONSOLE_JOBS at a time (4 by default; 2026-12-19: 96 pages x 3 loads one after another took
 // 19 of a deploy's 61 minutes), each page in its own fresh contexts of the one browser, its RUNS loads one after
 // another as before. The checks, what a failure records and the last line are the same at any number; a page's lines
-// are printed when that page is done, so pages may come out of sitemap order.
+// are printed when that page is done, so pages may come out of order.
 // Usage: node tests/live-console.cjs [base URL] (RUNS=3 by default; test tool paths: tests/paths.cjs)
 const { chromium } = require(require('./paths.cjs').pwCore);
 const adBlock = require('./ad-block.cjs');
+const { pagesOf } = require('./site-pages.cjs');
 const BASE = process.argv[2] || 'https://tabgarden.com';
 const RUNS = Number(process.env.RUNS || 3);
 const JOBS = process.env.LIVE_CONSOLE_JOBS === undefined ? 4 : Number(process.env.LIVE_CONSOLE_JOBS);
@@ -28,8 +30,10 @@ if (!Number.isInteger(JOBS) || JOBS < 1 || JOBS > 8) { console.log(`LIVE_CONSOLE
 (async () => {
   const origin = new URL(BASE).origin;
   const sm = await (await fetch(BASE + '/sitemap.xml')).text();
-  const urls = [...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-  if (!urls.length) { console.log('no pages in the sitemap'); process.exit(1); }
+  const first = /<loc>([^<]+)<\/loc>/.exec(sm); // the addresses as the sitemap writes them (its host)
+  if (!first) { console.log('no pages in the sitemap'); process.exit(1); }
+  let site; try { site = pagesOf(await (await fetch(BASE + '/assets/manifest.json')).json(), sm); } catch (e) { console.log('cannot tell which pages the site has: ' + e.message); process.exit(1); }
+  const urls = site.all.map((p) => new URL(p, first[1]).href);
   const b = await chromium.launch({ executablePath: require('./paths.cjs').chromeBin, args: ['--no-sandbox', ...adBlock.launchArgs()] });
   const colo = async () => { try { return /^colo=(\w+)/m.exec(await (await fetch(origin + '/cdn-cgi/trace', { signal: AbortSignal.timeout(10000) })).text())[1]; } catch { return 'a place not read'; } };
   let bad = 0, loads = 0, adRequests = 0;
@@ -50,7 +54,7 @@ if (!Number.isInteger(JOBS) || JOBS < 1 || JOBS > 8) { console.log(`LIVE_CONSOLE
       });
       try {
         const res = await p.goto(u, { waitUntil: 'networkidle' });
-        // every sitemap page must answer 200 itself (a redirect or a 404 page with no console error is still a failure)
+        // every page must answer 200 itself (a redirect or a 404 page with no console error is still a failure)
         if (!res || res.status() !== 200 || res.url() !== u) msgs.push(`load ${run}: status ${res ? res.status() : 'none'}${res && res.url() !== u ? ' at ' + res.url() : ''}`);
         await p.waitForTimeout(1000);
       } catch (e) {
@@ -64,7 +68,7 @@ if (!Number.isInteger(JOBS) || JOBS < 1 || JOBS > 8) { console.log(`LIVE_CONSOLE
     }
     if (msgs.length) { bad++; console.log('ERRORS', u, msgs); }
   };
-  // JOBS workers take the next page of the sitemap until none is left
+  // JOBS workers take the next page of the list until none is left
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(JOBS, urls.length) }, async () => { while (next < urls.length) await page(urls[next++]); }));
   await b.close();

@@ -15,7 +15,9 @@ const { TOOLS } = await import(path.join(SITE, 'tools.mjs'));
 // readFileSync of the same few hundred files). Nothing here writes into the site folder.
 const readCache = new Map();
 const read = (p) => { if (!readCache.has(p)) { let t = null; try { t = fs.readFileSync(path.join(SITE, p), 'utf8'); } catch { t = null; } readCache.set(p, t); } return readCache.get(p); };
-const files = execFileSync('git', ['ls-files'], { cwd: SITE, encoding: 'utf8' }).split('\n').filter(Boolean);
+// New files count before they are committed too: with committed files only, a test added without its line in
+// READDIR_UNKNOWN passed here and failed for everyone after the commit (2026-12-23). A worktree's node_modules is a link.
+const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd: SITE, encoding: 'utf8' }).split('\n').filter((f) => f && f !== 'node_modules');
 const site = 'bets/webtools/site';
 const size = (p) => { try { return fs.statSync(path.join(SITE, p)).size; } catch { return null; } };
 const ctx = (over = {}) => ({ site, ids: TOOLS.map((t) => t.id), uses: Object.fromEntries(TOOLS.map((t) => [t.id, t.uses || []])), headText: read, baseText: read, headFiles: files, headSize: size, ...over });

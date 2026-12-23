@@ -14,6 +14,10 @@
 //   keys      no key written twice in one object of tools.mjs (tests/tool-strings.test.mjs, run from here)
 //   records   with --records <json file>: an entry for each tool id with track (rare, general, new: the three lanes of DISCOVERY.md §0, 2026-12-21; or unknown), live_since
 //             (a date or null) and note (the per-tool records kept next to the site, read only when named)
+//   search    with --records: the tools kept out of search results in tools.mjs (`search: false`: noindex and not in
+//             sitemap.xml) are exactly the ones whose record says so, { state: 'out', since: <date>, why }. A tool cannot
+//             leave the search, or come back, by one line in one of the two files (2026-12-23). The record of one that
+//             came back is { state: 'in', … } or no `search`. The built pages: tests/search-out.test.mjs
 // Each rule is also run on copies broken on purpose, which must each fail on that rule alone.
 // Usage: node tests/registration.test.mjs [--records <file>] [--list]   exit 0 when every tool is registered
 import assert from 'node:assert/strict';
@@ -82,6 +86,12 @@ export function problems({ TOOLS, GROUPS, RESULTS, UI, e2e, exists, read, record
       if (!(r.live_since === null || /^\d{4}-\d\d-\d\d$/.test(r.live_since || ''))) bad('records', `${id}: live_since ${JSON.stringify(r.live_since)}`);
       if (!r.note) bad('records', `${id}: no note`);
     }
+    for (const t of TOOLS.filter((x) => records[x.id])) {
+      const s = records[t.id].search;
+      if (s !== undefined && !(s && ['out', 'in'].includes(s.state) && /^\d{4}-\d\d-\d\d$/.test(s.since || '') && typeof s.why === 'string' && s.why.trim())) bad('search', `${t.id}: its record's search is ${JSON.stringify(s)}; wanted { state: 'out' or 'in', since: <date>, why: <text> }`);
+      else if (t.search === false && s?.state !== 'out') bad('search', `${t.id}: search: false in tools.mjs, but its record does not say it is out of search`);
+      else if (t.search !== false && s?.state === 'out') bad('search', `${t.id}: its record says it is out of search, but tools.mjs has no search: false`);
+    }
   }
   return out;
 }
@@ -96,6 +106,9 @@ let n = 0;
 // ---------- copies broken on purpose: each fails on its rule, and on no other ----------
 const T = (f) => M.TOOLS.map((t, i) => f(t, i) ?? t);
 const id = (k) => M.TOOLS[k].id;
+// a records file in good form: every tool, the ones kept out of search named so
+const goodRecords = (f = (t, r) => r) => Object.fromEntries(M.TOOLS.map((t, i) => [t.id, f(t, { track: 'general', live_since: null, note: 'x', ...(t.search === false ? { search: { state: 'out', since: '2026-12-23', why: 'x' } } : {}) }, i)]));
+const outTool = M.TOOLS.find((t) => t.search === false), inTool = M.TOOLS.find((t) => t.search !== false);
 // a file tool whose article links no guide and whose list has 2 or more
 const noLinks = M.TOOLS.find((t) => !e2e.calcIds.includes(t.id) && (t.guides || []).length >= 2 && !/\]\(\/en\/guides\//.test(read(`content/en/${t.id}.md`)));
 assert.ok(noLinks, 'a tool to break: guides in its list only'); n++;
@@ -111,8 +124,15 @@ const SELF = [
   ['no TOOL_TESTS line', { e2e: { ...e2e, toolTests: Object.fromEntries(Object.entries(e2e.toolTests).filter(([k]) => k !== id(6))) } }, 'files'],
   ['no SECTIONS line', { e2e: { ...e2e, sectionTools: new Set([...e2e.sectionTools].filter((x) => x !== id(7))) } }, 'files'],
   ['no tool script', { exists: (f) => f !== `src/tools/${id(8)}.js` && exists(f) }, 'files'],
-  ['a records file without one tool', { records: Object.fromEntries(M.TOOLS.slice(1).map((t) => [t.id, { track: 'rare', live_since: null, note: 'x' }])) }, 'records'],
-  ['a records entry with a made-up track', { records: Object.fromEntries(M.TOOLS.map((t, i) => [t.id, { track: i ? 'rare' : 'popular', live_since: '2026-12-01', note: 'x' }])) }, 'records'],
+  ['a records file without one tool', { records: Object.fromEntries(Object.entries(goodRecords()).slice(1)) }, 'records'],
+  ['a records entry with a made-up track', { records: goodRecords((t, r, i) => ({ ...r, track: i ? 'rare' : 'popular', live_since: '2026-12-01' })) }, 'records'],
+  ['a tool flagged search: false that its record does not name', { TOOLS: T((t) => (t === inTool ? { ...t, search: false } : null)), records: goodRecords() }, 'search', (rs) => rs.length === 1],
+  ['a record that says out of a tool with no flag', { records: goodRecords((t, r) => (t === inTool ? { ...r, search: { state: 'out', since: '2026-12-23', why: 'x' } } : r)) }, 'search', (rs) => rs.length === 1],
+  ['a record of search without a reason', { records: goodRecords((t, r) => (t === inTool ? { ...r, search: { state: 'in', since: '2026-12-23', why: '' } } : r)) }, 'search', (rs) => rs.length === 1],
+  ...(outTool ? [
+    ['a flag taken out of tools.mjs, its record left', { TOOLS: T((t) => { if (t !== outTool) return null; const { search, ...o } = t; return o; }), records: goodRecords() }, 'search', (rs) => rs.length === 1],
+    ['a record taken out, its flag left', { records: goodRecords((t, r) => { if (t !== outTool) return r; const { search, ...o } = r; return o; }) }, 'search', (rs) => rs.length === 1],
+  ] : []),
 ];
 for (const [what, over, rule, more] of SELF) {
   const rs = problems({ ...real, records: null, ...over });
@@ -120,7 +140,9 @@ for (const [what, over, rule, more] of SELF) {
   n++;
 }
 // a records file with every tool in good form: no problem
-assert.deepEqual(problems({ ...real, records: Object.fromEntries(M.TOOLS.map((t) => [t.id, { track: 'general', live_since: null, note: 'x' }])) }), []); n++;
+assert.deepEqual(problems({ ...real, records: goodRecords() }), []); n++;
+// one that came back to search, with its record kept
+assert.deepEqual(problems({ ...real, records: goodRecords((t, r) => (t === inTool ? { ...r, search: { state: 'in', since: '2027-01-05', why: 'x' } } : r)) }), []); n++;
 
 // ---------- the site ----------
 const found = problems(real);
@@ -129,4 +151,4 @@ assert.deepEqual(found.map(([r, w]) => `${r}: ${w}`), [], `tools not registered 
 // the duplicate keys of tools.mjs: its own test
 const ts = spawnSync(process.execPath, [path.join(SITE, 'tests', 'tool-strings.test.mjs')], { encoding: 'utf8' });
 assert.equal(ts.status, 0, 'tests/tool-strings.test.mjs:\n' + ts.stdout + ts.stderr); n++;
-console.log(`registration.test: ${M.TOOLS.length} tools registered (order, uses, files, guides, Korean names${records ? `, records of ${recordsFile}` : ''}; ${SELF.length} copies broken on purpose each caught by its rule; ${ts.stdout.trim().split('\n').pop()}), ${n} checks`);
+console.log(`registration.test: ${M.TOOLS.length} tools registered (order, uses, files, guides, Korean names${records ? `, records of ${recordsFile}, ${M.TOOLS.filter((t) => t.search === false).length} out of search there and in tools.mjs` : ''}; ${SELF.length} copies broken on purpose each caught by its rule; ${ts.stdout.trim().split('\n').pop()}), ${n} checks`);

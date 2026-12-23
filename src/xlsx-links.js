@@ -78,6 +78,22 @@ const colOf = (ref) => { let c = 0, i = 0; for (; i < ref.length; i++) { const k
 // (Table1[Amount], Table1[[#This Row],[Amount]], [@Amount]), which follow a name or open with # [ @.
 // One pass over the characters: no backtracking, so a long formula costs its length.
 const NAME_CH = (c) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 46 || c === 92 || c === 63 || c >= 128;
+// Where the piece of a formula that starts at f[i] ends (the place after it), or -1 when the formula ends before it does:
+// text in double quotes ("" a quote inside), a quoted sheet ('' a quote inside), or brackets, nested: a table's columns,
+// where ' keeps the next character as it is ('# '[ '] '') and " is a character of a column's name, or a workbook's number.
+// Every reading of a formula here and in xlsx-break.js asks this (2026-12-23 review: each had its own rules, and some did
+// not know the brackets: they took the ' of Table1['# Items] for a quoted sheet and passed over the rest, so a name still
+// in use was taken out of a copy, and a HYPERLINK after it was not seen).
+export function pieceEnd(f, i) {
+  const n = f.length, c = f.charCodeAt(i++);
+  if (c === 91) {
+    for (let d = 1; i < n; i++) { const k = f.charCodeAt(i); if (k === 39) i++; else if (k === 91) d++; else if (k === 93 && --d === 0) return i + 1; }
+    return -1;
+  }
+  for (; i < n; i++) if (f.charCodeAt(i) === c) { if (f.charCodeAt(i + 1) === c) i++; else return i + 1; }
+  return -1;
+}
+export const STARTS = (c) => c === 34 || c === 39 || c === 91; // " ' [
 function quotedRef(inner) {
   const a = inner.lastIndexOf('['); // (a folder can have brackets in its name; a workbook and a sheet cannot)
   if (a >= 0) {
@@ -98,34 +114,17 @@ export function refsIn(f) {
   let i = 0, afterName = false;
   while (i < n) {
     const c = f.charCodeAt(i);
-    if (c === 34) { // "text": skipped ("" is a quote inside)
-      i++;
-      while (i < n) { if (f.charCodeAt(i) === 34) { if (f.charCodeAt(i + 1) === 34) { i += 2; continue; } break; } i++; }
-      i++; afterName = false; continue;
-    }
-    if (c === 39) { // 'quoted name' ('' is a quote inside); a reference when ! follows
-      let j = i + 1, s = '';
-      let from = j;
-      while (j < n) {
-        if (f.charCodeAt(j) === 39) { if (f.charCodeAt(j + 1) === 39) { s += f.slice(from, j + 1); j += 2; from = j; continue; } break; }
-        j++;
-      }
-      s += f.slice(from, j);
-      i = j + 1;
-      if (f.charCodeAt(i) === 33) { const r = quotedRef(s); if (r) out.push(r); }
-      afterName = false; continue;
+    if (c === 34 || c === 39) { // "text": skipped; 'quoted name': a reference when ! follows
+      const e = pieceEnd(f, i);
+      if (e < 0) break;
+      if (c === 39 && f.charCodeAt(e) === 33) { const r = quotedRef(f.slice(i + 1, e - 1).replace(/''/g, "'")); if (r) out.push(r); }
+      i = e; afterName = false; continue;
     }
     if (c === 91) { // [
       const next = f.charCodeAt(i + 1);
-      if (afterName || next === 35 || next === 91 || next === 64) { // a table's columns: skip the brackets, nested
-        let d = 0;
-        while (i < n) {
-          const k = f.charCodeAt(i);
-          if (k === 39) { i += 2; continue; } // ' escapes the next character in a column name
-          if (k === 91) d++;
-          else if (k === 93) { d--; if (d === 0) { i++; break; } }
-          i++;
-        }
+      if (afterName || next === 35 || next === 91 || next === 64) { // a table's columns: skipped
+        i = pieceEnd(f, i);
+        if (i < 0) break;
         afterName = true; continue;
       }
       const close = f.indexOf(']', i + 1);
@@ -162,8 +161,7 @@ export function hyperlinkCalls(f, fn = 'HYPERLINK') {
   let i = 0, word = -1;
   while (i < n) {
     const c = f.charCodeAt(i);
-    if (c === 34) { i = text(i)[1]; word = -1; continue; }
-    if (c === 39) { i++; while (i < n && f.charCodeAt(i) !== 39) i++; i++; word = -1; continue; }
+    if (STARTS(c)) { i = pieceEnd(f, i); if (i < 0) break; word = -1; continue; }
     if (NAME_CH(c)) { if (word < 0) word = i; i++; continue; }
     if (c === 40 && word >= 0 && i - word === fn.length && f.slice(word, i).toUpperCase() === fn) {
       let j = space(i + 1);

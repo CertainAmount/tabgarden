@@ -1,0 +1,93 @@
+{
+ "font": [
+  ".75em",
+  ".9em",
+  "1.05em",
+  "1.2em",
+  "1.3em",
+  "1.5em",
+  "13.33px",
+  "13px",
+  "14px",
+  "15px",
+  "16px",
+  "1em"
+ ],
+ "radius": [
+  "10px",
+  "2px",
+  "4px"
+ ],
+ "color": [
+  "#000",
+  "#2563eb",
+  "#2a2f38",
+  "#374151",
+  "#6b7280",
+  "#e3e6ea",
+  "#e3e6ec",
+  "#eee",
+  "#eef0f3",
+  "#ffd400",
+  "#fff",
+  "rgba(0,0,0,.16)",
+  "rgba(0,0,0,.35)",
+  "rgba(0,0,0,.45)",
+  "rgba(0,0,0,.55)",
+  "rgba(127,127,127,.18)",
+  "rgba(37,99,235,.8)"
+ ],
+ "space": [
+  "0.25em",
+  "0.35em",
+  "0.3em",
+  "0.4em",
+  "0.5em",
+  "0.6em",
+  "1.2em",
+  "1.4em",
+  "10px",
+  "13px",
+  "14px",
+  "18px",
+  "1em",
+  "1px",
+  "20px",
+  "28px",
+  "2em",
+  "2px",
+  "3px",
+  "64px",
+  "6px"
+ ],
+ "bar": [
+  "-4px shadow | .pages > li.drop-before { box-shadow",
+  "3px left | .ds-charts { border-left",
+  "3px left | .mkt-warn { border-left",
+  "3px left | .tool:not(.calc) .status:is(.ok, .err):not(:empty) { border-left",
+  "3px shadow | .cfr-table tr.cfr-grouped td:first-child { box-shadow",
+  "3px shadow | .dv-table tr.dv-bad td:first-child { box-shadow",
+  "3px shadow | .xc-table td.xc-k-added, .xc-table td.xc-k-rowAdded, .xc-table td.xc-k-colAdded, .xc-table td.xc-k-sheetAdded { box-shadow",
+  "3px shadow | .xc-table td.xc-k-removed, .xc-table td.xc-k-rowRemoved, .xc-table td.xc-k-colRemoved, .xc-table td.xc-k-sheetRemoved { box-shadow",
+  "3px shadow | .xc-table td.xc-k-value, .xc-table td.xc-k-both, .xc-table td.xc-k-formula { box-shadow",
+  "3px shadow | .xc-table td.xc-kind { box-shadow",
+  "4px left | .output .psc-chip { border-left",
+  "4px left | .sg-warn { border-left",
+  "4px left | main:has(> .crumbs) .article > p:first-child:has(> strong:first-child) { border-left",
+  "4px shadow | .ev-row[aria-current=true] { box-shadow",
+  "4px shadow | .pages > li.drop-after { box-shadow",
+  "4px shadow | .tools-nav li a[aria-current] { box-shadow"
+ ],
+ "shadow": [
+  "0 10px 24px rgba(0, 0, 0, .16)",
+  "0 10px 24px rgba(0, 0, 0, .55)",
+  "0 1px 4px rgba(0, 0, 0, .35)"
+ ],
+ "emoji": [
+  "✂ | src/tools/split-pdf.js",
+  "✂ | tools.mjs",
+  "✂ | tools.mjs",
+  "🔒 | build.mjs",
+  "🔒 | build.mjs"
+ ]
+}

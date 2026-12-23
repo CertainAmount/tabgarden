@@ -8,7 +8,7 @@ Every tool runs in your browser. Files are read with the File API and processed 
 - **Compare it with what the site serves.** `./verify-live.sh` (needs `node` 18+ and `tar`) checks, and exits with 1 if any check fails:
   - every file in `src/` is served byte for byte under both its content-hashed name and its plain name, as listed in the site's `/assets/manifest.json`;
   - every vendored library file (both names, including PDF.js's character maps and fonts) equals the file in the npm package version pinned in `package-lock.json`, whose tarball it downloads from registry.npmjs.org and checks against the lock file's integrity hash, except the four Liberation Sans fonts, which the site serves in version 2.1.5 (SIL Open Font License 1.1) from `fonts/` instead of the 1.07.4 files in pdfjs-dist, and which must equal those files;
-  - every page in the sitemap, and the 404 page, loads only those hashed files: its import map points each name to the manifest's hashed file, and it has no other script except JSON data blocks and Cloudflare Web Analytics (added by Cloudflare at its edge; its code is not checked), no inline event handlers and no `javascript:` links.
+  - every page the manifest lists (the sitemap leaves out the ones kept out of search results), and the 404 page, loads only those hashed files: its import map points each name to the manifest's hashed file, and it has no other script except JSON data blocks and Cloudflare Web Analytics (added by Cloudflare at its edge; its code is not checked), no inline event handlers and no `javascript:` links.
 
   It cannot see what a browser extension or your network changes.
 - **Try it offline.** Open a tool page, turn off your network, then run the tool.

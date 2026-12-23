@@ -16,6 +16,7 @@ import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { linear } from './timing.mjs';
+import { difference, partsOf } from './zip-parts.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RES = path.join(ROOT, 'research/edit-epub-metadata');
@@ -79,6 +80,35 @@ for (const f of goods) {
   const j = MU.judge(p, path.join(dir, f), path.join(dir, 'new-cover.jpg'), { allow, title: read[f].fields.title + ' (edited)', cover_type: 'image/jpeg', broken_refs: 0 });
   ok(j.status === 0, `${f}: title and cover: check.py holds: ${j.text.slice(0, 600)}`);
   eq(j.j.facts.dropped, EXP[f].counts.unsafe, `${f}: only the names that point out of the book are left out`);
+  const d = difference(fs.readFileSync(path.join(dir, f)), Buffer.from(await r.blob.arrayBuffer()));
+  const all = partsOf(fs.readFileSync(path.join(dir, f))).map((x) => x.name), kept = [...r.before.entries.keys()];
+  eq(d.gone, all.filter((x, i) => x.startsWith('/') || x.split('/').includes('..') || all.indexOf(x) < i).sort(), `${f}: left out, by name: a path out of the book, a name's second file`);
+  eq([d.changed.filter((x) => kept.includes(x)), kept.length], [[], r.kept], `${f}: every file said to be kept has the bytes it had`);
+  eq([d.gone.length, d.added.length], [r.summary.unsafe + r.summary.dupNames, r.summary.coverAdded], `${f}: what the copy leaves out (${d.gone.join(', ')}) and adds (${d.added.join(', ')}) is what the page counts`);
+}
+// names a ZIP should not hold: a \ or a / in front is saved as the path without them, and counted; what the copy lacks and
+// has besides is what the page counts, by name
+{
+  const { readZip, writeZip } = await import(pathToFileURL(path.join(ROOT, 'research/merge-epub/mutate.mjs')).href);
+  const f = 'e01-full.epub', z = readZip(new Uint8Array(fs.readFileSync(path.join(dir, f)))), page = z.find((x) => /\.xhtml$/.test(x.name) && !/nav|cover/.test(x.name));
+  const bent = page.name.replace(/\//g, '\\'), before = writeZip([...z.map((x) => (x === page ? { ...x, name: bent } : x)), { ...page, name: '/loose.txt' }]);
+  const input = new File([before], f), r0 = await E.readForEdit(input), r = await E.editBook(input, same(r0.fields, { title: 'Bent Paths' }), { now: NOW });
+  eq([r0.counts.renamed, r0.counts.unsafe, r0.counts.extra, r.summary.renamed], [2, 0, 1, 2], 'a \\ and a / in front: counted when read and when saved, not as an unsafe path');
+  const d = difference(before, Buffer.from(await r.blob.arrayBuffer()));
+  eq([d.gone, d.added], [['/loose.txt', bent].sort(), [page.name, 'loose.txt'].sort()], 'the two files saved under the path without them, no other name changed');
+  ok(allHold(r.check), 'the page\'s six checks hold');
+  eq((await E.readForEdit(await blobOf(path.join(dir, f)))).counts.renamed, 0, 'a book with names as they should be: none');
+}
+// bindings and collections (Merge EPUB leaves them out): the copy has them as they were written, and the list of features
+// not tried in a reading app names them
+{
+  execFileSync('python3', ['-I', path.join(ROOT, 'research/merge-epub/make_samples.py'), path.join(dir, 'merge')], { stdio: 'ignore' });
+  const { readZip, textOf } = await import(pathToFileURL(path.join(ROOT, 'research/merge-epub/mutate.mjs')).href);
+  const input = await blobOf(path.join(dir, 'merge/s14-full-record.epub')), r0 = await E.readForEdit(input), r = await E.editBook(input, same(r0.fields, { title: 'Record Edited' }), { now: NOW });
+  const opf = (b) => textOf(readZip(new Uint8Array(b)).find((x) => x.name === 'EPUB/package.opf')), was = opf(await input.arrayBuffer()), now = opf(await r.blob.arrayBuffer());
+  const parts = (t) => [/<bindings>.*<\/bindings>/s, /<collection .*<\/collection>/s].map((re) => (re.exec(t) || [''])[0]);
+  ok(parts(was).every((x) => x.length > 40) && now.includes('Record Edited'), 'the book has bindings and a collection, and the title was changed');
+  eq([parts(now), r.summary.notTested], [parts(was), ['bindings', 'collections']], 'bindings and a collection stay in the copy as they were, and are named as not tried in reading apps');
 }
 // the cover's other users, a cover with no cover page, the look for them counted, read-aloud audio carried as it is
 {

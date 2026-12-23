@@ -1,6 +1,7 @@
 // Hostile seed of break-links-in-excel (tests/hostile.mjs, TOOL_TESTS hostile.seed): a valid small workbook with one
 // linked workbook and a cell formula that uses it, and the hostile body as the text of a second cell formula, which
-// src/xlsx-break.js breakLinks holds as one cell, looks through for references and names, and copies or changes.
+// src/xlsx-break.js breakLinks holds as one cell, looks through for references and names (a name to the linked workbook is
+// there, so both readings of names run), and copies or changes.
 import { deflateRawSync, crc32 as zcrc } from 'node:zlib';
 import { zip, cat, utf8Of, le16, le32 } from './common.mjs';
 import { declare, pageCode, bigFile } from './limits.mjs';
@@ -14,7 +15,7 @@ const SHEET_HEAD = `${X}<worksheet xmlns="${NS}"><sheetData>`, SHEET_TAIL = '</s
 const PARTS = [
   { name: '[Content_Types].xml', data: `${X}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/externalLinks/externalLink1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml"/></Types>` },
   { name: '_rels/.rels', data: `${X}<Relationships xmlns="${PR}"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
-  { name: 'xl/workbook.xml', data: `${X}<workbook xmlns="${NS}" xmlns:r="${R}"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets><externalReferences><externalReference r:id="rId2"/></externalReferences></workbook>` },
+  { name: 'xl/workbook.xml', data: `${X}<workbook xmlns="${NS}" xmlns:r="${R}"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets><externalReferences><externalReference r:id="rId2"/></externalReferences><definedNames><definedName name="Rate">[1]Data!$A$1</definedName></definedNames></workbook>` },
   { name: 'xl/_rels/workbook.xml.rels', data: `${X}<Relationships xmlns="${PR}"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/externalLink" Target="externalLinks/externalLink1.xml"/></Relationships>` },
   { name: 'xl/externalLinks/externalLink1.xml', data: `${X}<externalLink xmlns="${NS}" xmlns:r="${R}"><externalBook r:id="rId1"/></externalLink>` },
   { name: 'xl/externalLinks/_rels/externalLink1.xml.rels', data: `${X}<Relationships xmlns="${PR}"><Relationship Id="rId1" Type="${R}/externalLinkPath" Target="Source.xlsx" TargetMode="External"/></Relationships>` },

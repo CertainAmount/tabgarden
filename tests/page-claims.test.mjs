@@ -38,7 +38,7 @@ const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASELINE = path.join(SITE, 'tests', 'strong-claims.json');
 export const OLD = 'old sentence, basis not checked';
 // the frozen sentences (2026-12-08) and the ids that hold them: may only shrink
-const OLD_MAX = 1789; // (1789: 2026-12-23, Find External Links in Excel's old sentences on its places and samples reworded, each with its basis; 1794: 2026-12-23, nine of Remove PDF Metadata's old sentences reworded or taken out; 1803: 2026-12-23, Word Tracked Changes to Excel's eight old sentences reworded or taken out; 1811: 2026-12-22, Photo Date from Filename's old sentences on the Samsung answer and the sources of the name forms reworded; 1813: 2026-12-22, Photo Date from Filename's four old sentences reworded or taken out; 1817: 2026-12-22, Resize Image's seven old sentences reworded or taken out; 1824: 2026-12-17, Protect PDF's keep-both-passwords line reworded with its basis; 1825: 2026-12-17, Unlock PDF's seven sentences on AES-256 restrictions reworded or taken out, with their basis; 1832: 2026-12-15, XLSX to CSV's four test-count sentences given their basis with the Merged cells choice; 1836: 2026-12-15, Find External Links in Excel's web and mail hyperlinks sentence given its basis; 1837: 2026-12-14, Word Tracked Changes to Excel's saved-cells sentence reworded for the Page column, with its basis; 1838: 2026-12-10, Fix MP3 Tag Encoding's over 64 KiB sentence given its basis)
+const OLD_MAX = 1751; // (1751: 2026-12-23, both of today's rewrites together: 1773: 2026-12-23, the check record of Find External Links in Excel moved from its page to research/find-external-links-in-excel/SOURCES.md; 1767: 2026-12-23, Merge EPUB's line on its six checks written again, with its basis; 1768: 2026-12-23, three more of Merge EPUB's, on its limits, written again or taken out; 1771: 2026-12-23, 18 of Merge EPUB's old sentences reworded, each with its basis, or taken out; 1789: 2026-12-23, Find External Links in Excel's old sentences on its places and samples reworded, each with its basis; 1794: 2026-12-23, nine of Remove PDF Metadata's old sentences reworded or taken out; 1803: 2026-12-23, Word Tracked Changes to Excel's eight old sentences reworded or taken out; 1811: 2026-12-22, Photo Date from Filename's old sentences on the Samsung answer and the sources of the name forms reworded; 1813: 2026-12-22, Photo Date from Filename's four old sentences reworded or taken out; 1817: 2026-12-22, Resize Image's seven old sentences reworded or taken out; 1824: 2026-12-17, Protect PDF's keep-both-passwords line reworded with its basis; 1825: 2026-12-17, Unlock PDF's seven sentences on AES-256 restrictions reworded or taken out, with their basis; 1832: 2026-12-15, XLSX to CSV's four test-count sentences given their basis with the Merged cells choice; 1836: 2026-12-15, Find External Links in Excel's web and mail hyperlinks sentence given its basis; 1837: 2026-12-14, Word Tracked Changes to Excel's saved-cells sentence reworded for the Page column, with its basis; 1838: 2026-12-10, Fix MP3 Tag Encoding's over 64 KiB sentence given its basis)
 const OLD_IDS_MAX = 54;
 
 // The words, from what the reviews before publishing found (the review files are under bets/webtools/improve/; the
@@ -146,7 +146,7 @@ export const MEASURE_LOGS = {
   'pdf-to-text': 'tests/pdf-text-e2e.cjs',
   'search-multiple-pdfs': 'tests/pdf-search-e2e.cjs',
   'zpl-viewer': 'tests/zpl-viewer-e2e.cjs',
-  'find-external-links-in-excel': 'none (its numbers are matched by no test)',
+  'find-external-links-in-excel': 'tests/xlsx-links.mjs',
 };
 
 // ---------- (b) strong words ----------
@@ -254,10 +254,12 @@ function mutations(out, baseline) {
     ['Edit EPUB: "never expanded" (1st review, blocker 5)', () => claims(E, sub(md(E), 'and are not expanded;', 'and are never expanded;'))],
     ['Merge EPUB: "every file is copied byte for byte"', () => claims(M, md(M) + '\nEvery file is copied byte for byte.\n')],
     ['Edit EPUB: the not-tried 16 MiB line taken out', () => lim(E, sub(md(E), ' The 16 MiB limit on a part read whole was not tried.', ''))],
-    ['Merge EPUB: the contents entries taken out of the not-tried list', () => lim(M, sub(md(M), ', and 20,000 contents entries in one book and 100,000 in the merged book', ''))],
+    ['Merge EPUB: the 60,000 files taken out of the not-tried sentence', () => lim(M, sub(md(M), ', and writes up to 60,000 files and 2,000 MB', ', and writes up to 2,000 MB'))],
+    ['Merge EPUB: the 16 MiB of a part read whole taken out', () => lim(M, sub(md(M), ', and up to 16 MiB of that for its package document or for a contents file', ''))],
     ['Edit EPUB: "No test reached ..." made "Each test reached ..."', () => lim(E, sub(md(E), 'No test reached one of these limits at the value given.', 'Each test reached these limits at the value given.'))],
     ['Edit EPUB: the XML limits said as tried', () => lim(E, sub(md(E), 'and the other two were not tried', 'and the other two were tried at their values'))],
-    ['Merge EPUB: "These limits were not tried" made "were tried"', () => lim(M, sub(md(M), 'These limits were not tried at their values, because no test file was 100 MB or larger:', 'These limits were tried at their values:'))],
+    ['Merge EPUB: "our tests have not reached these sizes" made "have reached"', () => lim(M, sub(md(M), 'our tests have not reached these sizes, and', 'our tests have reached these sizes, and'))],
+    ['Merge EPUB: "which we have not tried either" taken out', () => lim(M, sub(md(M), ', which we have not tried either', ''))],
     ['Merge EPUB: the 1,000 MB limit measured, in a sentence of its own', () => lim(M, sub(md(M), 'One book can be up to 1,000 MB', 'We measured a book of 1,000 MB. One book can be up to 1,000 MB'))],
     ['Edit EPUB: 16 MiB written as 16 MB', () => lim(E, md(E).replaceAll('16 MiB', '16 MB'))],
     ['Edit EPUB: a new strong sentence listed with an empty basis', () => claims(E, withNew(), listed(''))],

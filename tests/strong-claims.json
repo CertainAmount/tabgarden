@@ -6193,70 +6193,6 @@
  ],
  "find-external-links-in-excel": [
   {
-   "s": "The page only reads: the workbook is not changed, no link is updated or broken, and nothing is uploaded, as the file is read inside this tab.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Save list writes the whole list as an .xlsx workbook or a CSV file.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Every cell in it is a text cell, so a formula found in the workbook arrives as its text and not as a working formula or link.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A file name or a full path written straight into a formula, such as 'C:\\Old\\[Archive.xlsx]Data'!A1, is shown as written; when only a file name is written and the list has a file of that name, the place is counted under that file.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "cell formulas on every worksheet and Excel 4.0 macro sheet; a formula shared down a range, or an array formula, is one place with its range",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "PivotTable sources: a range in another workbook, or a data connection; a source that no PivotTable uses any more is listed too",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "VBA macro code: a macro can open or link any file, and the page says when a workbook holds macros",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "On the Windows tab it says: \"There is no automatic way to find all workbook links in a workbook.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Microsoft writes that breaking a link turns the formulas that use the source workbook into their current values, and on the Windows tab that it cannot be undone, so keep a copy first.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Formulas: Ctrl+F, Options, type .xl in Find what, choose Workbook in Within and Formulas in Look in, then Find All.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Microsoft's article on the Document Inspector (The Document Inspector found external links) says it detects the links that appear in the Edit Links dialog and \"can't remove these external links for you\".",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The one that did not removes a check that skips table references such as Table1[[#This Row],[Qty]]; other rules of the reader already keep those from being read as links in every sample.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "18 test workbooks: 14 from the Apache POI project (12 saved by Excel, versions 12 to 16 by their own records, and two by Apache POI) and 4 from the XlsxWriter project's comparison files (saved by Excel, version 12): 19 places, the same in the page and in the Python reader, among them 10 cell formulas to other workbooks, a data connection to an Access file and 8 hyperlinks to files; 11 workbooks with no link (table references, validation rules, conditional formats, chart sheets, shared formulas, names, web hyperlinks) gave none.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The file is read in the background by a worker of the page, part by part, and a worksheet as a stream, so a large sheet is not held in memory whole.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "At most 2,000 MB per file, 20,000 parts in its ZIP, 2,048 MiB of XML to look at in one file (counted before reading starts), 2,048 MiB in one worksheet and 64 MiB in any other part.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "At most 200,000 places are kept in the list at once, for all files chosen together.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "Read only; macros not read.",
    "basis": "old sentence, basis not checked"
   },
@@ -6305,44 +6241,48 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "form controls and ActiveX controls (cell link, input range, macro), also where only the older VML drawing holds them, and linked OLE objects",
-   "basis": "tests/xlsx-links.mjs s04-drawing.xlsx, s12-controls: every place of expected.json (research/find-external-links-in-excel/make_samples.py)"
-  },
-  {
-   "s": "data connections and query tables: a text file, an Access or other database file, a cube file, a web query address, a .odc connection file; a connection that names only a server (SQL01\\SQLEXPRESS of a SQL Server provider, for example) is counted, and a source that may be a folder or a server, where the connection does not say which, is listed with that note",
-   "basis": "tests/xlsx-links.mjs SHAPES_CONNECTION; one source not told apart; s13-connections"
-  },
-  {
-   "s": "hyperlinks on cells, shapes and pictures that open a file, on a drive, a share (\\\\server\\share) or a relative path, and HYPERLINK formulas, in cells and defined names, with such an address or the name of a file or folder beside the workbook written in them; links to web pages (also www.example.com without http://) and mail addresses are counted only",
-   "basis": "tests/xlsx-links.mjs web hyperlinks counted, not listed; SHAPES_ADDRESS"
-  },
-  {
-   "s": "A part that cannot be searched, because it is damaged or over a limit, is named in the notes. places.csv below lists the places of the file format we looked for, each with its section in the standard or in Microsoft's documents, and whether the page finds it.",
-   "basis": "tests/xlsx-links.mjs the parts not searched are named; places.csv: research/find-external-links-in-excel/SOURCES.md:18"
-  },
-  {
-   "s": "A Python script wrote 14 workbooks part by part with Python's own zipfile module, each planting links in known places: cell formulas (shared, array, quoted sheet names, 3D ranges, a sheet named in Korean), names (one hidden, one sheet-level), the two kinds of validation rule and conditional format, the limits of colour scales and data bars, sparklines, charts of the older and newer kinds, a text box on a chart, pictures of cells, a macro button, form controls and an ActiveX control, a consolidation, table column and total row formulas, query tables, PivotTable caches, data connections in the older form and in the one Excel 2013 added, HYPERLINK formulas, DDE and OLE links, a listed file nothing uses, a number not in the list, a slicer, a part of a kind the format does not have, a damaged part, an Excel 4.0 macro sheet, a template, and 5,000 linked cells in one sheet.",
-   "basis": "research/find-external-links-in-excel/SOURCES.md:78 (what each workbook plants: make_samples.py)"
-  },
-  {
-   "s": "Texts that only look like links ([1]Sheet!A1 typed in a cell, a comment, a header, a number format) were planted too, and must not be listed.",
-   "basis": "research/find-external-links-in-excel/make_samples.py:1 (s07, s12, s14: texts not in expected.json); tests/xlsx-links.mjs compares the whole list"
-  },
-  {
-   "s": "Next to each planted link the script wrote down the place it must give: 5,120 places in all.",
-   "basis": "research/find-external-links-in-excel/SOURCES.md:78 (14 workbooks, 5,120 places)"
-  },
-  {
-   "s": "The page's list matched all 5,120, and 7 more files (empty, protected, .xls, cut short, .xlsb, text, a ZIP without a workbook) were each refused with their reason.",
-   "basis": "research/find-external-links-in-excel/SOURCES.md:78 (5,120 the same in every field; 7 refused with their reason)"
-  },
-  {
-   "s": "These kinds of place were checked with made-up workbooks only, not with real files, as we found no workbook with such a link in the public test files we looked at (the spreadsheet test files of the Apache POI project and the Excel comparison files of the XlsxWriter project): links in defined names, validation rules, conditional formats, sparklines, charts of the older and newer kinds, text boxes, shapes and pictures of cells, form and ActiveX controls, consolidation sources, table formulas, PivotTable sources and query tables, HYPERLINK formulas, connections in the form Excel 2013 added, slicers, DDE and OLE links, files listed but not used, and numbers missing from the list.",
-   "basis": "research/find-external-links-in-excel/SOURCES.md:92 (kinds checked with made-up workbooks only)"
-  },
-  {
    "s": "{n} more files and addresses are not shown here; the saved list has all of them.",
    "basis": "tests/xlsx-links-e2e.cjs more files: every one in the saved list"
+  },
+  {
+   "s": "Cell C2 holds B2*(1+Growth): the link is inside the name Growth, so the list has a row for the name and none for the cells that use it.",
+   "basis": "tests/xlsx-links.mjs no row of its own"
+  },
+  {
+   "s": "Listed only, in the saved list: a workbook marked Listed, no use found on the screen.",
+   "basis": "tests/xlsx-links.mjs a listed file"
+  },
+  {
+   "s": "It turns linked cell formulas into their saved values, takes out a name that points at another workbook only when nothing uses it and the workbook has no macros, and lists the links it had to leave with the reason.",
+   "basis": "tests/xlsx-break.mjs names removed; research/break-links-in-excel/crosscheck.csv:32 (a workbook with macros keeps its name); each place left has a reason and an Excel route"
+  },
+  {
+   "s": "Microsoft's article Manage workbook links (read December 23, 2026) says: \"There is no automatic way to find all workbook links in a workbook.\"",
+   "basis": "research/find-external-links-in-excel/SOURCES.md:35 (quoted from the article)"
+  },
+  {
+   "s": "Formulas: Ctrl+F, Options, type .xl in Find what, set Within to Workbook and Look in to Formulas, then Find All.",
+   "basis": "research/find-external-links-in-excel/SOURCES.md:37 (the steps of the article)"
+  },
+  {
+   "s": "Microsoft writes that the setting applies to everyone who uses the workbook, that they will then not know that the data is out of date, and that you are still told about broken links.",
+   "basis": "research/find-external-links-in-excel/SOURCES.md:44 (quoted from the article, with its note on broken links)"
+  },
+  {
+   "s": "The Document Inspector detects external links too, but it \"can't remove these external links for you\", Microsoft writes.",
+   "basis": "research/find-external-links-in-excel/SOURCES.md:55 (quoted from the article)"
+  },
+  {
+   "s": "Microsoft writes that in Excel for Windows this cannot be undone, so save a copy first, and that you may also want to delete a name that held the link.",
+   "basis": "research/find-external-links-in-excel/SOURCES.md:35 (the article: cannot be undone, save a version; \"you may also want to delete the name\")"
+  },
+  {
+   "s": "Drop-down or other validation rule: select its cells, then Data > Data Validation; change the source or press Clear All (Microsoft's steps).",
+   "basis": "research/find-external-links-in-excel/SOURCES.md:58 (quoted from the article)"
+  },
+  {
+   "s": "Links in names, validation rules, charts, shapes, PivotTable sources, HYPERLINK formulas and the other kinds were in the made-up workbooks only.",
+   "basis": "research/find-external-links-in-excel/SOURCES.md:143 (kinds checked with made-up workbooks only)"
   }
  ],
  "search-multiple-pdfs": [
@@ -6647,91 +6587,7 @@
  ],
  "merge-epub": [
   {
-   "s": "They start from the first book: its title, the authors of all books without repeats, its language code and its cover picture.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A line counts the files copied, book by book, and for a large file how many MB of it are unpacked; Stop ends it, and then nothing is saved.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A book that cannot be merged is marked in the list before you press the button, with the reason: no DRM-protected books, no files that are not EPUBs, and no book over a limit of this page (listed at the end).",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Only the cover picture you choose is marked as the cover.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Nothing else (publisher, date) is added.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A file the book stored uncompressed is compressed here without loss (deflate), and kept only when that makes it smaller, unless it is a JPEG, PNG, GIF, WebP or AVIF picture, a WOFF font, sound or video, or larger than 16 MiB: those are stored uncompressed again.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "We have not tried any of them in a reading app.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Every file the package lists is in the ZIP and is listed once, and every file in the ZIP is listed.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Every chapter of the reading order is a listed item, and no item is in it twice.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Every link of nav.xhtml and toc.ncx reaches a file in the merged book, and the #id in it when it has one.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "These six checks are not a check against the whole EPUB specification.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "On December 7, 2026, before this page was published, we ran its reading and merging code in Node 24 on a Mac, with books we made for the tests (an EPUB 3 book with contents three levels deep, an EPUB 2 book with only NCX contents, a book with no contents, one with an obscured font, a fixed-layout book, a book with missing and unlisted files and broken contents links, one with read-aloud audio, one whose title holds entities that would expand, a right-to-left book, a book whose manifest names a page and a picture twice, and a book with two pages whose names differ only in case) and six books from the EPUB 3 samples of the IDPF and W3C.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A second checker we wrote in Python, apart from this page's code, read each merged file again: it counted the same items in each of the six checks as the page, found none that did not hold, and found every copied file the same, byte for byte (SHA-256), as the file it came from in the book (43 files from our 11 books, 75 from the 6 sample books).",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The two pages whose names differ only in case each kept their own bytes.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "DRM was tested only with test books we made that hold the signs this page looks for (an encryption list, a rights file, a Readium LCP licence); we did not try books sold with DRM.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "We also broke merged files on purpose, 13 ways (the mimetype compressed or not first, the container naming a missing package, a listed file taken out, an unlisted file put in, a name put in the ZIP twice, a file listed by two items, a chapter in the reading order twice or naming no item, contents links to a missing file or #id, an id given twice): the page's checks and the Python checker each reported every one under its check.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Two of its messages are about the merged file as a whole, and it gives each for the test book alone too: an error (OPF-060) for the two pages of our test book whose names differ only in case, because EPUB asks that file names still differ once case is set aside; and a warning (PKG-010) that a copied file name contains spaces, \"which may create interoperability issues with older reading systems\".",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "We did not open a merged book in Apple Books, Kindle, Kobo or any other reading app, so we cannot say how a given app shows it.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "One book can be up to 1,000 MB with up to 20,000 files in its ZIP; its package document, contents files and cover picture are read whole and can each unpack to 16 MiB.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "One merge takes up to 1,000 books and 2,000 MB of books together, unpacks up to 4 GiB in all and 1 GiB for one file, and writes up to 60,000 files and 2,000 MB.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "These limits were not tried at their values, because no test file was 100 MB or larger: 1,000 MB for one book, 2,000 MB for the books together and for the merged file, 4 GiB and 1 GiB unpacked, 1,000 books (we tried 400), 60,000 files in the merged file, 16 MiB for a part read whole and for the cover picture, and 20,000 contents entries in one book and 100,000 in the merged book.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The scripts, the test books' expected values and every row: {{RESEARCH:merge-epub}}.",
    "basis": "old sentence, basis not checked"
   },
   {
@@ -6775,10 +6631,6 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "Read back from the merged file, all six checks below hold ({total} items checked).",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "These six checks are what this page reads back; they are not a check against the whole EPUB specification.",
    "basis": "old sentence, basis not checked"
   },
@@ -6793,6 +6645,110 @@
   {
    "s": "Names given twice in a book’s ZIP, only the first file read: {n}.",
    "basis": "old sentence, basis not checked"
+  },
+  {
+   "s": "Fixed-layout books: {n}, that is every book, so the layout is set for the whole merged book.",
+   "basis": "tests/epub.mjs two fixed-layout books"
+  },
+  {
+   "s": "Books that ask Apple Books to show their own fonts: {n}, that is every book, so the merged book asks it too.",
+   "basis": "tests/epub.mjs every book asks for its own fonts"
+  },
+  {
+   "s": "The merged book does not ask it: the setting is for a whole book, and not every book has it.",
+   "basis": "tests/epub.mjs one book asks: not written, counted"
+  },
+  {
+   "s": "Stop ends the work, and then nothing is saved.",
+   "basis": "tests/epub-e2e.cjs nothing was saved"
+  },
+  {
+   "s": "The merged file also holds none that a reading app keeps outside the book.",
+   "basis": "tests/epub.mjs added are the merged book"
+  },
+  {
+   "s": "Apple's guide for publishers says: \"Fixed layout cannot be used on a per-page basis.\"",
+   "basis": "research/merge-epub/SOURCES.md:33 (Apple's words)"
+  },
+  {
+   "s": "When every book has fixed layout as its setting for the whole book, the merged book has it too.",
+   "basis": "tests/epub.mjs two fixed-layout books"
+  },
+  {
+   "s": "Only the picture you choose is marked as the cover of the merged book.",
+   "basis": "tests/epub.mjs cover pictures not marked as the cover, counted"
+  },
+  {
+   "s": "That option is for a whole book, so the merged book sets it when every book did; when only some did, the result says how many.",
+   "basis": "tests/epub.mjs every book asks for its own fonts"
+  },
+  {
+   "s": "When your books differ, the merged book gives none, and the result says so.",
+   "basis": "tests/epub.mjs page directions"
+  },
+  {
+   "s": "Kobo writes that a book added this way appears only on that device.",
+   "basis": "research/merge-epub/SOURCES.md:45 (Kobo's words)"
+  },
+  {
+   "s": "It is then under Library > Uploads, and Google writes that you can read it on any device you sign in to.",
+   "basis": "research/merge-epub/SOURCES.md:48 (Google's page)"
+  },
+  {
+   "s": "DRM was tried only with books we made that hold its signs, not with books from a shop.",
+   "basis": "research/merge-epub/SOURCES.md:191"
+  },
+  {
+   "s": "Under the book's line, or all in one list.",
+   "basis": "tests/epub.mjs one list without book lines"
+  },
+  {
+   "s": "These checks are not a check against the whole EPUB specification.",
+   "basis": "tests/epub-e2e.cjs not a check against the whole EPUB specification"
+  },
+  {
+   "s": "One merge takes up to 1,000 books and 2,000 MB, unpacks up to 4 GiB in all and 1 GiB for one file, and writes up to 60,000 files and 2,000 MB, which we have not tried either.",
+   "basis": "research/merge-epub/limits.csv:12 (books; the rows below it: the other limits of one merge)"
+  },
+  {
+   "s": "The errors it did report were in files copied from the books, or about two of their file names that differ only in case.",
+   "basis": "research/merge-epub/SOURCES.md:175 (epubcheck.csv)"
+  },
+  {
+   "s": "Damage inside a chapter or a picture comes to light only during the merge, and so does a merged file that would be over 2,000 MB.",
+   "basis": "tests/epub.mjs damage in a page is not seen in the list and stops the merge"
+  },
+  {
+   "s": "The merge then stops and saves nothing.",
+   "basis": "tests/epub.mjs damage in a page is not seen in the list and stops the merge"
+  },
+  {
+   "s": "An author's sort name (such as \"Carroll, Lewis\") comes along when the books give that author only one.",
+   "basis": "tests/epub.mjs two sort names for one author: neither written"
+  },
+  {
+   "s": "When all of it holds, that is one line at the end of the result.",
+   "basis": "tests/epub.mjs all hold: one folded line with the six under it"
+  },
+  {
+   "s": "When something does not, the checks come first; you get the file all the same, but a link of the contents may lead nowhere, or an app may not open the book.",
+   "basis": "tests/epub.mjs a check that does not hold comes before what is not in the book"
+  },
+  {
+   "s": "Their layout is kept in the merged book: for the whole book when every book states it for the whole book, else for each of their pages.",
+   "basis": "tests/epub.mjs two fixed-layout books"
+  },
+  {
+   "s": "Read back from the merged file: all six checks hold ({total} items checked)",
+   "basis": "tests/epub.mjs all hold: one folded line with the six under it"
+  },
+  {
+   "s": "The result names them book by book, for up to {books} books, and counts them for all when there are more.",
+   "basis": "tests/epub.mjs more than 50 books with details only"
+  },
+  {
+   "s": "Of all these {all} books, the number that had each detail or list: {list}.",
+   "basis": "tests/epub.mjs more than 50 books with details only"
   }
  ],
  "edit-epub-metadata": [
@@ -8237,12 +8193,12 @@
  ],
  "break-links-in-excel": [
   {
-   "s": "Drop an Excel workbook (.xlsx or .xlsm) on this page to break links to other workbooks (external links) in a copy of it: each cell formula that reads another workbook becomes the result saved with it, a defined name that points at one is removed when nothing else uses it, and the entries of the workbook's list of linked files that nothing uses any more are taken out.",
+   "s": "Drop an Excel workbook (.xlsx or .xlsm) on this page to break links to other workbooks (external links) in a copy of it: each cell formula that reads another workbook, itself or through a defined name, becomes the result saved with it, a defined name that points at one is removed only when nothing else uses it, and the entries of the workbook's list of linked files that nothing uses any more are taken out.",
    "basis": "tests/xlsx-break-e2e.cjs check.py on the page’s copy of each file; Links left in the copy: 0 on b07, 1 on b01"
   },
   {
-   "s": "Defined names is ticked: a name is removed only when no formula, rule, chart or other name in the workbook uses it.",
-   "basis": "tests/xlsx-break.mjs names removed; check.py: a name some formula, rule, chart or name uses is kept (research/break-links-in-excel/mutation.csv used-name-removed caught)"
+   "s": "Defined names is ticked: a name is removed only when no formula, rule, chart or other name in the workbook uses it, or has the same word in it (a function, a table's column, a sheet).",
+   "basis": "tests/xlsx-break.mjs names removed; check.py: a name some formula, rule, chart or name uses is kept (research/break-links-in-excel/mutation.csv used-name-removed caught); tests/xlsx-break.mjs b30-same-words.xlsx: names whose word is a function, a column or a sheet stay"
   },
   {
    "s": "The copy is named budget-no-links.xlsx when none is left and budget-some-links-left.xlsx when some are.",
@@ -8286,11 +8242,11 @@
   },
   {
    "s": "The copy writes again only the parts it changes: the sheets with a changed cell or rule, the workbook part (its names and its list of linked files), the workbook's relationships and [Content_Types].xml.",
-   "basis": "research/break-links-in-excel/SOURCES.md:61 (check.py: every part the page did not name as changed the same bytes, compressed and unpacked, with the same CRC-32)"
+   "basis": "research/break-links-in-excel/SOURCES.md:63 (check.py: every part the page did not name as changed the same bytes, compressed and unpacked, with the same CRC-32)"
   },
   {
    "s": "Every other part (styles, shared text, pictures, the other sheets, the macros of an .xlsm) is copied byte for byte as it was compressed in your file.",
-   "basis": "research/break-links-in-excel/SOURCES.md:61 (check.py: untouched parts the same bytes, compressed and unpacked; crosscheck.csv parts_copied)"
+   "basis": "research/break-links-in-excel/SOURCES.md:63 (check.py: untouched parts the same bytes, compressed and unpacked; crosscheck.csv parts_copied)"
   },
   {
    "s": "A formula shared by several cells is changed in all of them, or left in all of them when one has no saved result.",
@@ -8310,7 +8266,7 @@
   },
   {
    "s": "Remove external links from an .xlsx copy: formulas become their saved values, unused names and chosen rules go, and every link left is listed.",
-   "basis": "research/break-links-in-excel/SOURCES.md:82 (crosscheck.csv: every copy judged, places left counted by kind)"
+   "basis": "research/break-links-in-excel/SOURCES.md:92 (crosscheck.csv: every copy judged, places left counted by kind)"
   },
   {
    "s": "No link to another workbook was found in {file}, in the places Find External Links in Excel looks at, so there is nothing to break.",
@@ -8353,20 +8309,20 @@
    "basis": "tests/xlsx-break.mjs a damaged part: the list stays; research/break-links-in-excel/mutation.csv:11 (damaged-part-ignored caught)"
   },
   {
-   "s": "A checker of our own in Python, written from the file format and not from the page's code, judged every copy against its original: well-formed parts, content types and relationships that agree with the parts in the file, every [n] in any part within the list, each value kept, each cell that kept its formula unchanged, every part the page did not change the same bytes, and the links left counted by kind against the page's count.",
-   "basis": "research/break-links-in-excel/SOURCES.md:61 (the checks of check.py; crosscheck.csv: 0 problems on 109 copies)"
+   "s": "A checker of our own in Python, written from the file format and not from the page's code, judged every copy against its original: well-formed parts, content types and relationships that agree with the parts in the file, every [n] in any part within the list, each value kept, each cell turned into a value one whose formula reads another workbook, each cell that kept its formula unchanged, each name of the original that a formula of the copy uses still in the copy, every part the page did not change the same bytes, and the links left counted by kind against the page's count.",
+   "basis": "research/break-links-in-excel/SOURCES.md:63 (the checks of check.py; crosscheck.csv: 0 problems on 127 copies)"
   },
   {
-   "s": "We then gave it 30 versions of the engine that are wrong on purpose (a value lost with its formula, a used name removed, the list's numbers moved, a part left behind, a shared formula changed in one cell only, a sheet's name taken for the workbook's of the same text and so on): it caught 30 of the 30.",
-   "basis": "research/break-links-in-excel/mutation.csv:32 (the last of 30 rows, all caught)"
+   "s": "We then gave it 45 versions of the engine that are wrong on purpose (a value lost with its formula, a used name removed, the list's numbers moved, a part left behind, a shared formula changed in one cell only, a sheet's name taken for the workbook's of the same text, a function taken for a name and so on): it caught 45 of the 45.",
+   "basis": "research/break-links-in-excel/mutation.csv:47 (the last of 45 rows, all caught)"
   },
   {
    "s": "With the page's reader made blind on purpose, the search of every part alone kept the same entries in the 11 workbooks we tried.",
-   "basis": "research/break-links-in-excel/SOURCES.md:76 (tests/xlsx-break.mjs, the blind reader)"
+   "basis": "research/break-links-in-excel/SOURCES.md:86 (tests/xlsx-break.mjs, the blind reader)"
   },
   {
    "s": "Links in validation rules, conditional formats, charts, PivotTable sources, controls, pictures of cells, slicers, shared and array formulas, and names other than Excel's own were tested with made-up workbooks only, as the public test files we found hold none.",
-   "basis": "research/break-links-in-excel/SOURCES.md:94 (Not checked: seen with links only in the made-up workbooks)"
+   "basis": "research/break-links-in-excel/SOURCES.md:109 (Not checked: seen with links only in the made-up workbooks)"
   },
   {
    "s": "A formula that builds a name from text with INDIRECT cannot be followed: when the copy lost a name and such a formula is there, the page says so.",
