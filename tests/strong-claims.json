@@ -1715,14 +1715,6 @@
  ],
  "remove-pdf-metadata": [
   {
-   "s": "In our test on December 2, 2026, none of the 229 marked values we put into 12 test PDFs could be found in the copies, not even in earlier versions of the file kept by incremental saves.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Text from the file is shown exactly as stored, as plain text.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "The /Info dictionary: Title, Author, Subject, Keywords, Creator, Producer, CreationDate, ModDate and any other entry a program added",
    "basis": "old sentence, basis not checked"
   },
@@ -1731,39 +1723,11 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "A packet behind a filter that this page cannot undo is still listed by size and can be removed.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "It writes a new file from the current version, and before writing it drops every object that nothing in the document points to.",
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "In the test file built with two such updates, the old and middle values (49 markers) were in the original's bytes and none was in the copy.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "The copy gets no Producer, creation date or program name of its own: the library that saves it, pdf-lib 1.17.1, is told not to add them, and our check found neither its name nor this site's in any copy.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "When a file holds any of the items from attached files down to link addresses, a note under its table names it and says how many there are.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "It looked for each marker in the raw bytes and inside every Flate-compressed stream, written as UTF-8, as UTF-16 in both byte orders, and as hex digits.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Every marker was first found in its original by the same script, so the search could see it.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "After the run, pdfinfo showed no title, author, subject, keywords, creator, producer or dates for any copy and no metadata stream, and exiftool found 0 PDF or XMP fields about who made the file or when.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Sizes went down in every copy, because the old versions and unused objects were not written again: the ministry file went from 652,220 to 595,850 bytes, the test files from 595 to 4,776 bytes before to 578 to 1,758 bytes after.",
    "basis": "old sentence, basis not checked"
   },
   {
@@ -1793,6 +1757,98 @@
   {
    "s": "{file}: nothing was ticked or found to remove; the copy is saved again without objects nothing points at.{id} Size {from} → {to}.",
    "basis": "old sentence, basis not checked"
+  },
+  {
+   "s": "In our test on December 23, 2026, none of the 468 marked values we meant to remove from 30 test PDFs could be found in the copies, not even in earlier versions of the file kept by incremental saves.",
+   "basis": "research/remove-pdf-metadata/results.csv:2 (one line per test file; removed_markers_left_in_copy is 0 in the 30 lines)"
+  },
+  {
+   "s": "A packet behind a filter that this page cannot undo is still listed, without a size, and can be removed.",
+   "basis": "tests/pdf-meta.mjs a packet behind a filter that cannot be undone"
+  },
+  {
+   "s": "In the test file built with two such updates, the values of the three versions (49 markers, the current ones included) were in the original's bytes and none was in the copy.",
+   "basis": "research/remove-pdf-metadata/results.csv:7 (s06)"
+  },
+  {
+   "s": "Web Capture and legal data of the document, if it has any.",
+   "basis": "tests/pdf-meta.mjs Web Capture, legal and XFA data: said"
+  },
+  {
+   "s": "This page cannot look into them, so they go into the copy as they are.",
+   "basis": "tests/pdf-meta.mjs damaged comment: said, kept with what it draws"
+  },
+  {
+   "s": "The code of this page ran in Node 24.22.3, not in a browser tab, with every row ticked.",
+   "basis": "research/remove-pdf-metadata/measure-node.mjs:32 (the pick with every row ticked)"
+  },
+  {
+   "s": "The copies were smaller than the originals, partly because the file is written again: the ministry file went from 652,220 to 595,850 bytes, and saving it again with nothing ticked already gave 604,692.",
+   "basis": "research/remove-pdf-metadata/public.csv:2"
+  },
+  {
+   "s": "more than {mib} MiB once unpacked, so its fields are not listed; it is removed as a whole when ticked",
+   "basis": "tests/pdf-meta.mjs limits at their value"
+  },
+  {
+   "s": "damaged, so its fields could not be read; it is removed as a whole when ticked",
+   "basis": "tests/pdf-meta.mjs damaged information dictionary and XMP"
+  },
+  {
+   "s": "damaged, so its entries could not be read; it is removed as a whole when ticked",
+   "basis": "tests/pdf-meta.mjs damaged information dictionary and XMP"
+  },
+  {
+   "s": "The other one is saved with every row removed.",
+   "basis": "tests/pdf-meta-e2e.cjs 21 files: 20 tables"
+  },
+  {
+   "s": "{file} has {n} damaged objects that this page cannot look into.",
+   "basis": "tests/pdf-meta.mjs damaged comment: said, kept with what it draws"
+  },
+  {
+   "s": "They go into the copy as they are, with any names and dates in them.",
+   "basis": "tests/pdf-meta.mjs damaged comment: said, kept with what it draws"
+  },
+  {
+   "s": "{file} has a damaged object that this page cannot look into.",
+   "basis": "tests/pdf-meta.mjs damaged comment: said, kept with what it draws"
+  },
+  {
+   "s": "It goes into the copy as it is, with any names and dates in it.",
+   "basis": "tests/pdf-meta.mjs damaged comment: said, kept with what it draws"
+  },
+  {
+   "s": "Data inside them, if any, stays in the copy.",
+   "basis": "tests/pdf-meta.mjs one not looked into"
+  },
+  {
+   "s": "Data inside it, if any, stays in the copy.",
+   "basis": "tests/pdf-meta.mjs one not looked into"
+  },
+  {
+   "s": "A file without a table here is saved with every row removed; choose it again to read it.",
+   "basis": "tests/pdf-meta-e2e.cjs Stop while a file is read, then Start"
+  },
+  {
+   "s": "Nothing was saved.",
+   "basis": "tests/pdf-meta.mjs Stop, limits and files that cannot be read (a stopped job gives no copy)"
+  },
+  {
+   "s": "Nothing was saved from it.",
+   "basis": "tests/heavy-e2e.cjs (4) over a limit: said with the limit"
+  },
+  {
+   "s": "The copy was searched for the removed words in its first {mib} MiB of unpacked data only.",
+   "basis": "tests/pdf-meta.mjs limits at their value"
+  },
+  {
+   "s": "A name of three to five letters, or of two characters in Korean, Chinese or Japanese writing, is found only where it stands as a word of its own, so not in text without spaces or with an ending joined to it.",
+   "basis": "tests/pdf-meta.mjs short names: found as a whole word"
+  },
+  {
+   "s": "A note says when a name is too short to look for; any other value needs six letters or digits, or three such characters.",
+   "basis": "tests/pdf-meta.mjs short names: found as a whole word"
   }
  ],
  "remove-location": [
@@ -4073,10 +4129,6 @@
  ],
  "word-tracked-changes-to-excel": [
   {
-   "s": "The first rows show up right away; Start writes the whole list as an Excel workbook (.xlsx) with a Summary sheet, or as CSV.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "Tick Only insertions, deletions and moves if formatting and table edits would only be noise for you.",
    "basis": "old sentence, basis not checked"
   },
@@ -4097,19 +4149,11 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "Formatting before and Formatting now: for formatting changes only (see below).",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "Word counts changes in its own way, and we have not compared our count with Word's on any document.",
    "basis": "old sentence, basis not checked"
   },
   {
    "s": "¶ only: a paragraph split or two joined",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "changes in list definitions, custom XML revision marks, an insertion or deletion around nothing visible",
    "basis": "old sentence, basis not checked"
   },
   {
@@ -4129,27 +4173,7 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "A Python script made seven test documents by hand, following the published descriptions of the revision elements where we read them (for paragraph, section, row, cell, table-exception and column property changes and for deleted and merged cells we did not read the description; those were written the way the other elements are and are checked only on these documents): insertions and deletions, a replacement, an insertion over two paragraphs, moved text and a moved paragraph, formatting of words, of a paragraph mark and of a paragraph, inserted and deleted table rows, inserted, deleted and merged cells, table, row, cell, column and section properties, numbering, a style, changes in a footnote, an endnote, a header, a footer, a comment and a text box, three authors (one written in Korean), and odd cases: a change with no author, one with no date, a date that is not a date, a time offset, a UTC time, overlapping changes, a move with no name and a move missing its other half, a picture, text that looks like a formula, an insertion of 40,000 characters, and an insertion with more than 40 characters on either side.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "One document repeats another under a different namespace prefix; two have no changes at all.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The script wrote down, from its own description and not by reading the files back, every revision mark each document should give: 79 marks of 24 kinds.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Every .xlsx and CSV the page saved, under every choice, matched that separate reader cell for cell, and it caught each of 19 copies we broke on purpose.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "That file has no moves, tables, notes or property changes, so those kinds were checked on the made-up documents only.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The 252 templates and other .docx files that come with Microsoft Word for Mac 16.115.3 were also read: none produced an error, and neither reader found a tracked change in any of them.",
    "basis": "old sentence, basis not checked"
   },
   {
@@ -4227,6 +4251,14 @@
   {
    "s": "Page is an estimate: the page a change was on when Word last saved the file, counted from the page marks Word left, and filled only when that count matches the page count stored in the file.",
    "basis": "tests/word-changes.mjs page count and state; no page without a count to check"
+  },
+  {
+   "s": "The 252 templates and other .docx files that come with Microsoft Word for Mac 16.118 were also read: none produced an error, and neither reader found a tracked change in any of them.",
+   "basis": "research/word-tracked-changes-to-excel/word-app.csv:2 (the same files by check.py: tests/word-changes.mjs)"
+  },
+  {
+   "s": "Nothing to list in {file}: the tracked changes there are of kinds this page counts but does not list, so there is nothing to save.",
+   "basis": "tests/word-changes.mjs t09: nothing to save, and why"
   }
  ],
  "pdf-comments-to-excel": [
@@ -6185,15 +6217,7 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "hyperlinks in cells that open a file, on a drive, a share (\\\\server\\share) or a relative path; links to web pages and mail addresses are counted only",
-   "basis": "tests/xlsx-links.mjs web hyperlinks counted, not listed"
-  },
-  {
    "s": "VBA macro code: a macro can open or link any file, and the page says when a workbook holds macros",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "notes, buttons and form controls kept only in the older VML drawing parts",
    "basis": "old sentence, basis not checked"
   },
   {
@@ -6210,18 +6234,6 @@
   },
   {
    "s": "Microsoft's article on the Document Inspector (The Document Inspector found external links) says it detects the links that appear in the Edit Links dialog and \"can't remove these external links for you\".",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A Python script wrote 10 workbooks part by part with Python's own zipfile module, each planting links in known places: cell formulas (shared, array, quoted sheet names, 3D ranges, a sheet named in Korean), names (one hidden, one sheet-level), the two kinds of validation rule and conditional format, sparklines, charts and a chart sheet, a text box, a macro button, a grouped shape and a form control, table column and total row formulas, a query table, two PivotTable caches, five data connections (four of them to files or addresses), DDE and OLE links, a listed file nothing uses, a number not in the list, file and web hyperlinks, an Excel 4.0 macro sheet, a template, and 5,000 linked cells in one sheet.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Next to each planted link the script wrote down the place it must give: 5,059 places in all.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The page's list matched all 5,059, and 7 more files (empty, protected, .xls, cut short, .xlsb, text, a ZIP without a workbook) were each refused with their reason.",
    "basis": "old sentence, basis not checked"
   },
   {
@@ -6242,10 +6254,6 @@
   },
   {
    "s": "At most 200,000 places are kept in the list at once, for all files chosen together.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "These kinds of place were checked with made-up workbooks only, not with real files, as we found no workbook with such a link in the public test files we looked at (the spreadsheet test files of the Apache POI project and the Excel comparison files of the XlsxWriter project): links in defined names, validation rules, conditional formats, sparklines, charts, text boxes and shapes, form controls, table formulas, PivotTable sources and query tables, DDE and OLE links, files listed but not used, and numbers missing from the list.",
    "basis": "old sentence, basis not checked"
   },
   {
@@ -6295,6 +6303,46 @@
   {
    "s": "{file} is an Excel binary workbook (.xlsb); this page reads .xlsx, .xlsm, .xltx and .xltm only.",
    "basis": "old sentence, basis not checked"
+  },
+  {
+   "s": "form controls and ActiveX controls (cell link, input range, macro), also where only the older VML drawing holds them, and linked OLE objects",
+   "basis": "tests/xlsx-links.mjs s04-drawing.xlsx, s12-controls: every place of expected.json (research/find-external-links-in-excel/make_samples.py)"
+  },
+  {
+   "s": "data connections and query tables: a text file, an Access or other database file, a cube file, a web query address, a .odc connection file; a connection that names only a server (SQL01\\SQLEXPRESS of a SQL Server provider, for example) is counted, and a source that may be a folder or a server, where the connection does not say which, is listed with that note",
+   "basis": "tests/xlsx-links.mjs SHAPES_CONNECTION; one source not told apart; s13-connections"
+  },
+  {
+   "s": "hyperlinks on cells, shapes and pictures that open a file, on a drive, a share (\\\\server\\share) or a relative path, and HYPERLINK formulas, in cells and defined names, with such an address or the name of a file or folder beside the workbook written in them; links to web pages (also www.example.com without http://) and mail addresses are counted only",
+   "basis": "tests/xlsx-links.mjs web hyperlinks counted, not listed; SHAPES_ADDRESS"
+  },
+  {
+   "s": "A part that cannot be searched, because it is damaged or over a limit, is named in the notes. places.csv below lists the places of the file format we looked for, each with its section in the standard or in Microsoft's documents, and whether the page finds it.",
+   "basis": "tests/xlsx-links.mjs the parts not searched are named; places.csv: research/find-external-links-in-excel/SOURCES.md:18"
+  },
+  {
+   "s": "A Python script wrote 14 workbooks part by part with Python's own zipfile module, each planting links in known places: cell formulas (shared, array, quoted sheet names, 3D ranges, a sheet named in Korean), names (one hidden, one sheet-level), the two kinds of validation rule and conditional format, the limits of colour scales and data bars, sparklines, charts of the older and newer kinds, a text box on a chart, pictures of cells, a macro button, form controls and an ActiveX control, a consolidation, table column and total row formulas, query tables, PivotTable caches, data connections in the older form and in the one Excel 2013 added, HYPERLINK formulas, DDE and OLE links, a listed file nothing uses, a number not in the list, a slicer, a part of a kind the format does not have, a damaged part, an Excel 4.0 macro sheet, a template, and 5,000 linked cells in one sheet.",
+   "basis": "research/find-external-links-in-excel/SOURCES.md:78 (what each workbook plants: make_samples.py)"
+  },
+  {
+   "s": "Texts that only look like links ([1]Sheet!A1 typed in a cell, a comment, a header, a number format) were planted too, and must not be listed.",
+   "basis": "research/find-external-links-in-excel/make_samples.py:1 (s07, s12, s14: texts not in expected.json); tests/xlsx-links.mjs compares the whole list"
+  },
+  {
+   "s": "Next to each planted link the script wrote down the place it must give: 5,120 places in all.",
+   "basis": "research/find-external-links-in-excel/SOURCES.md:78 (14 workbooks, 5,120 places)"
+  },
+  {
+   "s": "The page's list matched all 5,120, and 7 more files (empty, protected, .xls, cut short, .xlsb, text, a ZIP without a workbook) were each refused with their reason.",
+   "basis": "research/find-external-links-in-excel/SOURCES.md:78 (5,120 the same in every field; 7 refused with their reason)"
+  },
+  {
+   "s": "These kinds of place were checked with made-up workbooks only, not with real files, as we found no workbook with such a link in the public test files we looked at (the spreadsheet test files of the Apache POI project and the Excel comparison files of the XlsxWriter project): links in defined names, validation rules, conditional formats, sparklines, charts of the older and newer kinds, text boxes, shapes and pictures of cells, form and ActiveX controls, consolidation sources, table formulas, PivotTable sources and query tables, HYPERLINK formulas, connections in the form Excel 2013 added, slicers, DDE and OLE links, files listed but not used, and numbers missing from the list.",
+   "basis": "research/find-external-links-in-excel/SOURCES.md:92 (kinds checked with made-up workbooks only)"
+  },
+  {
+   "s": "{n} more files and addresses are not shown here; the saved list has all of them.",
+   "basis": "tests/xlsx-links-e2e.cjs more files: every one in the saved list"
   }
  ],
  "search-multiple-pdfs": [
@@ -7630,7 +7678,7 @@
  "mkv-default-track": [
   {
    "s": "Tick Forced on a subtitle track that should be chosen in its language even when subtitles would otherwise stay off, such as one holding only signs or foreign-language lines.",
-   "basis": "research/mkv-default-track/SOURCES.md:10 (RFC 9559 5.1.4.1.6)"
+   "basis": "research/mkv-default-track/SOURCES.md:11 (RFC 9559 5.1.4.1.6)"
   },
   {
    "s": "To make the same track the default in a whole season of episodes, use Rule for every file: choose Audio or Subtitle, type a language (jpn or ja), and press Make it the default.",
@@ -7650,11 +7698,11 @@
   },
   {
    "s": "A new or longer title has to fit in the segment information and any empty space right after it.",
-   "basis": "tests/mkv-tracks.mjs T_long: refused as title-room; research/mkv-default-track/results.csv:335"
+   "basis": "tests/mkv-tracks.mjs T_long: refused as title-room; research/mkv-default-track/results.csv, sample m01-plain, scenario T_long"
   },
   {
    "s": "It first copies the whole file to a temporary file next to it, writes the change into that copy, and puts the copy in place when it is done (the File System Standard describes this, and Chrome's source makes the copy this way).",
-   "basis": "research/mkv-default-track/SOURCES.md:22 and research/mkv-default-track/SOURCES.md:24"
+   "basis": "research/mkv-default-track/SOURCES.md:25 and research/mkv-default-track/SOURCES.md:27"
   },
   {
    "s": "This page rewrites only that list:",
@@ -7662,7 +7710,7 @@
   },
   {
    "s": "The new track header must fit in the bytes of the old one plus any empty space (a Void element) right after it.",
-   "basis": "tests/mkv-tracks.mjs editOnce: (rooms); research/mkv-default-track/results.csv:441"
+   "basis": "tests/mkv-tracks.mjs editOnce: (rooms); research/mkv-default-track/results.csv, sample s09-infer, scenario D_all"
   },
   {
    "s": "The saved file has the same size as the original, and every byte outside the planned writes is the same.",
@@ -7670,23 +7718,19 @@
   },
   {
    "s": "RFC 9559 also allows a player to choose otherwise: \"The Matroska Player MAY override the Default flag for any reason\" (section 18.1).",
-   "basis": "research/mkv-default-track/SOURCES.md:13"
+   "basis": "research/mkv-default-track/SOURCES.md:16"
   },
   {
    "s": "We did not open the saved files in VLC or any other player; the tests below read the flags with ffprobe.",
-   "basis": "research/mkv-default-track/SOURCES.md:39 (ffprobe in the test, no player)"
+   "basis": "research/mkv-default-track/SOURCES.md:42 (ffprobe in the test, no player)"
   },
   {
    "s": "Its --delete option \"Deletes all occurrences of the property name\", so mkvpropedit movie.mkv --edit info --delete title takes the title out (put together from those two parts of the documentation, and not run here).",
-   "basis": "research/mkv-default-track/SOURCES.md:28"
+   "basis": "research/mkv-default-track/SOURCES.md:31"
   },
   {
    "s": "Its documentation gives ffmpeg -i in.mkv -c copy -disposition:a:1 default out.mkv; without -map 0, ffmpeg picks one stream of each kind, so add -map 0 to keep every track.",
-   "basis": "research/mkv-default-track/SOURCES.md:29"
-  },
-  {
-   "s": "Several copies come in one ZIP only when it would stay under 4 GB; otherwise each file has its own link.",
-   "basis": "tests/mkv-e2e.cjs mkvChecks: (ZIP first, then a link per copy)"
+   "basis": "research/mkv-default-track/SOURCES.md:32"
   },
   {
    "s": "Open a file to see its tracks, or use the rule for every file.",
@@ -7730,47 +7774,19 @@
   },
   {
    "s": "RFC 9559 (section 18.1) speaks of the default track \"for a given language\"; this page keeps one default per kind in each file when you tick Default or use the rule (ticking one takes Default off the other tracks of that kind), and No default of this kind clears them all.",
-   "basis": "research/mkv-default-track/SOURCES.md:13; tests/mkv-e2e.cjs mkvChecks: Default taken off the other audio track"
+   "basis": "research/mkv-default-track/SOURCES.md:16; tests/mkv-e2e.cjs mkvChecks: Default taken off the other audio track"
   },
   {
-   "s": "That writes a whole new file: on our 87.5 MiB test file (91,745,688 bytes: 30 seconds of uncompressed video, two audio and two subtitle tracks, made by ffmpeg), moving Default to the second audio track that way wrote 91,745,688 bytes, a new file as large as the original, in 0.10 seconds of CPU time, and ffprobe read the second audio track as the default.",
+   "s": "That writes a whole new file: on our 87.5 MiB test file (91,745,688 bytes: 30 seconds of uncompressed video, two audio and two subtitle tracks, made by ffmpeg), moving Default to the second audio track that way wrote 91,745,688 bytes, a new file as large as the original, in 0.11 seconds of CPU time, and ffprobe read the second audio track as the default.",
    "basis": "research/mkv-default-track/measure.csv:4"
-  },
-  {
-   "s": "On December 10, 2026 (UTC), before publishing, this page's code ran under Node 24 on a Mac against 23 MKV and WebM files made with ffmpeg 8.1.1 (a test picture, two tones and two small subtitle files, written with different ffmpeg options, three of them with a file title) and 36 files we wrote from the Matroska specification (24 to change and 12 that must be refused, among them files with CRC-32 checks, the track header after the audio and video, a live recording, BCP 47 tags, titles, the segment information written twice, names and a title to be taken out, and no room at all).",
-   "basis": "research/mkv-default-track/SOURCES.md:33"
-  },
-  {
-   "s": "Each file got up to ten changes: six of its tracks (Default and Forced turned over, two language codes, a longer name with Korean letters, every track changed at once, every name taken out, a language with its BCP 47 tag) and four of its title (taken out, a one-letter title, a long one, a short one together with flag changes).",
-   "basis": "tests/mkv-tracks.mjs SCENARIOS"
   },
   {
    "s": "Not every change applies to every file: the language codes need a track without a BCP 47 tag, taking names out needs names, and taking the title out needs a title.",
    "basis": "tests/mkv-tracks.mjs SCENARIOS"
   },
   {
-   "s": "On the ffmpeg files, 128 track changes were saved and 5 were refused because they did not fit (on files with 7, 14 and 66 bytes of room); 49 title changes were saved, the long title did not fit in any of the 23 files, and all 92 bad inputs were refused.",
-   "basis": "research/mkv-default-track/results.csv:470 (counts of results.csv by sample and scenario)"
-  },
-  {
-   "s": "On our own files, 89 track changes and 45 title changes were saved, 51 and 31 did not fit, 3 title changes were refused on the file whose segment information is written twice, all 97 bad inputs were refused, and all 12 files that must be refused were.",
-   "basis": "research/mkv-default-track/results.csv:322 (counts of results.csv by sample and scenario)"
-  },
-  {
    "s": "In every saved copy, the bytes that differed from the original were all inside the track header, the segment information and the empty space after them, and the other top-level elements were unchanged; where a name or title was changed or taken out, no piece of 6 bytes or more of the old text was left in the file.",
    "basis": "tests/mkv-tracks.mjs editOnce: rooms, another top-level element, old text left in the file"
-  },
-  {
-   "s": "On 177 of the 197 copies made from the ffmpeg files (the other 20 are the copies changed a second time, not read with ffprobe), ffprobe 8.1.1 read the default and forced flags, the language and the name of every stream and the file's title as we had set them, and the packets of each copy had the same framemd5 hashes as the original's.",
-   "basis": "research/mkv-default-track/results.csv:363 (probe and packets columns)"
-  },
-  {
-   "s": "A Python reader of ours, which shares no code with the page, read all 341 copies with the values we set, and every CRC-32 check in them matched.",
-   "basis": "research/mkv-default-track/results.csv:363 (py column)"
-  },
-  {
-   "s": "We also changed this page's code on purpose in 28 places (writes one byte off, a wrong CRC-32, a missing Default read as off, changes given to the next track, the end of the file left out of the saved copy, a cleared title's text left in its Void, the old bytes left after a shorter header, each limit refused at its own value, among others): the tests caught all 28.",
-   "basis": "tests/mkv-tracks.mjs MUTATIONS"
   },
   {
    "s": "Only headers are rewritten; the audio and video bytes stay the same.",
@@ -7783,6 +7799,38 @@
   {
    "s": "The audio and video bytes were not changed; only the headers were written.",
    "basis": "tests/mkv-tracks.mjs editOnce: rooms"
+  },
+  {
+   "s": "On December 22, 2026, this page's code ran under Node 24 on a Mac against 23 MKV and WebM files made with ffmpeg 8.1.1 (a test picture, two tones and two small subtitle files, written with different ffmpeg options, three of them with a file title) and 47 files we wrote from the Matroska specification (31 to change and 16 that must be refused, among them files with CRC-32 checks, the track header after the audio and video, a live recording, BCP 47 tags, empty flags, titles, the segment information written twice, names and a title to be taken out, and no room at all).",
+   "basis": "research/mkv-default-track/SOURCES.md:36"
+  },
+  {
+   "s": "Each file got up to eleven changes: seven of its tracks (Default and Forced turned over, two language codes, a longer name with Korean letters, every track changed at once, every name taken out, a language with its BCP 47 tag, Default on the second audio track alone) and four of its title (taken out, a one-letter title, a long one, a short one together with flag changes).",
+   "basis": "tests/mkv-tracks.mjs SCENARIOS"
+  },
+  {
+   "s": "Our own files: 178 track changes and 69 title changes were saved, 29 and 27 did not fit, 7 title changes were refused on the two files whose title or segment information is written twice, all 126 bad inputs were refused, and all 16 files that must be refused were.",
+   "basis": "tests/mkv-tracks.mjs madeUp: research/mkv-default-track/results.csv, samples m01 to m31 and r01 to r16 (outcome counted by scenario)"
+  },
+  {
+   "s": "On 198 of the 218 copies made from the ffmpeg files (the other 20 are the copies changed a second time, not read with ffprobe), ffprobe 8.1.1 read the default and forced flags, the language and the name of every stream and the file's title as we had set them, and the packets of each copy had the same framemd5 hashes as the original's.",
+   "basis": "tests/mkv-tracks.mjs runAll: research/mkv-default-track/results.csv, columns probe and packets of the samples s01 to s23"
+  },
+  {
+   "s": "A Python reader of ours, which shares no code with the page, read all 481 copies with the values we set, and every CRC-32 check in them matched.",
+   "basis": "tests/mkv-tracks.mjs runAll: research/mkv-default-track/results.csv, column py of the saved copies (outcome ok, scenarios A_flags to T_both and D_all+A_flags)"
+  },
+  {
+   "s": "Several copies come in one ZIP only when it would stay under 4 GiB (4,294,967,296 bytes); otherwise each file has its own link.",
+   "basis": "tests/mkv-e2e.cjs mkvChecks: (ZIP first, then a link per copy); src/common.js zipBlob (0xffffffff)"
+  },
+  {
+   "s": "ffmpeg files: 149 track changes were saved and 5 were refused because they did not fit (on files with 4, 11 and 62 bytes of room); 49 title changes were saved, the long title did not fit in any of the 23 files, and all 92 bad inputs were refused.",
+   "basis": "tests/mkv-tracks.mjs D_all: research/mkv-default-track/results.csv, samples s01 to s23, scenarios A_flags to T_both and H_ to L_ (outcome counted; not fitting: s09-infer D_all, s18-videoonly-webm and s23-title-korean-webm C_name and D_all)"
+  },
+  {
+   "s": "We also changed the code that reads and writes the headers on purpose in 57 places (writes one byte off, a wrong CRC-32, a missing Default read as off, changes given to the next track, the end of the file left out of the saved copy, a cleared title's text left in its Void, the old bytes left after a shorter header, each limit refused at its own value, among others): the tests caught all 57.",
+   "basis": "tests/mkv-tracks.mjs MUTATIONS; tests/mkv-page.mjs MUTATIONS: (49 and 8)"
   }
  ],
  "mp3-volume-without-re-encoding": [
@@ -8214,7 +8262,7 @@
   },
   {
    "s": "Lists it; removes the rule only when you tick the box",
-   "basis": "research/break-links-in-excel/mutation.csv:15 (a rule removed without the box is caught)"
+   "basis": "research/break-links-in-excel/mutation.csv:26 (a rule removed without the box is caught)"
   },
   {
    "s": "An entry of the list of linked files that nothing uses",
@@ -8238,23 +8286,19 @@
   },
   {
    "s": "The copy writes again only the parts it changes: the sheets with a changed cell or rule, the workbook part (its names and its list of linked files), the workbook's relationships and [Content_Types].xml.",
-   "basis": "research/break-links-in-excel/SOURCES.md:56 (check.py: every part the page did not name as changed the same bytes, compressed and unpacked, with the same CRC-32)"
+   "basis": "research/break-links-in-excel/SOURCES.md:61 (check.py: every part the page did not name as changed the same bytes, compressed and unpacked, with the same CRC-32)"
   },
   {
    "s": "Every other part (styles, shared text, pictures, the other sheets, the macros of an .xlsm) is copied byte for byte as it was compressed in your file.",
-   "basis": "research/break-links-in-excel/SOURCES.md:56 (check.py: untouched parts the same bytes, compressed and unpacked; crosscheck.csv parts_copied)"
+   "basis": "research/break-links-in-excel/SOURCES.md:61 (check.py: untouched parts the same bytes, compressed and unpacked; crosscheck.csv parts_copied)"
   },
   {
    "s": "A formula shared by several cells is changed in all of them, or left in all of them when one has no saved result.",
-   "basis": "research/break-links-in-excel/mutation.csv:10 (a shared formula changed in one cell only is caught)"
+   "basis": "research/break-links-in-excel/mutation.csv:21 (a shared formula changed in one cell only is caught)"
   },
   {
    "s": "The ISO standard says a workbook may hold none and an application can build it when it loads the file.",
    "basis": "research/break-links-in-excel/SOURCES.md:22 (Microsoft Learn quoting ISO/IEC 29500 on the calculation chain)"
-  },
-  {
-   "s": "A checker of our own in Python, written from the file format and not from the page's code, judged every copy against its original: well-formed parts, content types and relationships that agree with the parts in the file, every [n] within the list, each value kept, each cell that kept its formula unchanged, every part the page did not change the same bytes, and the links left counted by kind against the page's count.",
-   "basis": "research/break-links-in-excel/SOURCES.md:56 (the checks of check.py; crosscheck.csv: 0 problems on 61 copies)"
   },
   {
    "s": "At most 2,000 MB per file, 20,000 parts in its ZIP, 2,048 MiB in one sheet, 64 MiB in any other part, 4 MiB of XML in one cell, 64 MiB in one block of rules, 64 KiB in one XML tag, and 256 levels of XML elements inside one another.",
@@ -8265,12 +8309,8 @@
    "basis": "tests/hostile.mjs over; the cut cases LIMITS.rows and LIMITS.text of tests/hostile-seeds/break-links-in-excel.mjs (overLine, cutLine)"
   },
   {
-   "s": "Links in validation rules, conditional formats, charts, PivotTable sources, shared and array formulas, and names other than Excel's own were tested with made-up workbooks only, as the public test files we found hold none.",
-   "basis": "research/break-links-in-excel/SOURCES.md:84 (Not checked: seen with links only in the made-up workbooks)"
-  },
-  {
    "s": "Remove external links from an .xlsx copy: formulas become their saved values, unused names and chosen rules go, and every link left is listed.",
-   "basis": "research/break-links-in-excel/SOURCES.md:71 (crosscheck.csv: every copy judged, places left counted by kind)"
+   "basis": "research/break-links-in-excel/SOURCES.md:82 (crosscheck.csv: every copy judged, places left counted by kind)"
   },
   {
    "s": "No link to another workbook was found in {file}, in the places Find External Links in Excel looks at, so there is nothing to break.",
@@ -8286,7 +8326,7 @@
   },
   {
    "s": "of them, shared formulas changed with all their cells",
-   "basis": "research/break-links-in-excel/mutation.csv:10 (a shared formula changed in one cell only is caught)"
+   "basis": "research/break-links-in-excel/mutation.csv:21 (a shared formula changed in one cell only is caught)"
   },
   {
    "s": "Links left in the copy: all {n}",
@@ -8305,16 +8345,40 @@
    "basis": "tests/xlsx-break.mjs b06: a cell without a result and an entry before a used one (left because one after it is used)"
   },
   {
-   "s": "The count includes entries of the list of linked files that nothing uses but that stay because a used entry comes after them.",
-   "basis": "tests/xlsx-break.mjs b06: a cell without a result and an entry before a used one (the entry left, counted among the places left)"
+   "s": "Before an entry leaves the list of linked files, the copy without it is searched value by value, also in parts the page does not read otherwise, such as slicers or the saved state of a control, for a number that would then name nothing.",
+   "basis": "tests/xlsx-break.mjs b19-other-part.xlsx; research/break-links-in-excel/mutation.csv:11"
   },
   {
-   "s": "We then gave it 20 versions of the engine that are wrong on purpose (a value lost with its formula, a used name removed, the list's numbers moved, a part left behind, a shared formula changed in one cell only, a sheet's name taken for the workbook's of the same text and so on): it caught 20 of the 20.",
-   "basis": "research/break-links-in-excel/mutation.csv:21 (the last of 20 rows, all caught)"
+   "s": "If a part cannot be searched, because it is damaged or over a limit, no entry is taken out.",
+   "basis": "tests/xlsx-break.mjs a damaged part: the list stays; research/break-links-in-excel/mutation.csv:11 (damaged-part-ignored caught)"
   },
   {
-   "s": "The count includes {n} entries of the list of linked files that nothing uses but that stay because a used entry comes after them.",
-   "basis": "tests/xlsx-break.mjs b06: a cell without a result and an entry before a used one (the entry left, counted among the places left)"
+   "s": "A checker of our own in Python, written from the file format and not from the page's code, judged every copy against its original: well-formed parts, content types and relationships that agree with the parts in the file, every [n] in any part within the list, each value kept, each cell that kept its formula unchanged, every part the page did not change the same bytes, and the links left counted by kind against the page's count.",
+   "basis": "research/break-links-in-excel/SOURCES.md:61 (the checks of check.py; crosscheck.csv: 0 problems on 109 copies)"
+  },
+  {
+   "s": "We then gave it 30 versions of the engine that are wrong on purpose (a value lost with its formula, a used name removed, the list's numbers moved, a part left behind, a shared formula changed in one cell only, a sheet's name taken for the workbook's of the same text and so on): it caught 30 of the 30.",
+   "basis": "research/break-links-in-excel/mutation.csv:32 (the last of 30 rows, all caught)"
+  },
+  {
+   "s": "With the page's reader made blind on purpose, the search of every part alone kept the same entries in the 11 workbooks we tried.",
+   "basis": "research/break-links-in-excel/SOURCES.md:76 (tests/xlsx-break.mjs, the blind reader)"
+  },
+  {
+   "s": "Links in validation rules, conditional formats, charts, PivotTable sources, controls, pictures of cells, slicers, shared and array formulas, and names other than Excel's own were tested with made-up workbooks only, as the public test files we found hold none.",
+   "basis": "research/break-links-in-excel/SOURCES.md:94 (Not checked: seen with links only in the made-up workbooks)"
+  },
+  {
+   "s": "A formula that builds a name from text with INDIRECT cannot be followed: when the copy lost a name and such a formula is there, the page says so.",
+   "basis": "tests/xlsx-break.mjs INDIRECT; research/break-links-in-excel/mutation.csv:18 (indirect-names caught)"
+  },
+  {
+   "s": "Without the entry, that part would name nothing.",
+   "basis": "tests/xlsx-break.mjs an entry kept for a part; the reason LISTED_WHY.named"
+  },
+  {
+   "s": "The copy was read again: none of the places this page looks at points at another workbook, and no part it searched names a linked file that was taken out.",
+   "basis": "tests/xlsx-break.mjs no link left, and what was not looked into; the search of every part: b19-other-part.xlsx"
   }
  ],
  "extract-hyperlinks-from-excel": [

@@ -292,7 +292,7 @@ async function main() {
       const dir = fs.mkdtempSync(path.join(tmp, 'mut-'));
       fs.mkdirSync(path.join(dir, 'src'));
       fs.writeFileSync(path.join(dir, 'src/pdf-size-split.js'), text.replace(from, to));
-      fs.copyFileSync(path.join(HERE, '../src/pdf-pages.js'), path.join(dir, 'src/pdf-pages.js'));
+      for (const f of ['pdf-pages.js', 'pdf-reach.js']) fs.copyFileSync(path.join(HERE, '../src', f), path.join(dir, 'src', f));
       const M = await import(pathToFileURL(path.join(dir, 'src/pdf-size-split.js')).href);
       const r = await checkAll(M, { L, P, tmp: dir, quick: true });
       table.push(`${r.problems.length ? 'caught' : 'MISSED'}  ${what}: ${r.problems.length} problems${r.problems[0] ? ' — ' + r.problems[0].slice(0, 140) : ''}`);

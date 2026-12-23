@@ -1,7 +1,7 @@
 // Word Tracked Changes to Excel: the inputs of the shared heavy-file measure (TOOL_TESTS heavy.big, tests/heavy-e2e.cjs),
 // made by research/word-tracked-changes-to-excel/make_samples.py --heavy --many 200 --changes 500: 200 documents of 500
 // insertions and 500 deletions each, chosen at once and read one after another in the tool's worker (200,000 revision
-// marks in all; 2.2 s of processor time in Node on 2026-12-04, research/word-tracked-changes-to-excel/heavy.csv), a
+// marks in all; 3.8 s of processor time in Node on 2026-12-22, on a busy machine, research/word-tracked-changes-to-excel/heavy.csv), a
 // small document for after, and a document of 200,001 insertions, over the 200,000 revision marks read from one file.
 // (A file of its own, apart from tests/word-changes-e2e.cjs: the e2e table names it outside the tool's section.)
 require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end

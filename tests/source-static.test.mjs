@@ -63,4 +63,19 @@ for (const [file] of srcFiles) eq(fs.existsSync(path.join(ROOT, file)), true, `b
 const m = /assert\.equal\(n, (\d+), 'src files in manifest'\)/.exec(e2e);
 assert.ok(m, "tests/e2e.cjs: assert.equal(n, <number>, 'src files in manifest') not found");
 eq(srcFiles.length, +m[1], `src files the build hashes into the manifest (build.mjs ASSET_FILES) = the number tests/e2e.cjs asserts: change both, with the file named in its note`);
+// 3. the one query for a mouse on a wide screen: the browser checks of several tools (sheetMq in crop-pdf-e2e.cjs,
+//    mkv-e2e.cjs, pdf-sig-e2e.cjs and others) ask that style.css has a single one, so a second spelling written for one
+//    tool stops another tool's check (deploy 134, 2026-12-23: a max-width written into the query itself). A width limit
+//    goes in an @media nested inside the block.
+{
+  const MQ = '(hover: hover) and (pointer: fine) and (min-width: 768px) and (not (any-pointer: coarse))';
+  const spellings = (css) => [...new Set([...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/@media\s*([^{]*?)\s*\{/g)].map((m) => m[1].replace(/\s+/g, ' ')).filter((q) => /pointer:\s*fine/.test(q)))];
+  eq(spellings(`/* @media (pointer: fine) { } */ @media ${MQ} { a { b: c } @media (max-width: 9px) { a { b: d } } }`), [MQ], 'a nested width limit is not a second spelling');
+  eq(spellings(`@media ${MQ} { }\n@media ${MQ.replace(' and (not', ' and (max-width: 947px) and (not')} { }`).length, 2, 'a width written into the query is a second spelling');
+  eq(spellings(fs.readFileSync(path.join(SRC, 'style.css'), 'utf8')), [MQ], 'style.css has one spelling of the mouse-and-wide-screen query (put a width limit in an @media nested inside it)');
+  // (tests/e2e.cjs only, read above: a look through the whole tests folder would make every test file part of each deploy's
+  // scope, tests/scope.test.mjs)
+  eq([...new Set([...e2e.matchAll(/const MQ = '([^']*)'/g)].map((m) => m[1]))], [MQ], 'the query here is the one tests/e2e.cjs tries');
+}
+
 console.log(`source-static: ${checks} checks (import() paths written out in ${TOOLS.length} tool scripts; ${srcFiles.length} src files in the manifest)`);

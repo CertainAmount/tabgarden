@@ -48,6 +48,9 @@ const cases = [
   ['wrangler.jsonc (unknown site file)', [S('wrangler.jsonc')], 'full'],
   ['a file the rules do not know', [S('something-new.txt')], 'full'],
   ['deploy.sh', ['bets/webtools/deploy.sh'], 'full'],
+  // rewritten by every deploy; no file of the site names it (build and e2e get its path from the deploy script), and what it
+  // changes, the page dates, is checked in every scope (section site, '@pages') and by the page check of every deploy
+  ['the record of the last deploy\'s pages', ['bets/webtools/improve/data/deploy-pages/last.json'], 'pages'],
   ['one tool script', [S('src/tools/compress-pdf.js')], 'tools:compress-pdf'],
   ['two tool scripts (tools.mjs order)', [S('src/tools/fix-zip-file-names.js'), S('src/tools/compress-pdf.js')], 'tools:compress-pdf,fix-zip-file-names'],
   ['a tool script not in tools.mjs', [S('src/tools/not-a-tool.js')], 'full'],
@@ -168,8 +171,8 @@ for (const [what, list, want] of cases) {
     // code with pageCode, so a folder it reads is in their scope too; before that no test outside the folder did: 'pages';
     // 2026-12-13: tests/export-excel-comments.mjs too, and tests/xlsx-break.mjs; 2026-12-17: tests/bibtex.mjs,
     // tests/pdf-comments.mjs, for the sentences of the notes, and tests/json-to-excel.mjs; 2026-12-19: tests/xlsx-date-system.mjs;
-    // 2026-12-20: tests/xlsx-hyperstrip.mjs; 2026-12-21: tests/xlsx-markdown.mjs; 2026-12-22: tests/xlsx-compare.mjs)
-    const outsideUsers = ['email-file-viewer', 'zpl-viewer', 'pdf-comments-to-excel', 'export-excel-comments', 'break-links-in-excel', 'bibtex-to-csv', 'json-to-excel', 'convert-excel-1904-date-system-to-1900', 'remove-hyperlinks-from-excel', 'excel-to-markdown', 'compare-excel-files'];
+    // 2026-12-20: tests/xlsx-hyperstrip.mjs; 2026-12-21: tests/xlsx-markdown.mjs; 2026-12-22: tests/xlsx-compare.mjs, tests/mkv-page.mjs)
+    const outsideUsers = ['email-file-viewer', 'zpl-viewer', 'pdf-comments-to-excel', 'export-excel-comments', 'break-links-in-excel', 'bibtex-to-csv', 'json-to-excel', 'convert-excel-1904-date-system-to-1900', 'remove-hyperlinks-from-excel', 'excel-to-markdown', 'compare-excel-files', 'mkv-default-track'];
     assert.equal(scx(withRead()), T(...outsideUsers), 'a folder a seed helper reads: the seeds run in every scope, and the tests outside the folder that import the helper'); n++;
     assert.equal(scx(withRead({ 'tests/crop.mjs': read('tests/crop.mjs') + "\nimport './hostile-seeds/crop-image.mjs';\n" })), T('crop-image', ...outsideUsers), 'and a test outside the folder imports a seed that imports the helper: that test\'s scope'); n++;
     assert.equal(scx(withRead({ 'build.mjs': read('build.mjs') + "\nimport './tests/hostile-seeds/crop-image.mjs';\n" })), 'full', 'a seed reaching the helper named by build.mjs: full'); n++;

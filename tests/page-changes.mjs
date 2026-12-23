@@ -2,13 +2,15 @@
 // What a deploy changes on the pages people and search engines see, against the last deploy: bets/webtools/IMPROVE.md
 // 「색인이 흔들릴 때의 규칙」 (5) and (7) (2026-12-22; audit improve/2026-12-22-guideline-vs-device-audit.md rows 2 and 3:
 // a site-wide change three times in one week, and a change with no visible letter that moved 30 pages' lastmod).
-// For each page of dist/sitemap.xml: a hash of its seen text (tests/page-text.mjs: title, meta description, the visible
+// For each page of dist/sitemap.xml: a hash of its seen text (scripts/page-text.mjs: title, meta description, the visible
 // body without the page's own "Last updated" date), its own date and its sitemap lastmod; the same of the last deploy
 // is kept in bets/webtools/improve/data/deploy-pages/last.json (written by deploy.sh once wrangler has uploaded).
-//   own content: the hash of tests/page-text.mjs mainText (main without aside lists; menus, the tool index and the footer
+//   own content: the hash of scripts/page-text.mjs mainText (main without aside lists; menus, the tool index and the footer
 //               are outside main). The whole seen text is counted beside it in the log and the state (not judged on).
 //   (a) dates   a page whose own content is the same but whose lastmod or own date moved, or whose own content changed and lastmod
-//               did not: stop, with the pages (rule 7: lastmod moves when, and only when, what the page shows moves)
+//               did not move forward: stop, with the pages (rule 7: lastmod moves when, and only when, what the page shows moves)
+//               The site map page (/en/sitemap/) alone is held to another rule: its lastmod is exactly the newest date it lists
+//               (scripts/page-dates.mjs says why); it may stay when only its text changes and go back when a page is gone
 //   (b) site    10 or more pages that were in the last deploy with changed own content (new pages not counted) make a
 //               site-wide change (rule 5). It stops when a site-wide deploy was made in the 7 days before (the dates
 //               are kept in the same file), or when an index reading fell more than 5 points (counted in whole tenths:
@@ -28,11 +30,11 @@
 //                                     --records <file> --gsc <reading files…> --exceptions <file> --changes <file> (deploy.sh gives them)
 //                                     exit 0 = go, 1 = stop, 2 = cannot tell
 //   node tests/page-changes.mjs seed --live https://tabgarden.com --state <file> [--commit <sha>] [--head-since <json>]
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { seen } from './page-text.mjs';
+import { seen } from '../scripts/page-text.mjs';
+import { hash, ownHash, sameOwn, stateProblem, isSiteMap, newestListed } from '../scripts/page-dates.mjs';
 import { readings, readJson, readText, GuardInput, argPaths, addDays, daysBetween, utcToday, pct, exceptions, STALE_DAYS } from './guard-common.mjs';
 
 // IMPROVE.md 「색인이 흔들릴 때의 규칙」 (5): "쪽 10개 이상의 보이는 HTML이 함께 바뀌는 배포", "주 1회까지",
@@ -43,11 +45,11 @@ export const SITEWIDE_PAGES = 10, SITEWIDE_DAYS = 7, DROP = 0.05, STABLE = 0.02;
 export const HEAD_DAYS = 60, HEAD_PAGES = 3;
 const RULE5 = 'rule (5) of 「색인이 흔들릴 때의 규칙」', RULE7 = 'rule (7) of 「색인이 흔들릴 때의 규칙」', RULE8 = 'rule (8) of 「색인이 흔들릴 때의 규칙」';
 
-export const hash = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 20);
-// text: what the rules judge; main: the page's own content (tests/page-text.mjs mainText), counted beside it in the log
+export { hash, stateProblem }; // one hash and one reading of the state for the build's dates and this check (scripts/page-dates.mjs)
+// text: what the rules judge; main: the page's own content (scripts/page-text.mjs mainText), counted beside it in the log
 // so whoever reads the log can see how many changes were menus and lists of other pages (not judged on: 2026-12-22 report)
 // a page with no <main> has no own content to tell apart: it is counted by its whole seen text and named in the log
-export const pageOf = (html, lastmod) => { const s = seen(html); return { text: hash(s.text), main: hash(s.hasMain ? s.mainText : s.text), ...(s.hasMain ? {} : { noMain: true }), lastmod, time: s.ownTime, head: { title: s.title, description: s.description, h1: s.h1 } }; };
+export const pageOf = (html, lastmod) => { const s = seen(html); return { text: hash(s.text), main: ownHash(s), ...(s.hasMain ? {} : { noMain: true }), lastmod, time: s.ownTime, ...(s.listedTimes.length ? { listed: newestListed(s) } : {}), head: { title: s.title, description: s.description, h1: s.h1 } }; };
 const headKey = (h) => (h ? JSON.stringify([h.title, h.description, h.h1]) : null);
 export const sitemapOf = (xml) => [...xml.matchAll(/<url>\s*<loc>([^<]+)<\/loc>\s*<lastmod>([^<]+)<\/lastmod>/g)].map((m) => [new URL(m[1].replace(/&amp;/g, '&')).pathname, m[2]]);
 
@@ -82,13 +84,17 @@ export function compare(prev, next, { today, reads, exc = { problems: [], active
   // judged on the page's own content (main without its lists, aside, menus and tool index: what build.mjs dates a page
   // by; decision of 2026-12-22: a menu or list line a new tool adds is not a change of the page); a state
   // written before `main` was kept falls back on the whole seen text
-  const own = (x) => x.main ?? x.text;
-  const changed = both.filter((p) => own(before[p]) !== own(now[p]));
+  // (sameOwn: the build keeps a page's recorded date by the same comparison)
+  const same = (p) => sameOwn(before[p], now[p]);
+  const changed = both.filter((p) => !same(p));
   const seenChanged = both.filter((p) => before[p].text !== now[p].text); // the whole seen text: counted, not judged
-  const dateOnly = both.filter((p) => own(before[p]) === own(now[p]) && (before[p].lastmod !== now[p].lastmod || before[p].time !== now[p].time));
-  const textOnly = changed.filter((p) => before[p].lastmod === now[p].lastmod);
-  if (dateOnly.length) fails.push(`${dateOnly.length} pages whose own content is the same as in the last deploy but whose date moved (${RULE7}): ${dateOnly.map((p) => `${p} ${before[p].lastmod} -> ${now[p].lastmod}`).join(', ')}. Fix: a change no reader sees must not move lastmod (scripts/line-dates.mjs)`);
-  if (textOnly.length) fails.push(`${textOnly.length} pages whose own content changed but whose lastmod did not (${RULE7}): ${textOnly.join(', ')}. Fix: the page's date has to follow what it shows`);
+  const dateOnly = both.filter((p) => !isSiteMap(p) && same(p) && (before[p].lastmod !== now[p].lastmod || before[p].time !== now[p].time));
+  // not newer: the same date, or an earlier one
+  const textOnly = changed.filter((p) => !isSiteMap(p) && (before[p].lastmod === now[p].lastmod || Date.parse(now[p].lastmod) <= Date.parse(before[p].lastmod)));
+  const mapOff = Object.keys(now).filter((p) => isSiteMap(p) && now[p].lastmod !== now[p].listed);
+  if (dateOnly.length) fails.push(`${dateOnly.length} pages whose own content is the same as in the last deploy but whose date moved (${RULE7}): ${dateOnly.map((p) => `${p} ${before[p].lastmod} -> ${now[p].lastmod}`).join(', ')}. Fix: a change no reader sees must not move lastmod: the build has to be given the record this check reads (LAST_DEPLOY_PAGES, scripts/page-dates.mjs)`);
+  if (textOnly.length) fails.push(`${textOnly.length} pages whose own content changed but whose lastmod did not move forward (${RULE7}): ${textOnly.map((p) => `${p} ${before[p].lastmod} -> ${now[p].lastmod}`).join(', ')}. Fix: the page's date has to follow what it shows`);
+  if (mapOff.length) fails.push(`the site map page is not dated by the newest date it lists (${RULE7}): ${mapOff.map((p) => `${p} lastmod ${now[p].lastmod}, newest listed ${now[p].listed || 'none'}`).join(', ')}. Fix: scripts/page-dates.mjs datePage`);
   const sitewide = changed.length >= SITEWIDE_PAGES;
   const mainSaid = `whole seen text (menus and lists included, counted, not judged on): ${seenChanged.length} pages changed`;
   const noMain = Object.keys(now).filter((p) => now[p].noMain || (before[p] && before[p].noMain));
@@ -127,12 +133,6 @@ export function compare(prev, next, { today, reads, exc = { problems: [], active
 
 // the last deploy's state; one with no pages cannot be compared with (an empty or cut file would let every page through
 // as new): cannot tell
-export function stateProblem(s) {
-  if (!s || typeof s !== 'object' || !s.pages || typeof s.pages !== 'object' || Array.isArray(s.pages)) return 'has no "pages" (the last deploy\'s pages)';
-  if (!Object.keys(s.pages).length) return '"pages" is empty';
-  const bad = Object.entries(s.pages).find(([, v]) => !v || typeof v.text !== 'string');
-  return bad ? `page ${bad[0]} has no seen-text hash` : null;
-}
 export function stateOf(file) {
   const s = readJson(file), why = stateProblem(s);
   if (why) throw new GuardInput(`${file}: ${why}, so this deploy cannot be compared with it; seed it again from the live site`);

@@ -23,7 +23,8 @@ function breakLinksNodeChecks({ results }) {
 
 // the place types of the report back to the reader's kinds (src/xlsx-links-sheet.js KIND)
 const KIND = { 'Cell formula': 'cell', 'Defined name': 'name', 'Data validation': 'validation', 'Conditional format': 'format', Sparkline: 'sparkline', Chart: 'chart', 'Shape or text box': 'shape',
-  'Form control': 'control', 'Linked object': 'object', 'Table column': 'table', PivotTable: 'pivot', 'Data connection': 'connection', 'Query table': 'query', Hyperlink: 'hyperlink', 'Other formula': 'other' };
+  'Form control': 'control', 'Linked object': 'object', 'Table column': 'table', PivotTable: 'pivot', 'Data connection': 'connection', 'Query table': 'query', Hyperlink: 'hyperlink', 'Other formula': 'other',
+  'Linked picture': 'picture', 'Data consolidation': 'consolidate', 'Elsewhere in the file': 'part' };
 function parseCsv(text) {
   const rows = []; let row = [], f = '', q = false;
   for (let i = 0; i < text.length; i++) {
@@ -77,7 +78,8 @@ async function breakLinksChecks({ browser, base, results, external, errors, axeJ
     const l = await links(pg);
     assert.equal(l.length, 1, 'one download (the copy) before the report is asked for');
     const copyName = l[0][0];
-    const leftLine = await text(pg, '#bl-left-line');
+    const leftLine = await text(pg, '#bl-left-line'), unseen = await pg.$$eval('#bl-unseen', (l) => l.map((x) => x.textContent).join('|'));
+    const body = await text(pg, '#output'), places = await pg.$$eval('#bl-places > summary', (l) => l.map((x) => x.textContent).join('|'));
     filled(await text(pg, '#output'), path.basename(file) + ' output');
     // the report, saved when asked
     await pg.click('#bl-report');
@@ -87,10 +89,13 @@ async function breakLinksChecks({ browser, base, results, external, errors, axeJ
     assert.ok(/-break-links-report\.csv$/.test(l2[1][0]), 'the report’s name: ' + l2[1][0]);
     const dir = path.join(tmp, `${variant}-${judged.length}`); fs.mkdirSync(dir);
     fs.writeFileSync(path.join(dir, copyName), await blobOf(pg, l[0][1]));
-    judged.push({ dir, file, variant, rep: reportOf(csv, variant, copyName) });
+    // (hyperlinks to files are no rows of the report: how many stay is a sentence under the tables)
+    const rep = reportOf(csv, variant, copyName), hy = /Hyperlinks to files: ([\d,]+)\. They are not workbook links and stay as they are\./.exec(body);
+    if (hy) rep.left.hyperlink = Number(hy[1].replace(/,/g, ''));
+    judged.push({ dir, file, variant, rep });
     assert.deepEqual(reqs.filter((u) => /^https?:/.test(u) && !/\/assets\/|\/vendor\//.test(u)), [], 'requests while working: ' + reqs.filter((u) => /^https?:/.test(u)).join(' '));
     await ctx.close();
-    return { copyName, leftLine, csv, st };
+    return { copyName, leftLine, unseen, body, places, csv, st };
   }
 
   try {
@@ -112,6 +117,16 @@ async function breakLinksChecks({ browser, base, results, external, errors, axeJ
     assert.ok(/-no-links\.xlsx$/.test(r.copyName), r.copyName);
     assert.ok(r.leftLine.startsWith('Links left in the copy: 0.'), r.leftLine);
     out.push('b07: Links left in the copy: 0, ' + r.copyName);
+  }
+  { // no link left, and what the page does not look into in that file is said under it; a signature that no longer matches is told
+    const r = await breakOne(D('b28-not-looked-into.xlsx'), 'default');
+    assert.ok(r.leftLine.startsWith('Links left in the copy: 0.'), r.leftLine);
+    assert.equal(r.places, 'The 1 place found', 'one place, in words');
+    assert.equal(r.unseen, 'Counted or named here, not looked into, so a link may still be there: 1 formula with INDIRECT that takes its reference from a text; 1 data connection of a Power Query query; 1 data connection that names no file (a server, for example).');
+    const g = await breakOne(D('b27-signed.xlsx'), 'default');
+    assert.equal(g.unseen, '');
+    assert.ok(g.body.includes('The file has a digital signature. It was made over the parts of the original, so it does not match the copy; its own parts are copied as they are.') && !r.body.includes('digital signature'), 'the signature is told, for a signed file only: ' + g.body.slice(0, 1500));
+    out.push('b28: 0 left with 3 kinds of place not looked into; b27: the signature does not match the copy');
   }
   { // cell links, one formula saved without a result: that one is left with its reason (expected.json: cell 1, hyperlink 1, which is counted apart)
     const r = await breakOne(D('b01-cells.xlsx'), 'default');
@@ -186,6 +201,7 @@ async function breakLinksChecks({ browser, base, results, external, errors, axeJ
       assert.deepEqual(q.sheetMq, [MQ], `${at0}: style.css has its mouse-and-wide-screen rules under the query tried here`);
       assert.equal(q.fine, w >= 1000 && !touch, `${at0}: the mouse-and-wide-screen query ${w >= 1000 && !touch ? 'matches' : 'does not match'} (so both limits are tried)`);
       const lim = q.fine ? 40 : 48;
+      assert.deepEqual(await pg.$$eval('#options summary', (l) => l.map((x) => x.getBoundingClientRect().height).filter((h) => h < 48)), [], `${at0}: a line that folds under 48 px high`);
       const small = await pg.$$eval('#options label:has(input[type=checkbox])', (l, lim) => l.filter((x) => x.checkVisibility()).map((x) => [x.textContent.slice(0, 30), Math.round(x.getBoundingClientRect().height)]).filter((x) => x[1] < lim), lim);
       assert.deepEqual(small, [], `${at0}: choices under ${lim} px high`);
       if (touch && w >= 1000) { await ctx.close(); continue; } // (the 1440 touch context: sizes only)
@@ -200,6 +216,9 @@ async function breakLinksChecks({ browser, base, results, external, errors, axeJ
       assert.deepEqual(wide, [], `${w} px: wider than the screen`);
       assert.deepEqual(await fits(), [], `${w} px: the short tables after Break links wider than their box`);
       assert.deepEqual(await cutWords(), [], `${w} px: a word broken inside a cell of the short tables after Break links`);
+      // on a phone each row is a block of labelled lines: no table of places or files scrolls sideways; on a wide screen a table
+      const cards = await pg.$$eval('#output .xl-cards', (l) => l.filter((b) => b.checkVisibility()).map((b) => { const td = b.querySelector('td'); return [b.scrollWidth - b.clientWidth > 1, getComputedStyle(td).display, getComputedStyle(td, '::before').content]; }));
+      assert.ok(cards.length > 0 && cards.every((x) => (w < 1000 ? !x[0] && x[1] === 'block' && x[2].includes(': ') : x[1] === 'table-cell')), `${w} px: the tables as labelled lines on a phone only: ` + JSON.stringify(cards));
       assert.equal(await pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth), 0, `${w} px: sideways page scroll`);
       if (shots) await pg.locator('main > .tool').screenshot({ path: path.join(shots, `${ID}-${w}-done.png`) });
       await ctx.close();

@@ -1,6 +1,6 @@
 import { T, el, fmt, filePicker, run, addDownload, zipAndDownload, preloadZip, importAgain, baseName, withFile, readPdf, progress, UserError, unlockLink } from '../common.js';
 import { watchSignatures } from '../pdf-sig-notice.js';
-import { copyPagesClean, dropUnreachable } from '../pdf-pages.js';
+import { copyPagesClean, dropUnreachable, isTooDeep } from '../pdf-pages.js';
 import { workerJobs, progressLine } from '../heavy.js';
 import { parseSize } from '../pdf-size-split.js';
 import * as PL from '../../vendor/pdf-lib.esm.min.js';
@@ -309,7 +309,7 @@ const nf = (n) => n.toLocaleString('en-US');
 // limit (2026-12-10 review: 202,029 bytes shown as 197.3 KB, counted in 1,024s, next to a limit of 203 KB)
 const inUnit = (n, unit, up = false) => { const d = (unit === 'MB' ? 1e6 : 1e3) / 100; return `${((up ? Math.ceil(n / d) : Math.floor(n / d)) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\u00a0${unit}`; };
 // a refusal or a worker that did not answer, in words (code -> string key)
-const SZ_SAYS = { 'empty': 'errEmpty', 'too-large': 'szTooLarge', 'too-many-pages': 'szTooManyPages', 'encrypted': 'errEncrypted', 'damaged': 'errBadPdf', 'no-pages': 'errNoPagesInPdf', 'limit': 'szErrLimit', 'all-over': 'szAllOver', 'memory': 'errMemory', 'unreadable': 'szUnreadable', 'engine': 'szEngine', 'time': 'szTime', 'crashed': 'szCrashed', 'failed': 'errUnknownFile' };
+const SZ_SAYS = { 'empty': 'errEmpty', 'too-large': 'szTooLarge', 'too-many-pages': 'szTooManyPages', 'encrypted': 'errEncrypted', 'damaged': 'errBadPdf', 'no-pages': 'errNoPagesInPdf', 'limit': 'szErrLimit', 'all-over': 'szAllOver', 'memory': 'errMemory', 'deep': 'pgTooDeep', 'unreadable': 'szUnreadable', 'engine': 'szEngine', 'time': 'szTime', 'crashed': 'szCrashed', 'failed': 'errUnknownFile' };
 // the sentence of a refusal of the split by size (er: the worker's error; limitFull: the typed limit as said; size(n,
 // up): bytes in the typed unit), run by tests/hostile-seeds/split-pdf.mjs as the page has it
 const sizeRefusal = (er, name, limitFull, size) => {
@@ -393,7 +393,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   // radio buttons and check boxes whose chosen button is on a page a saved file leaves out: no option chosen there
   // (src/pdf-pages.js copied.cleared), said once after the files are made
   const cleared = new Set();
-  const copy = async (d, g) => { const ps = await withFile(file, 'pdfRead', () => copyPagesClean(PL, src, d, g)); for (const f of ps.cleared || []) cleared.add(f); return ps; };
+  const copy = async (d, g) => { const ps = await withFile(file, 'pdfRead', () => copyPagesClean(PL, src, d, g).catch((e) => { throw isTooDeep(e) ? new UserError(fmt(T.pgTooDeep, { file: file.name }), String(e.message)) : e; })); for (const f of ps.cleared || []) cleared.add(f); return ps; };
   const sayCleared = () => { if (cleared.size) note(fmt(cleared.size === 1 ? T.formClearedOne : T.formCleared, { n: cleared.size, fields: listNames([...cleared]) })); };
   if (groups.length > 1 && !each.checked) {
     const out = [], w = String(groups.length).length;

@@ -60,6 +60,8 @@
 //     a section, by build.mjs or src/ -> full. A helper in tests/hostile-seeds/ is followed by who runs it, not by the
 //     folder's name (2026-12-10, seedReaders): tests/hostile.mjs runs every seed ('@pages': pages), plus the scope of
 //     each file outside the folder that names a seed reaching it; a TOOL_TESTS hostile declaration is not such a file
+//     (so improve/data/deploy-pages/last.json, which every deploy rewrites and scripts/page-dates.mjs dates pages by, is
+//     nothing here: its path comes from deploy.sh in LAST_DEPLOY_PAGES, and section site, in every scope, checks the dates)
 //   other content/ and research/ -> pages; notes and records of bets/webtools/ (top-level .md, DEPLOY.txt, improve/ outside
 //   improve/data) and files outside bets/webtools/ -> nothing; engines/<name>/ -> the tools whose `uses` name src/<name>/
 //   (their copy tests), none -> full

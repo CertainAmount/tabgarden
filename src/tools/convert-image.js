@@ -15,6 +15,7 @@ const num = (n) => Number(n).toLocaleString('en-US');
 const MiB = 1048576; // the ZIP's count in MB as src/common.js humanSize writes sizes (MB of 1,048,576 bytes); the limits in MiB
 const QUIET = 120000;
 const PLAN_SHOWN = 8;
+const BATCH = 100; // files handed to the worker in one message while they are read
 const opts = document.getElementById('options');
 const saveData = !!(navigator.connection && navigator.connection.saveData);
 
@@ -100,22 +101,30 @@ const sizeText = (w, h) => (w && h ? fmt(T.ciPx, { w: num(w), h: num(h) }) : '')
 // ---------- reading the chosen files ----------
 let converting = null;
 function stepWords(c, p) { return fmt(T.ciReading, { k: num(p.index + 1), n: num(c.files.length) }); }
+// BATCH files at a time: 1,500 handed over in one message held the page 0.32 s on a tab slowed 4 times (2026-12-23, the
+// copy postMessage makes of each File); the count runs on over the batches. The next batch is sent in the same turn the
+// one before ends in, so a job always waits while files are read and Stop finds it.
 async function readAll(c) {
-  const r = await jobs.work({ mode: 'inspect', files: c.files }, { onProgress: (p) => {
-    if (current !== c || p.what !== 'info') return;
-    c.infos[p.index] = p.info ? { info: p.info } : { error: p.error };
-    if (c.line) c.line.say(stepWords(c, p), p.index === 0 || p.index + 1 === c.files.length, { done: p.index + 1, total: c.files.length });
-  } });
-  if (r.error) {
+  for (let from = 0; from < c.files.length; from += BATCH) {
+    const r = await jobs.work({ mode: 'inspect', files: c.files.slice(from, from + BATCH) }, { onProgress: (p) => {
+      if (current !== c || p.what !== 'info') return;
+      const index = from + p.index;
+      c.infos[index] = p.info ? { info: p.info } : { error: p.error };
+      if (c.line) c.line.say(stepWords(c, { index }), index === 0 || index + 1 === c.files.length, { done: index + 1, total: c.files.length });
+    } });
+    if (!r.error) continue;
     if (r.error.code === 'stopped') c.stopped = true;
     else { const at = c.files[c.infos.filter(Boolean).length] || c.files[0]; c.error = why(at.name, r.error); }
+    return;
   }
 }
-function lineOf(c, k, type) {
+// o: the choices (choice()), read from the page once for all the lines
+function lineOf(c, k, o) {
+  const type = o.type;
   const f = c.files[k], got = c.infos[k];
   if (!got) return el('li', { class: 'warn' }, fmt(T.ciNotRead, { file: f.name }));
   if (got.error) { const a = linkOf(got.error.code); return el('li', { class: 'warn' }, why(f.name, got.error, type), ...(a ? [' ', a] : [])); }
-  const info = got.info, p = planOf(info, { ...choice(), name: f.name });
+  const info = got.info, p = planOf(info, { ...o, name: f.name });
   if (p.refuse) { const a = linkOf(p.refuse.code); return el('li', { class: 'warn' }, why(f.name, { kind: info.kind, ...p.refuse }, type), ...(a ? [' ', a] : [])); }
   const head = fmt(T.ciPlanLine, { file: f.name, kind: kindLabel(info.kind), size: sizeText(p.W, p.H) });
   return el('li', {}, el('span', { class: 'ci-name' }, head), ' ', itemsText(p.items));
@@ -130,16 +139,18 @@ function drawPlan() {
   const read = c.infos.filter((x) => x && x.info);
   let switched = false;
   if (!formatTouched && read.length && read.every((x) => x.info.kind === 'jpeg') && fmtNow() === 'image/jpeg') { setFormat('image/png'); syncChoices(); switched = true; }
-  const type = fmtNow();
+  // the choices read once: read again for each of 1,500 pictures, they were looked up through the whole page, list of
+  // files and all, 3,000 times and held it 0.5 s on a tab slowed 4 times (2026-12-23)
+  const o = choice(), type = o.type;
   let ok = 0;
-  for (let k = 0; k < c.files.length; k++) { const g = c.infos[k]; if (g && g.info && !planOf(g.info, { ...choice(), name: c.files[k].name }).refuse) ok++; }
-  const list = el('ul', { id: 'ci-plan', class: 'ci-plan' }, ...c.files.slice(0, PLAN_SHOWN).map((_, k) => lineOf(c, k, type)));
+  for (let k = 0; k < c.files.length; k++) { const g = c.infos[k]; if (g && g.info && !planOf(g.info, { ...o, name: c.files[k].name }).refuse) ok++; }
+  const list = el('ul', { id: 'ci-plan', class: 'ci-plan' }, ...c.files.slice(0, PLAN_SHOWN).map((_, k) => lineOf(c, k, o)));
   const kids = [el('p', { class: 'hint ci-summary', id: 'ci-ready' }, fmt(c.files.length === 1 ? T.ciSummaryOne : T.ciSummary, { n: num(c.files.length), ok: num(ok), no: num(c.files.length - ok), to: kindLabel(type) })),
     ...(switched ? [el('p', { class: 'hint', id: 'ci-switched' }, T.ciSwitched)] : []), el('p', { class: 'ci-plan-head' }, T.ciPlanHead), list];
   if (c.files.length > PLAN_SHOWN) {
     // the rest of the lines, made when the fold is opened (a choice of a thousand pictures does not hold the page)
     const rest = el('ul', { class: 'ci-plan' }), more = el('details', { class: 'ci-more' }, el('summary', {}, fmt(T.ciMore, { n: num(c.files.length - PLAN_SHOWN) })), rest);
-    more.addEventListener('toggle', () => { if (more.open && !rest.firstChild) rest.append(...c.files.slice(PLAN_SHOWN).map((_, j) => lineOf(c, PLAN_SHOWN + j, type))); });
+    more.addEventListener('toggle', () => { if (more.open && !rest.firstChild) rest.append(...c.files.slice(PLAN_SHOWN).map((_, j) => lineOf(c, PLAN_SHOWN + j, o))); });
     kids.push(more);
   }
   planBox.replaceChildren(...kids);

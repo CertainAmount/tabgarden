@@ -24,6 +24,9 @@ function mkvNodeChecks({ results }) {
   const r = spawnSync(process.execPath, [path.join(__dirname, 'mkv-tracks.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 900000 });
   assert.equal(r.status, 0, 'tests/mkv-tracks.mjs:\n' + r.stdout + r.stderr);
   results.push(`${ID} (Node): ` + r.stdout.trim().split('\n').join('; '));
+  const g = spawnSync(process.execPath, [path.join(__dirname, 'mkv-page.mjs')], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 900000 });
+  assert.equal(g.status, 0, 'tests/mkv-page.mjs:\n' + g.stdout + g.stderr);
+  results.push(`${ID} (page functions, Node): ` + g.stdout.trim().split('\n').join('; '));
 }
 
 // the copy the page must give: the engine's writes put into the original's bytes; edits: { number: { … } }; title: as
@@ -138,10 +141,10 @@ async function mkvChecks({ browser, base, results, external, errors, axeJs }) {
     await choose(pg, D('m12-no-room.mkv'));
     const long = 'A much longer name than the file has room for';
     await pg.fill('#mkt-0-1-name', long);
-    let need = 0, have = 0, spare = 0;
-    try { await expectedCopy(M, bytesOf('m12-no-room.mkv'), { 1: { name: long } }); } catch (e) { ({ need, have, spare } = e.info); }
+    let need = 0, have = 0;
+    try { await expectedCopy(M, bytesOf('m12-no-room.mkv'), { 1: { name: long } }); } catch (e) { ({ need, have } = e.info); }
     assert.ok(need > have, 'Node refuses it too');
-    assert.equal(await text(pg, '#mkt-line-0'), `This does not fit: the new track header needs ${need} bytes and the file has ${have} bytes for it, ${spare} more than now. Shorten a name, or change fewer values. This page does not move the header to the end of the file.`, 'the sizes said');
+    assert.equal(await text(pg, '#mkt-line-0'), `This does not fit: the new track header needs ${need} bytes and the file has ${have} bytes for it: ${need - have} too few. Shorten a name, or change fewer values. This page does not move the header to the end of the file.`, 'the sizes said');
     const [cls, st] = await start(pg);
     assert.ok(/err/.test(cls) && st.includes('Nothing was saved: the changes of these files do not fit: m12-no-room.mkv.'), 'Save refused: ' + st);
     assert.equal((await links(pg)).length, 0, 'no link');
@@ -179,7 +182,7 @@ async function mkvChecks({ browser, base, results, external, errors, axeJs }) {
     const names = ['m17-title.mkv', 'm18-title-crc.mkv', 'm19-title-void-after.mkv', 'm22-two-info.mkv'];
     await choose(pg, names.map(D));
     await pg.click('#mkt-rule-notitle');
-    assert.equal(await text(pg, '#mkt-rule-said'), 'File title cleared in 3 files. 1 file keeps its title (segment information written twice): m22-two-info.mkv.', 'the rule said');
+    assert.equal(await text(pg, '#mkt-rule-said'), 'File title cleared in 3 files. 1 file keeps its title (segment information or title written twice): m22-two-info.mkv.', 'the rule said');
     assert.equal(await pg.$eval('#mkt-0-title', (i) => i.value), '', 'the open title emptied');
     const [cls, st] = await start(pg);
     assert.ok(/ok/.test(cls) && st.includes('Saved 3 of 3 files'), 'saved: ' + st);
@@ -272,7 +275,8 @@ async function mkvChecks({ browser, base, results, external, errors, axeJs }) {
     await choose(pg, bad.map(D));
     const t = await text(pg, '#mkt-files'); filled(t, 'the refusals');
     const SAYS = { empty: 'the file is empty', 'not-mkv': 'does not start like a Matroska file', doctype: 'it is an EBML file of the kind', cut: 'it ends before the end its own sizes give', 'after-segment': 'bytes follow the end of its Segment', 'two-tracks': 'it has two track headers', 'seek-mismatch': 'points at a track header other than', structure: 'its structure is broken', 'no-tracks': 'no track header', 'segment-crc': 'its whole Segment carries a CRC-32 check' };
-    for (const f of bad) assert.ok(t.includes(`${f}: not read, `) && t.includes(SAYS[EXP[f].refuse]), `${f} (${EXP[f].refuse}): ` + t);
+    const OWN = { 'r09-unknown-top.mkv': 'it holds an element that RFC 9559 does not list there', 'r13-same-number.mkv': 'two tracks have the same one', 'r14-tracks-unknown-size.mkv': 'one of its headers does not say how long it is', 'r15-info-unknown-size.mkv': 'one of its headers does not say how long it is', 'r16-long-sizes.mkv': 'sizes over 8 bytes' }; // (structure faults with a sentence of their own)
+    for (const f of bad) assert.ok(t.includes(`${f}: not read, `) && t.split(/(?=r\d\d-)/).some((x) => x.startsWith(`${f}: not read, `) && x.includes(OWN[f] || SAYS[EXP[f].refuse])), `${f} (${EXP[f].refuse}): ` + t);
     assert.equal(await pg.$$eval('#mkt-files table', (x) => x.length), 0, 'no table');
     await ctx.close();
     out.push(`${bad.length} files refused, each in its sentence`);
@@ -312,6 +316,149 @@ async function mkvChecks({ browser, base, results, external, errors, axeJs }) {
     assert.equal(sha(Buffer.from(r.titled, 'base64')), sha(wt.out), 'the file after a title written in place is the bytes worked out in Node');
     await ctx.close();
     out.push('saveInPlace on an OPFS file (no picker, no permission prompt: those of a device file not run): bytes = Node\'s (tracks, then a title), Stop leaves it');
+  }
+  { // the example button: the file src/mkv-tracks.js makes, with no request; the line above the table names the defaults and
+    // follows the ticks; the copy is Node's bytes. The two buttons are there
+    // at every width, and the row fills the height kept for it, with the browser's file access or without: nothing moves at
+    // load (layout-shift 0). Once a file is chosen the example's line goes away
+    for (const [w, picker] of [[1280, true], [1280, false], [700, true], [600, true], [600, false], [360, true], [360, false], [320, true], [320, false], [290, true]]) {
+      const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: w, height: 800 }, hasTouch: w < 640 }); await AB.blockAds(ctx);
+      await ctx.addInitScript((on) => { if (on) window.showOpenFilePicker = async () => []; else delete window.showOpenFilePicker; window.__ls = 0; new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__ls += e.value; }).observe({ type: 'layout-shift', buffered: true }); }, picker);
+      const pg = await ctx.newPage(); pg.on('pageerror', (e) => errors.push(`${ID}: ${e}`));
+      await pg.goto(URL_, { waitUntil: 'networkidle' });
+      const at = `${w} px, ${picker ? 'with' : 'without'} the file access picker`, has2 = await pg.evaluate(() => [!!document.getElementById('mkt-open'), !!document.getElementById('mkt-sample')]);
+      assert.deepEqual(has2, [picker, true], `${at}: the two buttons`);
+      const box = await pg.evaluate(() => { const o = document.getElementById('options'), r = document.querySelector('.mkt-open-row'); return { row: r.getBoundingClientRect().height, kept: parseFloat(getComputedStyle(o).getPropertyValue('--o')), shift: window.__ls, side: document.scrollingElement.scrollWidth - document.documentElement.clientWidth, tall: [...r.querySelectorAll('button')].map((b) => Math.round(b.getBoundingClientRect().height)) }; });
+      assert.ok(Math.abs(box.row - box.kept) <= 0.5 && box.shift === 0 && box.side === 0 && box.tall.every((h) => h >= (w < 640 ? 48 : 40)), `${at}: the row in the height kept, no layout shift, no sideways scroll: ` + JSON.stringify(box));
+      await ctx.close();
+    }
+    const [ctx, pg] = await open(); const reqs = []; pg.on('request', (r) => reqs.push(r.url()));
+    const bytes = M.exampleMkv();
+    await pg.click('#mkt-sample'); await ready(pg);
+    assert.equal(await text(pg, '#mkt-now-0'), 'Default in the file: audio track 2 (eng); subtitle track 4 (eng).', 'the defaults as read');
+    assert.equal(await pg.isVisible('#mkt-sample'), false, 'the example\'s line gone while a file is chosen');
+    assert.equal(await pg.isVisible('#mkt-next-0'), false, 'nothing said of a saved file before a change');
+    await pg.click('#mkt-0-3-default');
+    const asSet = async (what) => { assert.equal(await text(pg, '#mkt-now-0'), 'Default in the file: audio track 2 (eng); subtitle track 4 (eng).', `${what}: the file's own defaults stay said`); assert.ok(await pg.isVisible('#mkt-next-0')); assert.equal(await text(pg, '#mkt-next-0'), 'In the file once saved: audio track 3 (jpn); subtitle track 4 (eng).', what); };
+    await asSet('the defaults after the tick');
+    await pg.click('#mkt-0-2-default'); await pg.click('#mkt-0-3-default');
+    await asSet('ticked again');
+    const [cls, st] = await start(pg); assert.ok(/ok/.test(cls), 'the example saved: ' + st);
+    const l = await links(pg); assert.deepEqual(l.map((x) => x[0]), ['example.mkv'], 'one link');
+    const want = await expectedCopy(M, bytes, { 2: { default: false }, 3: { default: true } });
+    assert.equal(sha(await blobOf(pg, l[0][1])), sha(want.out), 'the example copy is the bytes worked out in Node');
+    assert.deepEqual(reqs.filter((u) => !/^(blob|data):/.test(u) && !u.startsWith(base)), [], 'the example needs no request');
+    await ctx.close();
+    for (const w of [1280, 360, 320]) { // the box ticked does not move under the finger: what the tick says comes under the table
+      const [c2, p2] = await open(w < 768 ? { viewport: { width: w, height: 740 }, isMobile: true, hasTouch: true } : { viewport: { width: w, height: 900 } });
+      await p2.click('#mkt-sample'); await ready(p2);
+      const top = () => p2.evaluate(() => document.getElementById('mkt-0-3-default').getBoundingClientRect().top + scrollY), was = await top();
+      await p2.click('#mkt-0-3-default'); assert.ok(await p2.isVisible('#mkt-next-0'), `${w} px: the change said`);
+      const moved = await top() - was, side = await p2.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(Math.abs(moved) < 0.5 && side === 0, `${w} px: the ticked box moved ${moved} px, sideways ${side} px`);
+      await c2.close();
+    }
+    out.push('the ticked box stays where it is at 1280, 360 and 320 px');
+    out.push('the example file: made in the tab, its defaults named above the table, its copy = Node\'s bytes; its button and the in-place button in the height kept');
+  }
+  { // the whole path of "Into the original files" through the page, with a picker that gives a handle of the page's private
+    // storage (a device's file would open the browser's own picker and prompt: not run): the file itself changes, the
+    // steps are said, no link is offered; without the tick of the consent box nothing is written
+    const ctx = await browser.newContext({ acceptDownloads: true }); await AB.blockAds(ctx);
+    const src = bytesOf('m04-void-after.mkv');
+    await ctx.addInitScript((b64) => { window.showOpenFilePicker = async () => { const root = await navigator.storage.getDirectory(), h = await root.getFileHandle('in-place.mkv', { create: true }); const w = await h.createWritable(); await w.write(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))); await w.close(); h.requestPermission = async () => 'granted'; const get = h.getFile.bind(h); h.getFile = async () => { const f = await get(); return new File([await f.arrayBuffer()], f.name, { lastModified: f.lastModified }); }; /* (each File a snapshot: one given before a write does not show it, as with a file of the device) */ window.__h = h; return [h]; }; }, src.toString('base64'));
+    const pg = await ctx.newPage(); pg.on('pageerror', (e) => errors.push(`${ID}: ${e}`));
+    await pg.goto(URL_, { waitUntil: 'networkidle' });
+    await pg.click('#mkt-open'); await ready(pg);
+    await pg.click('#mkt-0-3-default'); await pg.click('#mkt-where-original');
+    const now = () => pg.evaluate(async () => { const u = new Uint8Array(await (await window.__h.getFile()).arrayBuffer()); let s = ''; for (const x of u) s += String.fromCharCode(x); return btoa(s); }).then((b) => Buffer.from(b, 'base64'));
+    let [cls, st] = await start(pg);
+    assert.ok(/err/.test(cls) && st.includes('tick “Yes, change my original files” first'), 'consent asked: ' + st); assert.equal(sha(await now()), sha(src), 'nothing written without it');
+    await pg.click('#mkt-confirm');
+    await pg.evaluate(() => { window.__mk = []; new MutationObserver(() => { const t = (document.querySelector('#mkt-progress') || {}).textContent; if (t && t !== window.__mk.at(-1)) window.__mk.push(t); }).observe(document.body, { subtree: true, childList: true, characterData: true }); });
+    await pg.click('#run'); await until(pg, () => /written into the file/.test(document.getElementById('output').textContent), 'the file written in place');
+    [cls, st] = await pg.$eval('#status', (e) => [e.className, e.textContent]);
+    const want = await expectedCopy(M, src, { 2: { default: false }, 3: { default: true } });
+    assert.ok(/ok/.test(cls), 'in place: ' + st); assert.equal(sha(await now()), sha(want.out), 'the original file holds the bytes worked out in Node');
+    assert.equal((await links(pg)).length, 0, 'no link for a file changed in place');
+    const lines = await pg.evaluate(() => window.__mk);
+    for (const w of ['your browser is copying the file (', 'your browser is putting the changed copy in place (']) assert.ok(lines.some((t) => t.includes(w)), `the step said: ${w} in ${lines.join(' | ')}`);
+    // the table is the file as it is now: no change left, the new default said as the file's; changed again and saved
+    // again without opening it anew; then changed by another program: refused, and left as that program left it
+    const drawn = () => pg.evaluate(() => ({ state: document.querySelector('#mkt-file-0 .mkt-state').textContent, now: document.querySelector('#mkt-now-0').textContent, next: document.querySelector('#mkt-next-0').hidden, open: document.querySelector('#mkt-file-0').open, on: document.querySelector('#mkt-0-3-default').checked }));
+    const d1 = await drawn(); assert.ok(d1.state === 'no change' && d1.now.startsWith('Default in the file: audio track 3') && d1.next && d1.open && d1.on, 'the table after the save: ' + JSON.stringify(d1));
+    await pg.fill('#mkt-0-3-name', 'again'); [cls, st] = await start(pg);
+    const twice = await expectedCopy(M, want.out, { 3: { name: 'again' } });
+    assert.ok(/ok/.test(cls), 'changed and saved a second time: ' + st); assert.equal(sha(await now()), sha(twice.out), 'the second change in the file, as worked out in Node');
+    assert.equal(await pg.$eval('#mkt-0-3-name', (e) => e.value), 'again', 'the new name in the table');
+    // more files chosen after the saves: the saved file is read as it is now, and can be changed again
+    await pg.setInputFiles('#file', D('m01-plain.mkv')); await pg.waitForSelector('#mkt-files > li:nth-child(2)'); await ready(pg);
+    const more = await pg.evaluate(() => [document.querySelector('#mkt-ready').textContent, document.querySelectorAll('#mkt-files .cx-err').length, document.querySelector('#mkt-0-3-name').value]);
+    assert.ok(more[0].includes('2 of 2 files') && more[1] === 0 && more[2] === 'again', 'more files after a save: ' + JSON.stringify(more));
+    await pg.click('#mkt-where-original'); await pg.click('#mkt-confirm');
+    await pg.fill('#mkt-0-3-name', 'third');
+    await pg.evaluate(async () => { const u = new Uint8Array(await (await window.__h.getFile()).arrayBuffer()); u[u.length - 1] ^= 255; const w = await window.__h.createWritable(); await w.write(u); await w.close(); });
+    const theirs = sha(await now()); [cls, st] = await start(pg);
+    assert.ok(/err/.test(cls) && st.includes('not changed, it is not the same file as when it was read'), 'another program after our save: ' + st); assert.equal(sha(await now()), theirs, 'the other program\'s file is left');
+    await pg.evaluate(async () => { await (await navigator.storage.getDirectory()).removeEntry('in-place.mkv'); });
+    await ctx.close();
+    out.push('Into the original files, through the page with a stand-in picker (an OPFS handle): consent asked first, the file = Node\'s bytes, each step said; the table as the file is now, a second change saved, another program\'s change in between refused, more files chosen after a save');
+  }
+  { // the original file kept: another program's change since it was read, Stop while the browser copies (it waits, the file
+    // stays) and Stop once the copy is put in place (too late: said, the file changed). The handle is the page's private
+    // storage with the browser's steps held by a gate of the test
+    const src = bytesOf('m04-void-after.mkv'), want = await expectedCopy(M, src, { 2: { default: false }, 3: { default: true } });
+    for (const how of ['changed', 'copy', 'close']) {
+      const ctx = await browser.newContext({ acceptDownloads: true }); await AB.blockAds(ctx);
+      await ctx.addInitScript(({ b64, how }) => {
+        window.__gate = new Promise((ok) => { window.__open = ok; });
+        window.showOpenFilePicker = async () => {
+          const h = await (await navigator.storage.getDirectory()).getFileHandle('kept.mkv', { create: true }), make = h.createWritable.bind(h);
+          window.__put = async (u) => { const w = await make(); await w.write(u); await w.close(); };
+          window.__src = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); await window.__put(window.__src);
+          h.requestPermission = async () => 'granted';
+          h.createWritable = async (o) => { const w = await make(o); if (how === 'copy') await window.__gate; if (how !== 'close') return w; return { write: (x) => w.write(x), abort: () => w.abort(), close: async () => { await window.__gate; await w.close(); } }; };
+          window.__h = h; return [h];
+        };
+      }, { b64: src.toString('base64'), how });
+      const pg = await ctx.newPage(); pg.on('pageerror', (e) => errors.push(`${ID}: ${e}`));
+      await pg.goto(URL_, { waitUntil: 'networkidle' });
+      await pg.click('#mkt-open'); await ready(pg);
+      await pg.click('#mkt-0-3-default'); await pg.click('#mkt-where-original'); await pg.click('#mkt-confirm');
+      const now = () => pg.evaluate(async () => { const u = new Uint8Array(await (await window.__h.getFile()).arrayBuffer()); let s = ''; for (const x of u) s += String.fromCharCode(x); return btoa(s); }).then((b) => Buffer.from(b, 'base64'));
+      if (how === 'changed') {
+        await pg.evaluate(async () => { const u = Uint8Array.from(window.__src); u[u.length - 1] ^= 255; await window.__put(u); });
+        const before = sha(await now()), [cls, st] = await start(pg);
+        assert.ok(/err/.test(cls) && st.includes('not changed, it is not the same file as when it was read'), 'another program\'s change said: ' + st);
+        assert.equal(sha(await now()), before, 'the other program\'s file is left as it was');
+      } else {
+        const stop = await WAIT.pressWhen(pg, '#mkt-stop', WAIT.phaseText, ['#mkt-progress', how === 'copy' ? 'your browser is copying the file \\(' : 'your browser is putting the changed copy in place \\('], { what: `Stop in the ${how} step` });
+        await pg.click('#run'); await stop.done();
+        await until(pg, (w) => ((document.querySelector('#mkt-progress') || {}).textContent || '').includes(w), `Stop said in the ${how} step`, 120000, how === 'copy' ? 'waiting for your browser to finish its copy, which is then thrown away' : 'already being put in place, so this file will be changed');
+        await pg.evaluate(() => window.__open());
+        await pg.waitForSelector('#status.ok, #status.err');
+        const all = await pg.evaluate(() => ['#status', '#output'].map((q) => (document.querySelector(q) || {}).textContent || '').join('\n')); // what is drawn (main also holds the page's list of sentences, every one of them)
+        if (how === 'copy') { assert.ok(all.includes('kept.mkv: stopped, left as it was'), 'the stopped file said: ' + all.slice(-1500)); assert.equal(sha(await now()), sha(src), 'stopped in the copy: the original as it was'); }
+        else { assert.ok(all.includes('Stop came too late for kept.mkv') && !all.includes('stopped, left as it was'), 'too late said: ' + all.slice(-1500)); assert.equal(sha(await now()), sha(want.out), 'stopped too late: the file holds the change'); }
+      }
+      await pg.evaluate(async () => { await (await navigator.storage.getDirectory()).removeEntry('kept.mkv'); });
+      await ctx.close();
+    }
+    out.push('the original file kept: another program\'s change said and left, Stop in the copy leaves it, Stop too late said');
+  }
+  { // Stop while several copies are read back: nothing saved, and it is said of the copies (one read held by a gate)
+    const [ctx, pg] = await open();
+    await choose(pg, [D('m04-void-after.mkv'), D('m01-plain.mkv')]);
+    await pg.click('#mkt-rule-none'); // (Default taken off the audio tracks of both: two changed copies)
+    await pg.evaluate(() => { const real = Blob.prototype.arrayBuffer, gate = new Promise((ok) => { window.__open = ok; }); Blob.prototype.arrayBuffer = async function () { await gate; return real.call(this); }; });
+    const stop = await WAIT.pressWhen(pg, '#mkt-stop', WAIT.phaseText, ['#mkt-progress', 'reading the saved track header back'], { what: 'Stop while two copies are read back' });
+    await pg.click('#run'); await stop.done(); await pg.evaluate(() => window.__open());
+    await pg.waitForSelector('#status.ok, #status.err');
+    const [cls, st] = await pg.$eval('#status', (e) => [e.className, e.textContent]);
+    assert.ok(/err/.test(cls) && st.includes('Stopped before the copies were ready. Nothing was saved.'), 'Stop with two copies: ' + st);
+    assert.equal((await links(pg)).length, 0, 'no link after Stop');
+    await ctx.close();
+    out.push('Stop while two copies are read back: said, nothing saved');
   }
   if (has('ffmpeg') && has('ffprobe')) { // a file made by ffmpeg: the second audio track made the default; ffprobe reads it so, packets as before
     const dir = fs.mkdtempSync(path.join(tmp, 'ff-'));

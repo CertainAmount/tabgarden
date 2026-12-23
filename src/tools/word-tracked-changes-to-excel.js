@@ -1,14 +1,14 @@
-import { T, el, fmt, filePicker, run, addDownload, afterLoad, preloadZip, importAgain, UserError } from '../common.js';
+import { T, el, fmt, filePicker, run, addDownload, afterLoad, preloadZip, importAgain, setStatus, UserError } from '../common.js';
 import { workerJobs, pacer, StopError, progressLine, begun, clip, tally } from '../heavy.js';
 import { fileStem } from '../safe-out.js';
-import { table, summary, csvBlob, xlsxBlob, fileNotes, FLAG_TEXT, PAGE_HEAD } from '../word-changes-sheet.js';
+import { table, summary, csvBlob, xlsxBlob, fileNotes, unlisted, FAMILY, FLAG_TEXT, PAGE_HEAD, exampleDocx, EXAMPLE_NAME } from '../word-changes-sheet.js';
 import { LIMITS } from '../csv-excel.js';
 import { pagesWord } from '../word-pages.js';
 
 // Word Tracked Changes to Excel. The person picks one or more Word documents; a worker (src/word-changes-worker.js, with
 // src/word-changes-read.js) reads each one's tracked changes, one file after another, and sends each as soon as it is
-// read. The page shows the first rows at once with the counts and every note about what the copy leaves out or marks;
-// Start writes one table of every file as .xlsx (a Changes sheet and a Summary sheet) or CSV. The worker, the progress
+// read. When every file is read, the page shows the first rows with the counts and every note about what the copy leaves
+// out or marks; Start writes one table of every file as .xlsx (a Changes sheet and a Summary sheet) or CSV. The worker, the progress
 // line, Stop, the totals and the cut preview cells are the shared ones (src/heavy.js). Every value from a file reaches
 // the page as text (textContent through el()), never as HTML.
 preloadZip();
@@ -80,43 +80,77 @@ const settings = () => ({
 // What is said about the files: first what the copy leaves out or cuts, then what is good to know. Every count of the
 // reader has its sentence here (counts: FILE_NOTES through fileNotes; flags of the marks: FLAG_TEXT counted below), and
 // why Page is empty for a file with changes in the body whose page count could not be checked.
-const FIRST = ['text-cut', 'objects'];
+// (s.only 'text': the marks of the rows left out say nothing about the copy, so they are not counted; the 32,767 cut is
+// counted in cells, as the table cut them: pieces that are short enough each can be too long once joined)
+const FIRST = ['short-text', 'objects'];
 const PAGE_SAY = { 'no-marks': 'wtPagesNone', 'no-count': 'wtPagesUnchecked', mismatch: 'wtPagesOff' };
 // a page note with its counts (1 page / N pages: src/word-pages.js pagesWord)
 const pageNote = (say, pg) => fmt(say, { countedPages: pagesWord(pg.counted, num(pg.counted)), stored: num(pg.stored) });
 function notesFor(c, t, s) {
   const first = [], rest = [];
   const read = c.docs.filter((d) => d.read), several = c.docs.length > 1;
+  const inCopy = (m) => s.only !== 'text' || !!FAMILY[m.kind];
   for (const d of c.docs) if (!d.read) first.push(fmt(T.wtLeftOut, { why: d.why }));
   for (const d of read) {
     const at = several ? fmt(T.wtIn, { file: d.name }) : '';
     const pg = d.read.pages, say = pg && PAGE_SAY[pg.mode];
-    if (say && d.read.marks.some((m) => m.where === 'body' || m.where === 'body-table')) rest.push(at + pageNote(T[say], pg));
+    if (say && d.read.marks.some((m) => inCopy(m) && (m.where === 'body' || m.where === 'body-table'))) rest.push(at + pageNote(T[say], pg));
     for (const x of fileNotes(d.read)) (x.startsWith('no tracked changes') ? rest : first).push(at + x.charAt(0).toUpperCase() + x.slice(1) + '.');
   }
   const flagCount = new Map();
-  for (const d of read) for (const m of d.read.marks) for (const f of m.flags) flagCount.set(f, (flagCount.get(f) || 0) + 1);
+  for (const d of read) for (const m of d.read.marks) if (inCopy(m)) for (const f of m.flags) if (f !== 'text-cut') flagCount.set(f, (flagCount.get(f) || 0) + 1);
   for (const [f, k] of flagCount) (FIRST.includes(f) ? first : rest).push(fmt(T.wtFlag, { what: FLAG_TEXT[f], n: num(k) }));
-  if (s.only === 'text') { const left = read.reduce((a, d) => a + d.read.marks.filter((m) => !/^(ins|del|move)/.test(m.kind)).length, 0); if (left) first.push(fmt(T.wtOnlyLeft, { n: num(left) })); }
-  if (t && t.cut) first.push(fmt(T.wtCellsCut, { n: num(t.cut) }));
+  if (t.left) first.push(fmt(t.left === 1 ? T.wtOnlyLeftOne : T.wtOnlyLeft, { n: num(t.left) }));
+  if (t.cut) first.push(fmt(T.wtCellsCut, { n: num(t.cut) }));
   return { first, rest };
+}
+// how many authors: where some changes have no author's name, the number is said to be of the named ones
+function authorsSaid(sum) {
+  if (!sum.named) return sum.changes ? T.wtAuthorNone : fmt(T.wtAuthors, { n: '0' });
+  const mixed = sum.authors.length > sum.named;
+  return sum.named === 1 ? (mixed ? T.wtAuthorNamedOne : T.wtAuthorOne) : fmt(mixed ? T.wtAuthorsNamed : T.wtAuthors, { n: num(sum.named) });
 }
 function countsLine(c, s) {
   const sum = summary(c.docs, { rows: s.rows });
   const files = c.docs.length === 1 ? c.docs[0].name : fmt(T.wtFilesN, { n: num(c.docs.length) });
-  return fmt(T.wtSummary, { files, changes: num(sum.changes), marks: num(sum.marks), authors: sum.authors.length === 1 ? T.wtAuthorOne : fmt(T.wtAuthors, { n: num(sum.authors.length) }),
+  return fmt(T.wtSummary, { files, changes: sum.changes === 1 ? T.wtChangeOne : fmt(T.wtChanges, { n: num(sum.changes) }), marks: sum.marks === 1 ? T.wtMarkOne : fmt(T.wtMarks, { n: num(sum.marks) }), authors: authorsSaid(sum),
     inserted: num(sum.fam.inserted), deleted: num(sum.fam.deleted), moved: num(sum.fam.moved), formatting: num(sum.fam.formatting), other: num(sum.fam.other) });
 }
 
+// what is said when there is nothing to save: no tracked changes, only kinds that are counted and not listed, or all left
+// out by the choice
+function nothing(c) {
+  const read = c.docs.filter((d) => d.read), counted = read.filter((d) => unlisted(d.read));
+  if (read.some((d) => d.read.marks.length)) return T.wtAllLeftOut;
+  return fmt(counted.length ? T.wtNothingListed : T.wtNothing, { file: (counted.length ? counted : read).map((d) => d.name).join(', ') });
+}
+
+// The example document: a row in the options until a file is chosen (its height is kept from the first paint, style.css
+// --o). Its button makes the document in this tab and hands it to the picker as a choice.
+const exampleBtn = el('button', { type: 'button', id: 'wt-example', class: 'btn small' }, T.wtExampleBtn);
+const exampleRow = el('p', { class: 'hint wt-example' }, T.wtExampleLead + ' ', exampleBtn);
+exampleBtn.addEventListener('click', async () => {
+  exampleBtn.disabled = true;
+  try {
+    const f = new File([exampleDocx(await loadFflate())], EXAMPLE_NAME, { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+    const dt = new DataTransfer(), input = document.getElementById('file');
+    dt.items.add(f);
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    input.focus({ preventScroll: true }); // (the button leaves the page with its row)
+  } catch (e) { console.warn(e); setStatus(T.cxNoEngine, 'err'); } finally { exampleBtn.disabled = false; }
+});
+opts.append(exampleRow);
+
 function draw() {
   const c = current;
-  if (!c) { opts.replaceChildren(); return; }
+  if (!c) { opts.replaceChildren(exampleRow); return; }
   if (!c.reading && c.line) { c.line.end(); c.line = null; }
   if (c.reading) {
     if (c.line) c.line.end();
     c.line = progressLine({ id: 'wt-progress', stopId: 'wt-stop', stopLabel: T.wtStop, stopClass: 'btn small', onStop: () => { if (current === c) { c.ctrl.abort(); jobs.stop(); } } });
     c.line.say(fmt(T.wtProgress, { i: '1', n: num(c.files.length), file: c.files[0].name }), true);
-    opts.replaceChildren(el('p', { class: 'hint' }, fmt(T.wtReading, { n: num(c.files.length) })), c.line.box);
+    opts.replaceChildren(el('p', { class: 'hint' }, c.files.length === 1 ? T.wtReadingOne : fmt(T.wtReading, { n: num(c.files.length) })), c.line.box);
     return;
   }
   if (c.error) { opts.replaceChildren(...[].concat(c.error).map((x) => el('p', { class: 'cx-err' }, x))); return; }
@@ -146,17 +180,19 @@ async function list() {
   kids.push(el('p', { class: 'hint', id: 'wt-summary' }, countsLine(c, s)));
   for (const x of rest) kids.push(el('p', { class: 'hint' }, x));
   if (!t.length) {
-    const any = c.docs.some((d) => d.read && d.read.marks.length);
-    kids.push(el('p', { class: 'cx-err', id: 'wt-nothing' }, any ? T.wtAllLeftOut : fmt(T.wtNothing, { file: c.docs.filter((d) => d.read).map((d) => d.name).join(', ') })));
+    kids.push(el('p', { class: 'cx-err', id: 'wt-nothing' }, nothing(c)));
     document.getElementById('wt-list').replaceChildren(...kids);
     return;
   }
   const cell = (v) => clip(typeof v === 'string' ? v : typeof v === 'number' ? String(v) : v.text, CELL).text;
   const shown = t.rows.slice(0, ROWS);
+  // Page is often empty: its column is kept narrow on the screen, so Type and the text are in sight (style.css .wt-page)
+  const pageAt = t.header.indexOf(PAGE_HEAD), typeAt = t.header.indexOf('Type');
+  const colClass = (i) => (i === pageAt ? { class: 'wt-page' } : i === typeAt ? { class: 'wt-type' } : {});
   kids.push(el('div', { class: 'cx-table', role: 'region', 'aria-labelledby': 'wt-cap', tabindex: '0', 'data-result-preview': 'table' }, el('table', {},
-    el('caption', { id: 'wt-cap' }, fmt(t.length > ROWS ? T.wtCaptionMore : T.wtCaption, { n: num(Math.min(ROWS, t.length)), total: num(t.length) })),
-    el('thead', {}, el('tr', {}, ...t.header.map((h) => el('th', { scope: 'col' }, h)))),
-    el('tbody', {}, ...shown.map((row) => el('tr', {}, ...row.map((v) => el('td', {}, cell(v)))))))));
+    el('caption', { id: 'wt-cap' }, fmt(t.length > ROWS ? T.wtCaptionMore : t.length === 1 ? T.wtCaptionOne : T.wtCaption, { n: num(Math.min(ROWS, t.length)), total: num(t.length) })),
+    el('thead', {}, el('tr', {}, ...t.header.map((h, i) => el('th', { scope: 'col', ...colClass(i) }, h)))),
+    el('tbody', {}, ...shown.map((row) => el('tr', {}, ...row.map((v, i) => el('td', colClass(i), cell(v)))))))));
   kids.push(el('p', { class: 'hint', id: 'wt-scroll', hidden: '' }, fmt(T.wtScroll, { n: num(t.header.length) })));
   document.getElementById('wt-list').replaceChildren(...kids);
   scrollHint();
@@ -204,7 +240,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   try {
     t = await table(c.docs, { rows: s.rows, only: s.only, pace: pacer(ctrl.signal, null) });
     const read = c.docs.filter((d) => d.read);
-    if (!t.length) throw new UserError(read.some((d) => d.read.marks.length) ? T.wtAllLeftOut : fmt(T.wtNothing, { file: read.map((d) => d.name).join(', ') }));
+    if (!t.length) throw new UserError(nothing(c));
     const pace = pacer(ctrl.signal, (p) => line.say(fmt(T.wtSaving, { done: num(p.done || 0), total: num(p.total || t.length) })));
     const stem = read.length === 1 ? fileStem(read[0].name, { ext: /\.(docx|docm|dotx|dotm)$/i, fallback: 'document' }) : 'word';
     const sum = summary(c.docs, { rows: s.rows });

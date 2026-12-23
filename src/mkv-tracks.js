@@ -12,6 +12,9 @@
 //                                 moved)
 //   patchedBlob(file, plan)       the edited file as a Blob of the plan's bytes and slices of the original (not read)
 //   writePlan(writable, plan)     the plan's writes through a FileSystemWritableFileStream (the original file's handle)
+//   sameLanguage(a, b), languageMatches(track, typed)   two language codes compared (jpn and ja are one language), and a
+//                                 track's language (its LanguageBCP47 when it has one) against a typed code
+//   exampleMkv()                  a small playable file to try the page with, made here (nothing is fetched)
 //   expectedTracks(model, edits)  the tracks as they must read after the edit; checkTracks(model2, expected, title) the
 //                                 differences found when the written file is read again (and its title, when given)
 //
@@ -23,7 +26,7 @@ export const ID = {
   EBML: 0x1A45DFA3, DocType: 0x4282, EBMLMaxIDLength: 0x42F2, EBMLMaxSizeLength: 0x42F3,
   Segment: 0x18538067, SeekHead: 0x114D9B74, Seek: 0x4DBB, SeekID: 0x53AB, SeekPosition: 0x53AC,
   Info: 0x1549A966, Title: 0x7BA9, TimestampScale: 0x2AD7B1, Tracks: 0x1654AE6B, TrackEntry: 0xAE, TrackNumber: 0xD7, TrackType: 0x83,
-  FlagDefault: 0x88, FlagForced: 0x55AA, Name: 0x536E, Language: 0x22B59C, LanguageBCP47: 0x22B59D,
+  FlagEnabled: 0xB9, FlagDefault: 0x88, FlagForced: 0x55AA, Name: 0x536E, Language: 0x22B59C, LanguageBCP47: 0x22B59D,
   CodecID: 0x86, Cluster: 0x1F43B675, Cues: 0x1C53BB6B, Void: 0xEC, CRC32: 0xBF,
   Attachments: 0x1941A469, Chapters: 0x1043A770, Tags: 0x1254C367,
 };
@@ -75,6 +78,8 @@ function sizeBytes(size, len) {
   for (let i = len - 1; i >= 0; i--) { o[i] = v % 256; v = Math.floor(v / 256); }
   o[0] |= 0x80 >> (len - 1); return o;
 }
+// (an empty element holds its default, RFC 8794 section 6.1: a FlagDefault of no bytes is 1, not 0)
+const uintOr = (buf, dflt) => (buf.length ? readUint(buf) : dflt);
 function readUint(buf) { let v = 0; for (const b of buf) v = v * 256 + b; return v; }
 function cat(parts) { let n = 0; for (const p of parts) n += p.length; const o = new Uint8Array(n); let k = 0; for (const p of parts) { o.set(p, k); k += p.length; } return o; }
 function el(id, data, sizeLen, maxLen = 8) {
@@ -143,10 +148,13 @@ async function readSeekHead(read, sh, segDs) {
   return entries;
 }
 
+const SHOWN = new Set([ID.FlagDefault, ID.FlagForced, ID.Language, ID.LanguageBCP47, ID.Name]); // the values of the page's table
 export const KIND = { 1: 'video', 2: 'audio', 3: 'complex', 0x10: 'logo', 0x11: 'subtitle', 0x12: 'buttons', 0x20: 'control', 0x21: 'metadata' };
 const td = new TextDecoder('utf-8', { fatal: false });
-// (NUL bytes at the end are padding: taken off by count, not by a pattern)
-const text = (v) => { let n = v.length; while (n > 0 && v[n - 1] === 0) n--; return td.decode(v.subarray(0, n)); };
+// (a string ends at its first NUL byte, and what follows it is ignored: RFC 8794 section 13)
+const text = (v) => { const n = v.indexOf(0); return td.decode(n < 0 ? v : v.subarray(0, n)); };
+// whether a master element's CRC-32 (its first child) matches the bytes after it; true when it has none
+const crcHolds = (buf, kids, end) => { const c = kids[0]; if (!c || c.id !== ID.CRC32 || c.de - c.ds !== 4) return true; const v = crcEl(buf.subarray(c.de, end)); return [2, 3, 4, 5].every((i) => v[i] === buf[c.ds + i - 2]); };
 
 // The tracks of a Matroska file. Reads the EBML header, the Segment's top-level elements up to the first Cluster (or
 // further when the track header is not before it and no SeekHead points to it), every SeekHead, then the Tracks element
@@ -166,7 +174,7 @@ export async function readMkv(file, { signal = null } = {}) {
     const v = hb.subarray(c.ds, c.de);
     if (c.id === ID.DocType) docType = text(v);
     if (c.id === ID.EBMLMaxIDLength && readUint(v) > 4) throw new MkvError('structure', { what: 'id-length' });
-    if (c.id === ID.EBMLMaxSizeLength) { maxSize = readUint(v); if (maxSize > 8 || maxSize < 1) throw new MkvError('structure', { what: 'size-length' }); }
+    if (c.id === ID.EBMLMaxSizeLength) { maxSize = uintOr(v, 8); if (maxSize > 8) throw new MkvError('structure', { what: 'size-length' }); if (maxSize < 1) throw new MkvError('structure', { what: 'element' }); }
   }
   if (docType !== 'matroska' && docType !== 'webm') throw new MkvError('doctype', { docType: docType.slice(0, 40) });
   const seg = await header(read, h.de, fileSize);
@@ -182,7 +190,7 @@ export async function readMkv(file, { signal = null } = {}) {
   while (p < segEnd) {
     const e = await header(read, p, fileSize);
     if (!e) throw new MkvError('structure', { what: 'top', at: p });
-    if (!TOP.has(e.id)) throw new MkvError('structure', { what: 'top', at: p });
+    if (!TOP.has(e.id)) throw new MkvError('structure', { what: 'top-unknown', at: p });
     if (e.id === ID.CRC32 && p === seg.ds) throw new MkvError('segment-crc');
     if (++walked > LIMITS.topElements) throw new MkvError('top', { limit: LIMITS.topElements });
     // the first Cluster: stop when the track header is known (found, or named by a SeekHead read so far)
@@ -231,19 +239,22 @@ export async function readMkv(file, { signal = null } = {}) {
   const entries = kids.filter((k) => k.id === ID.TrackEntry);
   if (entries.length > LIMITS.trackEntries) throw new MkvError('entries', { limit: LIMITS.trackEntries, got: entries.length });
   const list = [], numbers = new Set();
-  let crc = kids.length > 0 && kids[0].id === ID.CRC32;
+  let crc = kids.length > 0 && kids[0].id === ID.CRC32, crcBad = !crcHolds(buf, kids, tLen);
   for (const k of entries) {
-    const f = { number: null, type: null, kind: 'other', codec: '', flagDefault: 1, flagForced: 0, language: 'eng', bcp47: null, name: null, written: { default: false, forced: false, language: false } };
+    const f = { number: null, type: null, kind: 'other', codec: '', flagDefault: 1, flagForced: 0, enabled: true, twice: false, language: 'eng', bcp47: null, name: null, written: { default: false, forced: false, language: false } };
     const cs = children(buf, k.ds, k.de);
-    if (cs.length && cs[0].id === ID.CRC32) crc = true;
+    if (cs.length && cs[0].id === ID.CRC32) { crc = true; if (!crcHolds(buf, cs, k.de)) crcBad = true; }
+    const met = new Set(); // (a value written twice: the last is shown, as ffprobe reads it, though RFC 8794 section 12 would have the first; said on the page)
     for (const c of cs) {
       const v = buf.subarray(c.ds, c.de);
+      if (SHOWN.has(c.id)) { if (met.has(c.id)) f.twice = true; met.add(c.id); }
       if (c.id === ID.TrackNumber) f.number = readUint(v);
       else if (c.id === ID.TrackType) { f.type = readUint(v); f.kind = KIND[f.type] || 'other'; }
       else if (c.id === ID.CodecID) f.codec = text(v);
-      else if (c.id === ID.FlagDefault) { f.flagDefault = readUint(v); f.written.default = true; }
+      else if (c.id === ID.FlagDefault) { f.flagDefault = uintOr(v, 1); f.written.default = true; }
       else if (c.id === ID.FlagForced) { f.flagForced = readUint(v); f.written.forced = true; }
-      else if (c.id === ID.Language) { f.language = text(v); f.written.language = true; }
+      else if (c.id === ID.Language) { f.language = v.length ? text(v) : 'eng'; f.written.language = true; }
+      else if (c.id === ID.FlagEnabled) f.enabled = uintOr(v, 1) !== 0;
       else if (c.id === ID.LanguageBCP47) f.bcp47 = text(v);
       else if (c.id === ID.Name) f.name = text(v);
     }
@@ -252,7 +263,7 @@ export async function readMkv(file, { signal = null } = {}) {
     list.push(f);
   }
   const inner = { start: tracks.start, idLen: tracks.idLen, sizeLen: tracks.sizeLen, buf, kids, held, slotEnd, maxSize, lastModified: file.lastModified };
-  const least = build({ _: inner }, new Map(), 3);
+  const spare = spareOf(inner, entries, list, slotEnd - tracks.start);
 
   // the segment information (Info: the file's title). RFC 9559 lets it be written more than once (copies of the same);
   // a title is changed only where there is one Info, found walking or through the SeekHead
@@ -274,26 +285,53 @@ export async function readMkv(file, { signal = null } = {}) {
     const ib = iheld.subarray(0, e.de - e.start), ikids = children(ib, e.ds - e.start, ib.length);
     const t = ikids.filter((c) => c.id === ID.Title);
     infoInner = { start: e.start, sizeLen: e.sizeLen, buf: ib, kids: ikids, held: iheld, slotEnd: end, maxSize };
+    if (!crcHolds(ib, ikids, ib.length)) crcBad = true;
     title = { state: t.length > 1 ? 'twice' : 'ok', value: t.length ? text(ib.subarray(t[0].ds, t[0].de)) : null, crc: ikids.length > 0 && ikids[0].id === ID.CRC32, room: { have: end - e.start, now: e.de - e.start, spare: 0 } };
-    const small = buildInfo(infoInner, null, 3, 0, newCounts());
+    const small = buildInfo(infoInner, null, 3);
     title.room.spare = small ? Math.max(0, title.room.have - small.length) : 0;
     // the longest title (bytes of UTF-8) that fits: tried from the spare bytes less the Title element's ID and size
     // down, a few lengths (a gap of 1 byte fits no Void)
     title.room.max = 0;
     for (let n = Math.max(0, title.room.spare - 3), k = 0; n >= 0 && k < 16; n--, k++) {
-      if (fit((len) => buildInfo(infoInner, 'x'.repeat(n), 3, len), title.room.have, maxSize, e.sizeLen)) { title.room.max = n; break; }
+      const data = infoData(infoInner, 'x'.repeat(n), 3);
+      if (fit((len) => el(ID.Info, data, len, maxSize), title.room.have, maxSize, e.sizeLen)) { title.room.max = n; break; }
     }
   }
-  return modelOf(fileSize, docType, list, after, crc, count, { have: slotEnd - tracks.start, now: tLen, spare: least ? Math.max(0, slotEnd - tracks.start - least.length) : 0 }, title, { ...inner, info: infoInner });
+  return modelOf(fileSize, docType, list, after, crc || title.crc, crcBad, count, { have: slotEnd - tracks.start, now: tLen, spare }, title, { ...inner, info: infoInner });
 }
-// what readMkv gives (the page says after, crc, room.spare, title and bytesRead under each table)
-function modelOf(fileSize, docType, list, after, crc, count, room, title, inner) {
-  return { size: fileSize, docType, tracks: list, after, crc, bytesRead: count.bytes, reads: count.reads, room, title, _: inner };
+// what readMkv gives (the page says after, crc, crcBad, room.spare, title and bytesRead under each table)
+function modelOf(fileSize, docType, list, after, crc, crcBad, count, room, title, inner) {
+  return { size: fileSize, docType, tracks: list, after, crc, crcBad, bytesRead: count.bytes, reads: count.reads, room, title, _: inner };
+}
+
+// The bytes by which the name or a code of any one track can grow, whichever track it is: tried on each track in lengths
+// alone, with the other tracks as the last level writes them. (The room of the whole header is more, but a track that
+// is changed no longer gives the 7 bytes of its own "eng", and a name where there was none takes 3 bytes for its ID and
+// size.) 0 when a flag or a language that a track does not store yet would not fit
+function spareOf(inner, entries, list, have) {
+  const { maxSize } = inner, top = LEVELS.length - 1, all = tracksData({ _: inner }, new Map(), top).length;
+  const sizeLen = (n) => { let l = 1; while (l <= maxSize && n >= 2 ** (7 * l) - 1) l++; return l > maxSize ? Infinity : l; };
+  const elLen = (id, n) => idBytes(id).length + sizeLen(n) + n;
+  // (as fit() below: the size field may be longer, and a Void must hold what is left)
+  const fits = (n) => { for (let l = sizeLen(n); l <= maxSize; l++) { const gap = have - 4 - l - n; if (gap === 0 || (gap >= 2 && voidHeader(gap, maxSize))) return true; } return false; };
+  let n = Math.max(0, Math.min(have - elLen(ID.Tracks, all), 2 ** (7 * maxSize) - 2));
+  for (const [i, k] of entries.entries()) {
+    if (!n) return 0;
+    const e = entryBytes({ _: inner }, k, null, top, newCounts()), [x] = children(e, 0, e.length), now = children(e, x.ds, x.de), was = children(inner.buf, k.ds, k.de), t = list[i];
+    const sum = (kids, id) => kids.reduce((a, c) => a + (c.id === id ? c.de - c.start : 0), 0);
+    const ok = (id, len) => fits(all - e.length + elLen(ID.TrackEntry, x.de - x.ds - sum(now, id) + elLen(id, len)));
+    for (const [id, len] of [[ID.FlagDefault, 1], [ID.FlagForced, 1], [ID.Language, 3]]) if (elLen(id, len) > sum(was, id) && !ok(id, len)) return 0;
+    if (n > 2 && !ok(ID.Language, 6)) n = 2; // (por-br: the longest code is 3 letters longer)
+    const long = (s) => enc.encode(s || '').length;
+    while (n && !ok(ID.Name, long(t.name) + n)) n--;
+    if (t.bcp47 !== null) while (n && !ok(ID.LanguageBCP47, long(t.bcp47) + n)) n--;
+  }
+  return n;
 }
 
 // ---------- the new track header ----------
 // TrackEntry children that may be left out when they hold their RFC 9559 default (to make room in place)
-const DEFAULTS = new Map([[0xB9, 1] /* FlagEnabled */, [0x9C, 1] /* FlagLacing */, [0x55EE, 0] /* MaxBlockAdditionID */,
+const DEFAULTS = new Map([[ID.FlagEnabled, 1], [0x9C, 1] /* FlagLacing */, [0x55EE, 0] /* MaxBlockAdditionID */,
   [0x56BB, 0] /* SeekPreRoll */, [0x56AA, 0] /* CodecDelay */, [ID.FlagDefault, 1], [ID.FlagForced, 0]]);
 const enc = new TextEncoder();
 function wanted(edit) {
@@ -305,23 +343,30 @@ function wanted(edit) {
   if ('name' in edit) want.set(ID.Name, edit.name ? enc.encode(edit.name) : null);
   return want;
 }
+const isEng = (id, bytes) => id === ID.Language && text(bytes) === 'eng';
 const isDefault = (id, bytes) => DEFAULTS.has(id) && bytes.length <= 8 && readUint(bytes) === DEFAULTS.get(id);
 // How much of the track header is rebuilt, tried in this order until the new one fits its room:
 //   0 the changed entries only, each size field at its length
 //   1 the changed entries only, their size fields at the shortest
 //   2 every entry, Void elements inside the track header dropped, size fields at the shortest
-//   3 as 2, and elements that hold their RFC 9559 default left out (they read the same)
-export const LEVELS = ['', '-shorter-sizes', '-voids-dropped', '-defaults-dropped'];
+//   3 as 2, and number elements that hold their RFC 9559 default left out (they read the same)
+//   4 as 3, and a Language of "eng", its default, left out as well (7 bytes each: in a file with no empty space, what a
+//     Default flag that is not stored yet needs)
+export const LEVELS = ['', '-shorter-sizes', '-voids-dropped', '-defaults-dropped', '-eng-dropped'];
+const INFO_LEVELS = 4; // (the Info element has no Language: levels 0 to 3)
 // one TrackEntry: its bytes as they are when it has no change (levels 0 and 1); else rebuilt with its Void children
 // dropped and its CRC-32 computed again. counts: what was left out
 function entryBytes(model, k, edit, level, counts) {
   const { buf, maxSize } = model._;
   if (!edit && level < 2) return buf.subarray(k.start, k.de);
-  const kids = children(buf, k.ds, k.de), compact = level >= 3;
+  const kids = children(buf, k.ds, k.de);
+  const holds = (id, v) => (level >= 3 && isDefault(id, v)) || (level >= 4 && isEng(id, v)); // left out: it reads the same
+  // (one written twice stays: with one copy gone, the other would be read)
+  const once = (id) => kids.filter((c) => c.id === id).length === 1;
   const hadCrc = kids.length && kids[0].id === ID.CRC32;
   const want = edit ? wanted(edit) : new Map(), seen = new Set(), out = [];
   for (const c of kids) {
-    if (c.id === ID.Void) { counts.voids++; continue; }
+    if (c.id === ID.Void) { counts.voids += c.de - c.start; continue; }
     if (c.id === ID.CRC32) continue;
     const old = buf.subarray(c.ds, c.de);
     if (want.has(c.id)) {
@@ -329,25 +374,29 @@ function entryBytes(model, k, edit, level, counts) {
       seen.add(c.id);
       const v = want.get(c.id);
       if (v === null) continue;
-      if (compact && isDefault(c.id, v)) continue; // (a changed value equal to its default: written by leaving it out)
+      if (holds(c.id, v)) continue; // (a changed value equal to its default: written by leaving it out)
       out.push(must(el(c.id, v, 0, maxSize)));
-    } else if (compact && isDefault(c.id, old)) counts.defaults++;
+    } else if (holds(c.id, old) && once(c.id)) counts.defaults++;
     else out.push(buf.subarray(c.start, c.de));
   }
-  for (const [id, v] of want) if (!seen.has(id) && v !== null && !isDefault(id, v)) out.push(must(el(id, v, 0, maxSize))); // (an element left out holds its default)
+  for (const [id, v] of want) if (!seen.has(id) && v !== null && !isDefault(id, v) && !(level >= 4 && isEng(id, v))) out.push(must(el(id, v, 0, maxSize))); // (an element left out holds its default)
   let data = cat(out);
   if (hadCrc) data = cat([crcEl(data), data]);
   return must((level === 0 && el(ID.TrackEntry, data, k.sizeLen, maxSize)) || el(ID.TrackEntry, data, 0, maxSize));
 }
 // an element whose size does not fit the file's longest size field (EBMLMaxSizeLength)
-function must(bytes) { if (!bytes) throw new MkvError('structure', { what: 'size-length' }); return bytes; }
+function must(bytes) { if (!bytes) throw new MkvError('internal', { what: 'size' }); return bytes; }
+// (voids: bytes of the Void elements inside the header that the new one takes up)
 const newCounts = () => ({ defaults: 0, twice: 0, voids: 0 });
-function build(model, edits, level, sizeLen = 0, counts = newCounts()) {
-  const { buf, kids, maxSize } = model._;
+// (the element's data is made once for each level; fit() then tries it under size fields of other lengths. Made anew for
+// each length, a change on a track header of 4 MiB took 1.1 s of CPU time on every key typed, 2026-12-22)
+const build = (model, edits, level) => el(ID.Tracks, tracksData(model, edits, level), 0, model._.maxSize);
+function tracksData(model, edits, level, counts = newCounts()) {
+  const { buf, kids } = model._;
   const hadCrc = kids.length && kids[0].id === ID.CRC32, out = [];
   for (const k of kids) {
     if (k.id === ID.CRC32) continue;
-    if (k.id === ID.Void) { counts.voids++; continue; }
+    if (k.id === ID.Void) { counts.voids += k.de - k.start; continue; }
     if (k.id === ID.TrackEntry) {
       const n = children(buf, k.ds, k.de).find((c) => c.id === ID.TrackNumber);
       out.push(entryBytes(model, k, edits.get(readUint(buf.subarray(n.ds, n.de))), level, counts));
@@ -355,32 +404,34 @@ function build(model, edits, level, sizeLen = 0, counts = newCounts()) {
   }
   let data = cat(out);
   if (hadCrc) data = cat([crcEl(data), data]);
-  return el(ID.Tracks, data, sizeLen, maxSize);
+  return data;
 }
 // The new Info element with the title changed (title: text, or null to take it out), at the same levels as the track
 // header: 0 and 1 keep every other child as it is (size field at its length, then at the shortest), 2 drops the Void
 // elements inside it, 3 also leaves out TimestampScale when it holds its RFC 9559 default (1,000,000). Its CRC-32 is
 // computed again.
-function buildInfo(info, title, level, sizeLen = 0, counts = newCounts()) {
+const buildInfo = (info, title, level) => el(ID.Info, infoData(info, title, level), 0, info.maxSize);
+function infoData(info, title, level, counts = newCounts()) {
   const { buf, kids, maxSize } = info;
   const hadCrc = kids.length && kids[0].id === ID.CRC32, out = [];
   let put = false;
+  const scales = kids.filter((c) => c.id === ID.TimestampScale).length; // (written twice, both stay)
   for (const c of kids) {
     if (c.id === ID.CRC32) continue;
-    if (c.id === ID.Void && level >= 2) { counts.voids++; continue; }
+    if (c.id === ID.Void && level >= 2) { counts.voids += c.de - c.start; continue; }
     if (c.id === ID.Title) {
       if (put) { counts.twice++; continue; }
       put = true;
       if (title !== null) out.push(must(el(ID.Title, enc.encode(title), 0, maxSize)));
       continue;
     }
-    if (level >= 3 && c.id === ID.TimestampScale && c.de - c.ds <= 8 && readUint(buf.subarray(c.ds, c.de)) === 1000000) { counts.defaults++; continue; }
+    if (level >= 3 && scales === 1 && c.id === ID.TimestampScale && c.de - c.ds <= 8 && readUint(buf.subarray(c.ds, c.de)) === 1000000) { counts.defaults++; continue; }
     out.push(buf.subarray(c.start, c.de));
   }
   if (!put && title !== null) out.push(must(el(ID.Title, enc.encode(title), 0, maxSize)));
   let data = cat(out);
   if (hadCrc) data = cat([crcEl(data), data]);
-  return el(ID.Info, data, sizeLen, maxSize);
+  return data;
 }
 // Taking the title out without moving anything: its element becomes a Void of the same length with zero bytes in
 // place of the old text (the Info element keeps its size; its CRC-32 is computed again). Null when the Title element is
@@ -443,10 +494,22 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 export const validLanguage = (s) => typeof s === 'string' && LANGUAGE.test(s);
 export const validBcp47 = (s) => typeof s === 'string' && s.length <= 35 && BCP47.test(s);
 
+// Two language codes, three-letter (either ISO 639-2 form: fre or fra) or BCP 47, compared by what they name: the
+// browser's own Intl.getCanonicalLocales gives one form for each language (jpn -> ja, ger and deu -> de)
+const canonical = (s) => { try { return Intl.getCanonicalLocales(String(s).trim())[0] || ''; } catch { return ''; } };
+export const sameLanguage = (a, b) => { const x = canonical(a).split('-')[0]; return x !== '' && x === canonical(b).split('-')[0]; };
+// a track's language is its LanguageBCP47 when it has one (Language is then ignored, RFC 9559 section 12); a typed code
+// with more parts (pt-BR, zh-Hant) needs them all, one without takes each country and script of the language
+export function languageMatches(track, typed) {
+  const want = canonical(typed), has = canonical(track.bcp47 || track.language);
+  return want !== '' && (has === want || has.startsWith(want + '-'));
+}
+
 // The writes for a set of changes: { mode, patches: [{ pos, bytes }], written, defaults, twice }. edits: Map track number
 // -> { default?, forced?, language?, bcp47?, name? } (only what changes). A change of one of Language and
-// LanguageBCP47 on a track that has LanguageBCP47 must come with the other (RFC 9559 section 12: a player reads
-// LanguageBCP47 first, and one that does not reads Language).
+// LanguageBCP47 on a track that has LanguageBCP47 must come with the other when the two would name different languages
+// (RFC 9559 section 12: a player reads LanguageBCP47 first, and one that does not reads Language); por with pt-BR to
+// pt-PT, or the tag taken out beside a code of the same language, may change alone.
 export function planEdit(model, edits, { title } = {}) {
   for (const [n, e] of edits) {
     const t = model.tracks.find((x) => x.number === n);
@@ -454,7 +517,10 @@ export function planEdit(model, edits, { title } = {}) {
     if ('language' in e && !validLanguage(e.language)) throw new MkvError('language', { number: n, value: e.language });
     if ('bcp47' in e && e.bcp47 !== null && !validBcp47(e.bcp47)) throw new MkvError('bcp47', { number: n, value: e.bcp47 });
     if ('name' in e && e.name !== null && CONTROL.test(e.name)) throw new MkvError('name', { number: n });
-    if (t.bcp47 !== null && ('language' in e) !== ('bcp47' in e)) throw new MkvError('pair', { number: n, bcp47: t.bcp47, language: t.language });
+    if (t.bcp47 !== null && ('language' in e) !== ('bcp47' in e)) {
+      const language = 'language' in e ? e.language : t.language, tag = e.bcp47 || t.bcp47;
+      if (!sameLanguage(language, tag)) throw new MkvError('pair', { number: n, bcp47: tag, language });
+    }
   }
   const T = model.title || { state: 'none' };
   if (title !== undefined) {
@@ -466,13 +532,13 @@ export function planEdit(model, edits, { title } = {}) {
     const { start, held, maxSize } = model._, have = model.room.have;
     let got = null;
     for (; level < LEVELS.length; level++) {
-      const c = (counts = newCounts()), lv = level;
-      got = fit((len) => { Object.assign(c, newCounts()); return build(model, edits, lv, len, c); }, have, maxSize, model._.sizeLen);
+      const data = tracksData(model, edits, level, (counts = newCounts()));
+      got = fit((len) => el(ID.Tracks, data, len, maxSize), have, maxSize, model._.sizeLen);
       if (got) { mode = (got.gap ? 'into-void' : 'same-size') + LEVELS[level]; break; }
     }
     if (!got) {
-      const need = build(model, edits, 3);
-      throw new MkvError('room', { need: need ? need.length : Infinity, have, spare: model.room.spare });
+      const least = build(model, edits, LEVELS.length - 1), need = least ? Math.max(least.length, have + 1) : Infinity;
+      throw new MkvError('room', { need, have, over: need - have });
     }
     patches = diff(filled(got, model.room.now, have), held, start, have);
   }
@@ -481,9 +547,9 @@ export function planEdit(model, edits, { title } = {}) {
     const info = model._.info, have = T.room.have;
     let next = null;
     if (title === null) { next = voidTitle(info); if (next) titleMode = 'title-voided'; }
-    for (let lv = 0; !next && lv < LEVELS.length; lv++) {
-      const c = newCounts();
-      const got = fit((len) => { Object.assign(c, newCounts()); return buildInfo(info, title, lv, len, c); }, have, info.maxSize, info.sizeLen);
+    for (let lv = 0; !next && lv < INFO_LEVELS; lv++) {
+      const c = newCounts(), data = infoData(info, title, lv, c);
+      const got = fit((len) => el(ID.Info, data, len, info.maxSize), have, info.maxSize, info.sizeLen);
       if (got) { next = filled(got, T.room.now, have); titleMode = 'title-' + (got.gap ? 'into-void' : 'same-size') + LEVELS[lv]; counts.defaults += c.defaults; counts.voids += c.voids; counts.twice += c.twice; }
     }
     if (!next) {
@@ -516,11 +582,16 @@ export async function writePlan(writable, plan, signal = null) {
 
 // The plan written into the original file through its handle (File System Access: Chrome and Edge give one to a file
 // chosen with showOpenFilePicker). In this order, so that a failure or Stop leaves the file as it was:
-//   1 the file is the one that was read (same size and time of change), else 'changed'
+//   1 the file is the one that was read (same size and time of change), else 'changed'; asked again before step 4, as
+//     the copy of a large file takes time and another program's change in between would be written over
 //   2 createWritable({ keepExistingData: true }): the browser makes a temporary copy of the file and writes into it
 //   3 the writes; on a failure or Stop the copy is thrown away (abort) and the file is not touched
-//   4 close(): the copy takes the file's place
-//   5 the file is read again; when its tracks are not the expected ones, the old bytes are written back ('check')
+//   4 close(): the copy takes the file's place (a Stop from here on comes too late for this file)
+//   5 the file is read again; when it cannot be read, 'unread' (written, not checked); when its tracks are not the
+//     expected ones, the old bytes are written back ('check'), but only over the bytes written in step 3: when those are
+//     not there any more, another program has changed the file, and it is left alone (info.other); when the file changes
+//     while they are being written back, that is given up and the file left alone (info.during)
+// Gives the file as it was read again in step 5 and its model: what the next change of it is planned from.
 // onStep(name) tells the page which step runs (the copy of step 2 takes time in step with the file's size).
 export async function saveInPlace(handle, model, plan, expected, { signal = null, onStep = null, title = undefined } = {}) {
   const step = (s) => { if (onStep) onStep(s); };
@@ -528,30 +599,50 @@ export async function saveInPlace(handle, model, plan, expected, { signal = null
   const now = await handle.getFile();
   if (now.size !== model.size || now.lastModified !== model._.lastModified) throw new MkvError('changed');
   if (signal && signal.aborted) throw new MkvStop();
+  // the bytes a write covers past those held when the file was read (HELD_AFTER), read now, so that they can be put back
+  for (const x of plan.patches) if (!x.old) x.old = new Uint8Array(await now.slice(x.pos, x.pos + x.bytes.length).arrayBuffer());
   step('copy');
   const w = await handle.createWritable({ keepExistingData: true });
   try {
     if (signal && signal.aborted) throw new MkvStop();
     step('write');
     await writePlan(w, plan, signal);
+    const still = await handle.getFile();
+    if (still.size !== now.size || still.lastModified !== now.lastModified) throw new MkvError('changed');
     if (signal && signal.aborted) throw new MkvStop();
   } catch (e) { try { await w.abort(); } catch { /* already closed */ } throw e; }
   step('close');
   await w.close();
   step('read');
-  let diffs;
-  try { diffs = checkTracks(await readMkv(await handle.getFile()), expected, title); } catch (e) { diffs = [{ number: 0, field: 'read', want: 'readable', got: e.code || String(e && e.message) }]; }
-  if (!diffs.length) return { written: plan.written };
-  // the old bytes back, from what was read before (each write keeps the bytes it covers when they were read)
-  let undone = plan.patches.every((x) => x.old);
-  if (undone) {
-    try {
-      const u = await handle.createWritable({ keepExistingData: true });
-      for (const x of plan.patches) await u.write({ type: 'write', position: x.pos, data: x.old });
-      await u.close();
-    } catch { undone = false; }
+  let diffs, file = null, back = null;
+  try { file = await handle.getFile(); back = await readMkv(file); diffs = checkTracks(back, expected, title); } catch (e) {
+    if (!(e instanceof MkvError) || e.code === 'unreadable') throw new MkvError('unread', { detail: String(e && e.message) });
+    diffs = [{ number: 0, field: 'read', want: 'readable', got: e.code }];
   }
-  throw new MkvError('check', { diffs, undone });
+  if (!diffs.length) return { written: plan.written, file, model: back };
+  // the old bytes back, from what was read before (each write keeps the bytes it covers when they were read)
+  let undone = false, other = false, during = false, u = null;
+  try {
+    const cur = await handle.getFile();
+    other = !(await holdsPlan(cur, plan));
+    if (!other) {
+      u = await handle.createWritable({ keepExistingData: true });
+      for (const x of plan.patches) await u.write({ type: 'write', position: x.pos, data: x.old });
+      const last = await handle.getFile();
+      during = last.size !== cur.size || last.lastModified !== cur.lastModified;
+      if (during) await u.abort(); else { await u.close(); undone = true; }
+    }
+  } catch { if (u) { try { await u.abort(); } catch { /* already closed */ } } }
+  throw new MkvError('check', { diffs, undone, other, during });
+}
+// whether a file has its size and every byte of the plan's writes as they were written
+async function holdsPlan(file, plan) {
+  if (file.size !== plan.size) return false;
+  for (const x of plan.patches) {
+    const b = new Uint8Array(await file.slice(x.pos, x.pos + x.bytes.length).arrayBuffer());
+    if (b.length !== x.bytes.length || b.some((v, i) => v !== x.bytes[i])) return false;
+  }
+  return true;
 }
 
 // the tracks as they must read after the edit
@@ -577,4 +668,34 @@ export function checkTracks(model2, expected, title = undefined) {
     for (const f of ['flagDefault', 'flagForced', 'language', 'bcp47', 'name']) if (g[f] !== w[f]) out.push({ number: w.number, field: f, want: w[f], got: g[f] });
   }
   return out;
+}
+
+// ---------- the example file ----------
+// A file to try the page with: 4 seconds, a grey picture with a bar that moves each second (uncompressed video, 160 x
+// 90), two audio tracks that sound different (a 440 Hz tone, English, the default; an 880 Hz tone, Japanese), so that a
+// player tells by ear which one it took, and two subtitle tracks. 300 bytes of empty space after the track header.
+export function exampleMkv() {
+  const u = (id, v, len = 1) => { const b = []; for (let i = 0, x = v; i < len || x > 0; i++, x = Math.floor(x / 256)) b.unshift(x % 256); return el(id, Uint8Array.from(b)); };
+  const s = (id, v) => el(id, enc.encode(v)), f = (id, v) => { const b = new Uint8Array(8); new DataView(b.buffer).setFloat64(0, v); return el(id, b); };
+  const m = (id, ...kids) => el(id, cat(kids)), checked = (id, ...kids) => { const d = cat(kids); return el(id, cat([crcEl(d), d])); };
+  const W = 160, H = 90, RATE = 8000, SECONDS = 4;
+  const track = (n, type, codec, more) => m(ID.TrackEntry, u(ID.TrackNumber, n), u(0x73C5, 100 + n), u(ID.TrackType, type), u(0x9C, 0), ...more, s(ID.CodecID, codec));
+  const audio = m(0xE1, f(0xB5, RATE), u(0x9F, 1), u(0x6264, 16));
+  const tracks = checked(ID.Tracks,
+    track(1, 1, 'V_UNCOMPRESSED', [s(ID.Language, 'und'), m(0xE0, u(0xB0, W), u(0xBA, H), el(0x2EB524, enc.encode('I420')))]),
+    track(2, 2, 'A_PCM/INT/LIT', [u(ID.FlagDefault, 1), s(ID.Language, 'eng'), s(ID.Name, 'Low tone'), audio]),
+    track(3, 2, 'A_PCM/INT/LIT', [u(ID.FlagDefault, 0), s(ID.Language, 'jpn'), s(ID.Name, 'High tone'), audio]),
+    track(4, 0x11, 'S_TEXT/UTF8', [u(ID.FlagDefault, 1), s(ID.Language, 'eng'), s(ID.Name, 'Full')]),
+    track(5, 0x11, 'S_TEXT/UTF8', [u(ID.FlagDefault, 0), u(ID.FlagForced, 1), s(ID.Language, 'eng'), s(ID.Name, 'Signs')]));
+  const info = checked(ID.Info, u(ID.TimestampScale, 1000000), f(0x4489, SECONDS * 1000), s(ID.Title, 'Example file'), s(0x4D80, 'example'), s(0x5741, 'example'));
+  const picture = (sec) => { const p = new Uint8Array(W * H * 3 / 2).fill(128); for (let y = 0; y < H; y++) p.fill(235, y * W + sec * 40, y * W + sec * 40 + 40); return p; };
+  const tone = (hz, sec) => { const p = new Uint8Array(RATE * 2), d = new DataView(p.buffer); for (let i = 0; i < RATE; i++) d.setInt16(i * 2, Math.round(6000 * Math.sin(2 * Math.PI * hz * (sec + i / RATE))), true); return p; };
+  const block = (n, data) => cat([Uint8Array.from([0x80 | n, 0, 0, 0x80]), data]); // (at the Cluster's own time; key frame, no lacing)
+  const line = (n, words) => m(0xA0, el(0xA1, cat([Uint8Array.from([0x80 | n, 0, 0, 0]), enc.encode(words)])), u(0x9B, 1000));
+  const clusters = Array.from({ length: SECONDS }, (_, k) => m(ID.Cluster, u(0xE7, k * 1000), el(0xA3, block(1, picture(k))), el(0xA3, block(2, tone(440, k))), el(0xA3, block(3, tone(880, k))), line(4, `Second ${k + 1}`), line(5, `Sign ${k + 1}`)));
+  const room = new Uint8Array(300); room.set(voidHeader(300));
+  const seek = (at) => m(ID.SeekHead, ...[[ID.Info, at.info], [ID.Tracks, at.tracks]].map(([id, pos]) => m(ID.Seek, el(ID.SeekID, Uint8Array.from(idBytes(id))), u(ID.SeekPosition, pos, 4))));
+  const first = seek({ info: 0, tracks: 0 }).length; // (its length does not depend on the positions)
+  const head = m(ID.EBML, u(0x4286, 1), u(0x42F7, 1), u(ID.EBMLMaxIDLength, 4), u(ID.EBMLMaxSizeLength, 8), s(ID.DocType, 'matroska'), u(0x4287, 4), u(0x4285, 2));
+  return cat([head, m(ID.Segment, seek({ info: first, tracks: first + info.length }), info, tracks, room, ...clusters)]);
 }

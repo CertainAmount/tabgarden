@@ -208,7 +208,11 @@ summary { padding-block: 12px; cursor: pointer; }
 .output .wav-result, .output .wav-part { margin: 4px 0 8px; overflow-wrap: anywhere; } .options .wav-plan { flex-basis: 100%; margin: 0; padding-left: 1.2em; overflow-wrap: anywhere; } .options .wav-plan:empty { display: none; } .options label.wav-big { flex-wrap: wrap; max-width: 100%; min-width: 0; } .options label.wav-big select { max-width: 100%; min-width: 0; } /* Repair WAV */
 .output .wav-listen { display: flex; width: max-content; max-width: 100%; height: 48px; margin: 6px 0 0; } .output .wav-play { display: block; width: 100%; max-width: 360px; height: 48px; margin: 6px 0 0; } .output .wav-play[hidden] { display: none; } .output .wav-noplay { margin: 6px 0 0; overflow-wrap: anywhere; } .output .wav-noplay:empty { margin: 0; } /* Repair WAV: the player beside each copy, its sentence when the browser cannot play it */
 .output .pd-result { margin: 4px 0 8px; overflow-wrap: anywhere; } /* Shift Photo Dates: one line per file */
-.pd-preview.pm-table th:first-child { min-width: 6.5em; } .pm-table td.v { min-width: 9em; } .pd-preview.pm-table th:last-child, .pm-table td.c { min-width: 4.5em; } .pm-table thead th { overflow-wrap: normal; } .pm-table tr.g th { background: var(--soft); } /* Remove PDF Metadata: words are not cut one letter a line at 360 px; the table scrolls sideways instead */
+.pd-preview.pm-table th:first-child { min-width: 7.1em; } .pm-table td.v { min-width: 8.4em; } .pd-preview.pm-table th:last-child, .pm-table td.c { min-width: 4.5em; } .pm-table thead th { overflow-wrap: normal; } .pm-table tr.g th { background: var(--soft); } /* Remove PDF Metadata: words are not cut one letter a line at 360 px; the table scrolls sideways instead */
+.pd-preview.pm-table :is(th[scope=row], td) { vertical-align: middle; } .pm-table td.b { padding: 0; } .pm-pick { display: flex; align-items: center; min-width: 48px; min-height: 48px; padding: 0 10px; cursor: pointer; } .pm-pick input { flex: none; width: 22px; height: 22px; margin: 0; } /* the whole cell ticks its box: 48 px to touch */
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) and (not (any-pointer: coarse)) { .pm-pick { min-height: 36px; } }
+@media (max-width: 400px) { .pd-preview.pm-table :is(th, td):not(.b) { padding-left: 6px; padding-right: 6px; } .pm-pick { padding: 0 6px; } .pd-preview.pm-table th:first-child { min-width: 6.5em; } .pm-table td.v { min-width: 6.8em; } .pd-preview.pm-table th:last-child, .pm-table td.c { min-width: 4.8em; } } /* the three columns are all in view at 320 px */
+@media (max-width: 600px) { #pm-progress { min-height: 3.2em; } } /* two lines kept, so Stop does not move when the counts grow longer */
 .tool .pd-preview { max-width: 100%; margin: 12px 0 0; } .pd-preview th, .pd-preview td { overflow-wrap: anywhere; } .pd-preview td.d { white-space: nowrap; } .pd-preview th:first-child { min-width: 9em; } .pd-preview th:last-child, .pd-preview td.n { min-width: 6em; } /* a narrow screen scrolls the table sideways instead of folding a file name one letter per line (360 px, 2026-11-30) */ .tool .pd-note { margin: 6px 0 0; font-size: var(--fs-sm); } /* its preview table, below the button */
 /* download links: as wide as their words (were a band across the whole box), a long name still wraps; a down-arrow drawn
    in the link's own colour before the words (no text, so screen readers read the words only; 2026-12-15) */
@@ -675,6 +679,19 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .options label.cx-check > input[type=checkbox] { flex: none; min-width: 22px; } /* the box keeps its 22 px beside words that wrap (review 2026-12-17: 13 px wide at 360 px beside a long sheet line) */
 .options label.pf-check > input { flex: none; width: 24px; height: 24px; } /* PDF Form Data to Excel: the box keeps its size beside words that wrap on a narrow screen */
 .options label.tr-check > input { flex: none; width: 24px; height: 24px; } /* Trello JSON to Excel: the same for its two boxes */
+/* Word Tracked Changes to Excel: the example document's row, there from the first paint (--o holds its height: the button's
+   48 px, or 40 px with a mouse, and 22.39 px for each line of words over it with a 4 px gap once they do not fit beside it;
+   drawn in Chromium 128 at every width from 282 to 1920 px in 1 px steps, with touch and with a mouse, 2026-12-23);
+   in the preview, the Page column folded (its heading is long and its cells short or empty) and Type on a phone */
+.options :is(.wt-example, .fx-example) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+[data-tool=word-tracked-changes-to-excel] { --o: 48px; } @media (max-width: 951px) { [data-tool=word-tracked-changes-to-excel] { --o: 74.39px; } } @media (max-width: 722px) { [data-tool=word-tracked-changes-to-excel] { --o: 96.78px; } } @media (max-width: 395px) { [data-tool=word-tracked-changes-to-excel] { --o: 119.17px; } } @media (max-width: 294px) { [data-tool=word-tracked-changes-to-excel] { --o: 141.56px; } }
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) and (not (any-pointer: coarse)) { [data-tool=word-tracked-changes-to-excel] { --o: 40px; } @media (max-width: 947px) { [data-tool=word-tracked-changes-to-excel] { --o: 66.39px; } } }
+/* Find External Links in Excel: the example workbook's row, kept the same way (drawn in Chromium 128 at every width from
+   282 to 1920 px in 1 px steps, with touch and with a mouse, 2026-12-23) */
+[data-tool=find-external-links-in-excel] { --o: 48px; } @media (max-width: 903px) { [data-tool=find-external-links-in-excel] { --o: 74.39px; } } @media (max-width: 676px) { [data-tool=find-external-links-in-excel] { --o: 96.78px; } } @media (max-width: 373px) { [data-tool=find-external-links-in-excel] { --o: 119.17px; } }
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) and (not (any-pointer: coarse)) { [data-tool=find-external-links-in-excel] { --o: 40px; } @media (max-width: 899px) { [data-tool=find-external-links-in-excel] { --o: 66.39px; } } }
+#wt-list .wt-page { max-width: 7.5em; } /* the heading on three lines, its words whole (under 7em "estimated)" is cut, Chromium 128) */
+@media (max-width: 640px) { #wt-list .wt-type { max-width: 10em; } }
 .options label.wt-check > input { flex: none; width: 24px; height: 24px; } /* Word Tracked Changes to Excel: the same for its two boxes */
 #cx-numbers, #vc-other { flex-shrink: 0; }
 .options label.cx-wrap select { min-width: 0; max-width: 100%; }
@@ -962,6 +979,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .pfn-busy p { margin: 0; min-width: 0; flex: 1 1 14em; overflow-wrap: anywhere; }
 .options .pfn-sample { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; } .options .pfn-sample[hidden] { display: none; } /* the example pictures' row: there from the first paint (--o holds its height), gone while files are chosen */
 [data-tool=add-photo-date-from-filename] { --o: 48px; } @media (max-width: 848px) { [data-tool=add-photo-date-from-filename] { --o: 74.39px; } } @media (max-width: 607px) { [data-tool=add-photo-date-from-filename] { --o: 96.78px; } } @media (max-width: 342px) { [data-tool=add-photo-date-from-filename] { --o: 119.17px; } } /* drawn heights, 282 to 1920 px in 1 px steps with touch, Chromium 128 (2026-12-22); with a mouse: below */
+[data-tool=remove-pdf-metadata] { --o: 48px; } @media (max-width: 789px) { [data-tool=remove-pdf-metadata] { --o: 74.39px; } } @media (max-width: 601px) { [data-tool=remove-pdf-metadata] { --o: 96.78px; } } @media (max-width: 346px) { [data-tool=remove-pdf-metadata] { --o: 119.17px; } } /* the example's row, drawn heights: #options measured at every width from 280 to 1920 px in 1 px steps with touch and with a mouse, Chromium 128, 2026-12-23; with a mouse from 768 px: below */
 .tool .pfn-view { margin: 12px 0 0; } .pfn-view > p { overflow-wrap: anywhere; }
 .pfn-view .cx-err { color: var(--err); }
 .pfn-table tbody th { min-width: 11em; } /* a file name is not folded one letter a line on a phone: the table scrolls sideways */
@@ -1238,9 +1256,11 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .options fieldset.mkt-rule, .options fieldset.mkt-where { flex-basis: 100%; min-width: 0; margin: 8px 0 0; padding: 4px 12px 8px; border: 1px solid var(--line); border-radius: var(--r-sm); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; }
 .options fieldset.mkt-rule legend, .options fieldset.mkt-where legend { padding: 0 4px; }
 .options .mkt-rule input#mkt-rule-lang { width: 7em; } .mkt-btns { display: flex; flex-wrap: wrap; gap: 8px; } .mkt-said { flex-basis: 100%; margin: 4px 0 0; }
-.mkt-title { margin: 8px 0; } .mkt-title label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; } .options .mkt-title input[type=text] { min-height: 48px; font-weight: 400; width: 100%; max-width: 32em; box-sizing: border-box; } .mkt-title .hint { margin: 4px 0 0; }
+.mkt-title { margin: 8px 0; } .mkt-title label { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-weight: 600; } .options .mkt-title input[type=text] { min-height: 48px; font-weight: 400; width: 100%; max-width: 32em; box-sizing: border-box; } .mkt-title .hint { margin: 4px 0 0; }
 .mkt-warn { flex-basis: 100%; margin: 8px 0 0; padding: 4px 12px; border-left: 3px solid var(--note-edge); background: var(--note-bg); } .mkt-warn[hidden] { display: none; }
-.mkt-open-row { display: flex; margin: 0; padding: 0 0 12px; } [data-tool=mkv-default-track] { --o: 60px; }
+.options .mkt-open-row { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 4px 18px; margin: 0; padding: 0 0 12px; box-sizing: border-box; } .options .mkt-open-row:only-child { min-height: var(--o); } /* alone in the options: the height kept for it (--o), with or without the browser's in-place button */
+.options .mkt-sample-row { flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; } .options .mkt-sample-row[hidden] { display: none; }
+[data-tool=mkv-default-track] { --o: 60px; } @media (max-width: 604px) { [data-tool=mkv-default-track] { --o: 112px; } .options .mkt-sample-row:only-child { flex-direction: column; align-items: flex-start; } } @media (max-width: 335px) { [data-tool=mkv-default-track] { --o: 138.39px; } } @media (max-width: 310px) { [data-tool=mkv-default-track] { --o: 153.17px; } } /* the row's drawn height with both buttons, 280 to 1920 px in 1 px steps, touch and mouse, Chromium 128 (2026-12-23); a browser without the in-place button keeps the same height, its text on a line of its own; with a mouse from 768 px: below */
 .mkt-done { margin: 8px 0 0; padding-left: 1.2em; } .mkt-done li { overflow-wrap: anywhere; }
 .em-checks, .em-left { margin: 4px 0 0; padding-left: 1.2em; } .em-table { margin: 8px 0 0; } .em-table td, .em-table th { max-width: 24em; overflow-wrap: anywhere; text-align: left; vertical-align: top; }
 /* VCS to ICS: the progress line, the notes (left out first, then changed, then kept as they are) with their lines, the table of items */
@@ -1363,9 +1383,19 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 .options[data-tool=break-links-in-excel] .bl-view p { overflow-wrap: anywhere; } .bl-table { margin: 8px 0 0; } .bl-table td { max-width: 24em; overflow-wrap: anywhere; vertical-align: top; }
 .options[data-tool=break-links-in-excel] fieldset.bl-choices { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; margin: 0; padding: 4px 12px 8px; border: 1px solid var(--control); border-radius: var(--r-sm); }
 .options[data-tool=break-links-in-excel] fieldset.bl-choices > * { flex: none; } .options[data-tool=break-links-in-excel] fieldset.bl-choices label > span { min-width: 0; overflow-wrap: anywhere; }
-.bl-places, .bl-more { margin: 8px 0 0; }
+.bl-places, .bl-more { margin: 8px 0 0; } :is(.fx-links, .fx-looked, .bl-places, .bl-more) > summary { padding-block: 13px; } /* 48 px high with one line of words */
 .bl-table.bl-kinds table, .bl-table.bl-done table { width: 100%; } .bl-table.bl-kinds th, .bl-table.bl-kinds td, .bl-table.bl-done th, .bl-table.bl-done td { max-width: none; white-space: normal; overflow-wrap: normal; word-break: normal; } /* the two short tables fit the screen, lines broken between words only, never inside one (review 2026-12-13, 360 px: In the copy and Count were cut, then Pla/ces and Sparkli/ne); the table of places left still scrolls in its box */
-.output .bl-left-line { margin: 12px 0 0; font-weight: 600; overflow-wrap: anywhere; } .output .bl-report { margin: 8px 0 0; } .output .bl-report p { margin: 4px 0 0; }
+.output .bl-left-line { margin: 12px 0 0; font-weight: 600; overflow-wrap: anywhere; } .output #bl-unseen { margin: 4px 0 12px; } .output .bl-report { margin: 8px 0 0; } .output .bl-report p { margin: 4px 0 0; }
+/* Find External Links and Break Links in Excel: on a narrow screen a place or a file is a block of labelled lines, as in
+   List Data Validation Rules, so the file it points at and the reason a link is left show without scrolling sideways */
+@media (max-width: 700px) {
+  .xl-cards table, .xl-cards caption, .xl-cards tbody, .xl-cards tr, .xl-cards td { display: block; width: auto; }
+  .xl-cards thead tr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .xl-cards tbody tr { padding: 6px 0; border-top: 1px solid var(--line); }
+  .xl-cards td { max-width: none; padding: 1px 8px; border: 0; white-space: normal; }
+  .xl-cards td::before { content: attr(data-h) ": "; font-weight: 600; }
+  .xl-cards td.xl-blank { display: none; }
+}
 .options[data-tool=convert-excel-1904-date-system-to-1900] .ds-view, .options[data-tool=convert-excel-1904-date-system-to-1900] #ds-error, .options[data-tool=convert-excel-1904-date-system-to-1900] .ds-warn { flex-basis: 100%; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .options[data-tool=convert-excel-1904-date-system-to-1900] .ds-view p { overflow-wrap: anywhere; } .ds-table { margin: 8px 0 0; } .ds-table td { max-width: 24em; overflow-wrap: anywhere; vertical-align: top; }
 .options[data-tool=convert-excel-1904-date-system-to-1900] fieldset.ds-choices { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; margin: 0; padding: 4px 12px 8px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); }
@@ -1470,6 +1500,7 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
   [data-tool=resize-image] { --o: 82px; } @media (max-width: 961px) { [data-tool=resize-image] { --o: 126px; } }
   [data-tool=repair-wav] { --o: 40px; }
   [data-tool=add-photo-date-from-filename] { --o: 40px; } @media (max-width: 844px) { [data-tool=add-photo-date-from-filename] { --o: 66.39px; } }
+  [data-tool=remove-pdf-metadata] { --o: 40px; } @media (max-width: 785px) { [data-tool=remove-pdf-metadata] { --o: 66.39px; } }
   [data-tool=shift-photo-dates] { --o: 203.17px; } @media (max-width: 977px) { [data-tool=shift-photo-dates] { --o: 247.17px; } } @media (max-width: 786px) { [data-tool=shift-photo-dates] { --o: 269.56px; } }
   [data-tool=heic-to-jpg] { --o: 66.39px; } @media (max-width: 1203px) { [data-tool=heic-to-jpg] { --o: 88.78px; } } @media (max-width: 777px) { [data-tool=heic-to-jpg] { --o: 132.78px; } }
   [data-tool=tiff-to-pdf] { --o: 40px; }

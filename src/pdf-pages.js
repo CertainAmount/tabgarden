@@ -19,10 +19,26 @@
 // that names a left-out field (this.getField("…")), stays as written; only references between objects are followed.
 // L: the pdf-lib module (passed in, so pages without PDFs do not load it). dropUnreachable() then removes every
 // object that the saved file would not reach from its catalog or document info.
+import { dropUnreached } from './pdf-reach.js';
+
+// true: the calls nested too deep for the browser (a chain of notes, each an answer to the one listed after it, thousands
+// long; the other way round each answer finds the note before it already copied). The walk
+// below and pdf-lib's own copying follow such a chain by nested calls. The file is not damaged, so a tool must not say so
+// (its sentence: pgTooDeep in tools.mjs). Chrome and Safari say "Maximum call stack size exceeded", Firefox "too much recursion".
+export const isTooDeep = (e) => /call stack|too much recursion/i.test(String((e && e.message) || e));
+
 export async function copyPagesClean(L, src, out, indices) {
   const { PDFDict, PDFArray, PDFName, PDFRef, PDFString, PDFHexString, PDFStream, PDFNull } = L;
   const N = (n) => PDFName.of(n);
   const pages = src.getPages();
+  // a page tree whose /Parent comes back to itself is damage: found here, or pdf-lib would follow it until the calls are too
+  // deep and the page would speak of a long chain (isTooDeep)
+  const sound = new Set();
+  for (const i of indices) {
+    const way = new Set(); let d = pages[i] && pages[i].node;
+    while (d instanceof PDFDict && !sound.has(d)) { if (way.has(d)) throw new Error('the page tree comes back to itself through /Parent'); way.add(d); d = d.lookup(N('Parent')); }
+    for (const x of way) sound.add(x);
+  }
   const pageIdx = new Map(pages.map((p, i) => [p.ref.toString(), i]));
   const nonce = Math.random().toString(36).slice(2, 10);
   const mark = (i) => N(`TgPage-${nonce}-${i}`); // i = page number in src, or -1 for a node of the page tree
@@ -255,6 +271,9 @@ export async function copyPagesClean(L, src, out, indices) {
       for (const [key, v] of values) setU(f, key, v);
     }
     for (const [h, key] of parentTo) { setU(h, key, N('Off')); if (key === N('V')) cleared.add(fullName(h)); }
+    // article beads: a page's /B is taken off its copy below, so it is taken off before copying; each bead names the next
+    // one, and following thousands of them would nest as many calls
+    for (const i of indices) { const node = pages[i].node, b = node.get(N('B')); if (b !== undefined) { node.delete(N('B')); undo.push(() => node.set(N('B'), b)); } }
     const seen = new Set();
     const handle = (v, set) => {
       if (v instanceof PDFRef) {
@@ -372,18 +391,9 @@ export async function copyPagesClean(L, src, out, indices) {
   copied.cleared = [...cleared];
   return copied;
 }
-export function dropUnreachable(L, doc) {
-  const { PDFDict, PDFArray, PDFRef, PDFStream } = L;
-  const ctx = doc.context, keep = new Set();
-  const walk = (v) => {
-    if (v instanceof PDFRef) { const k = v.toString(); if (keep.has(k)) return; keep.add(k); walk(ctx.lookup(v)); return; }
-    const d = v instanceof PDFDict ? v : v instanceof PDFStream ? v.dict : null;
-    if (d) for (const [, x] of d.entries()) walk(x);
-    else if (v instanceof PDFArray) for (let i = 0; i < v.size(); i++) walk(v.get(i));
-  };
-  walk(ctx.trailerInfo.Root); walk(ctx.trailerInfo.Info);
-  for (const [ref] of ctx.enumerateIndirectObjects()) if (!keep.has(ref.toString())) ctx.delete(ref);
-}
+// Takes out every object the saved file would not reach. src/pdf-reach.js keeps the places still to visit in a list: with
+// nested calls (until 2026-12-23) a file whose pages each link to the next one failed from about 2,000 pages on.
+export function dropUnreachable(L, doc) { dropUnreached(L, doc); }
 
 // Document info for a new file made with PDFDocument.create(): pdf-lib puts Producer, ModDate, Creator and
 // CreationDate into it. Title, Author, Subject and Keywords come from the source; Creator and CreationDate keep the

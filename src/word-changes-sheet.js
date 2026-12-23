@@ -36,7 +36,9 @@ export const FLAG_TEXT = {
   'move-no-name': 'A move without a move name in the file, so it is not paired',
   'move-unpaired': 'The other half of this move is not in the file',
   objects: 'Pictures and other objects are shown as [picture], [object], [symbol], [footnote] or [endnote]',
-  'text-cut': 'Text cut short (a paragraph, table, row or cell: its first 200 characters; any other change: 32,767)',
+  'text-cut': 'Text cut short at the 32,767 characters an Excel cell holds',
+  'short-text': 'The first 200 characters of the paragraph, table, row or cell are shown',
+  'no-text': 'No text of its own there (an empty paragraph, row or cell, a comment mark or a field code, for example)',
   'mark-only': 'A paragraph mark (¶) only: an inserted one splits a paragraph, a deleted one joins two',
 };
 const FLAG_ORDER = Object.keys(FLAG_TEXT);
@@ -46,17 +48,23 @@ export const FILE_NOTES = [
   ['emptyMarks', 'insertions, deletions or moves around no text or object, not listed: {n}'],
   ['notListed', 'custom XML revision marks, not listed: {n}'],
   ['numberingDefs', 'tracked changes in the list definitions (numbering part), not listed: {n}'],
+  ['unread', 'other revision marks, in places this page does not read (such as the document defaults), not listed: {n}'],
   ['stylesUnread', 'the styles part could not be read, so style changes and the Heading path are left out'],
 ];
+// a file with no rows: whether it holds tracked changes of the kinds that are counted but not listed
+export const unlisted = (read) => read.counts.emptyMarks + read.counts.notListed + read.counts.numberingDefs + read.counts.unread;
+const nothingListed = (read) => (unlisted(read) ? 'no tracked changes of the kinds listed here' : 'no tracked changes');
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const fill = (s, n) => s.replace('{n}', Number(n).toLocaleString('en-US'));
 export function fileNotes(read) {
   const out = [];
-  if (!read.marks.length) out.push('no tracked changes' + (read.trackOn ? '; Track Changes is turned on in the file' : '') + (read.counts.comments ? `; it has ${read.counts.comments.toLocaleString('en-US')} comment${read.counts.comments === 1 ? '' : 's'}` : ''));
-  const c = read.counts, n = { emptyMarks: c.emptyMarks, notListed: c.notListed, numberingDefs: c.numberingDefs, stylesUnread: c.stylesUnread };
+  if (!read.marks.length) out.push(nothingListed(read) + (read.trackOn ? '; Track Changes is turned on in the file' : '') + (read.counts.comments ? `; it has ${read.counts.comments.toLocaleString('en-US')} comment${read.counts.comments === 1 ? '' : 's'}` : ''));
+  const c = read.counts, n = { emptyMarks: c.emptyMarks, notListed: c.notListed, numberingDefs: c.numberingDefs, unread: c.unread, stylesUnread: c.stylesUnread };
   for (const [k, w] of FILE_NOTES) if (n[k]) out.push(fill(w, n[k]));
   return out;
 }
 
+export const PAIRED = 20; // row numbers given in one Paired with (No.) cell
 // One row per change (rows: 'joined', adjacent marks of a group together) or per revision mark in the file ('marks').
 // only: 'all', or 'text' (insertions, deletions and moves, of text and of paragraph marks)
 export function rowsOf(read, { rows = 'joined', only = 'all' } = {}) {
@@ -79,13 +87,23 @@ export function rowsOf(read, { rows = 'joined', only = 'all' } = {}) {
     r.text = r.parts.length === 1 ? r.parts[0] : r.parts.join(''); r.parts = null;
     if (r.text.length > LIMITS.cell) { r.text = fit(r.text); if (!r.flags.includes('text-cut')) r.flags.push('text-cut'); } // (the same cut in the CSV as in the .xlsx)
     if (r.kind.endsWith('Mark')) r.flags.push('mark-only');
+    if (!r.text && !FAMILY[r.kind] && r.kind !== 'sectPr' && r.kind !== 'style') r.flags.push('no-text'); // (a section row has no text by its kind)
     r.flags.sort((a, b) => FLAG_ORDER.indexOf(a) - FLAG_ORDER.indexOf(b));
   }
-  // moves: each half names the rows of the other half with the same move name
+  // moves: each half names the rows of the other half with the same move name, the first PAIRED of them (one move of
+  // thousands of paragraphs, a row each: every row with every number of the other half grew with the square of the rows)
   const by = new Map();
   out.forEach((r, i) => { r.no = i + 1; if (r.name != null && r.kind.startsWith('move')) { const k = r.name; if (!by.has(k)) by.set(k, { from: [], to: [] }); by.get(k)[r.kind.startsWith('moveFrom') ? 'from' : 'to'].push(r.no); } });
-  for (const r of out) r.paired = r.name != null && r.kind.startsWith('move') ? by.get(r.name)[r.kind.startsWith('moveFrom') ? 'to' : 'from'].join(', ') : '';
+  const said = (list) => (list.length > PAIRED ? `${list.slice(0, PAIRED).join(', ')}, … (${list.length} rows)` : list.join(', '));
+  for (const x of by.values()) { x.from = said(x.from); x.to = said(x.to); }
+  for (const r of out) r.paired = r.name != null && r.kind.startsWith('move') ? by.get(r.name)[r.kind.startsWith('moveFrom') ? 'to' : 'from'] : '';
   return out;
+}
+
+// how many rows the choice "Only insertions, deletions and moves" leaves out: rows, not revision marks
+function rowsLeft(read, rows) {
+  const other = read.marks.filter((m) => !FAMILY[m.kind]);
+  return rows === 'joined' ? new Set(other.map((m) => m.group)).size : other.length;
 }
 
 // docs: [{ name, read }] or [{ name, why }]; cells: strings, numbers, or { date, text }
@@ -95,17 +113,19 @@ export async function table(docs, { rows = 'joined', only = 'all', pace = noPace
   for (const d of read) for (const m of d.read.marks) if (m.dateUtc) { utc = true; break; }
   const header = [...(several ? ['File'] : []), 'No.', PAGE_HEAD, 'Type', 'Author', 'Date (as stored)', ...(utc ? ['Date (UTC)'] : []), 'Changed text', 'Formatting before', 'Formatting now', 'Context before', 'Context after', 'Where', 'Paragraph', 'Heading path', 'Move name', 'Paired with (No.)', 'Pieces', 'Notes'];
   const out = [];
-  let k = 0, cut = 0;
-  // a text cell longer than an Excel cell holds is cut there in both forms (the Changed text's cut is in its Notes; the
-  // others, such as a long author name or formatting, are counted here)
+  let k = 0, cut = 0, left = 0;
+  // a text cell longer than an Excel cell holds is cut there in both forms and counted: cut (Changed text also says it in
+  // its Notes; the others are such as a long author name or formatting). left: the rows that `only` leaves out
   const short = (v) => { if (typeof v !== 'string' || v.length <= LIMITS.cell) return v; cut++; return fit(v); };
   for (const d of read) {
+    if (only === 'text') left += rowsLeft(d.read, rows);
     for (const r of rowsOf(d.read, { rows, only })) {
       if (++k % 500 === 0) await pace({ what: 'table', done: k });
+      if (r.flags.includes('text-cut')) cut++;
       out.push([...(several ? [d.name] : []), r.no, r.page == null ? '' : r.page, TYPE[r.kind], r.author, r.dateRaw, ...(utc ? [r.dateUtc ? { date: r.dateUtc.serial, text: r.dateUtc.text, time: r.dateUtc.time } : ''] : []), r.text, r.before, r.now, r.ctxBefore, r.ctxAfter, whereText(r.where), r.para == null ? '' : r.para, r.heading, r.name ?? '', r.paired, r.pieces, notesText(r.flags)].map(short));
     }
   }
-  return { header, rows: out, length: out.length, utc, cut, dateCols: utc ? [header.indexOf('Date (UTC)')] : [] };
+  return { header, rows: out, length: out.length, utc, cut, left, dateCols: utc ? [header.indexOf('Date (UTC)')] : [] };
 }
 export const cellText = (c) => (typeof c === 'string' ? c : typeof c === 'number' ? String(c) : c.text);
 
@@ -115,6 +135,7 @@ export function summary(docs, { rows = 'joined' } = {}) {
   const byKind = Object.fromEntries(KINDS.map((k) => [k, 0]));
   const byAuthor = new Map(), perFile = [], pages = [];
   let changes = 0, marks = 0, read = 0;
+  const named = new Set(); // authors with a name (the changes that name none are under '(no name)' in authors)
   const fam = Object.fromEntries(fams.map((f) => [f, 0]));
   for (const d of docs) {
     if (!d.read) { perFile.push([d.name, '', '', '', d.why]); continue; }
@@ -124,14 +145,15 @@ export function summary(docs, { rows = 'joined' } = {}) {
     for (const r of list) {
       byKind[r.kind]++; fam[familyOf(r.kind)]++;
       const a = r.author.trim() ? r.author : '(no name)';
+      if (r.author.trim()) named.add(r.author);
       if (!byAuthor.has(a)) byAuthor.set(a, Object.fromEntries(['total', ...fams].map((f) => [f, 0])));
       const x = byAuthor.get(a); x.total++; x[familyOf(r.kind)]++;
     }
     perFile.push([d.name, list.length, d.read.marks.length, d.read.trackOn ? 'on' : 'off', fileNotes(d.read).join('; ')]);
-    pages.push([d.name, !d.read.marks.length ? 'No tracked changes' : d.read.pages ? pageText(d.read.pages) : '']);
+    pages.push([d.name, !d.read.marks.length ? cap(nothingListed(d.read)) : d.read.pages ? pageText(d.read.pages) : '']);
   }
   const authors = [...byAuthor].sort((a, b) => b[1].total - a[1].total || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-  return { files: docs.length, read, changes, marks, byKind, fam, authors, perFile, pages };
+  return { files: docs.length, read, changes, marks, byKind, fam, authors, named: named.size, perFile, pages };
 }
 
 // ---------- CSV: UTF-8 (byte order mark optional), CRLF after each row; formulas: cells a spreadsheet may take as
@@ -211,7 +233,7 @@ async function workbook(sheets, { fflate, pace }) {
 // the Summary sheet: totals, by type, by author, by file (its header row is the first line)
 export function summaryRows(t, sum, { rows = 'joined', only = 'all' } = {}) {
   const lines = [['Tracked changes: summary'], ['Files chosen', sum.files], ['Files read', sum.read], [rows === 'joined' ? 'Changes (adjacent pieces joined)' : 'Changes (one row per revision mark)', sum.changes], ['Revision marks in the files', sum.marks], ['Rows in this copy', t.length],
-    [only === 'text' ? 'Only insertions, deletions and moves are in this copy, as chosen; the counts below are of all changes.' : 'Every change listed is in this copy.'],
+    [only === 'text' ? `Only insertions, deletions and moves are in this copy, as chosen (rows of formatting, table and other changes left out: ${t.left}); the counts below are of all changes.` : 'Every change listed is in this copy.'],
     ['Date (as stored) is the text the file holds; it is not moved to any time zone.'], [''], ['Type', 'Changes']];
   for (const k of KINDS) if (sum.byKind[k]) lines.push([TYPE[k], sum.byKind[k]]);
   lines.push([''], ['Author', 'Changes', 'Inserted', 'Deleted', 'Moved', 'Formatting', 'Other']);
@@ -226,4 +248,38 @@ export async function xlsxBlob(t, sum, { fflate, name = '', rows = 'joined', onl
   const first = sheetName(name || 'Changes'), lines = summaryRows(t, sum, { rows, only });
   const sheets = [{ name: first, header: t.header, rows: t.rows }, { name: first.toLowerCase() === 'summary' ? 'Summary 2' : 'Summary', header: lines[0], rows: lines.slice(1) }];
   return workbook(sheets, { fflate, pace });
+}
+
+// ---------- the example document ----------
+// A .docx made in the tab for someone with no reviewed document at hand (the page's Try an example document): a made-up
+// agreement with a change of each common kind by two made-up editors. No word processor made it, so it holds no page
+// marks and no page count. fflate: the page's ZIP writer.
+export const EXAMPLE_NAME = 'example-agreement.docx';
+export function exampleDocx(fflate) {
+  const A = 'w:author="Editor One" w:date="2026-12-01T09:30:00Z"', B = 'w:author="Editor Two" w:date="2026-12-02T14:05:00Z"';
+  let id = 0;
+  const at = (who) => `w:id="${++id}" ${who}`;
+  const r = (t, pr = '') => `<w:r>${pr && `<w:rPr>${pr}</w:rPr>`}<w:t xml:space="preserve">${t}</w:t></w:r>`;
+  const ins = (who, t) => `<w:ins ${at(who)}>${r(t)}</w:ins>`;
+  const del = (who, t) => `<w:del ${at(who)}><w:r><w:delText xml:space="preserve">${t}</w:delText></w:r></w:del>`;
+  const p = (x, pr = '') => `<w:p>${pr && `<w:pPr>${pr}</w:pPr>`}${x}</w:p>`;
+  const h = (t) => p(r(t), '<w:pStyle w:val="Heading1"/>');
+  const move = (side, who, t) => { const k = ++id; return `<w:move${side}RangeStart w:id="${k}" ${who} w:name="move1"/><w:move${side} ${at(who)}>${r(t)}</w:move${side}><w:move${side}RangeEnd w:id="${k}"/>`; };
+  const tc = (x) => `<w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>${p(x)}</w:tc>`;
+  const body = h('Delivery')
+    + p(r('The supplier delivers the goods ') + ins(A, 'within 30 days ') + r('of the order.') + move('From', B, ' Each delivery comes with a signed note.'))
+    + p(r('Late goods may be refused') + del(A, ' without notice') + r('.') + move('To', B, ' Each delivery comes with a signed note.'))
+    + h('Payment')
+    + p(r('Invoices are paid in ') + del(B, '60') + ins(B, '45') + r(' days, in ') + r('US dollars', `<w:b/><w:rPrChange ${at(A)}><w:rPr/></w:rPrChange>`) + r('.'))
+    + `<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr>${tc(r('Item'))}${tc(r('Price'))}</w:tr><w:tr><w:trPr><w:ins ${at(B)}/></w:trPr>${tc(ins(B, 'Packing'))}${tc(ins(B, '12.50'))}</w:tr></w:tbl>`
+    + p(r('Prices are without tax.'));
+  const O = 'http://schemas.openxmlformats.org/', W = `xmlns:w="${O}wordprocessingml/2006/main"`, CT = 'application/vnd.openxmlformats-';
+  const parts = {
+    '[Content_Types].xml': `<Types xmlns="${O}package/2006/content-types"><Default Extension="rels" ContentType="${CT}package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${CT}officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${CT}officedocument.wordprocessingml.styles+xml"/></Types>`,
+    '_rels/.rels': `<Relationships xmlns="${O}package/2006/relationships"><Relationship Id="rId1" Type="${O}officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
+    'word/_rels/document.xml.rels': `<Relationships xmlns="${O}package/2006/relationships"><Relationship Id="rId1" Type="${O}officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
+    'word/styles.xml': `<w:styles ${W}><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="28"/></w:rPr></w:style></w:styles>`,
+    'word/document.xml': `<w:document ${W}><w:body>${body}<w:sectPr/></w:body></w:document>`,
+  };
+  return fflate.zipSync(Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, fflate.strToU8(XML_HEAD + v)])));
 }

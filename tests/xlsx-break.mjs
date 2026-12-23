@@ -61,6 +61,7 @@ const D = (f) => path.join(DEV, f);
     eq(x.counts.linksRemoved, e.links, `${f} ${v}: entries taken off the list`);
     if (e.names) eq(x.names.filter((m) => m.action === 'removed').map((m) => (m.local === null ? m.name : `${m.name}@${m.local}`)).sort(), [...e.names.removed].sort(), `${f} ${v}: names removed`);
     eq(x.counts.calcChain, e.calcChain, `${f} ${v}: calculation chain`);
+    if (e.why) eq(x.listWhy, e.why, `${f} ${v}: why the entry stays`);
   }
   // a file without links: no part written again or taken out, every part copied as it was
   const none = got('b09-none.xlsx');
@@ -104,6 +105,68 @@ const D = (f) => path.join(DEV, f);
   lines.push(`left places with reasons and Excel routes (b05: ${x.leftRows.length}); the report CSV one row each`);
 }
 
+// ---------- the safety check: an entry of the list goes only when no part names its number ----------
+{
+  // the search alone, with a reader that sees no place at all (a copy of the engine whose findLinks says every entry is
+  // unused): each entry some part names stays, whatever that part is, and the part is told
+  const src = path.join(tmp, 'blind', 'src'); fs.mkdirSync(src, { recursive: true });
+  fs.cpSync(path.join(ROOT, 'src'), src, { recursive: true, filter: (p) => !/\/src\/(tools|icons|vendor)(\/|$)/.test(p) });
+  const own = fs.readFileSync(path.join(src, 'xlsx-break.js'), 'utf8'), line = 'return !t || t.uses > 0; };';
+  eq(own.split(line).length, 2, 'the line that says an entry is used');
+  fs.writeFileSync(path.join(src, 'xlsx-break.js'), own.replace(line, 'return false; };'));
+  const blind = await import(path.join(src, 'xlsx-break.js'));
+  const parts = { 'b05-reported.xlsx': null, 'b12-vml.xlsx': 'xl/drawings/vmlDrawing1.vml', 'b14-newer-chart.xlsx': 'xl/charts/chartEx1.xml', 'b15-camera.xlsx': 'xl/drawings/drawing1.xml', 'b16-control.xlsx': 'xl/worksheets/sheet1.xml',
+    'b17-scale.xlsx': 'xl/worksheets/sheet1.xml', 'b18-chart-text.xlsx': 'xl/drawings/drawing2.xml', 'b19-other-part.xlsx': 'xl/later/later1.xml', 'b20-saved-state.xlsx': 'xl/activeX/activeX1.bin', 'b22-pivot-chart.xlsx': 'xl/charts/chart1.xml', 'b24-names-used.xlsx': 'xl/workbook.xml' };
+  for (const [f, part] of Object.entries(parts)) {
+    const a = await E.breakLinks(bytes(D(f))), b = await blind.breakLinks(bytes(D(f)));
+    eq([a.error, b.error, b.counts.linksRemoved, b.counts.linksListed], [undefined, undefined, a.counts.linksRemoved, a.counts.linksListed], `${f}: the search alone keeps what the reader keeps`);
+    if (part) { eq(b.named, [{ index: 1, part }], `${f}: the part is told`); eq(a.named, [], `${f}: the reader knew before the search`); }
+    ok(Buffer.from(await a.blob.arrayBuffer()).equals(Buffer.from(await b.blob.arrayBuffer())), `${f}: the same copy`);
+  }
+  // the search's own guard, with a reader that misses the damaged part: nothing is taken off the list, and the part is told
+  {
+    const guard = '!r.counts.over && !r.counts.unsearched;', src2 = path.join(tmp, 'blind2', 'src'); fs.cpSync(src, src2, { recursive: true });
+    eq(own.split(guard).length, 2, 'the line that says the copy was read whole');
+    fs.writeFileSync(path.join(src2, 'xlsx-break.js'), own.replace(guard, '!r.counts.over;'));
+    const x = await (await import(path.join(src2, 'xlsx-break.js'))).breakLinks(bytes(D('b21-damaged-part.xlsx')));
+    eq([x.counts.linksRemoved, x.listWhy, x.unsearched], [0, 'unsearched', ['xl/later/later1.xml']], 'a part the search could not read: the list stays, though the reader said nothing');
+  }
+  // the reason in the table of links left, when the reader has no place for it
+  const { copy, ...rest } = await blind.breakLinks(bytes(D('b19-other-part.xlsx')));
+  const o = W.outcome({ ...rest, copy: { ...copy, rows: [], targets: copy.targets.map((t) => ({ ...t, uses: 0 })) } });
+  eq(o.leftRows.map((l) => [l.kind, l.place, l.why]), [['listed', '[1]', `${W.LISTED_WHY.named} (xl/later/later1.xml)`]], 'an entry kept for a part: said with the part');
+  eq(o.listedBy, { named: 1 }, 'an entry kept for a part: counted by its reason');
+  // a part that cannot be read: nothing is taken off the list, and the part is named
+  const d = W.outcome(await E.breakLinks(bytes(D('b21-damaged-part.xlsx'))));
+  eq([d.unsearched, d.whole, d.leftRows.map((l) => l.why)], [['xl/later/later1.xml'], false, [`${W.LISTED_WHY.unsearched} (xl/later/later1.xml)`]], 'a damaged part: the list stays, the part is told, no «0 left»');
+  // INDIRECT: a name found by its text is kept; one a formula puts together cannot be seen, and that is counted
+  const make = fs.readFileSync(path.join(RES, 'make_samples.py'), 'utf8'), one = 'SUM(INDIRECT("ByText"))';
+  eq(make.split(one).length, 2, 'the formula with INDIRECT in b24');
+  for (const [f, count, kept] of [[one, 0, true], ['SUM(INDIRECT("By"&amp;"Text"))', 1, false], ['SUM(INDIRECT(B1))', 1, false], ['"INDIRECT(B1)"&amp;1', 0, false], ['INDIRECT("A1",TRUE)', 0, false]]) {
+    const dir = fs.mkdtempSync(path.join(tmp, 'ind-'));
+    fs.writeFileSync(path.join(dir, 'm.py'), make.replace(one, () => f));
+    execFileSync('python3', ['-I', path.join(dir, 'm.py'), path.join(dir, 'o')], { stdio: 'ignore' });
+    const x = await E.breakLinks(bytes(path.join(dir, 'o', 'b24-names-used.xlsx')));
+    eq([x.counts.indirect, x.names.some((y) => y.name === 'ByText' && y.action === 'left')], [count, kept], `INDIRECT: ${f}`);
+  }
+  // a signed workbook: told, and its signature parts copied as they are; what is not looked into is told with «0 left»
+  {
+    const x = W.outcome(await E.breakLinks(bytes(D('b27-signed.xlsx')))), y = W.outcome(await E.breakLinks(bytes(D('b28-not-looked-into.xlsx')))), z = W.outcome(await E.breakLinks(bytes(D('b23-only-texts.xlsx'))));
+    eq([x.signed, x.leftCount, x.unseen, x.changed.concat(x.removed).filter((p) => /^_xmlsignatures/.test(p))], [true, 0, [], []], 'a signed workbook: told, its signature parts not touched');
+    eq([y.signed, y.leftCount, y.unseen], [false, 0, ['1 formula with INDIRECT that takes its reference from a text', '1 data connection of a Power Query query', '1 data connection that names no file (a server, for example)']], 'no link left, and what was not looked into');
+    eq([z.signed, z.leftCount, z.unseen], [false, 0, []], 'nothing of the kind: nothing said');
+    // a source that may be a file or a server: left, with that as part of the reason
+    const u = W.outcome({ copy: { targets: [{ id: 0, target: 'box\\sales', type: 'conn', unsure: true, uses: 1 }], rows: [{ t: 0, kind: 'connection', sheet: '', place: 'Either', text: '', flags: [] }], counts: {}, present: {} }, names: [], left: new Map(), counts: {} });
+    eq(u.leftRows.map((l) => l.why), ['a data connection; its source is a file or folder, or a server with its instance: the connection does not say which'], 'a source not told apart: the reason says so');
+    eq(W.unseen({ counts: { indirect: 2, built: 3, queries: 2, servers: 2 }, present: { query: true, model: true, macros: true } }).length, 6, 'every kind has its words');
+  }
+  // numbers in texts, colours and formats: no false alarm
+  const t = W.outcome(await E.breakLinks(bytes(D('b23-only-texts.xlsx'))));
+  eq([t.leftCount, t.whole, t.counts.linksRemoved, t.named], [0, true, 1, []], 'brackets in texts: none left, the entry gone');
+  for (const k of Object.keys(W.LISTED_WHY)) ok(['before', 'named', 'notWhole', 'unsearched', 'missing', 'check'].includes(k), `reason ${k} is one the engine gives`);
+  lines.push(`the search of every part alone keeps the entries of ${Object.keys(parts).length} workbooks as the reader does; a damaged part keeps the list; brackets in texts do not`);
+}
+
 // ---------- refused files, in the page's words ----------
 {
   const page = await pageCode('break-links-in-excel', ['MB', 'SHOW', 'WHY', 'limitWords', 'why', 'overLine', 'cutLine'], { LIMITS: E.LIMITS, READ });
@@ -144,6 +207,19 @@ const D = (f) => path.join(DEV, f);
 {
   const make = (k) => { const f = path.join(tmp, `t-${k}.xlsx`); execFileSync('python3', ['-I', path.join(RES, 'make_samples.py'), '-', '--one', f, String(k)], { stdio: 'ignore' }); const b = bytes(f); return () => E.breakLinks(b); };
   const r = await linear(ok, { name: 'breakLinks: cells', make, sizes: [20000, 60000], cap: 60000 });
+  // names that lead to each other, one after the other, to a linked workbook: the last found only through all of them
+  const chain = (k) => {
+    const f = path.join(tmp, `n-${k}.xlsx`);
+    execFileSync('python3', ['-I', '-c', `import sys
+exec(open(sys.argv[1]).read().split("if __name__")[0])
+b=Book(sys.argv[2].split('/')[-1]); b.link('L.xlsx',('P',)); n=int(sys.argv[3])
+b.names=[('n%d'%i,'n%d+1'%(i+1),'') for i in range(n)]+[('n%d'%n,'[1]P!$A$1','')]
+b.sheet('S', rows([('A1','<f>n0</f><v>1</v>','')])); b.save(sys.argv[2].rsplit('/',1)[0])`, path.join(RES, 'make_samples.py'), f, String(k)], { stdio: 'ignore' });
+    const b = bytes(f);
+    return async () => { const x = await E.breakLinks(b); if (x.counts.namesRemoved !== k + 1 || x.counts.frozen !== 1) throw new Error(`chain of ${k}: ${x.counts.namesRemoved} names`); };
+  };
+  const c = await linear(ok, { name: 'breakLinks: a chain of names', make: chain, sizes: [50000, 150000], cap: 60000 });
+  lines.push(`time: chains of 50,000 and 150,000 names, ratio ${c.ratio.toFixed(2)} (processor time${c.compared ? '' : ', not compared: under the floor'})`);
   lines.push(`time: 20,000 and 60,000 linked formulas, ratio ${r.ratio.toFixed(2)} (processor time${r.compared ? '' : ', not compared: under the floor'})`);
 }
 

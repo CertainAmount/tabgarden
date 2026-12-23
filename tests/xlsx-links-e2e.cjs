@@ -26,7 +26,8 @@ function xlsxLinksNodeChecks({ results }) {
 // the words of the saved list back to the reader's codes (src/xlsx-links-sheet.js TYPE and KIND)
 const TYPE = { Workbook: 'book', DDE: 'dde', OLE: 'ole', 'Data connection': 'conn', File: 'file', Unknown: 'unknown' };
 const KIND = { 'Cell formula': 'cell', 'Defined name': 'name', 'Data validation': 'validation', 'Conditional format': 'format', Sparkline: 'sparkline', Chart: 'chart', 'Shape or text box': 'shape',
-  'Form control': 'control', 'Linked object': 'object', 'Table column': 'table', PivotTable: 'pivot', 'Data connection': 'connection', 'Query table': 'query', Hyperlink: 'hyperlink', 'Other formula': 'other' };
+  'Form control': 'control', 'Linked object': 'object', 'Table column': 'table', PivotTable: 'pivot', 'Data connection': 'connection', 'Query table': 'query', Hyperlink: 'hyperlink', 'Other formula': 'other',
+  'Linked picture': 'picture', 'Data consolidation': 'consolidate', 'Elsewhere in the file': 'part' };
 // one CSV (RFC 4180 quoting, CRLF) to rows
 function parseCsv(text) {
   const rows = []; let row = [], f = '', q = false;
@@ -95,9 +96,10 @@ async function xlsxLinksChecks({ browser, base, results, external, errors, axeJs
     filled(t, 'the list');
     for (const must of ['r01-empty.xlsx is empty (0 bytes).', 'r02-protected.xlsx is protected with a password to open', 'r03-old.xls is an Excel 97–2003 workbook (.xls)', 'r04-cut.xlsx is damaged or cut off', 'r05-binary.xlsb is an Excel binary workbook (.xlsb)',
       'r06-text.xlsx is not an .xlsx, .xlsm, .xltx or .xltm workbook', 'r07-no-workbook.xlsx is a ZIP file without a workbook in it', `Read ${books.length} of ${all.length} files. Nothing in them was changed.`,
-      'No link to another file was found in s07-none.xlsx', 'Unknown ([9])', 'Listed, no use found', 'Hyperlinks to files (3)', 'The first 200 of 5,000 places', '4,800 more places are not shown here; the saved list has all of them.',
+      'No link to another file was found in s07-none.xlsx', 'Unknown ([9])', 'Listed, no use found', 'Hyperlinks to files (3)', 'Formulas with INDIRECT that take a reference from a text put together, or from one that names another workbook: 3.', 'Data connections of Power Query queries: 1.', 'subfolder', 'The first 200 of 5,000 places', '4,800 more places are not shown here; the saved list has all of them.',
       'References that name a linked file by a number ([n]) that is not in the file’s list: 1.', 'Hyperlinks to web pages, mail or other addresses (not files): 2.', 'The workbook holds VBA macros', 'Hidden defined names that point at other files: 1.',
-      'This table is what is written in the file. Breaking links is done in Excel.', 'Defined names in Excel for Windows: Formulas > Name Manager, the Refers To column.', 'Data validation: Microsoft’s steps for adding and removing a rule open it with Data > Data Validation',
+      'This table is what is written in the file; the file is not changed.', 'Elsewhere in the file', 'Parts of the file that could not be searched, because they are damaged or over a limit of this page: 1 (xl/later/broken.xml).',
+      'HYPERLINK formulas whose address is put together from cells or texts: 2.', 'Data connections that name no file or address (a database server, or data inside the workbook): 1.', 'inside the workbook): 5.', 'a server with its instance: 1. The connection does not say which', 'this workbook has a place written like this', 'Defined names in Excel for Windows: Formulas > Name Manager, the Refers To column.', 'Data validation: Microsoft’s steps for adding and removing a rule open it with Data > Data Validation',
       'Conditional formats in Excel for Windows: Home > Conditional Formatting > Manage Rules.', 'Charts in Excel for Windows: select the chart title or a data series', 'Shapes and text boxes in Excel for Windows: Ctrl+G, Special, Objects', 'In Excel for Windows, Data > Queries and Connections > Workbook Links',
       'In Excel for the web the same pane has Find next link and Break links, and there breaking can be undone.', 'Microsoft’s article gives no steps for Excel for Mac.',
       'Hyperlinks to files among them, listed apart under the table of places: 3.',
@@ -106,6 +108,9 @@ async function xlsxLinksChecks({ browser, base, results, external, errors, axeJs
     // the first table of s01: the files as written, the uses, the marks
     const tg = await pg.$$eval('.fx-file[data-file="8"] .fx-table:first-of-type tbody tr', (l) => l.map((r) => [...r.querySelectorAll('td')].map((e) => e.textContent)));
     assert.deepEqual(tg.map((r) => r.slice(0, 3)), [['file:///C:\\Reports\\Budget.xlsx', 'Workbook', '8'], ['../Shared/Prices 2026.xlsx', 'Workbook', '4'], ['https://example.com/sites/team/Plan.xlsx', 'Workbook', '2'], ['C:\\Reports\\Budget.xlsx', 'Workbook', '1'], ['Unknown ([9])', 'Unknown', '1']], 's01: the files table: ' + JSON.stringify(tg));
+    // a connection that does not say whether its source is a file or a server: said beside it in the files table of s13
+    const unsure = await pg.$$eval('.fx-file[data-file="20"] .fx-table:first-of-type tbody tr', (l) => l.map((r) => [...r.querySelectorAll('td')].map((e) => e.textContent)).filter((r) => r[3]).map((r) => [r[0], r[3]]));
+    assert.deepEqual(unsure, [['box\\sales', 'a file or folder, or a server with its instance: the connection does not say which']], 's13: the source not told apart, marked in the files table: ' + JSON.stringify(unsure));
     assert.equal(await pg.$eval('#fx-looked', (e) => e.open), false, 'the looked-at list folded when links were found');
     assert.equal(await pg.$eval('.fx-file[data-file="13"] details.fx-links', (e) => e.open), false, 'hyperlinks to files folded');
     await pg.selectOption('#fx-out', 'csv');
@@ -124,6 +129,48 @@ async function xlsxLinksChecks({ browser, base, results, external, errors, axeJs
     assert.deepEqual(reqs.filter((u) => /^https?:/.test(u) && !/\/assets\/|\/vendor\//.test(u)), [], 'requests while working: ' + reqs.join(' '));
     await ctx.close();
     out.push(`${all.length} made-up files at once (${all.length - books.length} refused, each in words): the tables, notes and Excel routes on the page; the CSV of ${places} places the same as check.py and the answers, place by place`);
+  }
+  { // the example workbook: offered before a file is chosen, made in the tab, read like a chosen one, reachable by keyboard
+    const [ctx, pg] = await open(); const reqs = []; pg.on('request', (r) => reqs.push(r.url()));
+    const box = await pg.$eval('#fx-example', (e) => { const b = e.getBoundingClientRect(); return [e.tagName, b.width, b.height, e.closest('#options') !== null]; });
+    assert.ok(box[0] === 'BUTTON' && box[1] > 100 && box[2] >= 24 && box[3], 'example: a button in the options: ' + JSON.stringify(box));
+    let tabs = 0; while (tabs++ < 40 && !(await pg.evaluate(() => document.activeElement && document.activeElement.id === 'fx-example'))) await pg.keyboard.press('Tab');
+    assert.ok(tabs < 40, 'example: reached by keyboard');
+    await pg.keyboard.press('Enter'); await ready(pg);
+    assert.equal(await pg.$('#fx-example'), null, 'example: the offer goes once a file is chosen');
+    const t = await optsText(pg);
+    filled(t, 'the example');
+    for (const must of ['example-budget.xlsx', 'Found 5 places pointing at 3 files or addresses.', 'file:///C:\\Reports\\Annual%20report.xlsx', '../Shared/Rates.xlsx', 'All 4 places', 'Growth', 'D2:D3', 'Hyperlinks to files (1)', 'The 1 place found'])
+      assert.ok(t.includes(must), 'the example: missing ' + must + ' in ' + t.slice(0, 3000));
+    const [cls, st] = await start(pg);
+    assert.ok(/\bok\b/.test(cls), st);
+    assert.deepEqual((await links(pg)).map((x) => x[0]), ['example-budget-external-links.xlsx'], 'example: its list is saved like any other');
+    assert.deepEqual(reqs.filter((u) => /^https?:/.test(u) && !/\/assets\/|\/vendor\//.test(u)), [], 'example: made in the tab');
+    await ctx.close();
+    out.push('the example workbook: made in the tab, 5 places in 3 files listed, its list saved; the offer gone once a file is chosen');
+  }
+  { // more files than the screen shows: 5,000 formulas, each to a file of its own
+    const f = path.join(tmp, 'm-files.xlsx');
+    execFileSync('python3', ['-I', '-c', `import zipfile,sys,re
+i=zipfile.ZipFile(sys.argv[1]); o=zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_DEFLATED); n=iter(range(100000))
+for x in i.namelist():
+  b=i.read(x)
+  if x=='xl/worksheets/sheet1.xml': b=re.sub(rb'\\[1\\]Data!', lambda m: b"'C:\\\\d\\\\[F%d.xlsx]Data'!" % next(n), b)
+  o.writestr(x,b)
+o.close()`, D('s10-many.xlsx'), f], { stdio: 'ignore' });
+    const [ctx, pg] = await open();
+    await choose(pg, [f]);
+    const rows = await pg.$$eval('.fx-file .fx-table:first-of-type tbody', (l) => l.map((b) => b.rows.length));
+    assert.equal(rows[0], 200, 'the first 200 files on the screen: ' + rows.join(', '));
+    const more = await pg.$eval('.fx-more-targets', (e) => e.textContent);
+    assert.equal(more, '4,801 more files and addresses are not shown here; the saved list has all of them.');
+    assert.ok((await optsText(pg)).includes('Found 5,000 places pointing at 5,001 files or addresses.'), 'more files: the line of the counts');
+    await pg.selectOption('#fx-out', 'csv');
+    await start(pg);
+    const text = (await blobOf(pg, (await links(pg))[0][1])).toString('utf8');
+    assert.equal(new Set(text.match(/F\d+\.xlsx/g)).size, 5000, 'more files: every one in the saved list');
+    await ctx.close();
+    out.push('5,001 linked files: the first 200 on the screen, the rest counted there and all in the saved list');
   }
   { // the .xlsx of one file: three sheets, every cell text; the files saved by real programs, judged the same way
     const [ctx, pg] = await open();
@@ -242,7 +289,14 @@ print(json.dumps({'sheets':len(s),'cells':len(c),'text':sum(1 for x in c if 't="
   { // 360, 320 and 1280 px: no sideways page scroll with the tables and after the run
     for (const [w, h] of [[360, 740], [320, 640], [1280, 800]]) {
       const [ctx, pg] = await open(w < 1000 ? { viewport: { width: w, height: h }, isMobile: true, hasTouch: true } : { viewport: { width: w, height: h } });
+      // before a file is chosen the options are as high as the room kept for them (--o in style.css): nothing under them moves
+      const room = await WAIT.settled(pg, () => { const o = document.querySelector('#options'); return [o.getBoundingClientRect().height, parseFloat(getComputedStyle(o).getPropertyValue('--o'))]; });
+      assert.ok(room[1] > 0 && Math.abs(room[0] - room[1]) <= 0.5, `${w} px: the example row is ${room[0]} px high, ${room[1]} px kept for it`);
       await choose(pg, [D('s01-cells.xlsx'), D('s05-data.xlsx')]);
+      assert.deepEqual(await pg.$$eval('#options summary', (l) => l.map((x) => x.getBoundingClientRect().height).filter((h) => h < 48)), [], `${w} px: a line that folds under 48 px high`);
+      // on a phone each row is a block of labelled lines: no table of places or files scrolls sideways; on a wide screen a table
+      const cards = await pg.$$eval('#options .xl-cards', (l) => l.filter((b) => b.checkVisibility()).map((b) => { const td = b.querySelector('td'); return [b.scrollWidth - b.clientWidth > 1, getComputedStyle(td).display, getComputedStyle(td, '::before').content]; }));
+      assert.ok(cards.length > 0 && cards.every((x) => (w < 1000 ? !x[0] && x[1] === 'block' && x[2].includes(': ') : x[1] === 'table-cell')), `${w} px: the tables as labelled lines on a phone only: ` + JSON.stringify(cards));
       const m = () => pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth);
       assert.equal(await m(), 0, `${w} px with the tables`);
       if (w < 1000) await pg.tap('#run'); else await pg.click('#run');
@@ -250,7 +304,7 @@ print(json.dumps({'sheets':len(s),'cells':len(c),'text':sum(1 for x in c if 't="
       assert.equal(await m(), 0, `${w} px after the run`);
       await ctx.close();
     }
-    out.push('360, 320 and 1280 px: no sideways page scroll with the tables and the result');
+    out.push('360, 320 and 1280 px: no sideways page scroll with the tables and the result; the example row as high as the room kept for it; lines that fold 48 px high');
   }
   { // page text: what it does and its limits; no claims the tests do not back
     const html = await (await fetch(URL_)).text();

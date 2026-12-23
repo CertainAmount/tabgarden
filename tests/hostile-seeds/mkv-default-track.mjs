@@ -11,7 +11,7 @@ export function mkvFile(body) {
 
 // ---------- over the limits of src/mkv-tracks.js (tests/hostile.mjs over) ----------
 // the page's sentence for a file not read (src/tools/mkv-default-track.js why(), run as the page has it)
-const page = () => pageCode('mkv-default-track', ['MiB', 'why'], { LIMITS, MkvError, clip });
+const page = () => pageCode('mkv-default-track', ['MiB', 'STRUCTURE', 'why'], { LIMITS, MkvError, clip });
 const refused = async (o) => (o.refused && o.error ? (await page()).why(o.error, 'a.mkv') : null);
 export const over = {
   limits: ['src/mkv-tracks.js#LIMITS'],
@@ -19,7 +19,7 @@ export const over = {
     // an EBML header with a Void that makes it one byte over the bytes read for it
     'LIMITS.head': { what: 'EBML header', code: 'head', make: () => mkv({ headVoid: LIMITS.head }), says: refused },
     // Voids (two bytes each) before the track header, one more than the elements walked
-    'LIMITS.topElements': { what: 'elements come before', code: 'top', make: () => mkv({ before: Array.from({ length: LIMITS.topElements + 1 }, () => voidOf(2)) }), says: refused },
+    'LIMITS.topElements': { what: 'walks over at most', code: 'top', make: () => mkv({ before: Array.from({ length: LIMITS.topElements + 1 }, () => voidOf(2)) }), says: refused },
     // a SeekHead holding a Void one byte over the limit, the first element of the Segment's data
     'LIMITS.seekHead': { what: 'index (SeekHead)', code: 'seekhead', make: () => mkv({ before: [master(E.SeekHead, [voidOf(LIMITS.seekHead + 1)])] }), says: refused },
     // a track entry with a Void that puts the Tracks element over the limit

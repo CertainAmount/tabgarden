@@ -1,10 +1,12 @@
-// What a reader (and a search engine) sees of a built page, for tests/page-changes.mjs and tests/shared-sentences.test.mjs.
-//   seen(html)  -> { text, mainText, hasMain, title, description, h1, ownTime, h2, mainLines, contentLines }
+// What a reader (and a search engine) sees of a built page, for scripts/page-dates.mjs (the build's
+// dates), tests/page-changes.mjs and tests/shared-sentences.test.mjs.
+//   seen(html)  -> { text, mainText, hasMain, title, description, h1, ownTime, listedTimes, h2, mainLines, contentLines }
 //     title, description, h1  the <title>, the meta description and the first h1, as text
 //     text      <title> + meta description + the visible text of <body>: no script, style, noscript, template or svg,
 //               tags taken out, entities decoded, white space made single; the page's own date (the <time> of its
 //               "Last updated" line, <p class="meta">) is left out and given apart as ownTime; every other <time> (the
 //               dates listed on the sitemap page) is text like any other
+//     listedTimes  the datetime of every other <time> in <main>, in order: the text shows days, these hold the seconds
 //     mainText  the same of <main> only, without its <aside> lists (related tools, related guides): title,
 //               description and the page's own content, what build.mjs dates a page by (menus, the tool index, the
 //               footer and the lists of other pages do not move a page's lastmod: its "page dates" comment)
@@ -32,11 +34,12 @@ export function seen(html) {
   body = body.replace(OWN_TIME, (m, before, dt) => { ownTime = dt; return before; });
   const mainHit = /<main\b[^>]*>([\s\S]*)<\/main>/i.exec(body);
   const main = (mainHit || [])[1] || '';
+  const listedTimes = [...main.matchAll(/<time datetime="([^"]*)"/g)].map((m) => m[1]);
   const h2 = [...main.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/gi)].map((m) => flat(m[1]));
   const linesOf = (h) => decode(h.replace(/<aside\b[\s\S]*?<\/aside>/gi, ' ').replace(BLOCK, '\n').replace(/<[^>]*>/g, ' '))
     .split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
   const mainLines = linesOf(main), contentLines = linesOf(main.replace(/<section class="tool"[^>]*>[\s\S]*?<\/section>/i, ' '));
   const mainText = [title, desc, flat(main.replace(/<aside\b[\s\S]*?<\/aside>/gi, ' ').replace(BLOCK, '\n'))].join('\n');
   const h1 = flat((/<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(body) || [])[1] || '');
-  return { text: [title, desc, flat(body.replace(BLOCK, '\n'))].join('\n'), mainText, hasMain: !!mainHit, title, description: desc, h1, ownTime, h2, mainLines, contentLines };
+  return { text: [title, desc, flat(body.replace(BLOCK, '\n'))].join('\n'), mainText, hasMain: !!mainHit, title, description: desc, h1, ownTime, listedTimes, h2, mainLines, contentLines };
 }

@@ -291,14 +291,17 @@ document.getElementById('run').addEventListener('click', () => { ran = false; re
       const cut = await isCutOff(f);
       if (cut) view = await drawable(f);
       if (fmtSel.value.startsWith('png')) return (await png()).one(f, fmtSel.value, note, out);
-      if (cut) note(fmt(T.warnTruncated, { file: f.name }));
-      if (await isAnimated(f)) note(fmt(T.warnAnimated, { file: f.name }));
-      const src = mimeOf(f);
+      const src = mimeOf(f), about = [];
       const img = await loadImage(view);
       try {
-        if (cut && drawsNothing(img, limit ? READ : undefined)) throw new UserError(fmt(T.errBadImage, { file: f.name }), 'nothing drawn of a file that ends early');
-        await compressOne(f, img, src, limit, target, note, out);
+        // (left out by name, as a file too wide for WebP: the other pictures go on)
+        if (cut && drawsNothing(img, limit ? READ : undefined)) throw new Skip(fmt(T.errBadImage, { file: f.name }), 'nothing drawn of a file that ends early');
+        await compressOne(f, img, src, limit, target, (t) => about.push(t), out);
       } finally { freeImage(img); }
+      // (these notes are about a result: a file with none has its own sentence)
+      if (cut) note(fmt(T.warnTruncated, { file: f.name }));
+      if (await isAnimated(f)) note(fmt(T.warnAnimated, { file: f.name }));
+      for (const t of about) note(t);
     }, T.hintCanvasImage); } catch (e) { if (!(e instanceof Skip)) throw e; skipped.push({ f, row: skipRow(e.message) }); }
     for (const o of out.slice(had)) pairs.push({ before: view, after: o.blob === f ? view : o.blob, name: o.name }); // the file each result came from
   }

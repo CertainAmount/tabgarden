@@ -1,8 +1,8 @@
-import { T, el, fmt, filePicker, run, addDownload, afterLoad, preloadZip, importAgain, UserError } from '../common.js';
+import { T, el, fmt, filePicker, run, addDownload, afterLoad, preloadZip, importAgain, setStatus, UserError } from '../common.js';
 import { workerJobs, pacer, StopError, progressLine, begun, clip } from '../heavy.js';
 import { fileStem } from '../safe-out.js';
 import { LIMITS, newCounts, newPresent } from '../xlsx-links.js';
-import { TYPE, KIND, FLAG, FIXED, LOOKED, NOT_LOOKED, targetText, noteLines, readWhole, csvBlob, xlsxBlob } from '../xlsx-links-sheet.js';
+import { TYPE, KIND, UNSURE, notesOf, FIXED, LOOKED, NOT_LOOKED, targetText, noteLines, readWhole, csvBlob, xlsxBlob, exampleWorkbook, EXAMPLE_NAME } from '../xlsx-links-sheet.js';
 
 // Find External Links in Excel. The person picks one or more workbooks; a worker (src/xlsx-links-worker.js, with
 // src/xlsx-links.js) reads them one after another and sends the places it finds as it goes. The page shows, for each
@@ -94,16 +94,18 @@ const ROUTES = { cell: 'fxRouteCell', name: 'fxRouteName', shape: 'fxRouteShape'
 
 function cellText(v) { return clip(String(v == null ? '' : v), CELL).text; }
 function tableOf(id, caption, head, rows) {
-  return el('div', { class: 'cx-table fx-table', role: 'region', 'aria-labelledby': id, tabindex: '0', 'data-result-preview': 'table' }, el('table', {},
+  return el('div', { class: 'cx-table fx-table xl-cards', role: 'region', 'aria-labelledby': id, tabindex: '0', 'data-result-preview': 'table' }, el('table', {},
     el('caption', { id }, caption),
     el('thead', {}, el('tr', {}, ...head.map((h) => el('th', { scope: 'col' }, h)))),
-    el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((v) => el('td', {}, cellText(v))))))));
+    el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((v, i) => el('td', { 'data-h': head[i], ...(cellText(v) === '' ? { class: 'xl-blank' } : {}) }, cellText(v))))))));
 }
 
 // a read file's sentences about what it did not keep: the places past the list's limit, and the reader's notes
 // (src/xlsx-links-sheet.js noteLines) in the order the section shows them (tests/hostile-seeds runs these two)
 const overLine = (r) => (r.counts.over ? fmt(T.fxOver, { n: num(r.counts.over), limit: num(LIMITS.rows) }) : null);
 const noteTexts = (r) => noteLines(r).sort((a, b) => b.lead - a.lead).map((x) => x.text);
+// the line over a table of places: how many of them it shows
+const capOf = (n) => (n > SHOW ? fmt(T.fxPlacesCapSome, { n: num(SHOW), total: num(n) }) : n === 1 ? T.fxPlacesCap1 : fmt(T.fxPlacesCap, { n: num(n) }));
 function fileSection(d, k) {
   const sec = el('section', { class: 'fx-file', 'data-file': String(k + 1) }, el('h2', { class: 'fx-name' }, d.name));
   if (!d.read) { sec.append(el('p', { class: 'cx-err fx-refused' }, d.why)); return sec; }
@@ -121,20 +123,22 @@ function fileSection(d, k) {
     sec.append(el('p', { class: 'hint fx-summary' }, links.length ? sum + ' ' + fmt(T.fxSummaryLinks, { n: num(links.length) }) : sum));
     if (!whole && !d.stopped) sec.append(el('p', { class: 'cx-err fx-unsure' }, T.fxNotWhole));
     // the files and addresses: as written, the type, how many places, the mark of a listed file nothing uses
-    const trows = seen.map((t) => [targetText(t), TYPE[t.type] || t.type, num(t.uses), t.listed && !t.uses ? (whole ? T.fxListedOnly : T.fxListedUnsure) : '']);
-    sec.append(tableOf(`fx-tcap-${k}`, T.fxTargetsCap, [T.fxColTarget, T.fxColType, T.fxColPlaces, T.fxColMark], trows));
-    const words = (x) => x.flags.map((f) => FLAG[f]).filter(Boolean).join('; ');
+    // (the first 200, as the places)
+    const trows = seen.map((t) => [targetText(t), TYPE[t.type] || t.type, num(t.uses), t.listed && !t.uses ? (whole ? T.fxListedOnly : T.fxListedUnsure) : t.unsure ? UNSURE : '']);
+    sec.append(tableOf(`fx-tcap-${k}`, T.fxTargetsCap, [T.fxColTarget, T.fxColType, T.fxColPlaces, T.fxColMark], trows.slice(0, SHOW)));
+    if (trows.length > SHOW) sec.append(el('p', { class: 'hint fx-more-targets' }, fmt(T.fxTargetsMore, { n: num(trows.length - SHOW) })));
+    const words = (x) => notesOf(x.flags, tg[x.t]);
     const row = (x) => [KIND[x.kind] || x.kind, x.sheet, x.place, targetText(tg[x.t]), [x.text, words(x) && `(${words(x)})`].filter(Boolean).join(' ')];
     const head = [T.fxColKind, T.fxColSheet, T.fxColPlace, T.fxColTarget, T.fxColText];
     if (main.length) {
-      const cap = main.length > SHOW ? fmt(T.fxPlacesCapSome, { n: num(SHOW), total: num(main.length) }) : fmt(T.fxPlacesCap, { n: num(main.length) });
+      const cap = capOf(main.length);
       sec.append(tableOf(`fx-pcap-${k}`, cap, head, main.slice(0, SHOW).map(row)));
       if (main.length > SHOW) sec.append(el('p', { class: 'hint fx-more' }, fmt(T.fxMore, { n: num(main.length - SHOW) })));
     }
     if (r.counts.over) sec.append(el('p', { class: 'hint fx-over' }, overLine(r)));
     if (links.length) {
       const det = el('details', { class: 'fx-links' }, el('summary', {}, fmt(T.fxLinksSum, { n: num(links.length) })));
-      det.append(tableOf(`fx-hcap-${k}`, links.length > SHOW ? fmt(T.fxPlacesCapSome, { n: num(SHOW), total: num(links.length) }) : fmt(T.fxPlacesCap, { n: num(links.length) }), head, links.slice(0, SHOW).map(row)));
+      det.append(tableOf(`fx-hcap-${k}`, capOf(links.length), head, links.slice(0, SHOW).map(row)));
       sec.append(det);
     }
   }
@@ -147,9 +151,26 @@ function fileSection(d, k) {
   return sec;
 }
 
+// The example workbook: a row in the options until a file is chosen (its height is kept from the first paint, style.css
+// --o). Its button makes the workbook in this tab and hands it to the picker as a choice.
+const exampleBtn = el('button', { type: 'button', id: 'fx-example', class: 'btn small' }, T.fxExampleBtn);
+const exampleRow = el('p', { class: 'hint fx-example' }, T.fxExampleLead + ' ', exampleBtn);
+exampleBtn.addEventListener('click', async () => {
+  exampleBtn.disabled = true;
+  try {
+    const f = new File([exampleWorkbook(await loadFflate())], EXAMPLE_NAME, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const dt = new DataTransfer(), input = document.getElementById('file');
+    dt.items.add(f);
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    input.focus({ preventScroll: true }); // (the button leaves the page with its row)
+  } catch (e) { console.warn(e); setStatus(T.cxNoEngine, 'err'); } finally { exampleBtn.disabled = false; }
+});
+opts.append(exampleRow);
+
 function draw() {
   const c = current;
-  if (!c) { opts.replaceChildren(); return; }
+  if (!c) { opts.replaceChildren(exampleRow); return; }
   if (!c.reading && c.line) { c.line.end(); c.line = null; }
   if (c.reading) {
     if (c.line) c.line.end();

@@ -13,7 +13,8 @@ export const TYPE = { book: 'Workbook', dde: 'DDE', ole: 'OLE', conn: 'Data conn
 export const KIND = {
   cell: 'Cell formula', name: 'Defined name', validation: 'Data validation', format: 'Conditional format', sparkline: 'Sparkline',
   chart: 'Chart', shape: 'Shape or text box', control: 'Form control', object: 'Linked object', table: 'Table column',
-  pivot: 'PivotTable', connection: 'Data connection', query: 'Query table', hyperlink: 'Hyperlink', other: 'Other formula',
+  pivot: 'PivotTable', connection: 'Data connection', query: 'Query table', hyperlink: 'Hyperlink', picture: 'Linked picture', consolidate: 'Data consolidation', other: 'Other formula',
+  part: 'Elsewhere in the file',
   listed: 'Listed only',
 };
 // what a row's flag says (Notes column, and the page's note under the table)
@@ -22,18 +23,25 @@ export const FLAG = {
   array: 'an array formula over this range',
   total: 'the total row formula of this column',
   hidden: 'a hidden name',
-  macro: 'the macro this shape runs',
+  macro: 'the macro this shape or control runs',
+  camera: 'a picture of these cells',
+  pivot: 'the PivotTable this chart is made from',
+  function: 'a HYPERLINK formula',
+  here: 'this workbook has a place written like this, but with no # and no [workbook name] in front, the text is the path and name of a file to open; Microsoft’s article on HYPERLINK writes a place as [Book1.xlsx]Sheet1!A10',
+  self: 'the file’s own name, so a place in this workbook while the file keeps that name',
   data: 'the chart’s data is linked to this file',
   cut: 'the formula is longer than 255 characters; only its start is in this list',
 };
 export const LISTED_ONLY = 'in the file’s list of linked files, but no use was found in the places this page looks at';
 // the same when the file was not read to the end: a use may be in what was not read
 export const LISTED_UNSURE = 'in the file’s list of linked files; no use was found in what was read, but the file was not read to the end, so whether it is used is not known';
+// a data connection's source that the connection does not tell apart
+export const UNSURE = 'a file or folder, or a server with its instance: the connection does not say which';
 export const NOT_WHOLE = 'This file was not read to the end, so a link or a use may be in what was not read.';
 
 // Whether a file was read to the end: not stopped, and no sheet or part left unread, no formula looked at only in part.
 // Only then may the page say that no link was found, or that a listed file has no use.
-export const readWhole = (f) => !!f.read && !f.stopped && !f.read.partial && !f.read.counts.missingParts && !f.read.counts.unreadSheets && !f.read.counts.longFormulas;
+export const readWhole = (f) => !!f.read && !f.stopped && !f.read.partial && !f.read.counts.missingParts && !f.read.counts.unreadSheets && !f.read.counts.longFormulas && !f.read.counts.unsearched;
 
 // The text of a target as shown and saved: as the file writes it (a DDE link as service|topic, as in a formula)
 export function targetText(t) {
@@ -51,18 +59,22 @@ export const NOTES = [
   ['missingParts', (r) => r.counts.missingParts, 'Parts that the workbook names but the file does not hold: {n}. What they held could not be looked at.', true],
   ['unreadSheets', (r) => r.counts.unreadSheets, 'Sheets in the workbook’s list that could not be looked at (no part, or a part of a kind this page does not read): {n}.', true],
   ['noAddress', (r) => r.counts.noAddress, 'Linked files in the workbook’s list that do not say where the file is: {n}.', true],
+  ['unsearched', (r) => r.counts.unsearched, 'Parts of the file that could not be searched, because they are damaged or over a limit of this page: {n} ({names}).', true],
   ['longFormulas', (r) => r.counts.longFormulas, 'Formulas longer than 65,536 characters: {n}. Only their first 65,536 characters were looked at.', true],
   ['cut', (r) => r.counts.cut, 'Formulas in this list longer than 255 characters: {n}. They are cut there in the list; the file is not changed.', false],
   ['hiddenNames', (r) => r.counts.hiddenNames, 'Hidden defined names that point at other files: {n}.', false],
   ['web', (r) => r.counts.web, 'Hyperlinks to web pages, mail or other addresses (not files): {n}. They are counted, not listed.', false],
   ['macros', (r) => (r.present.macros ? 1 : 0), 'The workbook holds VBA macros; their code is not read, and a macro can open or link files this list cannot show.', true],
   ['model', (r) => (r.present.model ? 1 : 0), 'The workbook holds a Data Model; the sources of its queries are not read.', true],
-  ['slicers', (r) => (r.present.slicers ? 1 : 0), 'The workbook holds slicers or timelines; their parts are not read (their PivotTables are).', false],
-  ['legacy', (r) => (r.present.legacy ? 1 : 0), 'The workbook holds older drawing parts (VML: notes, some buttons and form controls); a link kept only there is not found.', false],
-  ['pictureLinks', (r) => r.present.pictureLinks, 'Pictures linked to picture files rather than stored in the workbook: {n}. They are counted, not listed.', false],
-  ['shapeLinks', (r) => r.present.shapeLinks, 'Shapes or pictures that carry a hyperlink: {n}. They are counted, not listed.', false],
+  ['query', (r) => (r.present.query && !r.counts.queries ? 1 : 0), 'The workbook holds Power Query queries; the files and addresses they read are not looked at.', true],
+  ['queries', (r) => r.counts.queries, 'Data connections of Power Query queries: {n}. The files and addresses the queries read are not looked at.', true],
+  ['built', (r) => r.counts.built, 'HYPERLINK formulas whose address is put together from cells or texts: {n}. Where they lead is not known until Excel works them out, so they are counted, not listed.', true],
+  ['indirect', (r) => r.counts.indirect, 'Formulas with INDIRECT that take a reference from a text put together, or from one that names another workbook: {n}. They are counted, not listed.', true],
+  ['unsure', (r) => r.counts.unsure, 'Data connections whose source may be a file or folder, or a server with its instance: {n}. The connection does not say which, so the source is in the list with that note.', true],
+  ['servers', (r) => r.counts.servers, 'Data connections that name no file or address (a database server, or data inside the workbook): {n}. They are counted, not listed.', false],
 ];
-export const noteLines = (r) => NOTES.filter(([, test]) => test(r)).map(([, test, words, lead]) => ({ text: words.replace('{n}', Number(test(r)).toLocaleString('en-US')), lead }));
+const namesOf = (l) => (l || []).slice(0, 5).join(', ') + ((l || []).length > 5 ? ', …' : '');
+export const noteLines = (r) => NOTES.filter(([, test]) => test(r)).map(([, test, words, lead]) => ({ text: words.replace('{n}', Number(test(r)).toLocaleString('en-US')).replace('{names}', () => namesOf(r.unsearched)), lead }));
 
 // The places this page looks at, and the ones it does not (the page lists both; so does the Notes sheet)
 export const LOOKED = [
@@ -70,32 +82,35 @@ export const LOOKED = [
   'defined names, hidden ones included',
   'data validation rules and conditional formats, both the older and the newer (Excel 2010) kind',
   'sparklines',
-  'charts on sheets and chart sheets: series, titles and labels, and linked chart data',
-  'shapes and text boxes: their linked text and the macro they run',
-  'form controls (the newer kind) and linked objects (OLE)',
+  'charts on sheets and chart sheets, the newer types (waterfall, treemap and others) included: series, titles and labels, linked chart data, and text boxes drawn on a chart',
+  'shapes and text boxes: their linked text and the macro they run; pictures of cells (Linked Picture, Camera)',
+  'form controls and ActiveX controls: cell link, input range and macro; linked objects (OLE)',
+  'the older VML drawing parts, where Excel keeps notes and a second copy of its controls',
   'table column formulas and total row formulas',
   'PivotTable sources, also of caches that no PivotTable uses',
   'data connections and query tables (text files, databases, web queries, .odc files)',
-  'hyperlinks in cells to files (web addresses are counted only)',
+  'sources of Data > Consolidate',
+  'hyperlinks to files on cells, shapes and pictures, and HYPERLINK formulas in cells and defined names with the address written in them (web addresses are counted only)',
+  'pictures kept in a file outside the workbook',
   'the file’s own list of linked files, with the entries nothing uses',
+  'the other parts of the file, slicers and timelines included, for a formula that names a linked file',
 ];
 export const NOT_LOOKED = [
   'VBA macro code',
-  'references built from text when the workbook calculates, such as INDIRECT("[Book.xlsx]Sheet1!A1"): text in quotes is not a reference',
+  'references built from text when the workbook calculates, such as INDIRECT("[Book.xlsx]Sheet1!A1") (counted only): text in quotes is not a reference',
+  'where a HYPERLINK formula leads when its address is put together from cells or texts (counted only)',
   'Power Query queries and the Data Model',
-  'notes, buttons and form controls kept only in the older VML drawing parts',
-  'pictures linked to picture files and hyperlinks on shapes (counted only)',
-  'slicers and timelines',
+  'the text of a database query (its SQL command) and the schema address of an XML map',
   'cell values and comments: a path typed as text is not a link',
   'files embedded inside the workbook',
 ];
-export const FIXED = 'This table is what is written in the file. Breaking links is done in Excel.';
+export const FIXED = 'This table is what is written in the file; the file is not changed.';
 
 // ---------- the rows of the saved list ----------
 // files: [{ name, read: { targets, counts, present, … }, rows: [row], stopped } | { name, why }]
 export const HEAD = ['Target', 'Link type', 'In the file’s list', 'Place type', 'Sheet', 'Place', 'Formula or text', 'Notes'];
 export const FILES_HEAD = ['Target', 'Link type', 'Places', 'In the file’s list', 'Notes'];
-const notesOf = (flags) => flags.map((f) => FLAG[f]).filter(Boolean).join('; ');
+export const notesOf = (flags, t) => [...flags.map((f) => FLAG[f]), t && t.unsure && UNSURE].filter(Boolean).join('; ');
 
 export function placeRows(files) {
   const many = files.length > 1, out = [];
@@ -104,7 +119,7 @@ export function placeRows(files) {
     if (!f.read) { out.push([...pre, '', '', '', '', '', '', '', 'Not read: ' + f.why]); continue; }
     const tg = f.read.targets;
     const listed = (t) => (t.listed ? 'Yes' : 'No');
-    for (const r of f.rows) { const t = tg[r.t]; out.push([...pre, targetText(t), TYPE[t.type] || t.type, listed(t), KIND[r.kind] || r.kind, r.sheet, r.place, r.text, notesOf(r.flags)]); }
+    for (const r of f.rows) { const t = tg[r.t]; out.push([...pre, targetText(t), TYPE[t.type] || t.type, listed(t), KIND[r.kind] || r.kind, r.sheet, r.place, r.text, notesOf(r.flags, t)]); }
     const only = readWhole(f) ? LISTED_ONLY : LISTED_UNSURE;
     for (const t of tg) if (t.listed && !t.uses) out.push([...pre, targetText(t), TYPE[t.type] || t.type, listed(t), KIND.listed, '', '', '', only]);
     if (f.stopped) out.push([...pre, '', '', '', '', '', '', '', 'Stopped — partial: the places above were found before Stop.']);
@@ -117,15 +132,16 @@ export function fileRows(files) {
   for (const f of files) {
     if (!f.read) continue;
     const only = readWhole(f) ? LISTED_ONLY : LISTED_UNSURE;
-    for (const t of f.read.targets) out.push([...(many ? [f.name] : []), targetText(t), TYPE[t.type] || t.type, String(t.uses), t.listed ? 'Yes' : 'No', t.listed && !t.uses ? only : '']);
+    for (const t of f.read.targets) out.push([...(many ? [f.name] : []), targetText(t), TYPE[t.type] || t.type, String(t.uses), t.listed ? 'Yes' : 'No', t.listed && !t.uses ? only : t.unsure ? UNSURE : '']);
   }
   return { header: [...(many ? ['File'] : []), ...FILES_HEAD], rows: out };
 }
+const countWords = (n, one, many) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 export function notesRows(files) {
   const out = [[FIXED], ['']];
   for (const f of files) {
     if (!f.read) { out.push([`${f.name}: not read. ${f.why}`]); continue; }
-    out.push([`${f.name}: ${f.read.counts.rows.toLocaleString('en-US')} places point at ${f.read.targets.length.toLocaleString('en-US')} files or addresses.${f.stopped ? ' Stopped — partial.' : ''}`]);
+    out.push([`${f.name}: ${countWords(f.read.counts.rows, 'place', 'places')} pointing at ${countWords(f.read.targets.length, 'file or address', 'files or addresses')}.${f.stopped ? ' Stopped — partial.' : ''}`]);
     if (!readWhole(f)) out.push([NOT_WHOLE]);
     if (f.read.counts.over) out.push([`${f.read.counts.over.toLocaleString('en-US')} places past the ${LIST_LIMIT.toLocaleString('en-US')} this list keeps are counted above but not listed.`]);
     for (const n of noteLines(f.read)) out.push([n.text]);
@@ -204,4 +220,34 @@ export async function xlsxBlob(files, { fflate, pace = noPace } = {}) {
   zip.end();
   if (failed) throw failed;
   return new Blob(chunks, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+
+// ---------- the example workbook ----------
+// An .xlsx made in the tab for someone with no linked workbook at hand (the page's Try an example workbook): a small
+// budget with a link of each common kind to made-up files. No spreadsheet program made it. fflate: the page's ZIP writer.
+export const EXAMPLE_NAME = 'example-budget.xlsx';
+export function exampleWorkbook(fflate) {
+  const O = 'http://schemas.openxmlformats.org/', R = `${O}officeDocument/2006/relationships`, CT = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
+  const rels = (l) => `<Relationships xmlns="${PKG_REL}">${l.map(([type, target, out], i) => `<Relationship Id="rId${i + 1}" Type="${R}/${type}" Target="${target}"${out ? ' TargetMode="External"' : ''}/>`).join('')}</Relationships>`;
+  const text = (r, t) => `<c r="${r}" t="inlineStr"><is><t>${t}</t></is></c>`, sum = (r, f, v) => `<c r="${r}"><f>${f}</f><v>${v}</v></c>`, n = (r, v) => `<c r="${r}"><v>${v}</v></c>`;
+  const rows = [text('A1', 'Item') + text('B1', 'Last year') + text('C1', 'This year') + text('D1', 'Region'),
+    text('A2', 'Rent') + sum('B2', '[1]Annual!$B$2', 12000) + sum('C2', 'B2*(1+Growth)', 12360),
+    text('A3', 'Travel') + sum('B3', '[1]Annual!$B$3', 4000) + n('C3', 3500),
+    text('A4', 'Total') + sum('B4', 'SUM(B2:B3)', 16000) + sum('C4', 'SUM(C2:C3)', 15860),
+    text('A5', 'Notes')];
+  const link = `<externalLink xmlns="${NS}" xmlns:r="${R}"><externalBook r:id="rId1"><sheetNames><sheetName val="SHEET"/></sheetNames></externalBook></externalLink>`;
+  const parts = {
+    '[Content_Types].xml': `<Types xmlns="${O}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${CT}.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${CT}.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${CT}.styles+xml"/>${[1, 2].map((k) => `<Override PartName="/xl/externalLinks/externalLink${k}.xml" ContentType="${CT}.externalLink+xml"/>`).join('')}</Types>`,
+    '_rels/.rels': rels([['officeDocument', 'xl/workbook.xml']]),
+    'xl/workbook.xml': `<workbook xmlns="${NS}" xmlns:r="${R}"><sheets><sheet name="Budget" sheetId="1" r:id="rId1"/></sheets><externalReferences><externalReference r:id="rId3"/><externalReference r:id="rId4"/></externalReferences><definedNames><definedName name="Growth">[2]Rates!$A$1</definedName></definedNames></workbook>`,
+    'xl/_rels/workbook.xml.rels': rels([['worksheet', 'worksheets/sheet1.xml'], ['styles', 'styles.xml'], ['externalLink', 'externalLinks/externalLink1.xml'], ['externalLink', 'externalLinks/externalLink2.xml']]),
+    'xl/worksheets/sheet1.xml': `<worksheet xmlns="${NS}" xmlns:r="${R}"><sheetData>${rows.map((r, i) => `<row r="${i + 1}">${r}</row>`).join('')}</sheetData><dataValidations count="1"><dataValidation type="list" allowBlank="1" sqref="D2:D3"><formula1>[2]Lists!$A$1:$A$4</formula1></dataValidation></dataValidations><hyperlinks><hyperlink ref="A5" r:id="rId1"/></hyperlinks></worksheet>`,
+    'xl/worksheets/_rels/sheet1.xml.rels': rels([['hyperlink', 'file:///C:\\Reports\\notes.docx', 1]]),
+    'xl/styles.xml': STYLES.slice(XML_HEAD.length),
+    'xl/externalLinks/externalLink1.xml': link.replace('SHEET', 'Annual'),
+    'xl/externalLinks/_rels/externalLink1.xml.rels': rels([['externalLinkPath', 'file:///C:\\Reports\\Annual%20report.xlsx', 1]]),
+    'xl/externalLinks/externalLink2.xml': link.replace('<sheetName val="SHEET"/>', '<sheetName val="Rates"/><sheetName val="Lists"/>'),
+    'xl/externalLinks/_rels/externalLink2.xml.rels': rels([['externalLinkPath', '../Shared/Rates.xlsx', 1]]),
+  };
+  return fflate.zipSync(Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, fflate.strToU8(XML_HEAD + v)])));
 }

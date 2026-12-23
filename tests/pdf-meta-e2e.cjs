@@ -8,6 +8,9 @@
 //   - several files: a link per copy and one ZIP; an encrypted PDF (made here with @cantoo/pdf-lib) is refused with the sentence and the Unlock PDF link
 //   - 360 and 1280 px: no sideways scroll with the tables shown and after the run; axe with the tables, light and dark
 //   - offline after the page loaded: the run finishes and asks for nothing
+//   - (2026-12-23) removed words that also stand elsewhere, earlier information in the bytes, a shared XMP packet: said; a
+//     box without its tick stays so when a file is added; the example goes through and its row goes and comes back;
+//     Start pressed at once waits for the tables; a browser that starts no worker makes the same copy on the page
 // Called from e2e.cjs (pdfMetaChecks), or alone on a built site: node tests/pdf-meta-e2e.cjs [dist folder]
 require('./tmp-root.cjs'); // this run's temporary folders: one root, taken away at the end
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
@@ -19,6 +22,7 @@ function samples() {
   execFileSync(process.execPath, [path.join(ROOT, 'research/remove-pdf-metadata/make-samples.mjs'), dir], { stdio: 'ignore' });
   return dir;
 }
+const WAIT = require('./wait.cjs'), until = WAIT.untilFor('remove-pdf-metadata: ', 30000);
 const judge = (file, markers) => JSON.parse(execFileSync('python3', ['-I', path.join(ROOT, 'research/remove-pdf-metadata/check.py'), file, ...markers], { encoding: 'utf8', maxBuffer: 1 << 26 }));
 
 async function pdfMetaChecks({ browser, base, results, external, errors, axeJs }) {
@@ -60,7 +64,7 @@ async function pdfMetaChecks({ browser, base, results, external, errors, axeJs }
     assert.equal(await pg.$$eval('#pm-preview img, #pm-preview b', (l) => l.length), 0, 'remove-pdf-metadata: a value became an element');
     assert.equal(await pg.evaluate(() => window.__pm), undefined, 'remove-pdf-metadata: a value ran as script');
     assert.ok(r.length >= 20 && (await pg.$$eval('#pm-preview input[type=checkbox]', (l) => l.every((b) => b.checked))), 'remove-pdf-metadata: rows and ticked boxes');
-    assert.ok(/Not removed: what is written on the pages, Exif data inside JPEG pictures, attached files, form fields, .*bookmark titles, text of accessibility tags, named destinations, JavaScript, output intent descriptions, the text of comments and links, and link addresses/.test(t), 'remove-pdf-metadata: list of what is not removed');
+    assert.ok(/Not removed: what is written on the pages, data inside pictures \(such as Exif, XMP, IPTC or comments\), attached files, form fields and form data, signatures, .*bookmark titles, text of accessibility tags, named destinations, JavaScript, output intent descriptions, the text of comments and links, link addresses, and damaged objects\./.test(t), 'remove-pdf-metadata: list of what is not removed');
     for (const [scheme, label] of [['light', 'light'], ['dark', 'dark']]) {
       await pg.emulateMedia({ colorScheme: scheme });
       await pg.evaluate(axeJs ? fs.readFileSync(axeJs, 'utf8') : '0');
@@ -72,7 +76,8 @@ async function pdfMetaChecks({ browser, base, results, external, errors, axeJs }
   // 2. every sample with every box ticked: markers of removed values left 0 times (check.py); not-removed ones stay;
   //    the table of the saved copy has no information or XMP rows
   let zero = 0, total = 0, stayed = 0, unnoted = 0;
-  const NOTE = { pageText: /what is written on the pages/, fontName: /font names/, jpegMeta: /JPEG picture with Exif or XMP/, attachments: /attached file/, formFields: /form field/, signatures: /digital signature/,
+  const NOTE = { pageText: /what is written on the pages/, fontName: /font names/, jpegMeta: /pictures? with data of (its|their) own inside (it|them) \(such as Exif, XMP, IPTC or a comment/, pictureUnread: /JPEG or JPEG 2000 pictures? that this page could not look into/, attachments: /attached file/, formFields: /form field/, signatures: /What the signatures? holds? stays in the copy: a name, certificate, date, reason, location or contact details/,
+    damaged: /damaged objects? that this page cannot look into/, xfa: /has XFA form data/, catalogData: /Web Capture or legal data/,
     structure: /accessibility tag/, bookmarks: /bookmark/, dests: /named destination/, scripts: /JavaScript/, commentText: /comments? or links? with text/, links: /has (a|\d+) links?; /, layers: /has layers/, intents: /output intent/ };
   for (const x of LIST) {
     const [ctx, pg] = await open();
@@ -125,19 +130,112 @@ async function pdfMetaChecks({ browser, base, results, external, errors, axeJs }
     const [cls2, st2] = await start(p2);
     const href = await p2.$$eval('#output .err-link a', (a) => a.map((x) => x.getAttribute('href')));
     assert.ok(/\berr\b/.test(cls2) && /pw-open\.pdf is encrypted/.test(st2) && href[0] === '/en/unlock-pdf/', `encrypted alone: ${st2} ${href}`);
+    const empty = await p2.$eval('#pm-preview', (e) => Math.round(e.getBoundingClientRect().bottom - e.lastElementChild.getBoundingClientRect().bottom)); // (the room kept while the file was read)
+    assert.ok(empty < 40, `encrypted alone: ${empty} px of empty room between the notes and the answer`);
     await c2.close(); out.push('3 files with an encrypted one: 2 copies + ZIP, the encrypted one refused; alone: refused with the Unlock PDF link');
   }
+  // 4b. what is said about a copy: removed words that stand elsewhere too, a packet another part still uses; and before the
+  //     run: earlier information left in the bytes
+  {
+    const [ctx, pg] = await open();
+    await choose(pg, ['s29-same-words.pdf']); await start(pg);
+    const t = await pg.$eval('#output', (e) => e.textContent);
+    assert.ok(/Removed words also stand in parts that stay in the copy: [^.]*the text of the pages \(Author\)/.test(t) && /bookmark titles \(Author\)/.test(t) && /attached files \(Company\)/.test(t), `s29: ${t.slice(0, 600)}`);
+    await ctx.close();
+    // a name of two letters: not looked for, and said
+    const [c1, p1] = await open(), brief = path.join(DEV, 'short-name.pdf');
+    fs.writeFileSync(brief, '%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 99 99] >>\nendobj\n4 0 obj\n<< /Author (Al) >>\nendobj\ntrailer\n<< /Root 1 0 R /Info 4 0 R >>\nstartxref\n0\n%%EOF\n');
+    await choose(p1, [brief]); await start(p1);
+    const said = await p1.$eval('#output', (e) => e.textContent);
+    assert.ok(/Not looked for in the rest of the copy, as it is too short to tell from other text: Author\./.test(said), `short name: ${said.slice(0, 600)}`);
+    await c1.close();
+    const [c2, p2] = await open();
+    await choose(p2, ['s19-taken-out-earlier.pdf', 's26-shared-xmp.pdf']);
+    const before = await p2.$eval('#pm-preview', (e) => e.textContent);
+    assert.ok(/s19-taken-out-earlier\.pdf also holds earlier document information or XMP/.test(before) && !/QZX19OLD/.test(before), 's19: earlier values said, not shown as current');
+    // a box without its tick stays so when a file is added to the list
+    await p2.uncheck('#pm-preview input[aria-label="Remove Other parts from s26-shared-xmp.pdf"]');
+    await p2.setInputFiles('#file', path.join(DEV, 's24-attachment-no-type.pdf'));
+    await until(p2, () => /In s24-attachment-no-type\.pdf now/.test(document.querySelector('#pm-preview').textContent) && !!document.querySelector('#pm-kept'), 'the third file\'s table');
+    assert.equal(await p2.isChecked('#pm-preview input[aria-label="Remove Other parts from s26-shared-xmp.pdf"]'), false, 'the tick came back when a file was added');
+    await start(p2);
+    const after = await p2.$eval('#output', (e) => e.textContent);
+    assert.ok(/s26-shared-xmp\.pdf: the document no longer uses its XMP packet, but another part that you kept uses the same one/.test(after) && /1 XMP packet on a page, picture, font or other object/.test(after), 's26: the shared packet');
+    await c2.close(); out.push('removed words elsewhere, earlier information and a shared XMP packet said; an unticked box stays unticked when a file is added');
+  }
+  // 4b2. 21 files: 20 tables, the other one said, every one saved
+  {
+    const [ctx, pg] = await open(), many = Array.from({ length: 21 }, (_, k) => { const p = path.join(tmp, `many-${k + 1}.pdf`); fs.copyFileSync(path.join(DEV, 's01-info.pdf'), p); return p; });
+    await choose(pg, many);
+    assert.equal(await pg.$$eval('#pm-preview .pm-table', (l) => l.length), 20, '21 files: tables');
+    assert.ok(/The table shows the first 20 files\. The other one is saved with every row removed\./.test(await pg.$eval('#pm-preview', (e) => e.textContent)), '21 files: the other one said');
+    const [cls] = await start(pg); assert.ok(/\bok\b/.test(cls));
+    const last = (await links(pg)).find((x) => x[0] === 'many-21-metadata-removed.pdf'), p = path.join(tmp, last[0]); fs.writeFileSync(p, await blobOf(pg, last[1]));
+    assert.deepEqual([(await links(pg)).length, exp('s01-info.pdf').remove.filter((m) => judge(p, [m]).hits[m])], [22, []], '21 files: 21 copies and the ZIP, the last one cleaned too');
+    await ctx.close(); out.push('21 files: 20 tables, 21 copies');
+  }
+  // 4b3. Stop while a file is read, then Start: no table, and the copy without its information all the same
+  {
+    const [ctx, pg] = await open(), p = path.join(tmp, 'stop.pdf'); fs.writeFileSync(p, require('./remove-pdf-metadata-heavy.cjs').manyObjects(150000));
+    const stop = await WAIT.pressWhen(pg, '#pm-stop', WAIT.present, '#pm-stop', { what: 'Stop while the file is read' });
+    await pg.setInputFiles('#file', p); await stop.done();
+    await pg.waitForSelector('#pm-stopped', { timeout: 30000 });
+    assert.equal(await pg.$$eval('#pm-preview .pm-table', (l) => l.length), 0, 'stopped: no table');
+    const [cls, st] = await start(pg); assert.ok(/\bok\b/.test(cls), st);
+    const [[, href]] = await links(pg); fs.writeFileSync(p, await blobOf(pg, href));
+    assert.equal(judge(p, ['QZXMANYAUTHOR']).hits.QZXMANYAUTHOR, 0, 'a file without a table: saved with its information');
+    await ctx.close(); out.push('Stop while reading, then Start: the copy is cleaned all the same');
+  }
+  // 4c. the example: its row goes while a file is chosen and comes back; the copy holds no name of it
+  {
+    const [ctx, pg] = await open();
+    await pg.click('#pm-sample'); await pg.waitForSelector('#pm-kept', { timeout: 30000 });
+    assert.ok(!(await pg.isVisible('#pm-sample')) && /Dana Example/.test(await pg.$eval('#pm-preview', (e) => e.textContent)), 'the example\'s table');
+    const [cls] = await start(pg); assert.ok(/\bok\b/.test(cls));
+    const [[name, href]] = await links(pg), p = path.join(tmp, name); fs.writeFileSync(p, await blobOf(pg, href));
+    assert.deepEqual(Object.values(judge(p, ['Dana Example', 'Sam Example', 'Example Gardens', 'Example Writer', 'Example PDF Maker']).hits), [0, 0, 0, 0, 0], 'the example\'s copy');
+    await pg.click('#filelist button[data-action="remove"]');
+    await until(pg, () => !document.querySelector('#pm-kept') && document.querySelector('#pm-sample').offsetParent !== null, 'the example row back');
+    await ctx.close(); out.push('example PDF: its table, a copy without its names, the row back when it is taken out');
+  }
+  // 4d. a browser that starts no worker, and Start pressed at once: the tables first, then the same copy as the worker's
+  {
+    const ctx = await browser.newContext({ acceptDownloads: true }); const pg = await ctx.newPage();
+    pg.on('pageerror', (e) => errors.push(`remove-pdf-metadata without a worker: ${e}`));
+    await pg.addInitScript(() => { window.Worker = function () { throw new Error('this test refuses to make workers'); }; });
+    await pg.goto(`${base}/en/remove-pdf-metadata/`, { waitUntil: 'networkidle' });
+    await pg.setInputFiles('#file', path.join(DEV, 's12-content.pdf'));
+    const [cls, st] = await start(pg); assert.ok(/\bok\b/.test(cls), st);
+    assert.ok(/did not start a background worker, so the work runs on the page itself/.test(await pg.$eval('#pm-preview', (e) => e.textContent)), 'said that it runs on the page');
+    const [[name, href]] = await links(pg), p = path.join(tmp, 'page-' + name); fs.writeFileSync(p, await blobOf(pg, href));
+    const x = exp('s12-content.pdf'), j = judge(p, [...x.remove, ...x.kept]);
+    assert.deepEqual([x.remove.filter((m) => j.hits[m]), x.kept.filter((m) => !j.hits[m]), fs.statSync(p).size], [[], [], fs.statSync(path.join(tmp, name)).size], 'the copy made on the page and the worker\'s');
+    await ctx.close(); out.push('no worker: said, and the same copy made on the page, Start pressed at once');
+  }
   // 5. widths: no sideways scroll with the tables and after the run
-  for (const w of [360, 1280]) {
-    const [ctx, pg] = await open({ viewport: { width: w, height: 800 }, ...(w === 360 ? { isMobile: true, hasTouch: true } : {}) });
-    await choose(pg, ['s08-parts.pdf', 's09-not-removed.pdf', 'html.pdf']);
+  for (const w of [320, 360, 1280]) {
+    const [ctx, pg] = await open({ viewport: { width: w, height: 800 }, ...(w < 700 ? { isMobile: true, hasTouch: true } : {}) });
+    await choose(pg, ['s08-parts.pdf', 's09-not-removed.pdf', 'html.pdf', 's02-xmp.pdf']);
+    // the name of a row folds between its words (Creation|Date, dc:|creator), never inside one
+    const cut = await pg.$$eval('#pm-preview .pm-table th[scope=row]', (l) => l.flatMap((th) => [...th.childNodes]).filter((n) => n.nodeType === 3 && !/\s/.test(n.data)).filter((n) => { const r = document.createRange(); r.selectNodeContents(n); return new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size > 1; }).map((n) => n.data));
+    assert.deepEqual(cut, [], `${w} px: row names folded inside a word`);
+    // every table: its three columns inside its frame, five rows or more drawn, and each box with room for a finger
+    const seen = await pg.$$eval('#pm-preview .pm-table', (l) => l.map((t) => { const f = t.getBoundingClientRect(), px = (e) => { const r = e.getBoundingClientRect(); return [r.width, r.height].map(Math.round); };
+      return { heads: [...t.querySelectorAll('thead th')].map((h) => { const r = h.getBoundingClientRect(), g = document.createRange(); g.selectNodeContents(h); return r.width > 0 && r.right <= f.right + 0.5 && h.scrollWidth <= h.clientWidth && g.getClientRects().length === 1; }), over: t.scrollWidth - t.clientWidth, rows: [...t.querySelectorAll('tbody th[scope=row]')].filter((h) => h.getBoundingClientRect().height > 0).length,
+        names: [...t.querySelectorAll('tbody th[scope=row]')].map((h) => h.textContent), picks: [...t.querySelectorAll('td.c input')].map((b) => [px(b), px(b.closest('label, td'))]) }; }));
+    for (const [k, t] of seen.entries()) assert.deepEqual([t.heads, t.over], [[true, true, true], 0], `${w} px, table ${k + 1}: columns in view, sideways`);
+    assert.ok(seen.at(-1).rows >= 5 && ['CreationDate', 'dc:creator', 'xmp:CreateDate'].every((n) => seen.at(-1).names.includes(n)), `${w} px: rows of s02: ${seen.at(-1).names}`);
+    const picks = seen.flatMap((t) => t.picks); assert.ok(picks.length >= 15 && picks.every(([b, c]) => b[0] >= 22 && b[1] >= 22 && c[0] >= 48 && c[1] >= (w < 700 ? 48 : 36)), `${w} px: a box and its cell: ${JSON.stringify(picks.slice(0, 3))}`);
+    // a press at the edge of the cell ticks its box
+    const one = 'input[aria-label="Remove Title from s02-xmp.pdf"]', cell = pg.locator('#pm-preview td.c', { has: pg.locator(one) });
+    await cell.click({ position: { x: 3, y: 3 } }); assert.equal(await pg.isChecked(one), false, `${w} px: the edge of the cell`); await cell.click({ position: { x: 3, y: 3 } }); assert.equal(await pg.isChecked(one), true);
     const h1 = await pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth);
     await start(pg);
     const h2 = await pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth);
     assert.deepEqual([h1, h2], [0, 0], `remove-pdf-metadata ${w} px sideways scroll (chosen, after run)`);
     await ctx.close();
   }
-  out.push('360 and 1280 px: 0 sideways scroll with the tables and after the run');
+  out.push('320, 360 and 1280 px: 0 sideways scroll with the tables and after the run, the three columns in view, 22 px boxes in cells of 48 px to touch');
   // 6. offline once loaded
   {
     const [ctx, pg] = await open();

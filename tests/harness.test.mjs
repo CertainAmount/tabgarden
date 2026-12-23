@@ -1,7 +1,8 @@
 // The shared test helpers on made-up cases: tests/timing.mjs (a square cost is caught, a linear one passes, too short
 // is not compared, the ceiling holds), tests/stats-notes.mjs (a count never said fails, said or quiet passes, codes),
 // tests/hostile.mjs and tests/tool-tests.mjs (a tool line without the fields fails with a sentence that says what to
-// write; heavy: the four rules for heavy files, debts that may only shrink). Exit code 0 when every case holds.
+// write; heavy: the four rules for heavy files, debts that may only shrink); and the published records of wrong engines
+// (research/<id>/mutation*.csv: a run that ended in an error is no catch). Exit code 0 when every case holds.
 import './tmp-root.cjs'; // this run's temporary folders: one root, taken away at the end
 import assert from 'node:assert/strict';
 import { linear, cpu } from './timing.mjs';
@@ -469,10 +470,10 @@ const indep = [];
   ok(!problem(`${launch} spawnSync('node', ['build.mjs'], { env: { SITE_URL: 'https://tabgarden.com' } });`), 'made-up: SITE_URL for build.mjs only -> passes');
   ok(!problem(`// opens https://tabgarden.com\nconst r = await fetch('https://tabgarden.com/sitemap.xml');`), 'made-up: plain HTTP without a browser -> passes');
   // this checkout
-  const files = [];
+  const files = [], records = [];
   for (const f of fs.readdirSync(path.join(site, 'tests'))) if (/\.(c|m)?js$/.test(f)) files.push('tests/' + f);
   const walk = (d) => { for (const e of fs.readdirSync(path.join(site, d), { withFileTypes: true })) {
-    if (e.isDirectory()) { if (e.name !== 'node_modules') walk(d + '/' + e.name); } else if (/\.(c|m)?js$/.test(e.name)) files.push(d + '/' + e.name);
+    if (e.isDirectory()) { if (e.name !== 'node_modules') walk(d + '/' + e.name); } else if (/\.(c|m)?js$/.test(e.name)) files.push(d + '/' + e.name); else if (/^mutation.*\.csv$/.test(e.name)) records.push(d + '/' + e.name);
   } };
   walk('research');
   const bad = [], allowedSeen = [];
@@ -486,6 +487,39 @@ const indep = [];
   eq(Object.keys(UNBLOCKED).filter((f) => !allowedSeen.includes(f)), [], 'a script let through no longer needs it: take it off UNBLOCKED');
   ok(Object.keys(UNBLOCKED).length <= UNBLOCKED_MAX, `UNBLOCKED lists ${Object.keys(UNBLOCKED).length} scripts, more than ${UNBLOCKED_MAX}: the list may only shrink`);
   liveScan = `${files.length} scripts scanned for the live address, ${allowedSeen.length} let through`;
+
+  // ---------- the published records of engines made wrong on purpose (research/<id>/mutation*.csv) ----------
+  // A row that says caught must say what the check found. A run that ended in an error, refused every file or left no word
+  // checked nothing, so it is no catch. (2026-12-23: all 29 rows of Break Links in Excel's record said caught while every
+  // run had stopped at a missing folder argument, and the page gave the number. A failed assertion is a catch, whatever
+  // it quotes.) And a record starts with the engine as it is, which must pass: a check that fails on it catches nothing.
+  const { parseCsv } = await import('./page-claims.test.mjs');
+  const FAILED = /^\s*$|^threw:|^Traceback\b|^(?:Uncaught )?(?:[A-Z]\w*)?Error\b|\bERR_[A-Z]|\bE(?:NOENT|ACCES|PERM|TIMEDOUT|PIPE|NOBUFS|MFILE)\b|\[Errno \d|^spawn|\bargument must be of type\b|\bCannot (?:find|read)\b|\bis not (?:a function|defined)\b|^(?:\d+|[Aa]ll)(?: \w+)? (?:files|workbooks|samples|inputs) refused/;
+  const notRun = (text) => {
+    const [head, ...rows] = parseCsv(text), at = head.indexOf('caught');
+    if (at < 0) return ['no column named caught'];
+    // (what was found: the words after caught, or the differences before it)
+    return rows.flatMap((row, i) => {
+      if (!/^yes/i.test(row[at] || '')) return [];
+      const found = row.slice(at + 1).join(' ').trim(), count = row.some((v, k) => k < at && /differ|wrong|refusals/i.test(head[k]) && !/^0?$/.test(v) && !FAILED.test(v));
+      return (found ? !/^AssertionError/.test(found) && FAILED.test(found) : !count) ? [`row ${i + 2} (${row[0]}): ${found.slice(0, 80) || 'nothing said'}`] : [];
+    });
+  };
+  const passes = (text) => { const [head, first] = parseCsv(text); return !!first && first.some((x) => /^\(none\b/.test(x)) && !/^yes/i.test(first[head.indexOf('caught')] || ''); };
+  // records of before this rule, without the row of the engine as it is: the list may only shrink (measure again, take it out)
+  const NO_CLEAN_ROW = ['compare-excel-files', 'excel-to-markdown', 'export-excel-comments', 'json-to-excel', 'mkv-head', 'pdf-signature-check', 'unmerge-cells-and-fill', 'vcs-to-ics', 'xml-to-excel'];
+  const row = (found) => notRun(`mutation,breaks,caught,first_report_line\nx,"a, b",yes,"${found}"\n`).length;
+  for (const x of ['threw: The  path  argument must be of type string', 'The path argument must be of type string. Received undefined', 'Traceback (most recent call last):', 'FileNotFoundError: [Errno 2] No such file', 'TypeError: a is not iterable', 'Error [ERR_MODULE_NOT_FOUND]: Cannot find module', 'spawnSync python3 ETIMEDOUT', '100 files refused', 'all workbooks refused', '', '  ']) eq(row(x), 1, `made-up: caught with «${x}» -> fails`);
+  for (const x of ['b01.xlsx: the engine threw on the cell', 'AssertionError: TypeError expected', 'AssertionError [ERR_ASSERTION]: read: TypeError', 'b01.xlsx: the saved result went', 's07.xlsx: 1 file refused that should be read', 'the error #N/A became 0']) eq(row(x), 0, `made-up: caught with «${x}» -> passes`);
+  eq([notRun('file,branch\na.js,b\n').length, notRun('branch,differences,caught\na,0,yes\nb,,yes\nc,3,yes\nd,0,NO\n').length], [1, 2], 'made-up: no caught column, and caught with no difference -> fails');
+  eq([passes('mutation,breaks,caught,first\n(none: the engine as it is),"nothing",,"0 problems"\nx,y,yes,z\n'), passes('mutation,breaks,caught,first\nx,y,yes,z\n'), passes('mutation,breaks,caught,first\n(none),"nothing",yes,"3 problems"\n')], [true, false, false], 'made-up: the engine as it is stands first and passes');
+  ok(records.length > 10, `the records are found (${records.length})`);
+  const text = new Map(records.map((f) => [f, fs.readFileSync(path.join(site, f), 'utf8')])), idOf = (f) => f.split('/')[1];
+  eq(records.flatMap((f) => notRun(text.get(f)).map((x) => `${f}: ${x}`)), [], 'a published record says caught of a run that checked nothing: measure it again');
+  eq(records.filter((f) => !passes(text.get(f)) && !NO_CLEAN_ROW.includes(idOf(f))), [], 'a published record without a first row «(none: the engine as it is)» that passes: run the checks on the unchanged engine first');
+  eq(NO_CLEAN_ROW.filter((id) => !records.some((f) => idOf(f) === id && !passes(text.get(f)))), [], 'a record now has its first row: take it off NO_CLEAN_ROW');
+  ok(NO_CLEAN_ROW.length <= 9, 'NO_CLEAN_ROW may only shrink');
+  liveScan += `; ${records.length} records of wrong engines, no failed run counted as caught, ${records.length - NO_CLEAN_ROW.length} start with the engine as it is`;
 }
 
 console.log(`square forms caught: ${indep.join('; ')}`);

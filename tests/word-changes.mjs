@@ -71,7 +71,7 @@ const perKind = new Map(); // kind -> [expected, page, check.py]
       const g = r.marks[i];
       const at = `${f} mark ${i + 1} (${e.kind} "${e.text.slice(0, 30)}")`;
       eq([g.kind, g.author, g.dateRaw, g.text, g.where], [e.kind, e.author, e.date, e.text, e.where], at);
-      for (const k of ['before', 'now', 'name', 'ctxBefore', 'ctxAfter']) if (k in e) eq(g[k], e[k], at + ' ' + k);
+      for (const k of ['before', 'now', 'name', 'ctxBefore', 'ctxAfter', 'para']) if (k in e) eq(g[k], e[k], at + ' ' + k);
       if (e.utc) eq(g.dateUtc && g.dateUtc.text, e.utc, at + ' UTC date');
       for (const fl of e.flags || []) ok(g.flags.includes(fl), `${at}: note ${fl} (has ${g.flags})`);
       // groups: the same partition (marks with the same letter share a group, no others)
@@ -79,6 +79,7 @@ const perKind = new Map(); // kind -> [expected, page, check.py]
       marks++;
     });
     for (const [k, ck] of [['emptyMarks', 'emptyMarks'], ['notListed', 'notListed'], ['notListedNumbering', 'numberingDefs'], ['comments', 'comments']]) if (k in x) eq(r.counts[ck], x[k], f + ': ' + k);
+    eq(r.counts.unread, x.unread || 0, f + ': revision marks that are neither listed nor counted under another name');
     if ('trackOn' in x) eq(r.trackOn, x.trackOn, f + ': Track Changes on');
     const c = report[f];
     ok(c && c.same, f + ': check.py reads the same marks as the generator wrote: ' + JSON.stringify(c && c.diffs));
@@ -123,13 +124,22 @@ const perKind = new Map(); // kind -> [expected, page, check.py]
 }
 
 // ---------- 3b and 4: every made-up file under every choice; refused files ----------
-const SETTINGS = [
-  { kind: 'xlsx', rows: 'joined', only: 'all' },
-  { kind: 'csv', rows: 'joined', only: 'all' },
-  { kind: 'xlsx', rows: 'marks', only: 'all' },
-  { kind: 'csv', rows: 'marks', only: 'text', bom: false },
-  { kind: 'xlsx', rows: 'joined', only: 'text' },
-];
+// every combination of Save as, the byte order mark, Rows and "Only insertions, deletions and moves"
+const SETTINGS = [];
+for (const rows of ['joined', 'marks']) for (const only of ['all', 'text']) SETTINGS.push({ kind: 'xlsx', rows, only }, { kind: 'csv', rows, only }, { kind: 'csv', rows, only, bom: false });
+// the page's own sentences (src/tools/word-tracked-changes-to-excel.js, cut out as written there): the notes above the
+// table, the counts line and what is said when there is nothing to save
+const { definitionOf } = await import('./source-cut.mjs');
+const { TOOLS, UI } = await import(path.join(ROOT, 'tools.mjs')), PAGES = await import(path.join(ROOT, 'src/word-pages.js'));
+const STR = { ...UI.en, ...TOOLS.find((t) => t.id === 'word-tracked-changes-to-excel').strings.en };
+const SAY = (() => {
+  const page = fs.readFileSync(path.join(ROOT, 'src/tools/word-tracked-changes-to-excel.js'), 'utf8'), common = fs.readFileSync(path.join(ROOT, 'src/common.js'), 'utf8');
+  const body = [definitionOf(common, 'fmt'), ...['num', 'FIRST', 'PAGE_SAY', 'pageNote', 'notesFor', 'authorsSaid', 'countsLine', 'nothing'].map((d) => definitionOf(page, d))].map((d) => d.replace(/^export /, '')).join('\n');
+  return new Function('T', 'pagesWord', 'fileNotes', 'FLAG_TEXT', 'FAMILY', 'summary', 'unlisted', body + '\nreturn { notesFor, countsLine, nothing };')(STR, PAGES.pagesWord, S.fileNotes, S.FLAG_TEXT, S.FAMILY, S.summary, S.unlisted);
+})();
+const numberIn = (list, start) => { const x = list.find((l) => l.startsWith(start)); return x ? Number((x.replace(/32,767/g, '').match(/: ([\d,]+)(?: rows?)?\.$/) || [])[1].replace(/,/g, '')) : 0; };
+const wholeRows = new Map(); // files and Rows -> rows of the copy that holds every change
+let screens = 0;
 async function judge(srcs, s) {
   const docs = [];
   for (const f of srcs) docs.push({ name: path.basename(f), read: await readFile(f) });
@@ -139,6 +149,18 @@ async function judge(srcs, s) {
   ok(c.same, `${srcs.map((x) => path.basename(x)).join(' + ')} ${JSON.stringify(s)}: ${JSON.stringify(c).slice(0, 2500)}`);
   if (s.kind === 'xlsx') { eq([c.hyperlinks, c.formulas, c.cell_kinds.other], [0, 0, 0], 'xlsx: no links, no formulas, every cell text, number or date'); eq(c.sheets.length, 2, 'two sheets'); }
   else eq(c.bom, s.bom !== false, 'byte order mark as chosen');
+  // the numbers on the screen are those of the saved file, as check.py read it: the rows, the cells cut, and with "Only
+  // insertions, deletions and moves" the rows it leaves out (rows of the copy with everything less rows of this one)
+  const at = `${srcs.map((x) => path.basename(x)).join(' + ')} ${JSON.stringify(s)}`, notes = SAY.notesFor({ docs }, t, s), first = notes.first;
+  eq(t.length, c.rows_copy, at + ': rows on the screen = rows in the file');
+  eq(numberIn(first, 'Text cut short: cells'), c.cells_cut, at + ': cells said to be cut = cells cut in the file');
+  const line = SAY.countsLine({ docs }, s), changes = Number(/: ([\d,]+) changes? \(/.exec(line)[1].replace(/,/g, ''));
+  if (s.only === 'all') { wholeRows.set(srcs.join() + s.rows, c.rows_copy); eq(numberIn(first, 'Formatting, table and other'), 0, at + ': nothing said to be left out'); }
+  else eq(numberIn(first, 'Formatting, table and other'), wholeRows.get(srcs.join() + s.rows) - c.rows_copy, at + ': rows said to be left out = rows missing from the file');
+  eq(changes, wholeRows.get(srcs.join() + s.rows), at + ': changes in the counts line = rows of the copy with every change');
+  // flags said with a count: only those of marks in this copy
+  for (const x of [...first, ...notes.rest]) { const m = /^(.*) \(revision marks: ([\d,]+)\)\.$/.exec(x); if (!m) continue; eq(Number(m[2].replace(/,/g, '')), docs.reduce((a, d) => a + (d.read.marks || []).filter((k) => (s.only === 'all' || S.FAMILY[k.kind]) && k.flags.some((f) => S.FLAG_TEXT[f] === m[1])).length, 0), at + ': ' + x); }
+  screens++;
   return { t, c, p };
 }
 {
@@ -150,9 +172,9 @@ async function judge(srcs, s) {
     if (!r.marks.length) { const t = await S.table([{ name: f, read: r }], {}); eq(t.length, 0, f + ': no rows'); ok(S.fileNotes(r)[0].startsWith('no tracked changes'), f + ': said'); continue; }
     for (const s of SETTINGS) { const j = await judge([src], s); copies++; rows += j.c.rows_copy; }
   }
-  const several = ['t01-body.docx', 't04-odd.docx', 't05-none-tracking-on.docx', 't03-stories.docx'].map((f) => path.join(DEV, f));
+  const several = ['t01-body.docx', 't04-odd.docx', 't05-none-tracking-on.docx', 't03-stories.docx', 't08-more.docx', 't09-only-counted.docx', 't10-long-move.docx'].map((f) => path.join(DEV, f));
   for (const s of SETTINGS) { const j = await judge(several, s); copies++; rows += j.c.rows_copy; eq(j.t.header[0], 'File', 'File first with several files'); }
-  lines.push(`copies: ${copies} under ${SETTINGS.length} choices (.xlsx/CSV, joined/one row per mark, all/only text, BOM on/off), ${rows} rows, every cell the same as check.py (Changes and Summary sheets); ${refused} refused for their reason`);
+  lines.push(`copies: ${copies} under all ${SETTINGS.length} combinations of the choices (.xlsx, CSV with and without BOM; joined/one row per mark; all/only text), ${rows} rows, every cell the same as check.py (Changes and Summary sheets); the numbers the page says (rows, rows left out, cells cut, changes) = those of the saved file, ${screens} of ${screens}; ${refused} refused for their reason`);
 }
 
 // ---------- what the table says (a few cells written out by hand) ----------
@@ -179,6 +201,69 @@ async function judge(srcs, s) {
   const t3 = await S.table([{ name: 't03.docx', read: t3r }], {});
   eq(t3.rows.map((r) => r[t3.header.indexOf('Where')]), ['Body', 'Body', 'Body', 'Body', 'Body', 'Body (text box)', 'Body', 'Body', 'Footnote', 'Endnote', 'Header', 'Footer', 'Comment', 'Styles'], 't03 where each change is');
   lines.push('cells by hand: context, heading path, paragraph, a change over two paragraphs, a move pair, UTC column, notes, file notes, where');
+}
+
+// ---------- what t08 to t10 are for, written out by hand ----------
+{
+  const docs8 = [{ name: 't08.docx', read: await readFile(path.join(DEV, 't08-more.docx')) }];
+  const t = await S.table(docs8, {}), h = (x) => t.header.indexOf(x);
+  const row = (type, text) => { const r = t.rows.find((x) => x[h('Type')] === type && x[h('Changed text')].startsWith(text)); ok(r, `t08: a row ${type} "${text}"`); return (x) => r[h(x)]; };
+  // equations: the characters of m:t are the changed text, in and out of a change
+  eq(['E=mc2', '+y'].map((x) => row('Inserted', x)('Context before')), ['Energy is ', 'x'], 't08: inserted equations are rows');
+  eq(row('Deleted', 'a+b')('Context after'), ' was wrong.', 't08: a deleted equation is a row');
+  // merged cells: vMergeOrig is the merge before, vMerge the one after
+  eq([row('Table cells merged', 'Three')('Formatting before'), row('Table cells merged', 'Three')('Formatting now')], ['vMergeOrig=rest', 'vMerge=cont'], 't08: cells merged, before and now');
+  // numbering put on a paragraph, and a LISTNUM field's earlier number
+  eq([row('Numbering changed', 'Now a list item')('Formatting before'), row('Numbering changed', '')('Formatting before')], ['(none)', '(none)'], 't08: numbering put on');
+  eq(t.rows.filter((r) => r[h('Type')] === 'Numbering changed').map((r) => [r[h('Changed text')], r[h('Formatting before')], r[h('Notes')]]), [['Now a list item', '(none)', ''], ['', '2)', 'No text of its own there (an empty paragraph, row or cell, a comment mark or a field code, for example)']], 't08: a numbering row without text says why it is empty');
+  // two insertions of 20,000 characters joined: cut at 32,767, said in the row and above the table
+  eq([row('Inserted', 'aaa')('Changed text').length, row('Inserted', 'aaa')('Notes'), t.cut], [32767, 'Text cut short at the 32,767 characters an Excel cell holds', 1], 't08: cut once joined');
+  eq((await S.table(docs8, { rows: 'marks' })).cut, 0, 't08: one row per mark: nothing cut');
+  // text boxes: the sentence around a box keeps its words, the box has its own
+  eq([row('Inserted', 'brave')('Context before'), row('Inserted', 'brave')('Context after'), row('Inserted', 'the box')('Context before')], ['Hello ', '[picture]world', 'Inside '], 't08: context beside a text box');
+  eq([row('Paragraph formatting changed', '[picture]Caption')('Notes'), row('Paragraph formatting changed', 'A clause')('Notes')], ['Pictures and other objects are shown as [picture], [object], [symbol], [footnote] or [endnote]', 'The first 200 characters of the paragraph, table, row or cell are shown'], 't08: a picture in a paragraph, a long paragraph');
+  // a heading with an equation and a text box: its name is its own words and the equation's characters, and the box, stored in two branches, is listed once
+  eq(t.rows.filter((r) => r[h('Changed text')] === 'boxed once').map((r) => r[h('Heading path')]), ['Terms for n'], 't08: a heading with a text box');
+  // a table first in the document: Paragraph is the first one inside, never 0
+  eq(row('Table properties changed', 'One')('Paragraph'), 1, 't08: a table before any paragraph');
+  ok(t.rows.every((r) => r[h('Paragraph')] !== 0), 't08: no paragraph 0');
+  // the section row has no header or footer reference in Formatting now
+  const t3 = await S.table([{ name: 't03.docx', read: await readFile(path.join(DEV, 't03-stories.docx')) }], {});
+  eq(t3.rows.filter((r) => r[t3.header.indexOf('Type')] === 'Section properties changed').map((r) => r[t3.header.indexOf('Formatting now')]), ['Page size w=11906, h=16838'], 't03: section, now');
+  // what is not listed, said
+  eq(S.fileNotes(docs8[0].read), ['insertions, deletions or moves around no text or object, not listed: 1', 'other revision marks, in places this page does not read (such as the document defaults), not listed: 5'], 't08: what is not listed is said');
+  const read9 = await readFile(path.join(DEV, 't09-only-counted.docx')), docs9 = [{ name: 't09.docx', read: read9 }], read6 = await readFile(path.join(DEV, 't06-none.docx'));
+  eq(S.fileNotes(read9), ['no tracked changes of the kinds listed here', 'custom XML revision marks, not listed: 1', 'other revision marks, in places this page does not read (such as the document defaults), not listed: 1'], 't09: not "no tracked changes"');
+  eq(SAY.nothing({ docs: docs9 }), 'Nothing to list in t09.docx: the tracked changes there are of kinds this page counts but does not list, so there is nothing to save.', 't09: nothing to save, and why');
+  eq(SAY.nothing({ docs: [{ name: 't06.docx', read: read6 }] }), 'No tracked changes in t06.docx, so there is nothing to save.', 't06: nothing to save');
+  eq(S.summary(docs9).pages, [['t09.docx', 'No tracked changes of the kinds listed here']], 't09: the Summary line');
+  // authors: only names are counted
+  const only = (author) => ({ docs: [{ name: 'a.docx', read: { ...read6, marks: [{ kind: 'ins', author, dateRaw: '', dateUtc: null, id: '1', text: 'x', before: '', now: '', ctxBefore: '', ctxAfter: '', where: 'body', para: 1, page: null, heading: '', name: null, group: 1, flags: [] }] } }] });
+  eq([only(''), only('Ann')].map((c) => SAY.countsLine(c, { rows: 'joined' }).split(': ')[1]), ['1 change (1 revision mark in the file) by no named author', '1 change (1 revision mark in the file) by 1 author'], 'counts line: an author without a name is not counted as one');
+  const mixed = only(''); mixed.docs[0].read.marks.push({ ...only('Ann').docs[0].read.marks[0], group: 2 }); const three = only(''); three.docs[0].read.marks.push({ ...only('Ann').docs[0].read.marks[0], group: 2 }, { ...only('Bo').docs[0].read.marks[0], group: 3 });
+  eq([mixed, three].map((c) => SAY.countsLine(c, { rows: 'joined' }).split(': ')[1].split(' by ')[1]), ['1 named author', '2 named authors'], 'counts line: changes with and without a name');
+  // characters an equation draws from its properties; an empty paragraph says why its row has no text
+  eq([row('Inserted', '(a+b)2')('Context before'), row('Deleted', '\u221119x')('Context after'), row('Inserted', 'v')('Context before'), row('Paragraph formatting changed', 'f|\u222bg)')('Notes')], ['Take ', ' gone', '[u;', ''], 't08: brackets, separators and operators of equations');
+  eq(t.rows.filter((r) => r[h('Type')] === 'Paragraph formatting changed' && !r[h('Changed text')]).map((r) => r[h('Notes')]), ['No text of its own there (an empty paragraph, row or cell, a comment mark or a field code, for example)'], 't08: an empty paragraph');
+  // a move of many rows: each cell names the first 20 of the other half and how many there are
+  const t10 = await S.table([{ name: 't10.docx', read: await readFile(path.join(DEV, 't10-long-move.docx')) }], { rows: 'marks' }), pw = t10.header.indexOf('Paired with (No.)');
+  eq([t10.length, t10.rows[0][pw], t10.rows[119][pw]], [120, Array.from({ length: 20 }, (_, i) => 61 + i).join(', ') + ', … (60 rows)', Array.from({ length: 20 }, (_, i) => 1 + i).join(', ') + ', … (60 rows)'], 't10: Paired with, 60 rows at each end');
+  lines.push('more cells by hand: equations, merged cells before and now, numbering put on, a LISTNUM number, text cut once joined, context beside a text box, a table first in the document, section now, what is not listed, authors without a name, a move of 60 rows at each end');
+}
+
+// ---------- the example document the page makes ----------
+{
+  const f = path.join(tmp, S.EXAMPLE_NAME);
+  fs.writeFileSync(f, S.exampleDocx(fflate));
+  const r = await readFile(f), t = await S.table([{ name: S.EXAMPLE_NAME, read: r }], {}), h = (x) => t.header.indexOf(x);
+  eq(t.rows.map((x) => [x[h('Type')], x[h('Author')], x[h('Changed text')], x[h('Heading path')], x[h('Paired with (No.)')]]), [
+    ['Inserted', 'Editor One', 'within 30 days ', 'Delivery', ''], ['Moved (from)', 'Editor Two', ' Each delivery comes with a signed note.', 'Delivery', '4'],
+    ['Deleted', 'Editor One', ' without notice', 'Delivery', ''], ['Moved (to)', 'Editor Two', ' Each delivery comes with a signed note.', 'Delivery', '2'],
+    ['Deleted', 'Editor Two', '60', 'Payment', ''], ['Inserted', 'Editor Two', '45', 'Payment', ''], ['Formatting changed', 'Editor One', 'US dollars', 'Payment', ''],
+    ['Table row inserted', 'Editor Two', 'Packing\n12.50', 'Payment', ''], ['Inserted', 'Editor Two', 'Packing', 'Payment', ''], ['Inserted', 'Editor Two', '12.50', 'Payment', '']], 'the example document: its rows');
+  eq([S.unlisted(r), r.counts.comments], [0, 0], 'the example document: nothing left out');
+  for (const s of SETTINGS) await judge([f], s);
+  lines.push(`the example document (made by the page): ${t.length} rows, its copies the same as check.py`);
 }
 
 // ---------- 7: Page (as last saved, estimated) ----------
@@ -245,12 +330,9 @@ async function judge(srcs, s) {
   {
     // (cut out of the page's file as written there, with its num and common.js fmt, as tests/hostile-seeds/limits.mjs
     // pageCode does; not imported from there, so a data folder that helper reads does not bring this test into its scope)
-    const { definitionOf } = await import('./source-cut.mjs');
-    const P = await import(path.join(ROOT, 'src/word-pages.js')), { TOOLS, UI } = await import(path.join(ROOT, 'tools.mjs'));
     const page = fs.readFileSync(path.join(ROOT, 'src/tools/word-tracked-changes-to-excel.js'), 'utf8'), common = fs.readFileSync(path.join(ROOT, 'src/common.js'), 'utf8');
-    const T = { ...UI.en, ...TOOLS.find((t) => t.id === 'word-tracked-changes-to-excel').strings.en };
     const body = [definitionOf(common, 'fmt'), definitionOf(page, 'num'), definitionOf(page, 'pageNote')].map((d) => d.replace(/^export /, '')).join('\n');
-    const pc = { T, pageNote: new Function('pagesWord', body + '\nreturn pageNote;')(P.pagesWord) };
+    const pc = { T: STR, pageNote: new Function('pagesWord', body + '\nreturn pageNote;')(PAGES.pagesWord) };
     const note = (key, counted, stored) => pc.pageNote(pc.T[key], { counted, stored });
     eq(note('wtPagesOff', 1, 3), 'Page is empty: counting the page marks and breaks gives 1 page, but the file says Word counted 3, so the estimate is not trusted and is not used.', 'screen, mismatch, count 1: 1 page');
     eq(note('wtPagesOff', 3, 1), 'Page is empty: counting the page marks and breaks gives 3 pages, but the file says Word counted 1, so the estimate is not trusted and is not used.', 'screen, mismatch, count 3: 3 pages');
@@ -286,7 +368,7 @@ async function judge(srcs, s) {
   eq(r.trackOn, true, 'delins.docx: Track Changes on');
   const pyc = JSON.parse(execFileSync('python3', ['-I', '-B', '-c', 'import sys,json,collections; sys.path.insert(0, sys.argv[1]); import check; d = check.read_doc(sys.argv[2]); print(json.dumps([dict(collections.Counter(m["kind"] for m in d["marks"])), len({m["group"] for m in d["marks"]})]))', RES, f], { encoding: 'utf8' }));
   eq(pyc, [WANT, 45], 'delins.docx: check.py reads the same counts');
-  for (const s of [SETTINGS[0], SETTINGS[1], SETTINGS[2]]) await judge([f], s);
+  for (const s of SETTINGS) await judge([f], s);
   // Word stored 1 page and the body holds no page marks: every change in it is on page 1, by both readers
   eq([r.pages.mode, r.pages.stored, r.pages.counted], ['estimated', 1, 1], 'delins.docx: Page given (Word stored 1 page)');
   ok(r.marks.every((m) => m.page === 1), 'delins.docx: every change on page 1');
@@ -296,7 +378,7 @@ async function judge(srcs, s) {
     ok(!/from the page marks/.test(line) && !/\b1 pages\b/.test(line), 'delins.docx: no "from the page marks", no "1 pages": ' + line);
   }
   eq((await WC.open(new Uint8Array(fs.readFileSync(f)))).pages, r.pages, 'delins.docx: page count = Word Comments to Excel\'s');
-  lines.push('a file saved by Word (fixtures/public-samples/docx-tracked-changes/delins.docx): ' + Object.entries(WANT).map(([k, v]) => `${k} ${v}`).join(', ') + ', 45 changes, by both readers; 3 copies the same as check.py');
+  lines.push('a file saved by Word (fixtures/public-samples/docx-tracked-changes/delins.docx): ' + Object.entries(WANT).map(([k, v]) => `${k} ${v}`).join(', ') + ', 45 changes, by both readers; ' + SETTINGS.length + ' copies the same as check.py');
 }
 
 // ---------- 5: files Word for Mac ships with (written by Word; none holds a tracked change) ----------
@@ -337,9 +419,14 @@ async function judge(srcs, s) {
   const t = await linear(ok, { name: 'reading time 2,000 -> 20,000 paragraphs of changes', make: (k) => { const b = fileOf(k); return () => R.open(b); }, sizes: [2000, 20000], ratio: 25, cap: 150000 });
   lines.push(`reading time: 4,000 marks ${t.a.toFixed(0)} ms, 40,000 marks ${t.b.toFixed(0)} ms of processor time (ratio ${t.ratio.toFixed(1)}; 10 would be in proportion)`);
   // the main thread: table and CSV, rows and cell length
-  const fake = (k, len) => ({ name: 'x.docx', read: { trackOn: false, counts: { comments: 0, notListed: 0, numberingDefs: 0, emptyMarks: 0, stylesUnread: 0 }, marks: Array.from({ length: k }, (_, i) => ({ kind: i % 2 ? 'del' : 'ins', author: 'A', dateRaw: '2026-11-20T09:15:00Z', dateUtc: null, id: String(i), text: '-' + '1,'.repeat(len) + 'x"\n', before: '', now: '', ctxBefore: '=' .repeat(Math.min(len, 40)), ctxAfter: '', where: 'body', para: i, heading: '', name: null, group: i, flags: [] })) } });
+  const fake = (k, len) => ({ name: 'x.docx', read: { trackOn: false, counts: { comments: 0, notListed: 0, numberingDefs: 0, emptyMarks: 0, unread: 0, stylesUnread: 0 }, marks: Array.from({ length: k }, (_, i) => ({ kind: i % 2 ? 'del' : 'ins', author: 'A', dateRaw: '2026-11-20T09:15:00Z', dateUtc: null, id: String(i), text: '-' + '1,'.repeat(len) + 'x"\n', before: '', now: '', ctxBefore: '=' .repeat(Math.min(len, 40)), ctxAfter: '', where: 'body', para: i, heading: '', name: null, group: i, flags: [] })) } });
   const work = (d) => async () => { const tb = await S.table(d, {}); await S.csvBlob(tb); S.summary(d); };
   const rows = await linear(ok, { name: 'main thread: marks 2,000 -> 20,000', make: (k) => work([fake(k, 500)]), sizes: [2000, 20000], ratio: 25 });
+  // one move of k paragraphs, a row for each revision mark: each row once named every row of the other half (k times k numbers)
+  const move = (k) => { const f = fake(2 * k, 5); f.read.marks.forEach((m, i) => { m.kind = i < k ? 'moveFrom' : 'moveTo'; m.name = 'm'; }); return f; };
+  const mv = await linear(ok, { name: 'main thread: one move of 800 -> 8,000 rows at each end', make: (k) => async () => { const tb = await S.table([move(k)], { rows: 'marks' }); await S.csvBlob(tb); }, sizes: [800, 8000], ratio: 25 });
+  { const tb = await S.table([move(8000)], { rows: 'marks' }), c = tb.header.indexOf('Paired with (No.)'); ok(tb.rows.every((r) => r[c].length < 200), 'one move of 8,000 rows at each end: every Paired cell under 200 characters'); }
+  lines.push(`one move, a row per revision mark: 800 -> 8,000 rows at each end ${mv.a.toFixed(0)} -> ${mv.b.toFixed(0)} ms (ratio ${mv.ratio.toFixed(1)})`);
   const cell = await linear(ok, { name: 'main thread: text length 10,000 -> 100,000', make: (len) => work([fake(200, len)]), sizes: [10000, 100000], ratio: 25 });
   lines.push(`main thread (table, CSV, summary): marks 2,000 -> 20,000 ${rows.a.toFixed(0)} -> ${rows.b.toFixed(0)} ms (ratio ${rows.ratio.toFixed(1)}), text length 10,000 -> 100,000 ${cell.a.toFixed(0)} -> ${cell.b.toFixed(0)} ms (ratio ${cell.ratio.toFixed(1)})`);
 }

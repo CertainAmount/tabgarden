@@ -3,7 +3,7 @@
 // measured by AI agents…" on 74 of 74, a measurement sentence on 30, the end headings "Guides for this tool" / "Related
 // tools" on 73 of 74; nothing counted it, one check even asked for the line). Read from a built site.
 //   sentence   a sentence of 6 words or more in the <main> lines of an English tool page (/en/<id>/ for each tools.mjs
-//              id; tests/page-text.mjs contentLines: without the tool's own controls, file picker and Start hint; cut
+//              id; scripts/page-text.mjs contentLines: without the tool's own controls, file picker and Start hint; cut
 //              after . ! ?), dates as <DATE>
 //   shared     on more than 40% (SHARE) of the English tool pages
 //   allowed    tests/shared-sentences.json: the shared sentences as they were, each with its pages; a shared sentence
@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-import { seen } from './page-text.mjs';
+import { seen } from '../scripts/page-text.mjs';
 
 export const SHARE = 0.40, WORDS = 6;
 export const LIST_MAX = 3;                          // 2026-12-22: 3 shared sentences (75, 75 and 31 of 75 pages)

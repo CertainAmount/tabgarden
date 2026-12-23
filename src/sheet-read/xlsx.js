@@ -190,8 +190,8 @@ export async function openXlsx(src, zip, limits = LIMITS) {
   const conn = wbRels.find((r) => r.type === 'connections' && r.path);
   if (conn) {
     const b = await readPart(doc, conn.path);
-    let k = 0;
-    if (b) collect(b, (n) => { if (n === 'connection') k++; });
+    let k = 0, inside = 0; // an x15:connection inside a connection is the same one's extension (MS-XLSX 2.6.91), not another
+    if (b) parseXml(b, { open(n) { if (n === 'connection' && !inside++) k++; }, close(n) { if (n === 'connection') inside--; }, text() {} });
     if (k) note('data-connections', k);
   }
 

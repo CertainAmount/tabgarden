@@ -21,7 +21,10 @@
 //   - the entries of the workbook's list of linked files (externalReferences) that nothing uses any more in the copy,
 //     from the end of the list only (a formula names an entry by its place in the list, so taking out the last ones
 //     leaves every other number as it is), with their parts, relationships and [Content_Types] entries. This is
-//     decided by reading the copy again with the page's link reader (src/xlsx-links.js findLinks).
+//     decided twice, by two ways of looking that share no rule about where a link can be: the page's link reader on the
+//     copy (src/xlsx-links.js findLinks), then a search of every value of every part of the copy without those entries
+//     (searchPackage) for a number that now names nothing. A number found keeps its entry, and those before it, in the
+//     list, and the part it is in is told; so does a part that cannot be searched.
 // Everything else — charts, PivotTables, connections, query tables, linked objects (OLE), DDE, shapes, form controls,
 // table columns, sparklines, hyperlinks — is left as it is and listed by the reader as a link left.
 //
@@ -32,11 +35,13 @@
 //
 // The result: { blob, changed: [part], removed: [part], copied: n, counts, frozen: [row], left: Map(key -> reason),
 //   names: [{ name, sheet, local (localSheetId or null), text, action, why }], rules: [{ kind, sheet, place }] (rules removed), macros (a VBA
-//   project is in the file), copy (the reader's result for the copy: src/xlsx-links.js findLinks) }
+//   project is in the file), signed (it holds a digital signature), copy (the reader's result for the copy: src/xlsx-links.js findLinks), listWhy (why the entries
+//   nothing uses stay: 'before', 'missing', 'notWhole', 'unsearched' or 'check'), named: [{ index, part }] (numbers the search
+//   found in a part, so their entries stay), unsearched: [part] }
 
 import { ReadError, byteSource, entryChunks, entryBytes, crc32 } from './sheet-read/zip.js';
 import { parseXml, parseAttrs, decodeEntities, XML_LIMITS } from './sheet-read/xml.js';
-import { refsIn, findLinks, LIMITS as READ } from './xlsx-links.js';
+import { refsIn, findLinks, searchPackage, numbersIn, hyperlinkCalls, LIMITS as READ } from './xlsx-links.js';
 
 // The limits (src/xlsx-break-limits.js, where each is explained): also exported from here for the tests.
 import { LIMITS } from './xlsx-break-limits.js';
@@ -325,6 +330,7 @@ export const newCounts = () => ({
   noValue: 0, sharedLeft: 0, metadata: 0, oddType: 0, dataTable: 0, // cell formulas left (linked ones; oddType also a formula whose text could not be read), by why
   namesRemoved: 0, namesUsed: 0, namesBuiltin: 0, namesMacros: 0, namesOff: 0, namesUnsure: 0,
   validationRemoved: 0, validationLeft: 0, formatsRemoved: 0, formatsLeft: 0,
+  indirect: 0, // formulas with INDIRECT of something that is not one text: a name removed may be what it builds
   calcChain: false, linksRemoved: 0, linksListed: 0, over: 0, cut: 0, // over: cells changed past the report's rows; cut: report rows with a formula or value shortened
 });
 
@@ -371,6 +377,9 @@ async function run(input, opt, L) {
   const refs = refsNode ? refsNode.kids.filter((n) => n.name === 'externalReference').map((n) => { const r = relById.get(idOf(attrsOf(wbRaw, n))); return { node: n, rel: r || null, path: r && r.path ? r.path : null }; }) : [];
   counts.linksListed = refs.length;
   const macros = dir.list.some((x) => /vbaproject\.bin$/i.test(x.name));
+  // a digital signature (ECMA-376 Part 2: its origin part, named by the package's relationships): made over the parts of
+  // the file as they were; its own parts are copied like any other, and the page says it does not match a changed copy
+  const signed = root.list.some((r) => r.type === 'origin' && r.path && has(r.path)) || dir.list.some((x) => /^_xmlsignatures\/./i.test(x.name));
   const allNames = [];
   if (namesNode) for (const n of namesNode.kids) if (n.name === 'definedName') {
     const a = attrsOf(wbRaw, n), text = textOf(wbRaw, n) || '';
@@ -402,16 +411,19 @@ async function run(input, opt, L) {
   // each word of a formula as the names it stands for
   const namesOf = (f, at, each) => { if (f && byKey.size) wordsIn(f, (w, after) => { const r = resolve(w, at, after); if (r.length) each(r); }); };
   // the names that name another workbook: directly, or through names they surely use (followed until none is added)
-  const ext = new Set();
-  for (const nm of allNames) if (linkedFormula(nm.text, () => false)) ext.add(nm);
-  for (let more = true; more;) {
-    more = false;
-    for (const nm of allNames) {
-      if (ext.has(nm)) continue;
-      let hit = false;
-      namesOf(nm.text, nm.local, (r) => { if (!hit && r.every((o) => o !== nm && ext.has(o))) hit = true; });
-      if (hit) { ext.add(nm); more = true; }
-    }
+  // Each word waits for its names (one, or all of one text); a name found is told to the words that wait for it, so a
+  // chain of names costs its length (2026-12-23: gone through again for every link of the chain, 20,000 names took 21 s)
+  const ext = new Set(), found = [], waits = new Map(), inWait = new Map();
+  const hit = (nm) => { if (!ext.has(nm)) { ext.add(nm); found.push(nm); } };
+  for (const nm of allNames) if (linkedFormula(nm.text, () => false)) hit(nm);
+  if (found.length) {
+    for (const nm of allNames) if (!ext.has(nm)) namesOf(nm.text, nm.local, (r) => {
+      const key = r.length === 1 ? r[0] : r;
+      let w = waits.get(key);
+      if (!w) { waits.set(key, w = { left: r.length, users: [] }); for (const o of r) { if (!inWait.has(o)) inWait.set(o, []); inWait.get(o).push(w); } }
+      if (w.users[w.users.length - 1] !== nm) w.users.push(nm);
+    });
+    while (found.length) for (const w of inWait.get(found.pop()) || []) if (--w.left === 0) w.users.forEach(hit);
   }
   const extNames = allNames.filter((nm) => ext.has(nm));
   // a formula of sheet `at` names another workbook: a reference the reader finds, or a word whose every name does
@@ -425,7 +437,16 @@ async function run(input, opt, L) {
     cand.add(nm);
   }
   const used = new Set(); // candidate names some kept formula uses (every name a word may stand for)
-  const usesAt = (at) => (f) => { if (cand.size) namesOf(f, at, (r) => { for (const o of r) if (cand.has(o)) used.add(o); }); };
+  const usesAt = (at) => (f) => {
+    if (!cand.size || !f) return;
+    const each = (r) => { for (const o of r) if (cand.has(o)) used.add(o); };
+    namesOf(f, at, each);
+    // INDIRECT("Name") and HYPERLINK("#Name") use a name through a text: the texts of such a formula count too
+    if (/(?:indirect|hyperlink)\s*\(/i.test(f)) {
+      for (const m of f.matchAll(/"([^"]*)"/g)) namesOf(m[1].replace(/^#/, ''), at, each);
+      if (hyperlinkCalls(f, 'INDIRECT').some((c) => c.path === undefined)) counts.indirect++;
+    }
+  };
   const noteUses = usesAt(null);
 
   // ---------- the worksheets: first read, to decide ----------
@@ -452,8 +473,11 @@ async function run(input, opt, L) {
     const sheetSet = new Set(work.map((w) => w.x.name.toLowerCase()));
     for (const x of dir.list) {
       const n = x.name.toLowerCase();
-      if (!n.startsWith('xl/') || sheetSet.has(n) || n === wbPath.toLowerCase()) continue;
-      if (/^xl\/(externallinks|theme|media|printersettings|persons|threadedcomments)\//.test(n) || /(^|\/)(sharedstrings|styles|calcchain)\.xml$/.test(n) || /\.(bin|png|jpe?g|gif|emf|wmf|tiff?|bmp)$/.test(n) || n.endsWith('.rels')) continue;
+      // (a document property can take its value from a name: linkTarget)
+      if ((!n.startsWith('xl/') && n !== 'docprops/custom.xml') || sheetSet.has(n) || n === wbPath.toLowerCase()) continue;
+      // (a hyperlink on a shape or picture to a name of this workbook: a relationship to #Name)
+      if (n.endsWith('.rels')) { try { const t = await partText(src, x, L); if (t.indexOf('"#') >= 0 || t.indexOf("'#") >= 0) parseXml(new TextEncoder().encode(t), { open: (k, a) => { if (k === 'Relationship' && a.Target && a.Target[0] === '#') noteUses(a.Target.slice(1)); }, close() {}, text() {} }); } catch { namesUnsure = true; } continue; }
+      if (/^xl\/(externallinks|theme|media|printersettings|persons|threadedcomments)\//.test(n) || /(^|\/)(sharedstrings|styles|calcchain)\.xml$/.test(n) || /\.(bin|png|jpe?g|gif|emf|wmf|tiff?|bmp)$/.test(n)) continue;
       try {
         const t = await partText(src, x, L);
         if (/\.vml$/.test(n) || /vmldrawing/.test(n)) noteUses(t);
@@ -509,20 +533,36 @@ async function run(input, opt, L) {
 
   // the copy, first without taking out any linked file: read again to see which entries of the list nothing uses
   const nameDrop = new Set(allNames.filter((nm) => removeNames.has(nm)).map((nm) => nm.node));
+  // the link parts another part of the file names too (a relationship of a part that is not the workbook): they stay
+  const namedElsewhere = new Set();
+  if (refs.length) {
+    const paths = new Map(refs.filter((r) => r.path).map((r) => [r.path.toLowerCase(), r.path]));
+    for (const x of dir.list) {
+      const m = /^(.*?)_rels\/([^/]*)\.rels$/i.exec(x.name);
+      if (!m || (m[1] + m[2]).toLowerCase() === wbPath.toLowerCase()) continue;
+      let list = null;
+      try { list = (await relsPart(src, dir, m[1] + m[2], L)).list; } catch (err) { if (!(err instanceof BreakError)) throw err; for (const p of paths.values()) namedElsewhere.add(p); break; }
+      for (const r of list) if (r.path && paths.has(r.path.toLowerCase())) namedElsewhere.add(paths.get(r.path.toLowerCase()));
+    }
+  }
   const writeAll = async (linkDrop) => {
     const rep = new Map(replaced), rem = new Set(partDrop);
     const rDrop = new Set(relDrop);
-    for (const r of linkDrop) { if (r.rel) rDrop.add(r.rel.node); if (r.path) { rem.add(r.path.toLowerCase()); rem.add(relsOf(r.path).toLowerCase()); } }
+    // (an entry's relationship and part go with it, unless an entry that stays has the same one; a part that another part
+    // of the file names stays)
+    const stay = refs.slice(0, refs.length - linkDrop.length), keptRel = new Set(stay.map((r) => r.rel && r.rel.node)), keptPart = new Set(stay.map((r) => r.path));
+    for (const r of linkDrop) { if (r.rel && !keptRel.has(r.rel.node)) rDrop.add(r.rel.node); if (r.path && !keptPart.has(r.path) && !namedElsewhere.has(r.path)) { rem.add(r.path.toLowerCase()); rem.add(relsOf(r.path).toLowerCase()); } }
     if (nameDrop.size || linkDrop.length) {
-      let t = wbRaw;
       // (both edits on the one text: names and the list's end; the list wrapper goes when it is left empty, and so does
       // the names wrapper)
       const drops = [];
       if (namesNode && nameDrop.size) { const all = namesNode.kids.filter((k) => k.name === 'definedName').every((k) => nameDrop.has(k)); drops.push(all ? [namesNode] : [...nameDrop]); }
       if (refsNode && linkDrop.length) { drops.push(linkDrop.length === refs.length ? [refsNode] : linkDrop.map((r) => r.node)); }
-      const spans = drops.flat().sort((a, b) => b.s - a.s);
-      for (const n of spans) t = t.slice(0, n.s) + t.slice(n.e);
-      rep.set(wbPath.toLowerCase(), await deflateText(t));
+      const kept = [];
+      let from = 0;
+      for (const n of drops.flat().sort((a, b) => a.s - b.s)) { kept.push(wbRaw.slice(from, n.s)); from = n.e; }
+      kept.push(wbRaw.slice(from));
+      rep.set(wbPath.toLowerCase(), await deflateText(kept.join('')));
     }
     if (rDrop.size && wbRels.x) rep.set(wbRels.x.name.toLowerCase(), await deflateText(without(wbRels.raw, wbRels.root.kids[0], rDrop)));
     if (rem.size) {
@@ -537,55 +577,59 @@ async function run(input, opt, L) {
   let out = await writeAll([]);
   let copy = await findLinks(out.blob, { rowsLeft: READ.rows, onProgress: (p) => say({ ...p, what: 'verify', step: 1 }) });
   if (copy.error) throw new BreakError('copy-unreadable', copy.error.code);
-  // the end of the list nothing uses: taken out (only when the copy was read to the end, no [n] was found in the older
-  // VML drawings, which the reader does not read, and every entry of the list has its part)
-  const linkDrop = [];
-  if (refs.length && wholeRead(copy) && refs.every((r) => r.path && has(r.path)) && !(await vmlNumbers(src, dir, L))) {
+  // the end of the list nothing uses: taken out (only when the copy was read to the end and every entry of the list has
+  // its part)
+  let linkDrop = [], listWhy = 'before', unsearched = [];
+  const named = new Map(); // number -> the part the search found it in
+  if (refs.length && !wholeRead(copy)) { unsearched = copy.unsearched; listWhy = unsearched.length ? 'unsearched' : 'notWhole'; }
+  else if (!refs.every((r) => r.path && has(r.path))) listWhy = 'missing';
+  else if (refs.length) {
     const firstOf = new Map();
     refs.forEach((r, i) => { if (!firstOf.has(r.path)) firstOf.set(r.path, i + 1); });
     const usedEntry = (r) => { const t = copy.targets.find((x) => x.listed && x.index === firstOf.get(r.path)); return !t || t.uses > 0; };
-    for (let i = refs.length - 1; i >= 0; i--) {
-      if (usedEntry(refs[i])) break;
-      // a part an earlier entry still names stays (the entry goes)
-      linkDrop.unshift(refs[i]);
-    }
-    const keptPaths = new Set(refs.slice(0, refs.length - linkDrop.length).map((r) => r.path));
-    for (const r of linkDrop) if (keptPaths.has(r.path)) r.path = null;
+    let k = refs.length;
+    while (k > 0 && !usedEntry(refs[k - 1])) k--;
+    linkDrop = refs.slice(k);
   }
-  if (linkDrop.length) {
+  const first = { out, copy };
+  while (linkDrop.length) {
     say({ what: 'verify', step: 2 });
     out = await writeAll(linkDrop);
-    copy = await findLinks(out.blob, { rowsLeft: READ.rows, onProgress: (p) => say({ ...p, what: 'verify', step: 2 }) });
-    if (copy.error) throw new BreakError('copy-unreadable', copy.error.code);
+    // every part of this copy, also the ones the reader above does not read: a number past the end of its list?
+    const end = refs.length - linkDrop.length;
+    let last = 0;
+    const s = await searchPackage(out.blob, (part, v) => { for (const n of numbersIn(v)) if (n > end && n <= refs.length) { if (!named.has(n)) named.set(n, part); if (n > last) last = n; } }, { onProgress: (p) => say({ ...p, what: 'verify', step: 2 }) });
+    if (s.unsearched.length) { unsearched = s.unsearched; listWhy = 'unsearched'; linkDrop = []; } else if (last) { linkDrop = refs.slice(last); continue; }
+    break;
   }
+  if (linkDrop.length) {
+    say({ what: 'verify', step: 3 });
+    copy = await findLinks(out.blob, { rowsLeft: READ.rows, onProgress: (p) => say({ ...p, what: 'verify', step: 3 }) });
+    // (never given when it reads worse than the copy with its whole list: a part gone missing, a number naming nothing)
+    if (copy.error || copy.counts.missingParts > first.copy.counts.missingParts || copy.counts.broken > first.copy.counts.broken || !wholeRead(copy)) { linkDrop = []; listWhy = 'check'; }
+  }
+  if (!linkDrop.length) ({ out, copy } = first);
   counts.linksRemoved = linkDrop.length;
   const changed = [...out.rep.keys()].map((k) => dir.byName.get(k).name);
   const removedParts = [...out.rem].map((k) => dir.byName.get(k).name);
   return {
     blob: out.blob, changed, removed: removedParts, copied: dir.list.length - changed.length - removedParts.length,
     counts, frozen: stats.frozen, left: stats.left, names: nameRows, rules: stats.rules, macros, copy,
+    signed, listWhy, named: [...named].map(([index, part]) => ({ index, part })), unsearched,
   };
 }
 
 // the bytes read told about every MiB (and at the end, by the caller's last step)
 function counter(tell) { let got = 0; return (n) => { got += n; if (got >= 1048576) { tell(got); got = 0; } }; }
 // the reader read the copy to the end (no part missing or not read, no formula read in part)
-const wholeRead = (r) => !r.counts.missingParts && !r.counts.unreadSheets && !r.counts.longFormulas && !r.counts.over;
-// a VML drawing (notes, older form controls) that holds a [n]: its links are not read, so no entry is taken out
-async function vmlNumbers(src, dir, L) {
-  for (const x of dir.list) {
-    if (!/\.vml$/i.test(x.name) && !/vmldrawing/i.test(x.name)) continue;
-    try { if (/\[[0-9]+\]/.test(await partText(src, x, L))) return true; } catch { return true; }
-  }
-  return false;
-}
+const wholeRead = (r) => !r.counts.missingParts && !r.counts.unreadSheets && !r.counts.longFormulas && !r.counts.over && !r.counts.unsearched;
 // the formulas of a part that is not a worksheet (charts, drawings, controls, tables, PivotTable caches, macro sheets)
-const FORMULA_TEXT = new Set(['f', 'formula', 'formula1', 'formula2', 'calculatedColumnFormula', 'totalsRowFormula']);
-const FORMULA_ATTR = /^(macro|textlink|fmla[A-Za-z]*|name|ref|refersTo)$/;
+const FORMULA_TEXT = new Set(['f', 'nf', 'sqref', 'formula', 'formula1', 'formula2', 'calculatedColumnFormula', 'totalsRowFormula']);
+const FORMULA_ATTR = /^(macro|textlink|fmla[A-Za-z]*|name|ref|refersTo|linkedCell|listFillRange|cellRange|formula|sourceName|cell|location|link|linkTarget)$/;
 function formulasInPart(text, each) {
   let into = null;
   parseXml(new TextEncoder().encode(text), {
-    open: (n, a) => { for (const k in a) if (FORMULA_ATTR.test(k.replace(/^.*:/, ''))) each(a[k]); if (FORMULA_TEXT.has(n)) into = ''; },
+    open: (n, a) => { for (const k in a) if (FORMULA_ATTR.test(k.replace(/^.*:/, '')) || (n === 'cfvo' && k === 'val')) each(a[k]); if (FORMULA_TEXT.has(n)) into = ''; },
     close: (n) => { if (FORMULA_TEXT.has(n) && into !== null) { each(into); into = null; } },
     text: (t) => { if (into !== null && into.length < 1 << 20) into += t; },
   });
@@ -634,6 +678,7 @@ async function readSheet(src, w, L, step, h, d = null) {
         const isCell = name === 'c' && !!L.cell;
         cap = { depth: stack.length + 1, parts: [], len: 0, cell: isCell, max: isCell ? L.cell : L.block };
       }
+      else if (!cap && SEEN[name] && h.see) h.see(name, s.slice(m.s + 1 + m.q.length, m.e - (m.k === 'empty' ? 2 : 1)));
       if (m.k === 'open') { if (stack.length >= L.depth) throw new BreakError('too-big', `depth:${L.depth}`); stack.push({ q: m.q, name }); }
     }
     // the text up to the markup not yet complete: written or held; the rest waits for more text
@@ -660,12 +705,17 @@ async function readSheet(src, w, L, step, h, d = null) {
   if (d && out.length) await d.push(out.join(''));
 }
 
+// Elements of a worksheet outside its cells and rules whose attributes can hold a defined name (a control's cell and
+// macro, a linked object, a hyperlink to a name, a source of Data > Consolidate)
+const SEEN = { __proto__: null, controlPr: ['macro', 'linkedCell', 'listFillRange'], objectPr: ['macro'], oleObject: ['link'], hyperlink: ['location'], dataRef: ['name'] };
+
 // The handler of one worksheet's stream. decide: the first read (shared formula groups, the names used, whether the
 // sheet changes); otherwise the second read writes. Both reads take the same decisions from the same text.
 function sheetHandler(w, { linked, opt, noteUses, decide, stats, onChange = () => {} }) {
   const counts = stats.counts, sheet = w.name;
   const leave = (place, why) => { if (decide) { counts[why]++; if (stats.left.size < 100000) stats.left.set(`cell\u0000${sheet}\u0000${place}`, why); } };
   return {
+    see(name, body) { if (decide) { const a = parseAttrs(body, XML_LIMITS); for (const k of SEEN[name]) if (a[k]) noteUses(a[k]); } },
     want(name, stack) {
       const parent = stack.length ? stack[stack.length - 1].name : '';
       if (name === 'c') return parent === 'row';
@@ -764,6 +814,8 @@ function sheetHandler(w, { linked, opt, noteUses, decide, stats, onChange = () =
     for (const n of top.kids) {
       if (n.name !== 'cfRule') continue;
       const fs = n.kids.filter((k) => k.name === 'formula').map((k) => textOf(raw, k) || '');
+      // (the limits of a colour scale, data bar or icon set: a number or a formula in val)
+      for (const k of n.kids) if (k.name === 'colorScale' || k.name === 'dataBar' || k.name === 'iconSet') for (const v of k.kids) if (v.name === 'cfvo') { const val = attrsOf(raw, v).val; if (val) fs.push(val); }
       if (!linkedRule(fs)) { if (decide) fs.forEach(noteUses); continue; }
       if (opt.formats) {
         drop.add(n);

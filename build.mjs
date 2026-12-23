@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import { LANGS as PUBLIC_LANGS, ALL_LANGS, TOOLS, TOOLS_KO, GROUPS, UI, MEASURED, RESULTS, FILE_TYPES } from './tools.mjs';
 import * as notices from './scripts/notices.mjs';
 import { linesDate } from './scripts/line-dates.mjs';
+import { RECORD_ENV, readRecord, datePage } from './scripts/page-dates.mjs';
 import { fileTypesJson } from './scripts/file-types.mjs';
 import { esc, inline } from './scripts/md-inline.mjs';
 import * as OWN from './scripts/own-engines.mjs';
@@ -124,6 +125,7 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ['src/xlsx-compare.js', '/assets/xlsx-compare.js'], ['src/xlsx-compare-worker.js', '/assets/xlsx-compare-worker.js'], ['src/xlsx-compare-sheet.js', '/assets/xlsx-compare-sheet.js'], // Compare Two Excel Files: the engine (reading both workbooks with their formulas, lining up sheets, columns and rows), its worker, and the words and saved files of the list
   ['src/car-residual.js', '/assets/car-residual.js'], // Korea Car Depreciation Chart: the residual-rate table and its chart, also drawn here at build time (calcBox)
   ['src/pdf-meta.js', '/assets/pdf-meta.js'], // Remove PDF Metadata: what a PDF holds about itself and taking it out
+  ['src/pdf-meta-worker.js', '/assets/pdf-meta-worker.js'], ['src/pdf-reach.js', '/assets/pdf-reach.js'], // Remove PDF Metadata: the same work off the page, and which objects a PDF still points to
   ['src/pdf-password.js', '/assets/pdf-password.js'], // Unlock PDF and Protect PDF: reading a PDF's encryption, the owner-password check, one file's unlock or protect
   ['src/tiff-read.js', '/assets/tiff-read.js'], // TIFF to PDF: reading TIFF files (fields, strips and tiles, unpacking, fax codes)
   ['src/tiff-pdf.js', '/assets/tiff-pdf.js'], // TIFF to PDF: writing the PDF and the pictures for PNG and JPG
@@ -335,6 +337,8 @@ const breadcrumbs = (items) => ({ '@type': 'BreadcrumbList', itemListElement: it
 // the lines of tools.mjs that hold its own visible text (git log -L follows those lines through history; a commit
 // that changed only comments there, or only keys the page does not show such as a tool's menu group, does not count:
 // TOOL_LINES below), never the template in build.mjs.
+// A page whose own text is the same as in the last deploy keeps the date it had there, whatever its sources' commits say
+// (scripts/page-dates.mjs, putPage below): most commits to a tool's script change no word of its page (2026-12-23).
 // A release build refuses dates it cannot vouch for: no git history, a shallow clone, or a source with
 // uncommitted changes (its date would only be the build time). The test suite builds releases from a working tree
 // into a temporary folder: SITEMAP_ALLOW_UNCOMMITTED=1 is honoured only when OUT_DIR is not dist/, the folder that
@@ -426,7 +430,6 @@ function sourceDates(sources) {
   if (dirty) modified = NOW;
   return { published: published || modified || NOW, modified: modified || NOW };
 }
-const maxDate = (...ds) => ds.reduce(later, null);
 const longDate = (d, lang) => new Date(d.slice(0, 10) + 'T00:00:00Z').toLocaleDateString(lang === 'ko' ? 'ko-KR' : 'en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
 
 // Tool groups (tools.mjs GROUPS, ROADMAP.md): a tool whose group is not one of them stops the build, so a branch that
@@ -578,6 +581,16 @@ const sitemapDates = {}; // lang -> slug -> lastmod
 function addUrl(lang, slug, lastmod) {
   if (!W3C_DT.test(lastmod) || Date.parse(lastmod) > Date.now() + 60e3) { console.error(`sitemap: bad lastmod ${lastmod} for /${lang}/${slug}`); process.exit(1); }
   (sitemapDates[lang] ||= {})[slug] = lastmod;
+}
+// Every page of the sitemap is written here: drawn with its git date, compared with the last deploy, and given the date
+// that deploy recorded when its own text is the same (scripts/page-dates.mjs). render(date) -> the page's HTML; the page,
+// its structured data, sitemap.xml and the site map page (through sitemapDates) all get the one date returned.
+// render may run twice: Markdown is turned into HTML outside it (md() numbers tables across the site).
+let RECORD; try { RECORD = readRecord(process.env[RECORD_ENV]); } catch (e) { console.error(e.message); process.exit(1); }
+const datedHow = { kept: [], changed: [], new: [], git: [], listed: [] };
+function putPage(lang, slug, gitDate, render) {
+  const at = relPath(lang, slug), { html, date, how } = datePage(RECORD, at, gitDate, render);
+  datedHow[how].push(at); write(`${at.slice(1)}index.html`, html); addUrl(lang, slug, date);
 }
 
 // Raw data behind the guides: research/<slug>/ holds the CSV files, the measuring scripts and SOURCES.md
@@ -783,7 +796,7 @@ for (const lang of LANGS) {
     const modified = sourceDates([`content/${lang}/${tool.id}.md`, `src/tools/${tool.id}.js`, ...(tool.uses || []), { file: 'tools.mjs', ranges: [TOOL_LINES(tool.id), ...(lang === 'ko' && TOOLS_KO[tool.id] ? [koToolLines(tool.id)] : []),
       lineRange.ui(lang, new RegExp(`^\\s+${tool.measured || 'toolMeasured'}: `)), lineRange.ui(lang, /^\s+measuredData: /), ...(tool.id === 'pdf-to-images' ? [lineRange.ui(lang, /^\s+toolMeasuredFonts: /)] : [])] }]).modified;
     const art = withToc(lang, article ? enLinks(lang, md(article)) : '');
-    const body = `
+    const body = (date) => `
 <h1>${esc(tool.name[lang])}</h1>
 <p class="lead">${esc(tool.short[lang])}</p>
 ${tool.limit?.[lang] ? `<p class="tool-limit">${esc(tool.limit[lang])}</p>\n` : ''}${tool.kind === 'calc' ? calcBox(lang, tool, t) : `<section class="tool" aria-label="${esc(tool.name[lang])}">
@@ -798,17 +811,16 @@ ${tool.limit?.[lang] ? `<p class="tool-limit">${esc(tool.limit[lang])}</p>\n` : 
   <div id="output" class="output"></div>
   <noscript>${esc(t.noJs)}</noscript>
 </section>`}
-${madeLine(lang, modified)}
+${madeLine(lang, date)}
 ${tool.credit?.ko ? `<p class="credit"><span lang="ko">${esc(tool.credit.ko)}</span>${lang === 'ko' ? '' : ' ' + esc(tool.credit[lang] || tool.credit.en)}</p>\n` : ''}${t.toolMeasured ? `<p class="measured">${esc(tool.measured ? t[tool.measured] : t.toolMeasured)}${tool.id === 'pdf-to-images' && t.toolMeasuredFonts ? ' ' + esc(t.toolMeasuredFonts) : ''} <a ${langAttr(lang, 'how-we-measure')}>${esc(t.howWeMeasure)}${langMark(lang, 'how-we-measure')}</a>${siteData}</p>` : ''}
 ${tocArticle(art)}
 ${relatedGuides}
 ${related ? `<aside class="related" aria-labelledby="related-tools"><h2 id="related-tools">${esc(t.related)}</h2><ul>${related}</ul></aside>` : ''}
 <script id="ui-strings" type="application/json">${JSON.stringify(jsStrings(t, tool, lang)).replace(/</g, '\\u003c')}</script>
 ${staticDeps(`/assets/tools/${tool.id}.js`).has('/assets/common.js') ? `<script id="file-types" type="application/json">${FILE_TYPES_JSON.replace(/</g, '\\u003c')}</script>` : ''}`;
-    write(`${lang}/${tool.id}/index.html`, page({ lang, slug: tool.id, title: tool.title?.[lang] || `${tool.name[lang]} — ${SITE_NAME}`, description: tool.description?.[lang] || tool.short[lang], body, script: `/assets/tools/${tool.id}.js`,
-      jsonld: [{ '@type': 'WebPage', name: tool.name[lang], url: url(lang, tool.id), dateModified: modified, inLanguage: lang, isPartOf: { '@type': 'WebSite', name: SITE_NAME, url: url(lang) } },
+    putPage(lang, tool.id, modified, (date) => page({ lang, slug: tool.id, title: tool.title?.[lang] || `${tool.name[lang]} — ${SITE_NAME}`, description: tool.description?.[lang] || tool.short[lang], body: body(date), script: `/assets/tools/${tool.id}.js`,
+      jsonld: [{ '@type': 'WebPage', name: tool.name[lang], url: url(lang, tool.id), dateModified: date, inLanguage: lang, isPartOf: { '@type': 'WebSite', name: SITE_NAME, url: url(lang) } },
         breadcrumbs([homeCrumb, [tool.name[lang], url(lang, tool.id)]])] }));
-    addUrl(lang, tool.id, modified);
   }
   // home (English: the domain root)
   // home: one section per tool group (GROUPS order), its heading, its cards and its coming names
@@ -823,17 +835,18 @@ ${staticDeps(`/assets/tools/${tool.id}.js`).has('/assets/common.js') ? `<script 
   // by group as a plain link to the English page, marked as such (no tool list above its footer, as on the English home)
   const ownTools = TOOLS.filter((x) => hasVersion(lang, x.id));
   const otherHome = lang === 'en' ? '' : `<h1>${esc(SITE_NAME)}</h1><p class="lead">${esc(t.tagline)}</p><section class="home-group" aria-labelledby="g-own"><h2 id="g-own">${esc(t.homeKoTools)}</h2><ul class="cards">${ownTools.map((x) => `<li class="card"><a href="/${lang}/${x.id}/"><strong>${esc(x.name[lang])}</strong><span>${esc(x.short[lang])}</span></a></li>`).join('')}</ul></section><div class="home-more"><article class="article">${intro ? enLinks(lang, md(intro)) : ''}</article></div><section class="home-other" aria-labelledby="g-other"><h2 id="g-other">${esc(t.homeOtherTools)}</h2><p>${esc(t.inEnglishNote)}</p>${GROUPED.map(([g, tools]) => [g, tools.filter((x) => !hasVersion(lang, x.id))]).filter(([, l]) => l.length).map(([g, l]) => `<h3>${esc(t.navGroups[g.id])}</h3><ul>${l.map((x) => `<li><a ${langAttr(lang, x.id)}>${esc(nameIn(lang, x))}${langMark(lang, x.id)}</a></li>`).join('')}</ul>`).join('')}</section>`;
-  if (hasVersion(lang, '')) write(lang === 'en' ? 'index.html' : `${lang}/index.html`, page({ lang, slug: '', title: t.homeTitle || `${SITE_NAME} — ${t.tagline}`, description: t.homeDescription || t.tagline,
-    body: lang !== 'en' ? otherHome : `<h1>${esc(SITE_NAME)}</h1><p class="lead">${esc(t.tagline)}</p>${start}${cards}${t.homeMeasured ? `<section class="measured" aria-labelledby="measured-h"><h2 id="measured-h">${esc(t.homeMeasured.title)}</h2><ul>${t.homeMeasured.items.map(([b, x]) => `<li><strong>${esc(b)}</strong> ${esc(x)}</li>`).join('')}</ul><p>${esc(t.homeMeasured.note)} <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure)}</a>${siteData}</p></section>` : ''}<div class="home-more"><article class="article">${intro ? md(intro) : ''}</article>${guides.length ? `<section class="home-guides"><h2>${esc(t.guides)}</h2><p>${esc(t.guidesIntro)}</p><ul>${guides.map((g) => `<li><a href="/${lang}/guides/${g.slug}/">${esc(g.title)}</a></li>`).join('')}</ul></section>` : ''}</div>`,
-    jsonld: [{ '@type': 'WebSite', name: SITE_NAME, url: url(lang), inLanguage: lang }, ORG_FULL] }));
+  const introHtml = lang === 'en' && intro ? md(intro) : ''; // (once, as the guides)
+  const homePage = () => page({ lang, slug: '', title: t.homeTitle || `${SITE_NAME} — ${t.tagline}`, description: t.homeDescription || t.tagline,
+    body: lang !== 'en' ? otherHome : `<h1>${esc(SITE_NAME)}</h1><p class="lead">${esc(t.tagline)}</p>${start}${cards}${t.homeMeasured ? `<section class="measured" aria-labelledby="measured-h"><h2 id="measured-h">${esc(t.homeMeasured.title)}</h2><ul>${t.homeMeasured.items.map(([b, x]) => `<li><strong>${esc(b)}</strong> ${esc(x)}</li>`).join('')}</ul><p>${esc(t.homeMeasured.note)} <a href="/${lang}/how-we-measure/">${esc(t.howWeMeasure)}</a>${siteData}</p></section>` : ''}<div class="home-more"><article class="article">${introHtml}</article>${guides.length ? `<section class="home-guides"><h2>${esc(t.guides)}</h2><p>${esc(t.guidesIntro)}</p><ul>${guides.map((g) => `<li><a href="/${lang}/guides/${g.slug}/">${esc(g.title)}</a></li>`).join('')}</ul></section>` : ''}</div>`,
+    jsonld: [{ '@type': 'WebSite', name: SITE_NAME, url: url(lang), inLanguage: lang }, ORG_FULL] });
   // the home page's lastmod: its intro, its own lines in tools.mjs (lead, measured block and the figures in it, each
   // tool card's name and line, the group headings and coming names over and under the cards: GROUPS and its UI names)
   // and the guide links it lists (each guide's title line, guides added or removed).
   // Google (2023 lastmod post) allows leaving lastmod out for a page that "just aggregates the other pages", but it
   // also counts changed links as significant, so the date of the last change to those links is a real date.
-  if (hasVersion(lang, '')) addUrl(lang, '', sourceDates([`content/${lang}/_home.md`, { set: `content/${lang}/guides` }, { set: 'src/tools' }, ...(lang === 'en' ? [] : [{ set: `content/${lang}` }, { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+inEnglish: /), lineRange.ui(lang, /^\s+homeTitle: /), lineRange.ui(lang, /^\s+homeKoTools: /), lineRange.ui(lang, /^\s+toolNames: /), ...(lang === 'ko' ? Object.keys(TOOLS_KO).map(koToolLines) : [])] }]),
+  if (hasVersion(lang, '')) putPage(lang, '', sourceDates([`content/${lang}/_home.md`, { set: `content/${lang}/guides` }, { set: 'src/tools' }, ...(lang === 'en' ? [] : [{ set: `content/${lang}` }, { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+inEnglish: /), lineRange.ui(lang, /^\s+homeTitle: /), lineRange.ui(lang, /^\s+homeKoTools: /), lineRange.ui(lang, /^\s+toolNames: /), ...(lang === 'ko' ? Object.keys(TOOLS_KO).map(koToolLines) : [])] }]),
     { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+siteName: .*tagline: /), GROUPS_LINES, lineRange.ui(lang, /^\s+navGroups: /), lineRange.ui(lang, /^\s+comingNext: /), lineRange.ui(lang, /^\s+homeStart: /), lineRange.block(new RegExp(`^ {4}homeMeasured: \\{$`), '    },'), lineRange.ui(lang, /^\s+measuredData: /), MEASURED_LINES, ...TOOLS.flatMap((x) => [lineRange.toolKey(x.id, 'name'), lineRange.toolKey(x.id, 'short')])] },
-    ...guides.map((g) => ({ file: `content/${lang}/guides/${g.slug}.md`, ranges: [lineRange.head(1)] }))]).modified);
+    ...guides.map((g) => ({ file: `content/${lang}/guides/${g.slug}.md`, ranges: [lineRange.head(1)] }))]).modified, homePage);
   // legal pages
   for (const [slug, key] of [['about', 'about'], ['privacy', 'privacyPolicy'], ['contact', 'contact'], ['terms', 'terms'], ['how-we-measure', 'howWeMeasure']]) {
     if (!t[key] || !hasVersion(lang, slug)) continue;
@@ -844,34 +857,35 @@ ${staticDeps(`/assets/tools/${tool.id}.js`).has('/assets/common.js') ? `<script 
     if (own) c = OWN.fillCounts(c, own, (id) => !!researchPagesOf[id]?.has(`/${lang}/${id}/`)); // tool pages are built before this one
     let html = c ? md(c) : '';
     if (own) { if (html.split(OWN.PLACE).length !== 2) { console.error(`content/${lang}/_${slug}.md: {{OWN_ENGINES}} must stand once on a line of its own`); process.exit(1); } html = html.replace(OWN.PLACE, () => OWN.tableHtml(own, lang)); }
-    write(`${lang}/${slug}/index.html`, page({ lang, slug, title: `${t[key]} — ${SITE_NAME}`, description: t.pageDescriptions?.[slug] || `${t[key]} — ${SITE_NAME}`, body: `<h1>${esc(t[key])}</h1>${tocArticle(withToc(lang, html))}` }));
-    addUrl(lang, slug, sourceDates([`content/${lang}/_${slug}.md`, ...(own ? [OWN.OWN_FILE, ...own.map((r) => ({ spec: OWN.RESULT_SPEC(r.id) })), { file: 'tools.mjs', ranges: own.map((r) => lineRange.toolKey(r.id, 'name')) }] : [])]).modified);
+    const legalPage = () => page({ lang, slug, title: `${t[key]} — ${SITE_NAME}`, description: t.pageDescriptions?.[slug] || `${t[key]} — ${SITE_NAME}`, body: `<h1>${esc(t[key])}</h1>${tocArticle(withToc(lang, html))}` });
+    putPage(lang, slug, sourceDates([`content/${lang}/_${slug}.md`, ...(own ? [OWN.OWN_FILE, ...own.map((r) => ({ spec: OWN.RESULT_SPEC(r.id) })), { file: 'tools.mjs', ranges: own.map((r) => lineRange.toolKey(r.id, 'name')) }] : [])]).modified, legalPage);
   }
   // guide pages and list
   for (const g of guides) {
     const gUrl = url(lang, `guides/${g.slug}`);
     const full = `${g.title} — ${SITE_NAME}`;
-    write(`${lang}/guides/${g.slug}/index.html`, page({ lang, slug: `guides/${g.slug}`, type: 'article', title: full.length <= 60 ? full : g.title, description: g.description,
-      body: `<nav class="crumbs" aria-label="Breadcrumb"><a href="${homePath(lang)}">${esc(t.home)}</a> › <a href="/${lang}/guides/">${esc(t.guides)}</a></nav><h1>${esc(g.title)}</h1><p class="lead">${esc(g.description)}</p>${madeLine(lang, g.modified)}${tocArticle(withToc(lang, md(g.text)))}`,
+    const article = tocArticle(withToc(lang, md(g.text))); // once: the page may be drawn twice, and md() numbers the tables of the whole site
+    putPage(lang, `guides/${g.slug}`, g.modified, (date) => page({ lang, slug: `guides/${g.slug}`, type: 'article', title: full.length <= 60 ? full : g.title, description: g.description,
+      body: `<nav class="crumbs" aria-label="Breadcrumb"><a href="${homePath(lang)}">${esc(t.home)}</a> › <a href="/${lang}/guides/">${esc(t.guides)}</a></nav><h1>${esc(g.title)}</h1><p class="lead">${esc(g.description)}</p>${madeLine(lang, date)}${article}`,
       jsonld: [
-        { '@type': 'Article', headline: g.title, description: g.description, datePublished: g.published, dateModified: g.modified, inLanguage: lang, image: OG_IMAGE, author: ORG, publisher: ORG, mainEntityOfPage: gUrl },
+        { '@type': 'Article', headline: g.title, description: g.description, datePublished: g.published, dateModified: date, inLanguage: lang, image: OG_IMAGE, author: ORG, publisher: ORG, mainEntityOfPage: gUrl },
         breadcrumbs([homeCrumb, [t.guides, url(lang, 'guides')], [g.title, gUrl]]),
       ] }));
-    addUrl(lang, `guides/${g.slug}`, g.modified);
   }
   const guideLines = hasVersion(lang, 'guides') ? guideListLines(lang, guides) : null;
-  if (guideLines) write(`${lang}/guides/index.html`, page({ lang, slug: 'guides', title: t.guidesTitle ? `${t.guidesTitle} — ${SITE_NAME}` : `${t.guides} — ${SITE_NAME}`, description: t.guidesDescription ? t.guidesDescription.replace('{n}', guides.length) : t.guidesIntro, body: `<h1>${esc(t.guides)}</h1><p class="lead">${esc(t.guidesIntro)}</p><ul class="cards guide-cards">${guideCards(lang, guides, guideLines)}</ul>`,
-    jsonld: [breadcrumbs([homeCrumb, [t.guides, url(lang, 'guides')]])] }));
+  const guidesPage = () => page({ lang, slug: 'guides', title: t.guidesTitle ? `${t.guidesTitle} — ${SITE_NAME}` : `${t.guides} — ${SITE_NAME}`, description: t.guidesDescription ? t.guidesDescription.replace('{n}', guides.length) : t.guidesIntro, body: `<h1>${esc(t.guides)}</h1><p class="lead">${esc(t.guidesIntro)}</p><ul class="cards guide-cards">${guideCards(lang, guides, guideLines)}</ul>`,
+    jsonld: [breadcrumbs([homeCrumb, [t.guides, url(lang, 'guides')]])] });
   // the guide list shows each guide's title and description (the first two lines of its file), its lead and the
   // "what we measured" lines (_guide-list.md) with their link label (rawData)
-  if (guideLines) addUrl(lang, 'guides', sourceDates([{ set: `content/${lang}/guides` }, ...(fs.existsSync(path.join(ROOT, `content/${lang}/_guide-list.md`)) ? [`content/${lang}/_guide-list.md`] : []), { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+.*guidesIntro: /), lineRange.ui(lang, /^\s+.*rawData: /), lineRange.ui(lang, /^\s+guidesTitle: /)] },
-    ...guides.map((g) => ({ file: `content/${lang}/guides/${g.slug}.md`, ranges: [lineRange.head(2)] }))]).modified);
+  if (guideLines) putPage(lang, 'guides', sourceDates([{ set: `content/${lang}/guides` }, ...(fs.existsSync(path.join(ROOT, `content/${lang}/_guide-list.md`)) ? [`content/${lang}/_guide-list.md`] : []), { file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+.*guidesIntro: /), lineRange.ui(lang, /^\s+.*rawData: /), lineRange.ui(lang, /^\s+guidesTitle: /)] },
+    ...guides.map((g) => ({ file: `content/${lang}/guides/${g.slug}.md`, ranges: [lineRange.head(2)] }))]).modified, guidesPage);
   // Site map for people. Browsers drop XSLT, so sitemap.xml cannot be styled into a
   // page: Chrome's deprecation page (developer.chrome.com/docs/web-platform/deprecating-xslt, 2025-10-29) says
   // "XSLT stops functioning on Stable releases" from Chrome 158 (2026-11-17). Google: an HTML sitemap "isn't a
   // sitemap format you can submit" but a page linking the important pages helps visitors (build-sitemap). So every
   // page is listed here with a one-line summary and the date it last changed (the same value as its lastmod), and
-  // the footer links it. Its own lastmod is the latest of those dates, which it shows, and its own text.
+  // the footer links it. Its own lastmod is the latest of those dates, which it shows, and nothing else: a change of its few
+  // own words has no date of its own to show (tests/e2e.cjs and tests/page-changes.mjs hold it to exactly that).
   if (!hasVersion(lang, 'sitemap')) continue; // (the pages after this one in the loop: the site map page only)
   const dates = sitemapDates[lang];
   const smItem = (slug, name, desc) => `<li><a href="${relPath(lang, slug)}">${esc(name)}</a><span>${esc(desc)}</span><span class="meta">${esc(t.updated)}: <time datetime="${dates[slug]}">${esc(longDate(dates[slug], lang))}</time></span></li>`;
@@ -882,12 +896,13 @@ ${staticDeps(`/assets/tools/${tool.id}.js`).has('/assets/common.js') ? `<script 
     [t.guides, [smItem('guides', t.siteMapGuideList, t.guidesIntro), ...guides.map((g) => smItem(`guides/${g.slug}`, g.title, g.description))]],
     [t.siteMapAbout, legalOrder.map(([slug, k]) => smItem(slug, t[k], t.pageDescriptions?.[slug] || t[k]))],
   ];
-  const smOwn = sourceDates([{ file: 'tools.mjs', ranges: [lineRange.ui(lang, /^\s+siteMap: /)] }]).modified;
-  addUrl(lang, 'sitemap', maxDate(smOwn, ...Object.values(dates)));
-  write(`${lang}/sitemap/index.html`, page({ lang, slug: 'sitemap', title: `${t.siteMap} — ${SITE_NAME}`, description: t.siteMapIntro,
+  // dated by putPage: the newest of the dates it lists (scripts/page-dates.mjs)
+  putPage(lang, 'sitemap', null, () => page({ lang, slug: 'sitemap', title: `${t.siteMap} — ${SITE_NAME}`, description: t.siteMapIntro,
     body: `<h1>${esc(t.siteMap)}</h1><p class="lead">${esc(t.siteMapIntro)}</p>${smSections.map(([h, items], i) => `<section aria-labelledby="sm-${i}"><h2 id="sm-${i}">${esc(h)}</h2><ul class="site-map">${items.join('')}</ul></section>`).join('')}<p>${esc(t.siteMapXml)} <a href="/sitemap.xml">sitemap.xml</a></p>`,
     jsonld: [breadcrumbs([homeCrumb, [t.siteMap, url(lang, 'sitemap')]])] }));
 }
+console.log(!RECORD ? `page dates: by git (no record of the last deploy given in ${RECORD_ENV})`
+  : `page dates: ${datedHow.kept.length} pages say what the last deploy (${String(RECORD.commit).slice(0, 8)}) said and keep its date; by git: ${datedHow.changed.length} with other text${datedHow.changed.length ? ' (' + datedHow.changed.join(' ') + ')' : ''}, ${datedHow.new.length} new${datedHow.new.length ? ' (' + datedHow.new.join(' ') + ')' : ''}; by the dates it lists: ${datedHow.listed.join(' ') || 'none'}`);
 let shallow = false;
 try { shallow = execFileSync('git', ['rev-parse', '--is-shallow-repository'], { cwd: ROOT, encoding: 'utf8' }).trim() === 'true'; } catch { /* reported per file */ }
 if (shallow) dateProblems.push('shallow git clone: commit dates may be missing');

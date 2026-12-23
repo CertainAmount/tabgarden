@@ -30,7 +30,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-xl-node-'));
 execFileSync('python3', ['-I', path.join(RES, 'make_samples.py'), dir], { stdio: 'ignore' });
 const EXP = JSON.parse(fs.readFileSync(path.join(dir, 'expected.json'), 'utf8'));
 const read = async (f, o) => X.findLinks(new File([await fs.openAsBlob(f)], path.basename(f)), o);
-const tuples = (r) => ({ rows: r.rows.map((x) => [r.targets[x.t].target, r.targets[x.t].type, x.kind, x.sheet, x.place]), targets: r.targets.map((t) => [t.target, t.type, t.uses, !!t.listed]), hiddenNames: r.counts.hiddenNames, web: r.counts.web });
+const tuples = (r) => ({ rows: r.rows.map((x) => [r.targets[x.t].target, r.targets[x.t].type, x.kind, x.sheet, x.place]), targets: r.targets.map((t) => [t.target, t.type, t.uses, !!t.listed]), hiddenNames: r.counts.hiddenNames, web: r.counts.web, built: r.counts.built, servers: r.counts.servers, unsearched: r.unsearched });
 const sorted = (a) => a.map((x) => JSON.stringify(x)).sort();
 const judge = (folder, args) => spawnSync('python3', ['-I', path.join(RES, 'check.py'), folder, ...args], { encoding: 'utf8', timeout: 600000 });
 
@@ -44,7 +44,8 @@ for (const [name, e] of Object.entries(EXP)) {
   const t = tuples(r);
   eq(sorted(t.rows), sorted(e.rows), `${name}: every place as written down`);
   eq(sorted(t.targets), sorted(e.targets), `${name}: every file, its uses and whether listed`);
-  for (const k of ['hiddenNames', 'web', 'broken']) if (e[k] !== undefined) eq(r.counts[k], e[k], `${name}: ${k}`);
+  if (e.unsearched) eq(r.unsearched, e.unsearched, `${name}: the parts that could not be searched`);
+  for (const k of ['hiddenNames', 'web', 'broken', 'built', 'servers']) if (e[k] !== undefined) eq(r.counts[k], e[k], `${name}: ${k}`);
   if (e.format) eq(r.format, e.format, `${name}: format`);
   if (e.macros) ok(r.present.macros, `${name}: macros named`);
   got[name] = t; places += t.rows.length;
@@ -117,15 +118,32 @@ eq([r.counts.unreadSheets, r.counts.rows, r.sheets.map((s) => s.kind)], [1, 0, [
 eq(S.readWhole({ read: r }), false, 'a sheet of an unknown kind: the file is not read whole («none found» is not said)');
 ok(S.noteLines(r).some((x) => x.text === 'Sheets in the workbook’s list that could not be looked at (no part, or a part of a kind this page does not read): 1.'), 'a sheet of an unknown kind: the note');
 
+// a part that could not be searched: named, and the file is not said to be read whole (every other count of it is 0)
+r = await read(path.join(dir, 's14-elsewhere.xlsx'));
+eq([r.unsearched, r.counts.missingParts, r.counts.unreadSheets, r.counts.longFormulas], [['xl/later/broken.xml'], 0, 0, 0], 'a damaged part: only that is not read');
+eq(S.readWhole({ read: r }), false, 'a damaged part: the file is not read whole («no use found» is not said)');
+ok(S.placeRows([{ name: 's14-elsewhere.xlsx', read: r, rows: r.rows }]).rows.some((x) => x[0] === 'Quiet.xlsx' && x[7] === S.LISTED_UNSURE), 'a damaged part: a listed file without a use is «not known»');
+
 // ---------- references in formulas ----------
 const R = (f) => X.refsIn(f).map((x) => (x.index !== undefined ? `#${x.index}` : `${x.path}|${x.book}`));
 const CASES = [
   ['[1]Sheet1!A1', ['#1']], ["'[2]My Sheet'!A1", ['#2']], ['[1]!Name', ['#1']], ['SUM([3]Jan:Mar!A1)', ['#3']],
   ["'C:\\dir\\[Book.xlsx]Sheet'!A1", ['C:\\dir\\Book.xlsx|Book.xlsx']], ['[Book.xlsx]Sheet!A1', ['Book.xlsx|Book.xlsx']], ["'D:\\x\\Book.xlsx'!Total", ['D:\\x\\Book.xlsx|Book.xlsx']],
   ['"[1]Sheet!A1"', []], ['Table1[[#This Row],[Amount]]', []], ['Table1[@Qty]*2', []], ["Tbl[calc'#]+1", []], ['Sales[Qty]*[1]S!A1', ['#1']],
-  ['IF(A1,"[2]x",[1]S!A1)', ['#1']], ["'O''Brien'!A1", []], ["'[2]O''Brien'!A1", ['#2']], ['[0]S!A1', ['#0']], ['[', []], ['[1', []], ["'unclosed", []],
+  ['IF(A1,"[2]x",[1]S!A1)', ['#1']], ["'O''Brien'!A1", []], ["'[2]O''Brien'!A1", ['#2']], ['[0]S!A1', ['#0']], ['[', []], ['[1', []], ["'unclosed", []], ["'C:\\a[b]\\[Book.xlsx]S'!A1", ['C:\\a[b]\\Book.xlsx|Book.xlsx']],
 ];
 for (const [f, want] of CASES) eq(R(f), want, `refsIn ${f}`);
+
+// ---------- HYPERLINK addresses and connection strings ----------
+for (const [f, want] of [
+  ['HYPERLINK("a.xlsx")', [{ path: 'a.xlsx' }]], ['hyperlink( "a""b.txt" , "x")', [{ path: 'a"b.txt' }]], ['HYPERLINK("C:\\"&A1)', [{ start: 'C:\\' }]], ['HYPERLINK(A1,"x")', [{ start: '' }]],
+  ['"HYPERLINK(""a.txt"")"', []], ['MYHYPERLINK("a.txt")', []], ["'HYPERLINK('!A1", []], ['IF(1,HYPERLINK("a.txt"),HYPERLINK("b.txt","y"))', [{ path: 'a.txt' }, { path: 'b.txt' }]], ['HYPERLINK("a', [{ path: 'a' }]],
+]) eq(X.hyperlinkCalls(f), want, `hyperlinkCalls ${f}`);
+for (const [c, want] of [
+  ['Provider=Microsoft.ACE.OLEDB.12.0;Data Source=C:\\d\\a.accdb;Mode=Read', ['C:\\d\\a.accdb']], ['DSN=x;DBQ=E:\\o\\y.xls;DefaultDir=E:\\o', ['E:\\o\\y.xls']], ['DSN=x;DefaultDir=E:\\o;', ['E:\\o']],
+  ['Data Source="C:\\a;b.mdb";x=1', ['C:\\a;b.mdb']], ['Data Source=SQL01;Initial Catalog=Sales', []], ['Provider=MSDASQL;Extended Properties="DBQ=C:\\d\\b.mdb;DriverId=25"', ['C:\\d\\b.mdb']],
+  ['Provider=Microsoft.Mashup.OleDb.1;Data Source=$Workbook$;Location=Query1', []], ['', []], ['Data Source', []], ['Data Source=a.csv', ['a.csv']],
+]) eq(X.filesInConnection(c), want, `filesInConnection ${c}`);
 
 // ---------- limits ----------
 r = await read(path.join(dir, 's10-many.xlsx'), { rowsLeft: 100 });
@@ -221,12 +239,81 @@ ok(!notesXml.includes(S.NOT_WHOLE), 'Notes sheet: files read whole are not said 
   ok(S.fileRows([cut]).rows.every((x) => x[4] !== S.LISTED_ONLY), 'stopped: the Files sheet does not say «no use found»');
 }
 
+// ---------- the common shapes of a value, in one table ----------
+// An address, as the link of a cell (a relationship) and in a HYPERLINK formula: file, web, or here (a place of this
+// workbook: no link). [address, the cell's link before December 23, 2026, now, the formula now]; the page of before did
+// not read HYPERLINK formulas. `before` columns are records of that reader, not run here.
+const SHAPES_ADDRESS = [
+  ['www.example.com', 'file', 'web', 'web'], ['www.example.com/a.xlsx', 'file', 'web', 'web'], ['WWW.Example.co.uk?x=1', 'file', 'web', 'web'], ['www.example.com#top', 'file', 'web', 'web'],
+  ['www.xlsx', 'file', 'file', 'file'], ['www.report.xlsx', 'file', 'file', 'file'], ['www.report.2026', 'file', 'file', 'file'], ['www\\a.b.c', 'file', 'file', 'file'], ['wwwroot\\in', 'file', 'file', 'file'],
+  ['#Sheet1!A1', 'file', 'here', 'here'], ['#Total', 'file', 'here', 'here'], ['subfolder', 'file', 'file', 'file'], ['data\\in', 'file', 'file', 'file'], ['..\\up.pdf', 'file', 'file', 'file'], ['a.docx', 'file', 'file', 'file'], ['\\\\srv\\share\\a.xlsx', 'file', 'file', 'file'], ['C:\\in\\a.xlsx', 'file', 'file', 'file'],
+  ['http://example.com/a.xlsx', 'web', 'web', 'web'], ['https://example.com', 'web', 'web', 'web'], ['mailto:a@example.com', 'web', 'web', 'web'], ['file:///C:/in/a.xlsx', 'file', 'file', 'file'], ['[Book.xlsx]S!A1', 'file', 'file', 'file'], ['[Plan]S!A1', 'file', 'file', 'file'],
+];
+// A connection: [string, its source, before, now]: file, server (counted), either (listed, and said that it may be both)
+const ACE = 'Provider=Microsoft.ACE.OLEDB.12.0;', TEXT = ';Extended Properties="text;HDR=Yes"', SQL = 'Provider=SQLOLEDB.1;', DRV = 'Driver={Microsoft Text Driver (*.txt; *.csv)};';
+const SHAPES_CONNECTION = [
+  // folders, told by the engine, the driver or the format
+  [ACE + 'Data Source=data\\csv' + TEXT, 'data\\csv', 'file', 'file'], ['Data Source=data\\csv' + TEXT, 'data\\csv', 'file', 'file'], ['Data Source=.\\data;Extended Properties=text', '.\\data', 'file', 'file'], [ACE + 'Data Source=in' + TEXT, 'in', 'server', 'file'],
+  [DRV + 'Dbq=txtdir\\in;', 'txtdir\\in', 'file', 'file'], ['DBQ=txtdir\\in', 'txtdir\\in', 'file', 'file'], ['DSN=Text Files;DBQ=in;DriverId=27', 'in', 'server', 'file'], ['Driver=SQLite3 ODBC Driver;Database=db\\sales', 'db\\sales', 'server', 'file'],
+  // told by their form
+  ['Data Source=..\\data', '..\\data', 'file', 'file'], ['Data Source=%USERPROFILE%\\in', '%USERPROFILE%\\in', 'file', 'file'], ['Data Source=|DataDirectory|\\csv', '|DataDirectory|\\csv', 'file', 'file'], ['Data Source=//srv/share/dir', '//srv/share/dir', 'file', 'file'], ['Data Source=a\\b\\c', 'a\\b\\c', 'file', 'file'], ['Data Source=in\\', 'in\\', 'file', 'file'],
+  ['Data Source=\\\\srv\\in\\daily', '\\\\srv\\in\\daily', 'file', 'file'], ['Data Source=C:\\in\\daily', 'C:\\in\\daily', 'file', 'file'], ['Data Source=/srv/in/daily', '/srv/in/daily', 'file', 'file'], ['Data Source=https://example.com/feed', 'https://example.com/feed', 'file', 'file'], ['Data Source=data\\sales.accdb', 'data\\sales.accdb', 'file', 'file'], ['Data Source=.\\sales.mdb', '.\\sales.mdb', 'file', 'file'],
+  ['DefaultDir=in\\daily', 'in\\daily', 'server', 'file'], ['AttachDbFilename=in\\sales', 'in\\sales', 'server', 'file'],
+  // servers
+  [SQL + 'Data Source=SQL01\\SQLEXPRESS;Initial Catalog=Sales', 'SQL01\\SQLEXPRESS', 'file', 'server'], ['Provider=MSOLAP;Data Source=.\\TABULAR', '.\\TABULAR', 'file', 'server'], ['Data Source=(localdb)\\MSSQLLocalDB', '(localdb)\\MSSQLLocalDB', 'file', 'server'], [SQL + 'Data Source=SQL01', 'SQL01', 'server', 'server'],
+  ['Data Source=tcp:db.example.com,1433', 'tcp:db.example.com,1433', 'server', 'server'], ['Data Source=np:\\\\srv\\pipe\\sql\\query', 'np:\\\\srv\\pipe\\sql\\query', 'file', 'server'], ['Data Source=//db.example.com:1521/orcl', '//db.example.com:1521/orcl', 'file', 'server'], ['Data Source=SQL01\\A,1433', 'SQL01\\A,1433', 'file', 'server'], ['Server=SQL01;Database=Sales\\2026', 'Sales\\2026', 'server', 'server'], ['Driver={Oracle in OraClient};DBQ=db.example.com/orcl', 'db.example.com/orcl', 'file', 'server'],
+  // told by nothing: listed, and said
+  ['Data Source=SQL01\\SQLEXPRESS', 'SQL01\\SQLEXPRESS', 'file', 'either'], ['Data Source=.\\TABULAR', '.\\TABULAR', 'file', 'either'], ['Data Source=box\\csv', 'box\\csv', 'file', 'either'], ['DBQ=db.example.com/orcl', 'db.example.com/orcl', 'file', 'either'], ['Provider=MSDASQL;Data Source=a\\b', 'a\\b', 'file', 'either'],
+];
+for (const [v, , now] of SHAPES_CONNECTION.map(([c, v, b, now]) => [[c, v], b, now])) {
+  const x = X.connectionSources(v[0]);
+  eq([x.files, x.unsure], [now === 'file' ? [v[1]] : [], now === 'either' ? [v[1]] : []], `connection: ${v[0]} is ${now}`);
+}
+{
+  const at = (i, c = 'A') => `${c}${i + 1}`, esc = (t) => t.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+  const r = await changed('s07-none.xlsx', (p) => {
+    const k = Object.keys(p).find((x) => /worksheets\/sheet1\.xml$/.test(x));
+    p[k] = bin(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetData>${SHAPES_ADDRESS.map(([v], i) => `<row r="${i + 1}"><c r="${at(i)}"><f>HYPERLINK("${v}")</f><v>0</v></c></row>`).join('')}</sheetData><hyperlinks>${SHAPES_ADDRESS.map((x, i) => `<hyperlink ref="${at(i, 'B')}" r:id="h${i}"/>`).join('')}</hyperlinks></worksheet>`);
+    p['xl/worksheets/_rels/sheet1.xml.rels'] = bin(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${SHAPES_ADDRESS.map(([v], i) => `<Relationship Id="h${i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${esc(v)}" TargetMode="External"/>`).join('')}</Relationships>`);
+  });
+  const got = new Set(r.rows.filter((x) => x.kind === 'hyperlink' && x.sheet === r.sheets[0].name).map((x) => x.place));
+  for (const [c, k] of [['A', 3], ['B', 2]]) eq(SHAPES_ADDRESS.filter((x, i) => got.has(at(i, c)) !== (x[k] === 'file')).map((x) => x[0]), [], `${c === 'A' ? 'HYPERLINK' : 'a cell’s link'}: the files among the common shapes, and nothing else`);
+  const web = (await changed('s07-none.xlsx', (p) => { const k = Object.keys(p).find((x) => /worksheets\/sheet1\.xml$/.test(x)); p[k] = bin('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>'); })).counts.web;
+  eq(r.counts.web - web, SHAPES_ADDRESS.filter((x) => x[2] === 'web').length + SHAPES_ADDRESS.filter((x) => x[3] === 'web').length, 'the web addresses among them counted');
+  // www. with other text after it: the web when the host is over, else not known
+  eq([['www.example.com/?q=', true], ['www.example.com', false], ['www.', false]].filter(([t, want]) => X.bareWeb(t, true) !== want), [], 'www. at the start of an address put together');
+}
+// a place of this workbook written without a #: a file, with a note; the file's own name in brackets: said too
+{
+  const r = await read(path.join(dir, 's12-controls.xlsx')), of = (p) => r.rows.filter((x) => x.kind === 'hyperlink' && x.place === p).map((x) => x.flags.join())[0];
+  eq(['C4', 'D4', 'E4', 'G4', 'A3', 'B4', 'H4'].map(of), ['function,here', 'function,here', 'function,here', 'function', 'function', 'function', 'function,self'], 'places of this workbook without a #, and the file’s own name');
+  const named = await X.findLinks(new File([fs.readFileSync(path.join(dir, 's12-controls.xlsx'))], 'renamed.xlsx'));
+  eq(named.rows.filter((x) => x.flags.includes('self')).length, 0, 'the same file under another name: a file like any other');
+  const words = S.placeRows([{ name: 's12-controls.xlsx', read: r, rows: r.rows }]).rows.find((x) => x[5] === 'C4')[7];
+  ok(/no # and no \[workbook name\] in front/.test(words) && words.includes('[Book1.xlsx]Sheet1!A10'), 'the note on the row: ' + words);
+}
+// a source that may be a file or a server: listed with that said, on the row, under the files and in the notes
+{
+  const r = await read(path.join(dir, 's13-connections.xlsx')), f = [{ name: 's13-connections.xlsx', read: r, rows: r.rows }];
+  eq(r.targets.filter((t) => t.unsure).map((t) => t.target), ['box\\sales'], 'one source not told apart');
+  eq([S.placeRows(f).rows.filter((x) => x[7].includes(S.UNSURE)).map((x) => x[5]), S.fileRows(f).rows.filter((x) => x[4] === S.UNSURE).map((x) => x[0])], [['Either'], ['box\\sales']], 'said on the row and the file');
+  ok(S.noteLines(r).some((x) => /^Data connections whose source may be a file or folder, or a server with its instance: 1\./.test(x.text)), 'said in the notes');
+}
 // ---------- every count has its sentence ----------
 const said = new Set(S.NOTES.map((x) => x[0]));
 for (const k of Object.keys(X.newCounts())) ok(said.has(k) || ['rows', 'over'].includes(k), `count ${k} is said`);
 for (const k of Object.keys(X.newPresent())) ok(said.has(k), `present ${k} is said`);
-const all = { counts: { ...X.newCounts(), broken: 2, missingParts: 1, longFormulas: 1, cut: 1, hiddenNames: 1, web: 3, unreadSheets: 1, noAddress: 1 }, present: { macros: true, model: true, slicers: true, legacy: true, pictureLinks: 2, shapeLinks: 1 } };
-eq(S.noteLines(all).length, S.NOTES.length, 'every note has its sentence');
+const all = { counts: { ...X.newCounts(), broken: 2, missingParts: 1, longFormulas: 1, cut: 1, hiddenNames: 1, web: 3, unreadSheets: 1, noAddress: 1, unsearched: 6, built: 2, servers: 1, queries: 0, indirect: 2, unsure: 1 }, present: { macros: true, model: true, query: true }, unsearched: ['a', 'b', 'c', 'd', 'e', 'f'] };
+eq(S.noteLines(all).length, S.NOTES.length - 1, 'every note has its sentence (the one that counts the queries stands in for the one that names them)');
+{ const q = S.noteLines({ ...all, counts: { ...all.counts, queries: 3 } }).map((x) => x.text); eq([q.length, q.filter((x) => /Power Query/.test(x))], [S.NOTES.length - 1, ['Data connections of Power Query queries: 3. The files and addresses the queries read are not looked at.']], 'the queries counted: said once'); }
+ok(S.noteLines(all).some((x) => x.text.includes('6 (a, b, c, d, e, …)')) && S.noteLines(all).every((x) => !/[{}]|undefined/.test(x.text)), 'the parts not searched are named, five of them');
+for (const k of X.KINDS) ok(S.KIND[k], `kind ${k} has its name`);
 
+// the site's other readers of a workbook (src/sheet-read/xlsx.js): a connection and its x15:connection are one
+{
+  const M = await import(path.join(ROOT, 'src/xlsx-markdown.js'));
+  const book = await M.readBook(new File([fs.readFileSync(path.join(dir, 's13-connections.xlsx'))], 's13-connections.xlsx'));
+  eq(M.summaryOf(book).notes.filter((x) => x.code === 'data-connections').map((x) => x.detail), [21], 'shared reader: 21 connections, 4 of them with their Excel 2013 form');
+}
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(lines.join('\n') + `\n${n} checks passed`);

@@ -1,7 +1,7 @@
 import { T, el, fmt, filePicker, run, addDownload, clearOutput, UserError, zipBlob, preloadZip } from '../common.js';
 import { pacer, progressLine, begun, StopError, clip, zipCounted } from '../heavy.js';
 import { uniqueNames } from '../safe-out.js';
-import { readMkv, planEdit, patchedBlob, expectedTracks, checkTracks, saveInPlace, MkvError, MkvStop, LIMITS, validLanguage, validBcp47 } from '../mkv-tracks.js';
+import { readMkv, planEdit, patchedBlob, expectedTracks, checkTracks, saveInPlace, MkvError, MkvStop, LIMITS, validLanguage, validBcp47, languageMatches, exampleMkv } from '../mkv-tracks.js';
 
 // MKV Default Track. The person chooses one or more Matroska files (MKV, MKA, MKS, WebM); each file's track header is
 // read in slices (src/mkv-tracks.js: the first elements, the SeekHead, the Tracks element; never the whole file), with a
@@ -23,13 +23,19 @@ const size = (n) => `${inUnit(n, unitOf(n))} ${unitOf(n)}`;
 const sizes = (a, b) => { const u = unitOf(Math.max(a, b)); return [inUnit(a, u), `${inUnit(b, u)} ${u}`]; };
 const opts = document.getElementById('options');
 const canInPlace = typeof window.showOpenFilePicker === 'function';
-// Chrome and Edge: the row with "Open files to change in place", first in the options (whose height style.css keeps
-// for it, --o: no layout shift when it is drawn), kept there whatever is drawn after it
-let openRow = null;
-const show = (...kids) => opts.replaceChildren(...(openRow ? [openRow] : []), ...kids);
+// The row first in the options (whose height style.css keeps for it, --o: no layout shift when it is drawn), kept there
+// whatever is drawn after it: "Open files to change in place" (Chrome and Edge) and the example's line, which goes away
+// while files are chosen
+let openRow = null, sampleRow = null;
+const show = (...kids) => {
+  if (sampleRow) sampleRow.hidden = kids.length > 0;
+  opts.replaceChildren(...(openRow && (canInPlace || !kids.length) ? [openRow] : []), ...kids);
+};
 preloadZip();
 
 // ---------- sentences ----------
+// the structure faults that have a sentence of their own (MkvError 'structure', info.what); the others are said as broken
+const STRUCTURE = { 'track-number': 'mkTrackNumber', 'tracks-unknown': 'mkUnknownSize', 'info-unknown': 'mkUnknownSize', 'unknown-inside': 'mkUnknownSize', seekhead: 'mkUnknownSize', 'top-unknown': 'mkTopUnknown', 'id-length': 'mkLongIds', 'size-length': 'mkLongIds' };
 // a file that is not read, in words (code of src/mkv-tracks.js MkvError)
 function why(e, name) {
   const i = (e && e.info) || {}, v = { file: name };
@@ -51,6 +57,7 @@ function why(e, name) {
     case 'entries': return fmt(T.mkOverEntries, { ...v, n: num(LIMITS.trackEntries) });
     case 'info': return fmt(T.mkOverInfo, { ...v, mib: num(LIMITS.info / MiB) });
     case 'unreadable': return fmt(T.mkUnreadable, v);
+    case 'structure': return fmt(STRUCTURE[i.what] ? T[STRUCTURE[i.what]] : T.mkStructure, v);
     default: return fmt(T.mkStructure, v);
   }
 }
@@ -58,7 +65,7 @@ function why(e, name) {
 function changeWhy(e) {
   const i = (e && e.info) || {};
   switch (e && e.code) {
-    case 'room': return fmt(T.mkRoom, { need: num(i.need), have: num(i.have), spare: num(i.spare) });
+    case 'room': return fmt(T.mkRoom, { need: num(i.need), have: num(i.have), over: num(i.over) });
     case 'language': return fmt(T.mkBadLanguage, { n: num(i.number), v: clip(String(i.value), 40).text });
     case 'bcp47': return fmt(T.mkBadBcp47, { n: num(i.number), v: clip(String(i.value), 40).text });
     case 'pair': return fmt(T.mkPair, { n: num(i.number), lang: i.language, tag: i.bcp47 });
@@ -66,6 +73,7 @@ function changeWhy(e) {
     case 'title': return T.mkBadTitle;
     case 'title-room': return fmt(T.mkTitleRoom, { got: num(i.got), max: num(i.max) });
     case 'title-two': return T.mkTitleTwo;
+    case 'title-twice': return T.mkTitleTwice;
     case 'title-none': return T.mkTitleNone;
     default: return T.mkCannot;
   }
@@ -85,9 +93,37 @@ function readNotes(m) {
   const s = [m.bytesRead >= m.size ? fmt(T.mkReadAll, { size: size(m.size) }) : fmt(T.mkReadBytes, { n: num(m.bytesRead), size: size(m.size) })];
   if (m.after) s.push(T.mkAfterClusters);
   if (m.crc) s.push(T.mkCrc);
+  if (m.crcBad) s.push(T.mkCrcBad);
+  const off = m.tracks.filter((t) => !t.enabled).map((t) => num(t.number));
+  if (off.length) s.push(fmt(off.length === 1 ? T.mkDisabled1 : T.mkDisabled, { list: clip(off.join(', '), 80).text }));
+  const dbl = m.tracks.filter((t) => t.twice).map((t) => num(t.number));
+  if (dbl.length) s.push(fmt(T.mkTwiceRead, { list: clip(dbl.join(', '), 80).text }));
   s.push(m.room.spare ? fmt(T.mkSpare, { n: num(m.room.spare) }) : T.mkNoSpare);
   if (m.title.state === 'ok') s.push(fmt(T.mkTitleRoomNote, { max: num(m.title.room.max) }));
   return s;
+}
+
+// Which tracks are the default, what the page is opened for: { now, next }. now: in the file as it is, the line above the
+// table (it stays as it is while the table is changed, so the box just ticked does not move); next: once the table (u:
+// its values by track number) says otherwise, in the file that Save would give, the line under the table; a change that
+// cannot be saved (error) is told as the table's alone. Video is named when there is more than one video track
+function defaultsNow(tracks, u, error = null) {
+  const file = defaultsIn(tracks, new Map(tracks.map((t) => [t.number, { default: !!t.flagDefault, language: t.language, bcp47: t.bcp47 }]))), next = defaultsIn(tracks, u);
+  const say = (words, d) => [fmt(words, { list: d.list }), d.many ? T.mkNowManySays : '', d.none ? T.mkNowNoneSays : ''].filter(Boolean).join(' ');
+  return { now: file.list ? say(T.mkNow, file) : '', next: next.list === file.list ? '' : say(error ? T.mkNowNot : T.mkNowNext, next) };
+}
+function defaultsIn(tracks, u) {
+  const parts = [];
+  let many = false, none = false;
+  for (const k of ['video', 'audio', 'subtitle']) {
+    const all = tracks.filter((t) => t.kind === k);
+    if (!all.length || (k === 'video' && all.length === 1)) continue;
+    const on = all.filter((t) => u.get(t.number).default);
+    const lang = (t) => clip((u.get(t.number).bcp47 || u.get(t.number).language).trim() || '?', 40).text;
+    if (on.length === 1) parts.push(fmt(T.mkNowOne, { kind: KIND(k), n: num(on[0].number), lang: lang(on[0]) }));
+    else if (on.length) { many = true; parts.push(fmt(T.mkNowMany, { kind: KIND(k), list: on.slice(0, 5).map((t) => `${num(t.number)} (${lang(t)})`).join(', ') + (on.length > 5 ? ' ' + fmt(T.mkAndMore, { n: num(on.length - 5) }) : '') })); } else { none = true; parts.push(fmt(T.mkNowNone, { kind: KIND(k) })); }
+  }
+  return { list: parts.join('; '), many, none };
 }
 
 // ---------- the files ----------
@@ -95,6 +131,60 @@ let items = [];            // { file, model, error, ui: Map(number -> { default,
 let job = null;            // the reading under way: { ctrl }
 const handles = new WeakMap(); // File -> its handle (files opened with "Open files to change in place")
 const handleOf = (f) => handles.get(f) || null;
+// the file to read for a chosen one: opened with a handle, the file as it is now. The list of chosen files keeps the File
+// it was given, and once the file on the device is written (by this page's own Save too) that one cannot be read
+async function asItIsNow(f) {
+  const h = handleOf(f);
+  if (!h) return f;
+  let now;
+  try { now = await h.getFile(); } catch (e) { throw new MkvError('unreadable', { detail: String(e && e.message) }); }
+  handles.set(now, h);
+  return now;
+}
+
+// ---------- what a tick, the rule and its buttons change (values only: no element of the page is touched here) ----------
+// Default on one track takes it off the other tracks of the same kind in this file (one default track per kind); taken
+// off, nothing else changes. Gives the numbers of the other tracks it was taken off
+function setDefault(tracks, u, number, on) {
+  const kind = tracks.find((t) => t.number === number).kind, off = [];
+  u.get(number).default = on;
+  if (on) for (const o of tracks) if (o.number !== number && o.kind === kind && u.get(o.number).default) { u.get(o.number).default = false; off.push(o.number); }
+  return off;
+}
+// The rule: in each file read, the first track of the kind in the language is the default and the others of the kind are
+// not (forced: that track marked forced too, subtitles alone). Files with tracks of the kind but none in the language
+// are given back and keep theirs; files with no track of the kind are left as they are and not counted
+function applyRule(list, kind, code, forced) {
+  let done = 0;
+  const missing = [];
+  for (const x of list) {
+    if (!x.model || !x.model.tracks.some((t) => t.kind === kind)) continue;
+    const hit = x.model.tracks.find((t) => t.kind === kind && languageMatches(x.ui.get(t.number), code));
+    if (!hit) { missing.push(x.file.name); continue; }
+    setDefault(x.model.tracks, x.ui, hit.number, true);
+    if (kind === 'subtitle' && forced) x.ui.get(hit.number).forced = true;
+    done++;
+  }
+  return { done, missing };
+}
+// Default taken off the tracks of one kind; the number of files that have such a track
+function noDefault(list, kind) {
+  let n = 0;
+  for (const x of list) if (x.model) { let hit = false; for (const t of x.model.tracks) if (t.kind === kind) { x.ui.get(t.number).default = false; hit = true; } n += hit; }
+  return n;
+}
+// The title box emptied in every file that has a title; the names of the files that keep theirs (their segment
+// information or their title is written twice)
+function clearTitles(list) {
+  let n = 0;
+  const kept = [];
+  for (const x of list) {
+    if (!x.model) continue;
+    if (x.model.title.state === 'two' || x.model.title.state === 'twice') { kept.push(x.file.name); continue; }
+    if (x.model.title.state === 'ok' && (x.model.title.value || x.title !== '')) { x.title = ''; n++; }
+  }
+  return { n, kept };
+}
 
 // the changes of one file as planEdit takes them (only what differs from the file)
 function editsOf(x) {
@@ -131,6 +221,7 @@ function refresh(x) {
   if (!x.model) return;
   const s = stateOf(x);
   if (x.line) { x.line.textContent = !changed(s) ? T.mkNoChange : s.error ? changeWhy(s.error) : planLine(countOf(s), s.plan); x.line.className = s.error ? 'cx-err' : 'hint'; }
+  if (x.now) { const d = defaultsNow(x.model.tracks, x.ui, s.error); if (x.now.textContent !== d.now) x.now.textContent = d.now; x.next.textContent = d.next; x.next.hidden = !d.next; }
   if (x.state) { x.state.textContent = !changed(s) ? T.mkStateNone : s.error ? T.mkStateNo : fmt(countOf(s) === 1 ? T.mkStateYes1 : T.mkStateYes, { n: num(countOf(s)) }); x.state.className = s.error ? 'mkt-state cx-err' : 'mkt-state'; }
 }
 
@@ -156,10 +247,8 @@ function row(x, k, t) {
   lang.addEventListener('input', () => { u.language = lang.value; refresh(x); });
   if (tag) tag.addEventListener('input', () => { u.bcp47 = tag.value; refresh(x); });
   name.addEventListener('input', () => { u.name = name.value; refresh(x); });
-  // Default on one track takes it off the other tracks of the same kind in this file (one default track per kind)
   def.addEventListener('change', () => {
-    u.default = def.checked;
-    if (def.checked) for (const o of x.model.tracks) if (o.number !== t.number && o.kind === t.kind) { x.ui.get(o.number).default = false; const b = document.getElementById(`mkt-${k}-${o.number}-default`); if (b) b.checked = false; }
+    for (const n of setDefault(x.model.tracks, x.ui, t.number, def.checked)) { const b = document.getElementById(`mkt-${k}-${n}-default`); if (b) b.checked = false; }
     refresh(x);
   });
   forced.addEventListener('change', () => { u.forced = forced.checked; refresh(x); });
@@ -172,7 +261,7 @@ function row(x, k, t) {
 const COLS = () => [T.mkColNumber, T.mkColKind, T.mkColDefault, T.mkColForced, T.mkColLanguage, T.mkColName, T.mkColCodec];
 // the file title: an input when the file has one segment information, else the reason in a sentence
 function titleBox(x, k) {
-  if (x.model.title.state !== 'ok') return el('p', { class: 'hint mkt-title', id: `mkt-${k}-title-said` }, x.model.title.state === 'two' ? T.mkTitleTwo : T.mkTitleNone);
+  if (x.model.title.state !== 'ok') return el('p', { class: 'hint mkt-title', id: `mkt-${k}-title-said` }, { two: T.mkTitleTwo, twice: T.mkTitleTwice }[x.model.title.state] || T.mkTitleNone);
   const i = el('input', { type: 'text', id: `mkt-${k}-title`, class: 'mkt-name', maxlength: '500', autocomplete: 'off', 'aria-describedby': `mkt-${k}-title-hint` });
   i.value = x.title;
   i.addEventListener('input', () => { x.title = i.value; refresh(x); });
@@ -202,14 +291,26 @@ function section(x, k) {
     if (x.line) return;
     x.line = el('p', { class: 'hint', id: `mkt-line-${k}`, 'aria-live': 'polite' });
     const t = table(x, k), wide = el('p', { class: 'hint', id: `mkt-wide-${k}`, hidden: '' }, T.mkScroll);
-    d.append(titleBox(x, k), t, wide, x.line, el('ul', { class: 'mkt-notes' }, ...readNotes(x.model).map((s) => el('li', {}, s))));
+    x.now = el('p', { class: 'mkt-now', id: `mkt-now-${k}` });
+    x.next = el('p', { class: 'mkt-now', id: `mkt-next-${k}`, hidden: '' });
+    d.append(titleBox(x, k), x.now, t, wide, x.next, x.line, el('ul', { class: 'mkt-notes' }, ...readNotes(x.model).map((s) => el('li', {}, s))));
     refresh(x);
     requestAnimationFrame(() => { wide.hidden = t.scrollWidth <= t.clientWidth; });
   };
   d.addEventListener('toggle', () => { x.open = d.open; if (d.open) fill(); });
   if (x.open) { d.open = true; fill(); }
   refresh(x);
-  return el('li', { class: 'mkt-file' }, d);
+  return (x.box = el('li', { class: 'mkt-file' }, d));
+}
+// a file's section drawn anew from its model (after it was changed in place), the field in use kept in use
+function redrawFile(x) {
+  const k = items.indexOf(x), was = x.box, on = document.activeElement;
+  if (k < 0 || !was) return;
+  const id = on && was.contains(on) ? on.id : '';
+  x.line = null; x.now = null; x.next = null;
+  was.replaceWith(section(x, k));
+  const again = id && document.getElementById(id);
+  if (again) again.focus();
 }
 // the values of the open tables drawn again (after the rule changed them)
 function redrawValues() {
@@ -236,36 +337,21 @@ function ruleBox() {
     const code = lang.value.trim(), k = kind.value;
     said.className = 'hint mkt-said';
     if (!validLanguage(code.toLowerCase()) && !validBcp47(code)) { said.className = 'cx-err mkt-said'; said.textContent = fmt(T.mkRuleBad, { v: clip(code, 40).text }); return; }
-    let done = 0;
-    const missing = [];
-    for (const x of items) {
-      if (!x.model || !x.model.tracks.some((t) => t.kind === k)) continue;
-      const hit = x.model.tracks.find((t) => t.kind === k && matches(x.ui.get(t.number), code));
-      if (!hit) { missing.push(x.file.name); continue; }
-      for (const t of x.model.tracks) if (t.kind === k) { const u = x.ui.get(t.number); u.default = t.number === hit.number; if (k === 'subtitle' && forced.checked && t.number === hit.number) u.forced = true; }
-      done++;
-    }
+    const { done, missing } = applyRule(items, k, code, forced.checked);
     said.textContent = [fmt(done === 1 ? T.mkRuleDone1 : T.mkRuleDone, { n: num(done), kind: KIND(k), code }), missing.length ? fmt(missing.length === 1 ? T.mkRuleMissing1 : T.mkRuleMissing, { n: num(missing.length), kind: KIND(k), list: names(missing) }) : ''].filter(Boolean).join(' ');
     redrawValues();
   });
   none.addEventListener('click', () => {
-    const k = kind.value;
-    let n = 0;
-    for (const x of items) if (x.model) { let hit = false; for (const t of x.model.tracks) if (t.kind === k) { x.ui.get(t.number).default = false; hit = true; } n += hit; }
+    const k = kind.value, n = noDefault(items, k);
     said.className = 'hint mkt-said';
     said.textContent = fmt(n === 1 ? T.mkRuleNoneDone1 : T.mkRuleNoneDone, { n: num(n), kind: KIND(k) });
     redrawValues();
   });
-  // the title taken out of every file that has one (files with their segment information written twice keep theirs)
+  // the title taken out of every file that has one (files with their segment information or their title written twice
+  // keep theirs)
   const noTitle = el('button', { type: 'button', class: 'btn small', id: 'mkt-rule-notitle' }, T.mkRuleNoTitle);
   noTitle.addEventListener('click', () => {
-    let n = 0;
-    const kept = [];
-    for (const x of items) {
-      if (!x.model) continue;
-      if (x.model.title.state === 'two') { kept.push(x.file.name); continue; }
-      if (x.model.title.state === 'ok' && (x.model.title.value !== null || x.title !== '')) { x.title = ''; n++; }
-    }
+    const { n, kept } = clearTitles(items);
     said.className = 'hint mkt-said';
     said.textContent = [fmt(n === 1 ? T.mkRuleNoTitleDone1 : T.mkRuleNoTitleDone, { n: num(n) }), kept.length ? fmt(kept.length === 1 ? T.mkRuleNoTitleCannot1 : T.mkRuleNoTitleCannot, { n: num(kept.length), list: names(kept) }) : ''].filter(Boolean).join(' ');
     redrawValues();
@@ -274,11 +360,6 @@ function ruleBox() {
     el('label', { class: 'cx-wrap' }, T.mkRuleKind, ' ', kind), el('label', { class: 'cx-wrap' }, T.mkRuleLanguage, ' ', lang),
     el('label', { class: 'cx-check' }, forced, el('span', {}, T.mkRuleForced)), el('span', { class: 'mkt-btns' }, apply, none),
     el('p', { class: 'hint mkt-said', id: 'mkt-rule-hint' }, T.mkRuleHint), el('span', { class: 'mkt-btns' }, noTitle), said);
-}
-// a track matches a code typed in the rule: its three-letter code, its BCP 47 tag, or the tag's language part
-function matches(u, code) {
-  const c = code.toLowerCase(), l = u.language.trim().toLowerCase(), b = u.bcp47 === null ? '' : u.bcp47.trim().toLowerCase();
-  return l === c || (!!b && (b === c || b.split('-')[0] === c));
 }
 const names = (list) => list.slice(0, 5).join(', ') + (list.length > 5 ? ' ' + fmt(T.mkAndMore, { n: num(list.length - 5) }) : '');
 
@@ -316,7 +397,7 @@ async function readAll(files) {
   if (!files.length) { job = null; items = []; show(); return; }
   const mine = { ctrl: new AbortController() }, end = begun();
   job = mine;
-  const list = files.map((file, k) => ({ file, model: null, error: null, ui: new Map(), title: '', open: k === 0, line: null, state: null }));
+  const list = files.map((file, k) => ({ file, model: null, error: null, ui: new Map(), title: '', open: k === 0, line: null, state: null, now: null, next: null }));
   items = [];
   const line = progressLine({ id: 'mkt-progress', stopId: 'mkt-stop', stopLabel: T.mkStop, stopClass: 'btn small', boxClass: 'mkt-busy', onStop: () => mine.ctrl.abort() });
   view = el('div', { class: 'mkt-view', id: 'mkt-view' }, line.box);
@@ -330,6 +411,7 @@ async function readAll(files) {
       await pace(k + 1);
       say(k + 1);
       try {
+        x.file = await asItIsNow(x.file);
         x.model = await readMkv(x.file, { signal: mine.ctrl.signal });
         for (const t of x.model.tracks) x.ui.set(t.number, { default: !!t.flagDefault, forced: !!t.flagForced, language: t.language, bcp47: t.bcp47, name: t.name || '' });
         x.title = x.model.title.value ?? '';
@@ -350,6 +432,17 @@ async function readAll(files) {
 }
 filePicker({ accept: 'video/x-matroska,audio/x-matroska,video/webm', multiple: true, reorder: false, skipped: T.mkSkipped, onChange: (files) => { readAll(files || []); } });
 
+// The example: a small file made in this tab (src/mkv-tracks.js exampleMkv; nothing is fetched), taken as a chosen file
+const row0 = el('div', { class: 'mkt-open-row' });
+const sample = el('button', { type: 'button', class: 'btn small', id: 'mkt-sample' }, T.mkSample);
+sample.addEventListener('click', () => {
+  const dt = new DataTransfer(), input = document.getElementById('file');
+  dt.items.add(new File([exampleMkv()], 'example.mkv', { type: 'video/x-matroska', lastModified: Date.now() }));
+  input.files = dt.files;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+});
+sampleRow = el('p', { class: 'hint mkt-sample-row' }, T.mkSampleLead + ' ', sample);
+row0.append(sampleRow);
 // Chrome and Edge: files opened with their handles, to be changed where they are
 if (canInPlace) {
   const open = el('button', { type: 'button', class: 'btn', id: 'mkt-open' }, T.mkOpen);
@@ -364,11 +457,16 @@ if (canInPlace) {
     [...input.files].forEach((f, k) => { const g = got[k]; if (g && g[0].name === f.name && g[0].size === f.size) handles.set(f, g[1]); });
     input.dispatchEvent(new Event('change'));
   });
-  openRow = el('p', { class: 'mkt-open-row' }, open);
-  show();
+  row0.prepend(open);
 }
+openRow = row0;
+show();
 
 // ---------- saving ----------
+// the sentence of a step of saveInPlace (stopped: Stop was pressed). Stop cannot cut the browser's copy short: it is said,
+// and holds as soon as the copy is ready; once the copy is being put in the file's place it is too late for this file
+const stepWords = (st, stopped) => ({ copy: stopped ? T.mkStopWaits : T.mkCopying, write: T.mkWriting, close: stopped ? T.mkStopLate : T.mkPutting, read: T.mkChecking })[st];
+const stoppedCopies = (files) => files === 1 ? T.mkStopped1 : T.mkStoppedCopies;
 document.getElementById('run').addEventListener('click', () => run(async (note) => {
   if (job) throw new UserError(T.mkStillReading);
   if (!items.length) throw new UserError(T.needFiles);
@@ -395,18 +493,18 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       if (h) {
         if (!perm.get(x)) { failed.push(fmt(T.mkNoPermission, { file: x.file.name })); continue; }
         let t0 = Date.now(), timer = 0;
-        try {
-          await saveInPlace(h, x.model, s.plan, expected, { signal: ctrl.signal, title: s.title, onStep: (st) => {
-            clearInterval(timer);
-            if (st === 'copy') { t0 = Date.now(); const tick = () => line.say(fmt(T.mkCopying, { ...at, s: num(Math.floor((Date.now() - t0) / 1000)) }), true); tick(); timer = setInterval(tick, 1000); }
-            else if (st === 'write') line.say(fmt(T.mkWriting, at), true);
-            else if (st === 'read') line.say(fmt(T.mkChecking, at), true);
-          } });
-          done.push(fmt(countOf(s) === 1 ? T.mkDoneInPlace1 : T.mkDoneInPlace, { file: x.file.name, n: num(countOf(s)), bytes: num(s.plan.written) }));
-        } catch (e) {
-          if (e instanceof MkvStop) { stopped = true; failed.push(fmt(T.mkStoppedFile, { file: x.file.name })); break; }
-          failed.push(savedWhy(e, x.file.name));
-        } finally { clearInterval(timer); }
+        const got = await saveOriginal(x, s, h, ctrl.signal, (st) => {
+          clearInterval(timer);
+          // the two steps whose time grows with the file (the browser's copy, then its check of the copy before it takes
+          // the file's place) give a page no count of bytes: the seconds are counted
+          const say = () => { const w = stepWords(st, ctrl.signal.aborted); if (w) line.say(fmt(w, { ...at, s: num(Math.floor((Date.now() - t0) / 1000)) }), true); };
+          t0 = Date.now(); say();
+          if (st === 'copy' || st === 'close') timer = setInterval(say, 1000);
+        });
+        clearInterval(timer);
+        done.push(...got.done); failed.push(...got.failed);
+        if (got.done.length) redrawFile(x);
+        if (got.stopped) { stopped = true; break; }
         continue;
       }
       // a changed copy: the new bytes between slices of the original, read back before it is offered
@@ -418,7 +516,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
       copies.push({ x, s, blob });
       done.push(fmt(countOf(s) === 1 ? T.mkDoneCopy1 : T.mkDoneCopy, { file: x.file.name, n: num(countOf(s)), bytes: num(s.plan.written), rest: size(x.model.size - s.plan.written) }));
     }
-    if (stopped && !inPlace) throw new UserError(fmt(todo.length === 1 ? T.mkStopped1 : T.mkStopped, { n: num(0), all: num(todo.length) }));
+    if (stopped && !inPlace) throw new UserError(stoppedCopies(todo.length));
     // several copies: a ZIP of them too (stored, not compressed; the copies are slices of the originals, read in pieces)
     if (copies.length > 1) {
       const out = uniqueNames(copies.map((c) => c.x.file.name)).map((name, k) => ({ name, blob: copies[k].blob }));
@@ -444,10 +542,28 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   for (const f of failed) note(f);
   note(inPlace ? T.mkKeepInPlace : T.mkKeepCopy);
 }, { next: T.next })); // "Next:" under the results (tools.mjs `next`), after a run that saved files as links
+// One file changed in place, and what is said of it: { done, failed, stopped }. Saved and read again as set, the file as
+// read again is what the next change is planned from (its size, time and values); in every other case the item keeps what
+// it had, so that a file changed by another program is still refused as not the same
+async function saveOriginal(x, s, h, signal, onStep) {
+  const file = x.file.name, out = { done: [], failed: [], stopped: false };
+  let got;
+  try { got = await saveInPlace(h, x.model, s.plan, expectedTracks(x.model, s.edits), { signal, title: s.title, onStep }); } catch (e) {
+    out.stopped = e instanceof MkvStop;
+    out.failed.push(out.stopped ? fmt(T.mkStoppedFile, { file }) : savedWhy(e, file));
+    return out;
+  }
+  out.done.push(fmt(countOf(s) === 1 ? T.mkDoneInPlace1 : T.mkDoneInPlace, { file, n: num(countOf(s)), bytes: num(s.plan.written) }));
+  if (signal.aborted) out.failed.push(fmt(T.mkStoppedLate, { file }));
+  x.model = got.model; x.file = got.file; handles.set(got.file, h);
+  for (const t of x.model.tracks) if (t.bcp47 === null) x.ui.get(t.number).bcp47 = null; // (a tag taken out: its box goes too)
+  return out;
+}
 // a file not changed in place, in words
 function savedWhy(e, name) {
   if (e instanceof MkvError && e.code === 'changed') return fmt(T.mkChanged, { file: name });
-  if (e instanceof MkvError && e.code === 'check') return fmt(e.info.undone ? T.mkCheckUndone : T.mkCheckNotUndone, { file: name });
+  if (e instanceof MkvError && e.code === 'check') return fmt(e.info.undone ? T.mkCheckUndone : e.info.during ? T.mkCheckDuring : e.info.other ? T.mkCheckOther : T.mkCheckNotUndone, { file: name });
+  if (e instanceof MkvError && e.code === 'unread') return fmt(T.mkUnread, { file: name });
   if (e instanceof MkvError) return why(e, name);
   if (e && e.name === 'QuotaExceededError') return fmt(T.mkNoSpace, { file: name });
   if (e && e.name === 'NotAllowedError') return fmt(T.mkNoPermission, { file: name });

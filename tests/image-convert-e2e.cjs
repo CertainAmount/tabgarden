@@ -147,6 +147,38 @@ async function convertImageChecks({ browser, base, results, external, errors }) 
       await ctx.close();
       out.push('data saver on: the converter fetched only once pictures are chosen');
     }
+    { // 1e. a long list does not hold the page while it is read (2026-12-23: with 1,500 pictures two single tasks of 0.5 s
+      // each on a tab slowed 4 times: every File handed to the worker in one message, and the choices looked up in the
+      // whole page again for each picture). Counted, not timed: the files in one message to the worker, and the page's
+      // own document.querySelector calls while a list is read and its plan drawn, the same for 260 pictures as for 20;
+      // every picture still has its line, in its order over the batches
+      const png = fs.readFileSync(D('s03-alpha.png')), jpg = fs.readFileSync(D('s01-p3.jpg'));
+      const list = (n) => Array.from({ length: n }, (_, k) => (k % 2 ? { name: `n${String(k).padStart(3, '0')}.jpg`, mimeType: 'image/jpeg', buffer: jpg } : { name: `n${String(k).padStart(3, '0')}.png`, mimeType: 'image/png', buffer: png }));
+      const ctx = await browser.newContext(); await AB.blockAds(ctx);
+      await ctx.addInitScript(() => {
+        window.__sent = []; window.__asked = 0;
+        const post = Worker.prototype.postMessage, ask = Document.prototype.querySelector;
+        Worker.prototype.postMessage = function (m, ...a) { if (m && m.job && m.job.files) window.__sent.push(m.job.files.length); return post.call(this, m, ...a); };
+        Document.prototype.querySelector = function (s) { window.__asked++; return ask.call(this, s); };
+      });
+      const pg = await ctx.newPage(); pg.on('pageerror', (e) => errors.push(`${ID}: ${e}`));
+      const got = {};
+      for (const n of [20, 260]) {
+        await pg.goto(URL_, { waitUntil: 'networkidle' });
+        await pg.evaluate(() => { window.__asked = 0; });
+        await pg.setInputFiles('#file', list(n));
+        await pg.waitForSelector('#ci-ready, #ci-error', { timeout: 120000 }); // (asks in a world of its own: not counted)
+        got[n] = await pg.evaluate(() => ({ asked: window.__asked, sent: window.__sent }));
+      }
+      assert.equal(got[260].sent.reduce((a, b) => a + b, 0), 260, `every file handed to the worker once: ${got[260].sent}`);
+      assert.ok(Math.max(...got[260].sent) <= 100, `1e: at most 100 files in one message to the worker: ${got[260].sent}`);
+      assert.ok(got[260].asked <= got[20].asked + 20, `1e: the page looked up ${got[260].asked} times for 260 pictures, ${got[20].asked} for 20: the choices are read once, not for each picture`);
+      const lines = await planText(pg);
+      assert.deepEqual(lines.map((l) => l.slice(0, 8)), list(260).map((f) => f.name), '1e: a line for each of 260 pictures, in their order');
+      assert.ok(lines.every((l, k) => (k % 2 ? /is already a JPG/ : /filled with #FFFFFF/).test(l)), '1e: each line says its own picture');
+      await ctx.close();
+      out.push(`260 pictures read: ${got[260].sent.join(' + ')} files a message, ${got[260].asked} look-ups in the page (${got[20].asked} for 20), a line each in order`);
+    }
     { // 1c. Quality is used: the same picture to JPG at 50 makes a smaller file than at 90
       const sizes = {};
       for (const qv of [50, 90]) {

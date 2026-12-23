@@ -2,7 +2,7 @@ import { T, el, fmt, filePicker, run, addDownload, afterLoad, baseName, withFile
 import { watchSignatures } from '../pdf-sig-notice.js';
 import { loadPdfjs, onFontMissing, docOptions, drawPage, hasEncrypt } from '../pdf-preview.js';
 import { dragOrder, lazyDraw } from '../reorder.js';
-import { copyPagesClean, dropUnreachable, copyInfo } from '../pdf-pages.js';
+import { copyPagesClean, dropUnreachable, copyInfo, isTooDeep } from '../pdf-pages.js';
 import * as PS from '../page-size.js';
 import * as PL from '../../vendor/pdf-lib.esm.min.js';
 const { PDFDocument, degrees } = PL;
@@ -358,7 +358,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   const size = await withFile(file, 'pdfRead', async () => sizeSettings(src.getPageCount(), keep, src));
   const out = await PDFDocument.create();
   // links, notes and form fields that point to other pages are re-pointed, or dropped with a left-out page (pdf-pages.js)
-  const copied = await withFile(file, 'pdfRead', () => copyPagesClean(PL, src, out, keep.map((p) => p.orig)));
+  const copied = await withFile(file, 'pdfRead', () => copyPagesClean(PL, src, out, keep.map((p) => p.orig)).catch((e) => { throw isTooDeep(e) ? new UserError(fmt(T.pgTooDeep, { file: file.name }), String(e.message)) : e; }));
   copied.forEach((pg, k) => {
     // the user's turn is added to the page's own rotation; an untouched page keeps its /Rotate entry as it was
     if (keep[k].rot) pg.setRotation(degrees((normRotate(pg.getRotation().angle) + keep[k].rot) % 360));

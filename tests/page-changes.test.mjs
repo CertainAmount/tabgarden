@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // tests/page-changes.mjs on made-up deploys (no network, no build): each case must stop or go as written. Also the
-// reading of a page (tests/page-text.mjs): the own date is apart from the text, script and style are not text.
+// reading of a page (scripts/page-text.mjs): the own date is apart from the text, script and style are not text.
 // Usage: node tests/page-changes.test.mjs   exit 0 = every case as written
 import assert from 'node:assert/strict';
 import { compare, indexState, pageOf, hash, stateProblem, SITEWIDE_PAGES } from './page-changes.mjs';
@@ -36,6 +36,8 @@ const CASES = [
   ['same text, lastmod moved', prev(), pages(30, (i) => (i === 3 ? { text: hash('t3'), lastmod: 'X', time: 'X' } : null)), { reads: calm }, true],
   ['same text, only the shown date moved', prev(), pages(30, (i) => (i === 3 ? { text: hash('t3'), lastmod: 'L3', time: 'X' } : null)), { reads: calm }, true],
   ['other text, same lastmod', prev(), pages(30, (i) => (i === 3 ? { text: hash('z'), lastmod: 'L3', time: 'L3' } : null)), { reads: calm }, true],
+  ['other text, an earlier lastmod', { pages: { '/en/a/': { text: hash('a'), lastmod: '2026-12-20T10:00:00+09:00', time: null } } }, { '/en/a/': { text: hash('b'), lastmod: '2026-12-19T10:00:00+09:00', time: null } }, { reads: calm }, true],
+  ['other text, a later lastmod', { pages: { '/en/a/': { text: hash('a'), lastmod: '2026-12-20T10:00:00+09:00', time: null } } }, { '/en/a/': { text: hash('b'), lastmod: '2026-12-20T02:00:00Z', time: null } }, { reads: calm }, false],
   ['9 pages changed, index fell', prev(), edit(SITEWIDE_PAGES - 1), { reads: fell }, false],
   ['10 pages changed, index fell and not stable', prev(), edit(SITEWIDE_PAGES), { reads: fell }, true],
   ['10 pages changed, one reading after the fall', prev(), edit(SITEWIDE_PAGES), { reads: fellOnce }, true],
@@ -131,5 +133,27 @@ assert.equal(stateProblem(prev()), null); n++;
   assert.notEqual(a.main, b.main, 'a page without <main>: a body change is a change'); n++;
   const r = compare({ pages: { '/n/': a } }, { '/n/': b }, { today: T, reads: calm });
   assert.ok(r.fails.some((f) => f.includes('/n/')) && r.notes.some((x) => x.includes('without <main>') && x.includes('/n/')), 'no-main page: a stop for text without a date, and named in the log'); n++;
+}
+// the site map page (a list of the other pages' days): not dated by its text but by the newest date it lists, and only it
+{
+  const at = '/en/sitemap/', D1 = '2026-12-22T02:00:00+09:00', D2 = '2026-12-22T11:00:00+09:00', D0 = '2026-12-20T02:00:00+09:00';
+  const map = (...ds) => `<html><head><title>Site map</title></head><body><main><h1>Site map</h1><ul>${ds.map((d, i) => `<li><a href="/en/p${i}/">p${i}</a> <span class="meta">Last updated: <time datetime="${d}">${d.slice(0, 10)}</time></span></li>`).join('')}</ul></main></body></html>`;
+  const was = { pages: { [at]: pageOf(map(D0, D1), D1) } };
+  assert.equal(pageOf(map(D0, D1), D1).main, pageOf(map(D0, D2), D2).main, 'two times on one day read the same'); n++;
+  for (const [what, p, html, lastmod, stop] of [
+    ['a listed date moved within the day, the page with it', at, map(D0, D2), D2, false],
+    ['a listed date moved within the day, the page not', at, map(D0, D2), D1, true],
+    ['a page added to the list with an earlier date', at, map(D0, D1, D0), D1, false],
+    ['a page added to the list, dated by the day of the change', at, map(D0, D1, D0), D2, true],
+    ['the newest page gone: the date goes back', at, map(D0), D0, false],
+    ['the newest page gone, the date kept', at, map(D0), D1, true],
+    ['nothing changed but the date', at, map(D0, D1), D2, true],
+    ['no date listed', at, map(), D1, true],
+    ['another page with listed dates: rule (7) as for all, text without a date', '/en/list/', map(D0, D1, D0), D1, true],
+    ['another page with listed dates: rule (7) as for all, a date without text', '/en/list/', map(D0, D2), D2, true],
+  ]) {
+    const r = compare({ pages: { [p]: was.pages[at] } }, { [p]: pageOf(html, lastmod) }, { today: T, reads: calm });
+    assert.equal(r.fails.length > 0, stop, `site map page (${what}): wanted ${stop ? 'a stop' : 'a go'}, got ${JSON.stringify(r.fails).slice(0, 300) || 'no stop'}`); n++;
+  }
 }
 console.log(`page-changes.test: ${CASES.length} made-up deploys judged as written; ${n} checks`);

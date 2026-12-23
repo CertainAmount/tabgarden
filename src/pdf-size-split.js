@@ -21,7 +21,7 @@
 //
 // Pages are copied as Split PDF's other ways copy them (src/pdf-pages.js copyPagesClean, then dropUnreachable): what a
 // part keeps and leaves out (bookmarks, the form, a link to a page of another part) is the same.
-import { copyPagesClean, dropUnreachable } from './pdf-pages.js';
+import { copyPagesClean, dropUnreachable, isTooDeep } from './pdf-pages.js';
 
 // Limits held before anything is made. bytes: the chosen file (1 MB = 1,000,000 bytes, as the page writes sizes);
 // pages: the pages of the file (each part is searched for with saves of up to all of them).
@@ -30,7 +30,7 @@ export const LIMITS = { bytes: 500000000, pages: 10000 };
 // A refusal in words on the page: code 'empty', 'too-large' (info.limit), 'too-many-pages' (info.limit, info.pages),
 // 'encrypted', 'damaged' (info.detail: the library's message), 'no-pages', 'limit' (the limit is not a whole number of
 // bytes above 0), 'all-over' (info.smallest: the bytes of the smallest page alone, info.page: its number, info.pages),
-// 'memory' (out of memory while saving).
+// 'memory' (out of memory while saving), 'deep' (its objects point on in a chain too long to follow: pdf-pages.js isTooDeep).
 export class SizeSplitError extends Error {
   constructor(code, info = {}) { super(`${code}${info.detail ? ': ' + info.detail : ''}`); this.name = 'SizeSplitError'; this.code = code; this.info = info; }
 }
@@ -106,7 +106,7 @@ export async function splitBySize(L, bytes, limit, { onProgress = null, onPart =
       return { bytes: out, size: out.length, cleared: ps.cleared || [] };
     } catch (e) {
       if (isMemory(e)) throw new SizeSplitError('memory', { detail: String((e && e.message) || e).slice(0, 300) });
-      throw new SizeSplitError('damaged', { detail: String((e && e.message) || e).slice(0, 300) }); // copying reads the page's objects, which can fail on a damaged file
+      throw new SizeSplitError(isTooDeep(e) ? 'deep' : 'damaged', { detail: String((e && e.message) || e).slice(0, 300) }); // copying reads the page's objects, which can fail on a damaged file
     }
   };
   let guess = Math.max(1, Math.floor(limit / Math.max(1, bytes.length / n))); // pages per part: the file's average for the first part

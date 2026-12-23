@@ -50,7 +50,7 @@ async function wordChangesChecks({ browser, base, results, external, errors, axe
     const t = await listText(pg);
     for (const f of refused) assert.ok(t.includes(`Not read: ${f}`), f + ': said as not read: ' + t.slice(0, 800));
     assert.ok(t.includes('r03-old.doc is in the older Word format (.doc)') && t.includes('r04-password.docx is protected with a password') && t.includes('r07-bomb.docx is larger than this page reads'), 'refusals in words');
-    assert.ok(new RegExp(`^${names.length} files: [\\d,]+ changes \\([\\d,]+ revision marks in the file\\) by \\d+ authors: `).test(await pg.$eval('#wt-summary', (e) => e.textContent)), 'counts line');
+    assert.ok(new RegExp(`^${names.length} files: [\\d,]+ changes \\([\\d,]+ revision marks in the file\\) by \\d+ named authors: `).test(await pg.$eval('#wt-summary', (e) => e.textContent)), 'counts line');
     const [cls, st] = await start(pg);
     assert.ok(/\bok\b/.test(cls), st);
     assert.deepEqual(await pg.$$eval('#output a.dl', (l) => l.map((a) => a.getAttribute('download'))), ['word-tracked-changes.xlsx'], 'one copy, its name');
@@ -170,6 +170,62 @@ async function wordChangesChecks({ browser, base, results, external, errors, axe
     }
     await ctx.close();
     out.push('notes: what is not listed, cut text, objects first; no author, no date, odd date, overlaps, moves without a name or a half; markup, formulas and odd dates as text; formula count after CSV; a file without changes said (not an error) and Start says so; hostile name; other types skipped; a refused file then a good one in the same tab; refused files with a good one; axe 0 light/dark');
+  }
+  { // the example document: its button is there before a file is chosen, by mouse and by keyboard; the copy = check.py
+    const [ctx, pg] = await open({ viewport: { width: 360, height: 740 } }); const reqs = []; pg.on('request', (r) => reqs.push(r.url()));
+    const box = await pg.$eval('#wt-example', (e) => { const b = e.getBoundingClientRect(); return [e.tagName, b.width, b.height, e.closest('#options') !== null]; });
+    assert.ok(box[0] === 'BUTTON' && box[1] >= 48 && box[2] >= 48 && box[3], 'example button: ' + box.join(' '));
+    // (the picker is emptied once its files are taken, src/common.js: the document is kept here as it is handed over)
+    await pg.evaluate(() => window.addEventListener('change', (e) => { if (e.target.id === 'file' && e.target.files.length) window.__given = e.target.files[0]; }, true));
+    await pg.click('#wt-example'); await ready(pg);
+    assert.equal(await pg.$('#wt-example'), null, 'example: the offer goes once a file is chosen');
+    assert.ok((await pg.$eval('#wt-summary', (e) => e.textContent)).startsWith('example-agreement.docx: 10 changes (10 revision marks in the file) by 2 authors: 4 inserted, 2 deleted, 2 moved, 1 formatting, 1 table'), 'example: counts line: ' + await pg.$eval('#wt-summary', (e) => e.textContent));
+    assert.equal((await preview(pg)).rows, 10, 'example: rows shown');
+    { // on a 360 px screen No., Page and Type are in sight without scrolling the table sideways
+      const right = await WAIT.settled(pg, () => { const b = document.querySelector('#wt-list .cx-table'), e = b.getBoundingClientRect().left + b.clientLeft + b.clientWidth; return [...b.querySelectorAll('thead th')].slice(0, 3).map((h) => [h.textContent, Math.round(e - h.getBoundingClientRect().right)]); });
+      assert.deepEqual(right.map((x) => x[0]), ['No.', 'Page (as last saved, estimated)', 'Type'], 'example: first columns');
+      assert.ok(right.every((x) => x[1] >= 0), 'example at 360 px: No., Page and Type inside the box: ' + JSON.stringify(right));
+      // the headings' words are whole (a column too narrow stands a heading on end, a letter a line) and rows are in sight under them
+      const head = await pg.evaluate(() => { const b = document.querySelector('#wt-list .cx-table'), cut = [];
+        for (const h of b.querySelectorAll('thead th')) for (const m of h.textContent.matchAll(/\S+/g)) { const r = document.createRange(); r.setStart(h.firstChild, m.index); r.setEnd(h.firstChild, m.index + m[0].length); if (new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1) cut.push(m[0]); }
+        return { cut, rows: [...b.querySelectorAll('tbody tr')].filter((r) => r.getBoundingClientRect().bottom <= b.getBoundingClientRect().bottom).length }; });
+      assert.deepEqual(head.cut, [], 'example: words of the headings cut over lines: ' + head.cut.join(' '));
+      assert.ok(head.rows >= 5, 'example: whole rows in sight under the headings: ' + head.rows);
+    }
+    const src = path.join(tmp, 'example-agreement.docx');
+    fs.writeFileSync(src, Buffer.from(await pg.evaluate(async () => { const b = new Uint8Array(await window.__given.arrayBuffer()); let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s); }), 'base64'));
+    const [cls, st] = await start(pg); assert.ok(/\bok\b/.test(cls), st);
+    const c = check([src], await saved(pg, 'example.xlsx'));
+    assert.ok(c.same && c.rows_copy === 10, 'example: copy = check.py: ' + JSON.stringify(c).slice(0, 1500));
+    assert.deepEqual(reqs.filter((u) => /^https?:/.test(u) && !/\/assets\/|\/vendor\//.test(u)), [], 'example: requests: ' + reqs.join(' '));
+    await pg.goto(URL_, { waitUntil: 'networkidle' });
+    let tabs = 0; while (tabs++ < 60 && !(await pg.evaluate(() => document.activeElement && document.activeElement.id === 'wt-example'))) await pg.keyboard.press('Tab');
+    assert.ok(tabs < 60, 'example: not reached by Tab');
+    await pg.keyboard.press('Enter'); await ready(pg);
+    assert.equal(await pg.evaluate(() => document.activeElement.id), 'file', 'example by keyboard: the focus goes to the picker');
+    await ctx.close();
+    out.push('example document: made in the tab by its button (mouse and keyboard), 10 rows, copy = check.py, no request but the page\'s own files');
+  }
+  { // what is counted and not listed; equations, a cut once joined and a long move on the screen; the numbers on the screen
+    // are those of the saved file with "Only insertions, deletions and moves" on and off
+    const [ctx, pg] = await open();
+    await choose(pg, D('t09-only-counted.docx'));
+    const t9 = await listText(pg);
+    assert.ok(t9.includes('No tracked changes of the kinds listed here.') && t9.includes('Other revision marks, in places this page does not read (such as the document defaults), not listed: 1.') && (await pg.$eval('#wt-nothing', (e) => e.textContent)).startsWith('Nothing to list in t09-only-counted.docx'), 't09: ' + t9);
+    await choose(pg, D('t08-more.docx'));
+    const pv = await preview(pg), t8 = await pg.$eval('#wt-first', (e) => e.textContent);
+    assert.ok(['E=mc2', 'a+b', '+y'].every((x) => pv.cells.includes(x)), 't08: equations are rows');
+    assert.ok(/Text cut short: cells longer than the 32,767 characters[^:]*: 1\./.test(t8), 't08: a cell cut once joined is said: ' + t8);
+    const all = check([D('t08-more.docx')], (await start(pg), await saved(pg, 't08.xlsx')));
+    await pg.check('#wt-only'); await until(pg, () => /left out of the copy, as chosen/.test((document.querySelector('#wt-first') || {}).textContent || ''), 't08: the rows left out');
+    const left = Number((/left out of the copy, as chosen: (\d+) rows?\./.exec(await pg.$eval('#wt-first', (e) => e.textContent)) || [])[1]);
+    const part = check([D('t08-more.docx')], (await start(pg), await saved(pg, 't08-only.xlsx')), { only: 'text' });
+    assert.ok(all.same && part.same, 't08: copies = check.py');
+    assert.equal(left, all.rows_copy - part.rows_copy, 't08: rows said to be left out = rows missing from the file');
+    await choose(pg, D('t10-long-move.docx')); await pg.selectOption('#wt-rows', 'marks'); await until(pg, () => [...document.querySelectorAll('#wt-list .cx-table tbody td')].some((e) => e.textContent.includes('(60 rows)')), 't10: a row per mark');
+    assert.ok((await preview(pg)).cells.some((x) => /^61, 62, .* 80, … \(60 rows\)$/.test(x)), 't10: the first 20 rows of the other half and how many');
+    await ctx.close();
+    out.push('t08 to t10: equations listed, a cell cut once joined said, rows said to be left out = rows missing from the file, kinds only counted said, a long move names 20 rows');
   }
   { // 20,000 insertions and 20,000 deletions: saving stopped part way
     const [ctx, pg] = await open();

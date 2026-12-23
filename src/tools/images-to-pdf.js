@@ -138,7 +138,9 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   const set = { size: size.value, orient: orient.value, margin: margin.value };
   for (const [k, f] of files.entries()) {
     progress(k + 1, files.length);
-    const im = await withFile(f, 'image', () => embed(doc, f, note), T.hintCanvasImage);
+    const about = []; // (what is said of a picture is about its page: a picture refused has its own sentence)
+    const im = await withFile(f, 'image', () => embed(doc, f, (t) => about.push(t)), T.hintCanvasImage);
+    for (const t of about) note(t);
     const L = layout(im.width, im.height, set);
     doc.addPage([L.W, L.H]).drawImage(im, { x: L.x, y: L.y, width: L.w, height: L.h });
   }

@@ -2,7 +2,7 @@ import { T, el, fmt, filePicker, run, addDownload, afterLoad, UserError } from '
 import { workerJobs, progressLine, begun, pacer, clip, StopError } from '../heavy.js';
 import { fileStem } from '../safe-out.js';
 import { LIMITS, READ } from '../xlsx-break-limits.js'; // (not the engine: it runs in the worker)
-import { KIND, DOES, targetText, reportCsv } from '../xlsx-break-words.js';
+import { KIND, DOES, targetText, reportCsv, unseen } from '../xlsx-break-words.js';
 
 // Break Links in Excel. The person picks one .xlsx or .xlsm workbook; a worker (src/xlsx-break-worker.js) reads its
 // links with Find External Links in Excel's reader (src/xlsx-links.js) and the page lists them by kind of place, each
@@ -68,7 +68,7 @@ function tableOf(id, caption, head, rows, cls = '') {
   return el('div', { class: `cx-table bl-table ${cls}`, role: 'region', 'aria-labelledby': id, tabindex: '0', 'data-result-preview': 'table' }, el('table', {},
     el('caption', { id }, caption),
     el('thead', {}, el('tr', {}, ...head.map((h) => el('th', { scope: 'col' }, h)))),
-    el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((v) => el('td', {}, cellText(v))))))));
+    el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((v, i) => el('td', { 'data-h': head[i], ...(cellText(v) === '' ? { class: 'xl-blank' } : {}) }, cellText(v))))))));
 }
 // sentences, the first NOTES_SHOWN shown and the rest folded under a line that counts them
 function notesBox(id, list) {
@@ -103,6 +103,7 @@ function draw() {
   if (!links.length && !r.counts.over && !listedOnly) {
     kids.push(el('p', { class: 'hint bl-summary', id: 'bl-none' }, fmt(T.blNone, { file: c.file.name })));
     if (hyper) kids.push(el('p', { class: 'hint' }, fmt(T.blHyperOnly, { n: num(hyper) })));
+    if (unseen(r).length) kids.push(el('p', { class: 'hint' }, fmt(T.blUnseen, { what: unseen(r).join('; ') })));
     opts.replaceChildren(el('div', { class: 'bl-view', id: 'bl-list', 'aria-live': 'polite' }, ...kids));
     return;
   }
@@ -113,10 +114,11 @@ function draw() {
   // the places themselves, folded
   const head = [T.blColKind, T.blColSheet, T.blColPlace, T.blColTarget, T.blColText];
   const byId = new Map(r.targets.map((t) => [t.id, t]));
-  const det = el('details', { class: 'bl-places', id: 'bl-places' }, el('summary', {}, fmt(links.length > SHOW ? T.blPlacesSome : T.blPlacesAll, { n: num(Math.min(SHOW, links.length)), total: num(links.length) })),
-    tableOf('bl-pcap', fmt(links.length > SHOW ? T.blPlacesSome : T.blPlacesAll, { n: num(Math.min(SHOW, links.length)), total: num(links.length) }), head,
-      links.slice(0, SHOW).map((x) => [KIND[x.kind] || x.kind, x.sheet, x.place, byId.has(x.t) ? targetText(byId.get(x.t)) : '', x.text])));
-  kids.push(det);
+  const cap = links.length === 1 ? T.blPlaces1 : fmt(links.length > SHOW ? T.blPlacesSome : T.blPlacesAll, { n: num(Math.min(SHOW, links.length)), total: num(links.length) });
+  const det = el('details', { class: 'bl-places', id: 'bl-places' }, el('summary', {}, cap),
+    tableOf('bl-pcap', cap, head,
+      links.slice(0, SHOW).map((x) => [KIND[x.kind] || x.kind, x.sheet, x.place, byId.has(x.t) ? targetText(byId.get(x.t)) : '', x.text]), 'xl-cards'));
+  if (links.length) kids.push(det); // (none when the file only lists linked files)
   const said = [];
   if (r.counts.over) said.push(fmt(T.blOver, { n: num(r.counts.over), limit: num(READ.rows) }));
   if (hyper) said.push(fmt(T.blHyper, { n: num(hyper) }));
@@ -169,6 +171,8 @@ const cutLine = (x) => (x.counts.cut ? fmt(T.blCut, { n: num(x.counts.cut), limi
 // the sentences after Break links: what was not done and why, then the rest
 function doneNotes(x, s) {
   const k = x.counts, out = [];
+  if (!x.whole) out.push(T.blNotWhole);
+  if (x.signed && (x.changed.length || x.removed.length)) out.push(T.blSigned);
   if (k.over) out.push(overLine(x));
   if (k.cut) out.push(cutLine(x));
   if (k.noValue) out.push(fmt(T.blNoValue, { n: num(k.noValue) }));
@@ -183,9 +187,12 @@ function doneNotes(x, s) {
   if (k.namesOff) out.push(fmt(T.blNamesOff, { n: num(k.namesOff) }));
   if (k.validationLeft) out.push(fmt(T.blRulesOff, { n: num(k.validationLeft), what: T.blWhatValidation }));
   if (k.formatsLeft) out.push(fmt(T.blRulesOff, { n: num(k.formatsLeft), what: T.blWhatFormat }));
-  if (x.leftBy.listed) out.push(fmt(T.blListedLeft, { n: num(x.leftBy.listed) }));
+  const by = x.listedBy || {}, other = (x.leftBy.listed || 0) - (by.before || 0) - (by.named || 0);
+  if (by.before) out.push(fmt(T.blListedLeft, { n: num(by.before) }));
+  if (by.named) out.push(fmt(T.blListedNamed, { n: num(by.named), parts: [...new Set(x.named.map((m) => m.part))].slice(0, 5).join(', ') }));
+  if (other > 0) out.push(fmt(T.blListedKept, { n: num(other) }));
+  if (k.indirect && k.namesRemoved) out.push(fmt(T.blIndirect, { n: num(k.indirect) }));
   if (x.hyperlinks) out.push(fmt(T.blHyper, { n: num(x.hyperlinks) }));
-  if (!x.whole) out.push(T.blNotWhole);
   if (k.frozenText) out.push(fmt(T.blFrozenText, { n: num(k.frozenText) }));
   if (k.frozenErrors) out.push(fmt(T.blFrozenErrors, { n: num(k.frozenErrors) }));
   if (k.calcChain) out.push(T.blCalcChain);
@@ -228,6 +235,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   // first the line that answers «did it work»: the links left in the copy, then the link, then what was done
   // (the count holds the unused entries of the list that stay because a used one comes after them: said when there are)
   output.append(el('p', { class: x.leftCount ? 'bl-left-line cx-err' : 'bl-left-line bl-ok', id: 'bl-left-line' }, x.leftCount ? fmt(T.blLeftSome, { n: num(x.leftCount) }) + (x.leftBy.listed ? ' ' + fmt(T.blLeftCounts, { n: num(x.leftBy.listed) }) : '') : T.blLeftNone));
+  if (x.unseen.length) output.append(el('p', { class: 'hint', id: 'bl-unseen' }, fmt(T.blUnseen, { what: x.unseen.join('; ') })));
   const out = outName(name, x.leftCount > 0);
   const a = addDownload(x.blob, out);
   a.parentElement.append(el('p', { class: 'sl-result' }, fmt(T.blDone, { out, broken: num(x.broken), left: num(x.leftCount) })));
@@ -259,7 +267,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   if (x.leftRows.length) {
     const cap = fmt(x.leftRows.length > SHOW ? T.blLeftCapSome : T.blLeftCap, { n: num(Math.min(SHOW, x.leftRows.length)), total: num(x.leftRows.length) });
     output.append(tableOf('bl-lcap', cap, [T.blColKind, T.blColSheet, T.blColPlace, T.blColTarget, T.blColWhy, T.blColExcel],
-      x.leftRows.slice(0, SHOW).map((l) => [KIND[l.kind] || l.kind, l.sheet, l.place, l.target, l.why, l.excel]), 'bl-left'));
+      x.leftRows.slice(0, SHOW).map((l) => [KIND[l.kind] || l.kind, l.sheet, l.place, l.target, l.why, l.excel]), 'bl-left xl-cards'));
     if (x.leftRows.length > SHOW) output.append(el('p', { class: 'hint' }, fmt(T.blLeftMore, { n: num(x.leftRows.length - SHOW) })));
   }
   const said = doneNotes(x, s);

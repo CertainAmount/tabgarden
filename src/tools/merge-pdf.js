@@ -1,6 +1,6 @@
 import { T, el, fmt, filePicker, run, addDownload, baseName, withFile, readPdf, progress, UserError } from '../common.js';
 import { watchSignatures } from '../pdf-sig-notice.js';
-import { copyPagesClean, dropUnreachable } from '../pdf-pages.js';
+import { copyPagesClean, dropUnreachable, isTooDeep } from '../pdf-pages.js';
 import { loadPdfjs, unloadPdfjs, pdfjsLoaded, openByRanges, drawPage } from '../pdf-preview.js';
 import { dragFiles, lazyDraw } from '../reorder.js';
 import * as PL from '../../vendor/pdf-lib.esm.min.js';
@@ -93,7 +93,7 @@ document.getElementById('run').addEventListener('click', () => run(async () => {
     progress(k + 1, files.length);
     // each file on its own, so a failure names the file
     const src = await readPdf(PDFDocument, f, { ignoreEncryption: false });
-    const pages = await withFile(f, 'pdfRead', () => copyPagesClean(PL, src, out, src.getPageIndices())); // only the copy is put down to the file; links between pages point at the copies (pdf-pages.js)
+    const pages = await withFile(f, 'pdfRead', () => copyPagesClean(PL, src, out, src.getPageIndices()).catch((e) => { throw isTooDeep(e) ? new UserError(fmt(T.pgTooDeep, { file: f.name }), String(e.message)) : e; })); // only the copy is put down to the file; links between pages point at the copies (pdf-pages.js)
     pages.forEach((p) => out.addPage(p));
   }
   // named after the first file, so several merges in one download folder can be told apart

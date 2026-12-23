@@ -290,8 +290,8 @@ document.getElementById('run').addEventListener('click', () => { ran = false; re
       try { await withFile(f, 'image', async () => {
         const s = await sizeOf(f);
         if (s.err === 'empty') throw new UserError(fmt(T.errEmpty, { file: f.name }));
-        if (s.err === 'bad') throw new UserError(fmt(T.errBadImage, { file: f.name }));
         const cut = await isCutOff(f);
+        if (s.err === 'bad') throw cut ? blank(f) : new UserError(fmt(T.errBadImage, { file: f.name })); // (one that ends early is left out by name, the others go on)
         // (a size not read from the file's first bytes or by an Image in 20 s: the page's Image is asked again, as before)
         const dims = s.err ? await loadImage(f).then((img) => { const d = { w: img.naturalWidth, h: img.naturalHeight, browser: 'other' }; freeImage(img); return d; }) : s;
         const type = outType(f);
