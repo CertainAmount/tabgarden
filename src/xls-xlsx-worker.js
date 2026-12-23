@@ -3,7 +3,7 @@
 // library included, are fetched when the worker starts, so it still works once the connection drops.
 //
 // A file is told by its first bytes (src/fake-xls-read.js sniff): an Excel 97-2003 workbook is read by the workbook
-// reader; a web page (an HTML table) or an Excel 2003 XML spreadsheet with an .xls name by src/fake-xls-read.js, in
+// reader; a web page (an HTML table) or an Excel 2003 XML spreadsheet, whatever its name, by src/fake-xls-read.js, in
 // pieces of 1 MiB; anything else goes to the workbook reader, which says what it is.
 //
 // Jobs ({ id, job }):
@@ -65,9 +65,9 @@ self.onmessage = async (e) => {
         const b = await readFake(f, kind, { onProgress: tell });
         if (b.error) res = { error: b.error, detail: b.detail, fake: kind.kind };
         else { book = b; res = { digest: digestOf(b) }; }
-      } else if (['xml', 'mhtml', 'tabs', 'text'].includes(kind.kind)) res = { error: 'not-a-spreadsheet', detail: kind.kind };
+      } else if (['xml', 'mhtml', 'tabs', 'text'].includes(kind.kind)) res = { error: 'not-a-spreadsheet', detail: kind.kind, root: kind.root };
       else {
-        const b = await readBook(f, { onProgress: tell });
+        const b = await readBook(f, { onProgress: tell, copy: true });
         if (b.error) res = { error: b.error, detail: b.detail };
         else { prepare(b); book = b; res = { digest: digestOf(b) }; }
       }

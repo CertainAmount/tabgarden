@@ -320,6 +320,17 @@ if (fs.existsSync(XLS_DIR)) {
   lines.push(`.xls: ${files} workbooks (${cells} cells) against their .xlsx copies: no difference but one formula not read as text; one number changed: found`);
 } else lines.push('.xls: the workbooks of improve/data/2026-12-02-xls-xlsx are not here; not compared');
 
+// ---------- .xls: links to other workbooks and to other programs ----------
+{ // both are kept as external links in an .xlsx, so both are counted in the row of links to other files
+  const { makeXls, makeCfb, rec, u16, bytes: join } = await import(path.join(ROOT, '../engines/sheet-read/tests/lib/xls-write.mjs'));
+  const sup = (path_) => rec(0x01ae, join(u16(1), u16(path_.length), new Uint8Array([0]), Uint8Array.from([...path_].map((c) => c.charCodeAt(0)))));
+  const file = (...extra) => makeCfb([{ path: 'Workbook', data: makeXls({ xfs: [0], globalsExtra: [rec(0x01ae, join(u16(1), u16(0x0401))), ...extra], sheets: [{ name: 'S', cells: [{ r: 0, c: 0, kind: 'number', v: 1 }] }] }) }]);
+  const none = await E.readBook(file()), both = await E.readBook(file(sup('\u0001Other.xls'), sup('app\u0003topic'), sup('app\u0003other')));
+  eq([none.other.externalLinks, both.other.externalLinks], [0, 3], 'an .xls with a link to a workbook and two to another program: three links');
+  const r = E.compareBooks(none, both, {});
+  eq(W.otherRows(r.other.old, r.other.new).filter((x) => x[1] !== x[2]).map((x) => x.slice(1)), [[0, 3]], 'and a row of what is not compared says so');
+}
+
 // ---------- progress ----------
 {
   const seen = [];

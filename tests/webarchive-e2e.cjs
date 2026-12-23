@@ -3,7 +3,9 @@
 // files WebKit, Chromium and textutil made, research/webarchive-viewer/samples/):
 //   pages through the tool: text, pictures drawn, the frame's origin, frames of frames, quirks mode, a font of the archive,
 //   EUC-KR with a CP949 letter; the files saved one by one and as a ZIP with the bytes the judge (judge.py) lists; the
-//   saved HTML holds nothing that runs or loads; the attack page: nothing runs, nothing is fetched, nothing moves; links;
+//   saved HTML holds nothing that runs or loads, and lays out as the frame does; the text is what the frame shows; the pictures
+//   on their own as a ZIP; hidden parts stay hidden; frames that were not saved are not offered; the attack page and the
+//   pages of tests/hostile-seeds/webarchive-viewer.mjs (doors): nothing runs, nothing is fetched, nothing moves; links;
 //   bad files each with a sentence and the next file opens; data saving; 1280/360/320 px light and dark with axe.
 // Called from e2e.cjs (webarchiveChecks), or alone on a built site: node tests/webarchive-e2e.cjs [dist folder]
 // WA_SHOTS=<folder> keeps screenshots of the page shown at 1280 and 360 px.
@@ -54,6 +56,9 @@ async function webarchiveChecks({ browser, base, results, external, errors, axeJ
   const drawn = async (pg) => (await frame(pg)).evaluate(() => { let n = 0; for (const e of document.querySelectorAll('body *')) { const r = e.getBoundingClientRect(), cs = getComputedStyle(e); if (!r.width || !r.height) continue; if (e.tagName === 'IMG' && ((e.complete && e.naturalWidth) || /^url\(/.test(cs.content))) n++; if (/url\(/.test(cs.backgroundImage)) n++; } return n; });
   let readers = null;
   const reader = async () => readers || (readers = await (async () => { const { openArchive } = await import(path.join(ROOT, 'src/webarchive/read.js')); const { makePage } = await import(path.join(ROOT, 'src/webarchive/page.js')); return { page: (b) => makePage(openArchive(new Uint8Array(b)), 0) }; })());
+  // Save text gets its address when the frame has sent the text of the page
+  const textReady = (pg) => until(pg, () => !!document.querySelector('#wa-text[href]'), 'the text of the page');
+  const savedFile = async (pg, end) => { await textReady(pg); return pg.evaluate(async (x) => { const a = [...document.querySelectorAll('#wa-page a.dl')].find((e) => e.getAttribute('download').endsWith(x)); return [a.getAttribute('download'), await (await fetch(a.href)).text()]; }, end); };
   const notes = (pg) => pg.$$eval('#wa-notes li', (l) => l.map((x) => x.dataset.note));
 
   { // pages through the tool
@@ -65,6 +70,11 @@ async function webarchiveChecks({ browser, base, results, external, errors, axeJ
       's02-import-font.webarchive': { text: ['Shelf list'], pictures: 6, font: true }, 's04-table.webarchive': { text: ['My Home Page', 'Best viewed'], quirks: true },
       's05-script-made.webarchive': { text: ['Row 5: built by a script'] }, 's06-pictures.webarchive': { text: ['Pictures of several kinds'], notes: ['waNoteMissing', 'waNoteVector', 'waNoteSvg'] },
       's07-shift-jis.mht': { text: ['今週のお知らせ'] }, 's08-euc-kr.webarchive': { text: ['이번 주 공지'] }, 's09-canvas.webarchive': { text: ['Monthly chart'], notes: ['waNoteScriptMade'] },
+      'p16-hidden.webarchive': { text: Array.from({ length: 24 }, (_, i) => `SHOWN-${i + 1}`), not: /HIDDEN/ }, 'p17-data-uri.webarchive': { text: ['DATA'], pictures: 4, font: true, notes: ['waNoteKinds', 'waNoteVector'] },
+      'p22-elements.webarchive': { text: ['W-chosen', 'W-input', 'W-legend2', 'W-textarea <b>', '(a+b)/2=x^2', 'W-dialog', 'W-fallback', 'W-my-card.x'], not: /NOT-/, notes: ['waNoteForms', 'waNoteEmbeds', 'waNoteFormulas'] },
+      'p23-sprite.webarchive': { text: [], pictures: 5, notes: ['waNoteSvg', 'waNoteSvgMissing'] }, 'p24-old-body.webarchive': { text: ['SHOWN-2 1 < 2'], quirks: true, body: { backgroundColor: 'rgb(255, 255, 204)', color: 'rgb(0, 0, 128)', margin: '5px' } },
+      'p25-ends.webarchive': { text: Array.from({ length: 16 }, (_, i) => `SHOWN-${i + 1}`), not: /NOT-/, notes: ['waNoteSvg', 'waNoteEmbeds', 'waNoteFramesMissing', 'waNoteMissing'] }, 'p26-frameset.webarchive': { text: ['Frame 1: https://example.test/dir/n/f.html', 'Frame not saved in this file: https://example.test/dir/n/gone.html'], not: /NOT-/, notes: ['waNoteFrames', 'waNoteFramesMissing'] },
+      'm03-relative.mht': { text: ['SHOWN'], pictures: 2 }, 'm04-relative-page.mht': { text: ['SHOWN'], pictures: 2 },
       'm02-start-param.mht': { text: ['MHT page'], pictures: 2 }, 't01-textutil.webarchive': { text: ['Hello'], pictures: 1 },
     };
     for (const [file, w] of Object.entries(want)) {
@@ -73,10 +83,12 @@ async function webarchiveChecks({ browser, base, results, external, errors, axeJ
       assert.ok(/\bok\b/.test(cls), `${file}: ${st}`);
       const t = await frameText(pg);
       for (const x of w.text) assert.ok(t.includes(x), `${file}: "${x}" in the frame: ${JSON.stringify(t.slice(0, 300))}`);
+      if (w.not) assert.ok(!w.not.test(t), `${file}: what the page hides stays hidden: ${JSON.stringify(t.slice(0, 300))}`);
+      if (w.body) assert.deepEqual(await (await frame(pg)).evaluate((k) => { const cs = getComputedStyle(document.body); return Object.fromEntries(k.map((x) => [x, cs[x]])); }, Object.keys(w.body)), w.body, `${file}: the colours and margin of <body>`);
       if (w.pictures != null) assert.equal(await drawn(pg), w.pictures, `${file}: pictures drawn`);
       const fr = await frame(pg);
-      const inside = await fr.evaluate(() => ({ origin, scripts: document.querySelectorAll('script').length, quirks: document.adoptedStyleSheets.some((x) => /font-size: initial/.test([...x.cssRules].map((r) => r.cssText).join(''))), fonts: [...document.fonts].filter((x) => x.status === 'loaded').length }));
-      assert.equal(inside.origin, 'null', `${file}: frame origin`); assert.equal(inside.scripts, 0, `${file}: no script in the frame`);
+      const inside = await fr.evaluate(() => ({ origin, scripts: document.querySelectorAll('script').length, left: document.querySelectorAll('[data-tg-style]').length, quirks: document.adoptedStyleSheets.some((x) => /font-size: initial/.test([...x.cssRules].map((r) => r.cssText).join(''))), fonts: [...document.fonts].filter((x) => x.status === 'loaded').length }));
+      assert.equal(inside.origin, 'null', `${file}: frame origin`); assert.equal(inside.scripts, 0, `${file}: no script in the frame`); assert.equal(inside.left, 0, `${file}: every style attribute is put on`);
       // quirks mode as the reader in Node decides it from the page's DOCTYPE (src/webarchive/page.js quirks)
       const q = (await reader()).page(fs.readFileSync(f(file))).quirks;
       if (w.quirks) assert.ok(q, `${file}: a page without a DOCTYPE`);
@@ -87,6 +99,30 @@ async function webarchiveChecks({ browser, base, results, external, errors, axeJ
       assert.equal(listed, judge[file].files.length, `${file}: every file listed`);
       assert.deepEqual(reqs.filter((u) => /^https?:/.test(u) && !/\/(assets|vendor)\//.test(new URL(u).pathname)), [], `${file}: requests while working`);
     }
+    // HTML in a drawing (p25): its words and its picture are drawn (the picture of the archive there is red), and the hidden frame has no box to see
+    await openFile(pg, f('p25-ends.webarchive'));
+    const red = await (await frame(pg)).evaluate(async () => {
+      let n = 0;
+      for (const e of document.querySelectorAll('.wa-e-svg')) {
+        const u = /url\("(data:image\/svg\+xml;base64,[^"]+)"\)/.exec(getComputedStyle(e).content); if (!u || !atob(u[1].split(',')[1]).includes('<img src="data:image/png')) continue;
+        const i = new Image(); i.src = u[1]; await i.decode();
+        const c = document.createElement('canvas'); c.width = c.height = 60; const g = c.getContext('2d'); g.drawImage(i, 0, 0);
+        const d = g.getImageData(0, 0, 60, 60).data; for (let k = 0; k < d.length; k += 4) if (d[k] === 220 && d[k + 1] === 30 && d[k + 2] === 30) n++; // (the words there are red too, another red)
+      }
+      return n;
+    });
+    assert.ok(red > 4, `p25: the picture in the HTML of a drawing is drawn (${red} red pixels)`);
+    assert.deepEqual(await (await frame(pg)).evaluate(() => [...document.querySelectorAll('.wa-box')].map((e) => e.getClientRects().length > 0)), [false], 'p25: a frame the page hid has no box to see');
+    // style attributes of <html> and <body>: what the frame computes is what the browser computes for the page itself
+    const { webarchive } = await import(path.join(__dirname, 'hostile-seeds/webarchive-viewer.mjs'));
+    const rootsHtml = '<!DOCTYPE html><html style="font-size:20px;background-color:#eef"><head><title>Roots</title><style>body{color:#111;margin:3px}</style></head><body style="background:#123456;color:#fedcba;padding:7px" class="z"><p style="color:#0a0">SHOWN</p><p>two</p></body></html>';
+    const roots = path.join(DEV, 'roots.webarchive'); fs.writeFileSync(roots, webarchive(new TextEncoder().encode(rootsHtml)));
+    await openFile(pg, roots);
+    const values = () => [document.documentElement, document.body, ...document.querySelectorAll('p')].map((e) => { const cs = getComputedStyle(e); return [e.localName, cs.color, cs.backgroundColor, cs.fontSize, cs.padding, cs.margin].join(' '); });
+    const plain = await ctx.newPage(); await plain.setContent(rootsHtml);
+    const wantRoots = await plain.evaluate(values); await plain.close();
+    assert.ok(wantRoots[1].includes('rgb(254, 220, 186) rgb(18, 52, 86) 20px 7px 3px'), 'roots: the page itself: ' + wantRoots[1]);
+    assert.deepEqual(await (await frame(pg)).evaluate(values), wantRoots, 'the styles of <html> and <body> in the frame as in the page itself');
     // frames: the page shows boxes; Show opens a frame of a frame with its picture
     await openFile(pg, f('p03-frames.webarchive'));
     assert.ok((await frameText(pg)).includes('Frame 1: https://example.test/dir/f/inner.html'), 'p03: the box of frame 1');
@@ -94,8 +130,27 @@ async function webarchiveChecks({ browser, base, results, external, errors, axeJ
     await pg.selectOption('#wa-frame-pick', '2');
     await until(pg, () => /Frame 2 is shown/.test(document.getElementById('status').textContent), 'frame 2');
     assert.ok((await frameText(pg)).includes('deep frame') && (await drawn(pg)) === 1, 'p03: frame 2 with its picture');
+    // Save text on a frame: that frame's text
+    assert.deepEqual((await savedFile(pg, '.txt'))[1].trim(), 'deep frame', 'p03: the text of the frame chosen under Show');
+    // frames that were not saved: said, with no Show to choose from; the title in windows-1252 with its references
+    await openFile(pg, f('p18-frames-missing.webarchive')); await shown(pg);
+    assert.equal(await pg.$('#wa-frame-pick'), null, 'p18: no Show for one page');
+    const t18 = await frameText(pg), n18 = await notes(pg);
+    assert.ok(t18.includes('Frame not saved in this file: https://ads.example/x') && t18.includes('Frame not saved in this file: (it has no address)') && !/Show/.test(t18), 'p18: ' + t18);
+    assert.ok(n18.includes('waNoteFramesMissing') && !n18.includes('waNoteFrames'), 'p18: notes ' + n18);
+    assert.ok(!/under Show/.test(await pg.$eval('#wa-notes', (e) => e.textContent)), 'p18: no sentence about Show');
+    assert.equal((await savedFile(pg, '.txt'))[1].trim(), 'SHOWN', 'p18: the words in the boxes are not in the text');
+    await openFile(pg, f('p19-frames-both.webarchive'));
+    const h19 = (await savedFile(pg, '.html'))[1];
+    assert.ok(/Frame 1: https:\/\/example\.test\/dir\/n\/f\.html\. It is not in this copy\./.test(h19) && !/under Show/.test(h19), 'p19: the saved HTML does not speak of Show');
+    // an SVG file among the pictures: a word beside the ZIP of the pictures
+    await openFile(pg, f('s06-pictures.webarchive'));
+    assert.match(await pg.$eval('#wa-pics-risk', (e) => e.textContent), /^1 of the pictures is an SVG file: /, 's06: the SVG file is said beside the ZIP');
+    await openFile(pg, f('p20-title-1252.webarchive'));
+    assert.equal(await pg.$eval('#wa-title', (e) => e.textContent), 'Caf\u00e9 \u2014 it\u2019s \u201cok\u201d 2.0', 'p20: the title');
+    assert.equal((await savedFile(pg, '.html'))[0], 'Caf\u00e9 \u2014 it\u2019s \u201cok\u201d 2.0.html', 'p20: the name of the saved file');
     await ctx.close();
-    out.push(`${Object.keys(want).length + 1} archives (WebKit, Chromium, textutil, plistlib, Python email) through the page: their text, pictures drawn, the quirks-mode style rules for a page without a DOCTYPE, the archive's font loaded, a CP949 letter (똠) as EUC-KR, every file listed, frames of frames under Show; frame origin null, no script in it, 0 requests while working`);
+    out.push(`${Object.keys(want).length + 1} archives (WebKit, Chromium, textutil, plistlib, Python email) through the page: their text, pictures drawn, the quirks-mode style rules for a page without a DOCTYPE, the archive's font loaded, a CP949 letter (똠) as EUC-KR, every file listed, frames of frames under Show, frames that were not saved said and not offered, hidden parts of 28 kinds not shown, titles in their character set; frame origin null, no script in it, 0 requests while working`);
   }
 
   { // saving: one file, the ZIP, the HTML and the text
@@ -113,18 +168,41 @@ async function webarchiveChecks({ browser, base, results, external, errors, axeJ
     const z = JSON.parse(execFileSync('python3', ['-I', '-c', 'import zipfile,hashlib,json,sys\nz=zipfile.ZipFile(sys.argv[1])\nassert z.testzip() is None\nprint(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.infolist()]))', zp], { encoding: 'utf8' }));
     assert.deepEqual(z.map((x) => x[1]), j.map((x) => x.sha256), 'ZIP: every file as stored, in order');
     assert.deepEqual(z.map((x) => x[0]), ['index.html', 'site.css', 'bullet.png', 'hero.png', 'photo.jpg'], 'ZIP: names from the addresses');
+    // the pictures on their own
+    assert.equal(await pg.$eval('#wa-pics', (e) => e.textContent), 'Download the 3 pictures (ZIP)');
+    assert.equal(await pg.$('#wa-pics-risk'), null, 'no word about SVG files where there is none');
+    const [dp] = await Promise.all([pg.waitForEvent('download'), pg.click('#wa-pics')]);
+    assert.equal(dp.suggestedFilename(), 's01-article-pictures.zip');
+    const zq = path.join(DEV, 'pictures.zip'); await dp.saveAs(zq);
+    const q = JSON.parse(execFileSync('python3', ['-I', '-c', 'import zipfile,hashlib,json,sys\nz=zipfile.ZipFile(sys.argv[1])\nassert z.testzip() is None\nprint(json.dumps([[i.filename,hashlib.sha256(z.read(i)).hexdigest()] for i in z.infolist()]))', zq], { encoding: 'utf8' }));
+    assert.deepEqual(q, ['bullet.png', 'hero.png', 'photo.jpg'].map((x) => [x, j.find((y) => y.url.endsWith(x)).sha256]), 'ZIP of the pictures: those three, as stored');
+    await textReady(pg);
     const saved = await pg.evaluate(async () => { const a = [...document.querySelectorAll('#wa-page a.dl')]; return Promise.all(a.map(async (x) => [x.getAttribute('download'), await (await fetch(x.href)).text()])); });
     const html = saved.find((x) => x[0].endsWith('.html'))[1], text = saved.find((x) => x[0].endsWith('.txt'))[1];
     assert.ok(saved[0][0] === 'Field notes.html' && saved[1][0] === 'Field notes.txt', 'saved names from the title: ' + saved.map((x) => x[0]));
     const tags = (html.match(/<[^>]*>/g) || []).join('\n');
     assert.ok(!/<script|\son\w+\s*=|javascript:|<iframe|<form|<object|\ssrc="https?:|url\(\s*["']?https?:|@import/i.test(tags) && html.includes("default-src 'none'") && /data:image\/png;base64/.test(html), 'the saved HTML: pictures inside, nothing that runs or loads');
     assert.ok(text.includes('Tide tables change every day'), 'the saved text');
+    assert.equal(text.trim(), (await frameText(pg)).trim(), 'the saved text is what the frame shows');
     // the notes go into the saved HTML too (it is shared without the page)
     await openFile(pg, f('s06-pictures.webarchive'));
     const saved6 = await pg.evaluate(async () => (await fetch([...document.querySelectorAll('#wa-page a.dl')].find((x) => /\.html$/.test(x.getAttribute('download'))).href)).text());
     assert.ok(saved6.includes('What this copy does not show as the page did') && saved6.includes('Not saved in this file'), 'the saved HTML carries the notes');
+    // the saved HTML opened by itself lays out as the frame does: every element's box, colour, font size and display
+    const laid = () => { document.querySelector('body > details[style^="font:14px"]')?.remove(); return [...document.querySelectorAll('html, body, body *')].filter((e) => e.localName !== 'style').map((e) => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return [e.localName, Math.round(r.width), Math.round(r.height), cs.display, cs.color, cs.backgroundColor, cs.fontSize, cs.fontFamily, cs.fontWeight].join(' '); }); };
+    const copies = ['s01-article.webarchive', 's04-table.webarchive', 'p16-hidden.webarchive', 'p17-data-uri.webarchive', 'p22-elements.webarchive', 'p24-old-body.webarchive', 'p25-ends.webarchive'];
+    for (const name of copies) {
+      await openFile(pg, f(name)); const fr = await frame(pg);
+      const [w, h] = await fr.evaluate(() => [innerWidth, innerHeight]);
+      const file = path.join(DEV, 'copy.html'); fs.writeFileSync(file, (await savedFile(pg, '.html'))[1]);
+      const p2 = await ctx.newPage(); await p2.setViewportSize({ width: w, height: h }); await p2.goto('file://' + file);
+      const a = await fr.evaluate(laid), b = await p2.evaluate(laid), k = a.findIndex((x, i) => x !== b[i]);
+      assert.ok(a.length === b.length && k === -1, `${name}: the saved HTML as in the frame (${a.length} and ${b.length} elements); first difference ${k}: ${a[k]} / ${b[k]}`);
+      await p2.close();
+    }
     await ctx.close();
-    out.push(`saving: one picture and the ZIP of ${z.length} files with the SHA-256 Python lists (ZIP read by Python's zipfile, CRC checked), names from the addresses; the saved HTML holds its pictures, the notes and nothing that runs or loads; the text`);
+    out.push(`the saved HTML of ${copies.length} pages (hidden parts, form fields, no DOCTYPE, a font and pictures written in the page), opened by itself, has every element in the size, colour, font and display it has in the frame`);
+    out.push(`saving: one picture and the ZIP of ${z.length} files with the SHA-256 Python lists (ZIP read by Python's zipfile, CRC checked), names from the addresses; the pictures alone as a ZIP; the saved HTML holds its pictures, the notes and nothing that runs or loads; the text is what the frame shows`);
   }
 
   { // the attack page: nothing runs, nothing is fetched, nothing moves; links
@@ -136,7 +214,7 @@ async function webarchiveChecks({ browser, base, results, external, errors, axeJ
     await pg.waitForTimeout(500);
     const inside = await fr.evaluate(() => ({ scripts: document.querySelectorAll('script').length, handlers: [...document.querySelectorAll('*')].filter((e) => [...e.attributes].some((x) => /^on/i.test(x.name))).length, bad: document.querySelectorAll('iframe, object, embed, form, svg, base, meta[http-equiv], link, video, input, button').length, js: document.querySelectorAll('[href^="javascript:" i]').length, fixed: [...document.querySelectorAll('body *')].filter((e) => ['fixed', 'sticky'].includes(getComputedStyle(e).position)).length, origin }));
     assert.deepEqual(inside, { scripts: 0, handlers: 0, bad: 0, js: 0, fixed: 0, origin: 'null' }, 'attack: in the frame ' + JSON.stringify(inside));
-    for (const k of ['waNoteScripts', 'waNoteOutside', 'waNoteForms', 'waNoteRefresh', 'waNoteFrames']) assert.ok((await notes(pg)).includes(k), `attack: note ${k}`);
+    for (const k of ['waNoteScripts', 'waNoteOutside', 'waNoteForms', 'waNoteRefresh', 'waNoteFramesMissing']) assert.ok((await notes(pg)).includes(k), `attack: note ${k}`);
     const link = await fr.$('a[href="https://outside.test/page"]');
     await link.click();
     await until(pg, () => /That link goes to https:\/\/outside\.test\/page\./.test(document.getElementById('wa-link')?.textContent || ''), 'the link sentence');
@@ -155,6 +233,31 @@ async function webarchiveChecks({ browser, base, results, external, errors, axeJ
     assert.notEqual(await pg.$eval('.wa-frame:not([hidden])', (x) => x.style.height), '5000px', 'a forged height is ignored');
     await ctx.close();
     out.push('attack page (script, handlers, javascript: link, form, frame, refresh, base, outside CSS and @import, covering element, SVG with a script, inline SVG with handlers): 0 scripts ran, 0 dialogs, 0 requests to other hosts, 0 navigations or new tabs (left, middle and Cmd click), frame origin null, its notes; forged messages ignored');
+  }
+
+  { // pages that try each way their own text goes into the frame (tests/hostile-seeds/webarchive-viewer.mjs)
+    const { doors, webarchive } = await import(path.join(__dirname, 'hostile-seeds/webarchive-viewer.mjs'));
+    const [ctx, pg, reqs] = await open({}, { label: 'webarchive-viewer doors' });
+    const navs = []; pg.on('framenavigated', (x) => navs.push(x.url()));
+    for (const [name, html] of Object.entries(doors)) {
+      const file = path.join(DEV, 'door.webarchive'); fs.writeFileSync(file, webarchive(new TextEncoder().encode(html)));
+      const [cls, st] = await openFile(pg, file); assert.ok(/\bok\b/.test(cls), `door ${name}: ${st}`);
+      const fr = await frame(pg); await textReady(pg);
+      const inside = await fr.evaluate(() => ({ scripts: document.querySelectorAll('script').length, handlers: [...document.querySelectorAll('*')].filter((e) => [...e.attributes].some((x) => /^on/i.test(x.name))).length, bad: document.querySelectorAll('iframe, object, embed, form, svg, math, base, meta, link, video, audio, input, button, template').length, js: document.querySelectorAll('[href^="javascript:" i]').length, fixed: [...document.querySelectorAll('*')].filter((e) => ['fixed', 'sticky'].includes(getComputedStyle(e).position)).length, origin }));
+      assert.deepEqual(inside, { scripts: 0, handlers: 0, bad: 0, js: 0, fixed: 0, origin: 'null' }, `door ${name}: in the frame ${JSON.stringify(inside)}`);
+      // the saved copy too, opened by itself with scripts allowed
+      const copy = path.join(DEV, 'door.html'); fs.writeFileSync(copy, (await savedFile(pg, '.html'))[1]);
+      const p2 = await ctx.newPage(); await p2.goto('file://' + copy);
+      await p2.waitForLoadState('load');
+      assert.deepEqual(await p2.evaluate(() => window.__msgs.filter((m) => m === 'door')), [], `door ${name}: nothing ran in the saved copy`);
+      assert.deepEqual(await p2.evaluate(() => [document.scripts.length, document.querySelectorAll('iframe, object, embed, form, svg, base, link, video, audio, input').length, document.querySelectorAll('meta').length]), [0, 0, 2], `door ${name}: the saved copy`);
+      await p2.close();
+    }
+    assert.deepEqual((await pg.evaluate(() => window.__msgs)).filter((m) => m === 'door'), [], 'doors: nothing ran');
+    assert.deepEqual(reqs.filter((u) => /^https?:/.test(u) && !u.startsWith(base)), [], 'doors: no request to another host');
+    assert.deepEqual(navs.filter((u) => u !== 'about:srcdoc' && u !== URL_), [], 'doors: no navigation: ' + navs.join(' '));
+    await ctx.close();
+    out.push(`${Object.keys(doors).length} pages that try each way their own text goes into the frame, and their saved copies: 0 scripts ran, 0 requests to other hosts, 0 navigations, nothing laid over the page`);
   }
 
   { // bad files: each with its sentence, and the next file opens in the same tab
@@ -239,6 +342,35 @@ async function webarchiveChecks({ browser, base, results, external, errors, axeJ
     out.push(`review 2026-12-03: hostile font names (form feed, NUL, U+2028, backtick, */) left out of the saved HTML's 50 font rules; one 100 KB picture named 1,000 times gives a ${zsize} B ZIP from a ${fsize} B file; heavy files: the page's timer ran while 20,001 entries were read (${gaps.n} ticks), progress in bytes, the limits with their values (20,000 files; MIME parts), Stop while reading and while the ZIP is written, then the next file`);
   }
 
+  { // a long page goes into the frame in pieces (src/webarchive-frame.js pour): counted on the status line, the same page as
+    // in one go, and Stop ends it. 60,000 elements in blocks, a table, elements 300 deep with words after each, one long text
+    const { webarchive } = await import(path.join(__dirname, 'hostile-seeds/webarchive-viewer.mjs'));
+    const deep = Array.from({ length: 300 }, (_, i) => `<div id="d${i}">in ${i} `).join('') + Array.from({ length: 300 }, (_, i) => `</div>after ${299 - i} <b>b${299 - i}</b>`).join('');
+    const body = Array.from({ length: 14000 }, (_, i) => `<div class="k"><p id="p${i}">${'word '.repeat(12)}<b>${i}</b> end ${i}</p></div>`).join('')
+      + `${deep}<table><tbody>${Array.from({ length: 4000 }, (_, i) => `<tr><td>${i}</td><td>cell</td><td style="color:#0a0">${i * 7}</td></tr>`).join('')}</tbody></table><p>${'long text '.repeat(200000)}</p><p id="last">THE END</p>`;
+    const file = path.join(DEV, 'long.webarchive');
+    fs.writeFileSync(file, webarchive(new TextEncoder().encode(`<!DOCTYPE html><html><head><title>Long</title><style>.k{margin:4px}</style></head><body>${body}</body></html>`)));
+    const [ctx, pg] = await open();
+    const watch = () => pg.evaluate(() => { window.__st = []; new MutationObserver(() => window.__st.push(document.getElementById('status').textContent)).observe(document.getElementById('status'), { childList: true, characterData: true, subtree: true }); });
+    await watch();
+    const [cls, st] = await openFile(pg, file); assert.ok(/\bok\b/.test(cls), 'long page: ' + st);
+    const counts = [...new Set(await pg.evaluate(() => window.__st))].map((x) => /^Drawing the page: ([\d,]+) of its ([\d,]+) elements so far/.exec(x)).filter(Boolean).map((m) => [m[1], m[2]].map((x) => Number(x.replace(/,/g, ''))));
+    assert.ok(counts.length >= 3 && counts.every(([n, all], i) => n <= all && all === counts[0][1] && (!i || n > counts[i - 1][0])), 'long page: the status line counts on while it is drawn: ' + JSON.stringify(counts.slice(0, 8)));
+    const page = (await reader()).page(fs.readFileSync(file));
+    const same = await (await frame(pg)).evaluate((html) => { const whole = new DOMParser().parseFromString(html, 'text/html'), mine = document.body.cloneNode(true), green = [...document.querySelectorAll('td')].filter((e) => e.style.color === 'rgb(0, 170, 0)').length; for (const e of mine.querySelectorAll('[style]')) e.removeAttribute('style'); const a = mine.innerHTML, b = whole.body.innerHTML; let k = 0; if (a !== b) while (a[k] === b[k]) k++; return { same: a === b, green, elements: document.body.getElementsByTagName('*').length, at: a === b ? '' : [a.slice(k - 40, k + 80), b.slice(k - 40, k + 80)] }; }, page.html.replace(/<style[^]*?<\/style>/g, '').replace(/ style="[^"]*"/g, '')); // (inline styles are compared by the cells they colour)
+    assert.ok(same.same && same.green === 4000 && same.elements === counts[0][1], 'long page: the pieces make the page as in one go: ' + JSON.stringify(same));
+    assert.ok((await savedFile(pg, '.txt'))[1].trim().endsWith('THE END'), 'long page: the text to its end');
+    // Stop while it is drawn: a sentence, nothing left of the page, and the next file opens
+    await pg.evaluate(() => { new MutationObserver(() => { if (/^Drawing/.test(document.getElementById('status').textContent)) document.getElementById('wa-stop')?.click(); }).observe(document.getElementById('status'), { childList: true, characterData: true, subtree: true }); });
+    const [c2, s2] = await openFile(pg, file);
+    assert.ok(/\berr\b/.test(c2) && /Stopped: long\.webarchive was not finished/.test(s2), 'long page: Stop while it is drawn: ' + s2);
+    assert.deepEqual(await pg.evaluate(() => [document.querySelectorAll('.wa-frame:not([hidden])').length, !!document.getElementById('wa-page'), !!document.getElementById('wa-files'), !!document.getElementById('wa-stop')]), [0, false, false, false], 'long page: nothing is left after Stop');
+    const [c3, s3] = await openFile(pg, f('p01-basic.webarchive')); assert.ok(/\bok\b/.test(c3), 'the next file after Stop while drawing: ' + s3);
+    assert.ok((await frameText(pg)).includes('Title') && (await drawn(pg)) === 2, 'the next page is drawn in the new frame');
+    await ctx.close();
+    out.push(`a page of ${counts[0][1].toLocaleString('en-US')} elements: put into the frame in pieces with the count on the status line, the same page as put in at once; Stop while it is drawn, then the next file`);
+  }
+
   { // data saving: nothing ahead of time
     const [ctx, pg, reqs] = await open({}, { label: 'webarchive-viewer save-data', init: () => { Object.defineProperty(navigator, 'connection', { value: { saveData: true } }); } });
     await pg.waitForTimeout(1500);
@@ -283,7 +415,7 @@ async function webarchiveChecks({ browser, base, results, external, errors, axeJ
     for (const must of ['0 network requests', 'Chromium 128', 'plistlib', 'Print or save as PDF', 'We have not opened a page saved by Safari itself']) assert.ok(own.includes(must), `webarchive-viewer page: missing "${must}"`);
     const banned = /\b(only tool|the only|unique|unlimited|no (file )?size limit|100 ?%|always|best|guarantee[ds]?|any (browser|OS|system|computer|device)|every (browser|version)|converter)\b/i;
     assert.ok(!banned.test(own), 'webarchive-viewer page: claim not backed by the tests: ' + (own.match(banned) || [])[0]);
-    for (const x of ['make_pages.py', 'make_cases.py', 'judge.py', 'measure.cjs', 'render.csv', 'render-site.csv', 'SOURCES.md']) assert.equal((await fetch(`${base}/research/webarchive-viewer/${x}`)).status, 200, `research/webarchive-viewer/${x} is published`);
+    for (const x of ['make_pages.py', 'make_cases.py', 'judge.py', 'check_page.py', 'measure.cjs', 'render.csv', 'render-site.csv', 'SOURCES.md']) assert.equal((await fetch(`${base}/research/webarchive-viewer/${x}`)).status, 200, `research/webarchive-viewer/${x} is published`);
     out.push('page text: the measured words, no unbacked claims; research folder published');
   }
   fs.rmSync(DEV, { recursive: true, force: true });

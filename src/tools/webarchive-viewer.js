@@ -11,7 +11,8 @@ const FRAME = new URL(import.meta.resolve('../webarchive-frame.js'), location.hr
 const num = (n) => Number(n).toLocaleString('en-US');
 const QUIET = 30000; // a job is stopped when the worker says nothing for this long (ms)
 const LIST = 300; // files listed at first; the rest behind a button (all of them are in the ZIP)
-const LABELS = { frame: T.waFrameBox };
+// the words in the boxes that stand where frames were: a frame of the file, one that is not in it, one with no address, and the first in a saved copy
+const LABELS = { frame: T.waFrameBox, missing: T.waFrameBoxMissing, nameless: T.waFrameNoAddress, saved: T.waFrameBoxCopy };
 const output = document.getElementById('output');
 const saveData = !!(navigator.connection && navigator.connection.saveData);
 let urls = []; // blob: URLs of the shown results, revoked when the next file is opened
@@ -48,6 +49,7 @@ function work(job, onProgress) {
 let stopZip = false;
 function stopAll() {
   stopZip = true;
+  if (drawing) { const d = drawing; freshFrame(); d.end({ error: { code: 'stopped' } }); }
   // an idle worker keeps the archive: Stop while the ZIP is written ends only that
   if (worker && waiting.size) { const w = worker; for (const [id, p] of waiting) { waiting.delete(id); clearTimeout(p.timer); p.done({ id, error: { code: 'stopped' } }); } drop(w); }
 }
@@ -65,6 +67,7 @@ function progressText(file, q) {
   if (q.phase === 'read') return fmt(T.waProgRead, { file, done: mb(q.bytes || 0), total: mb(q.total || 0) });
   if (q.phase === 'parse') return q.files ? fmt(T.waProgFiles, { n: num(q.files) }) : fmt(T.waProgObjects, { n: num(q.objects || 0) });
   if (q.phase === 'page') return fmt(T.waProgPage, { n: num(q.tokens || 0) });
+  if (q.phase === 'draw') return fmt(T.waProgDraw, { n: num(q.drawn || 0), total: num(q.total || 0) });
   return T.working;
 }
 
@@ -100,7 +103,32 @@ function renew(st, retried = false) {
   if (doc) showFrame(doc);
 }
 function hideFrames() { for (const st of Object.values(frames)) if (st) { st.f.hidden = true; st.f.classList.remove('wa-measure'); st.shown = false; st.pending = null; st.f.dataset.shown = '0'; } showing = null; }
-const message = (doc) => ({ html: doc.html, css: doc.css, fonts: doc.fonts.map((f) => ({ family: f.family, descriptors: f.descriptors, data: f.data })) });
+// The page is in the frame when the frame says so (d.shown). A long page is put in piece by piece, and the frame says how
+// far it is after each (d.drawn), so the status line counts on and Stop works until then. A frame that says nothing for
+// QUIET ms is not waited for.
+let drawing = null; // { kick, end, onProgress } while a page is being drawn
+function drawn(onProgress) {
+  return new Promise((done) => {
+    let timer = 0;
+    const end = (r) => { clearTimeout(timer); if (drawing === me) drawing = null; done(r); };
+    const me = { end, onProgress, kick: () => { clearTimeout(timer); timer = setTimeout(() => end({ quiet: true }), QUIET); } };
+    drawing = me; me.kick();
+  });
+}
+// Stop while a page is drawn: its frame goes, whatever it is doing, and a new one is made for the next page
+function freshFrame() { const st = frames.std; if (st) { clearTimeout(st.wait); st.f.remove(); frames.std = null; } showing = null; frameFor('std'); }
+// the page of state in its frame: null, or what went wrong (then nothing of the archive is left on the page)
+async function draw() {
+  drawPage();
+  const pick = document.getElementById('wa-frame-pick');
+  if (pick) pick.disabled = true;
+  const r = await withStop(() => drawn((q) => setStatus(progressText('', q))));
+  if (pick) pick.disabled = false;
+  if (r.quiet && showing && !showing.ready) r.error = { code: 'engine' };
+  if (r.error) { hideFrames(); output.replaceChildren(); after.replaceChildren(); state = null; }
+  return r.error || null;
+}
+const message = (doc) => ({ html: doc.html, css: doc.css, root: doc.root, fonts: doc.fonts.map((f) => ({ family: f.family, descriptors: f.descriptors, data: f.data })) });
 function showFrame(doc) {
   const st = frameFor('std');
   hideFrames();
@@ -115,7 +143,8 @@ window.addEventListener('message', (e) => {
   const st = Object.values(frames).find((x) => x && e.source === x.f.contentWindow);
   if (!st || !e.data || typeof e.data !== 'object') return;
   const d = e.data;
-  if (d.ready === true) { st.ready = true; if (st.pending) { st.f.contentWindow.postMessage(message(st.pending), '*'); st.pending = null; } }
+  if (typeof d.drawn === 'number' && !st.f.hidden && st === showing) { if (drawing) { drawing.kick(); drawing.onProgress({ phase: 'draw', drawn: d.drawn, total: Number(d.total) || 0 }); } }
+  else if (d.ready === true) { st.ready = true; if (st.pending) { st.f.contentWindow.postMessage(message(st.pending), '*'); st.pending = null; } }
   else if (d.shown === true && !st.f.hidden && st === showing) {
     // as tall as the page, from 160 px up to 80% of the window (at most 1,200 px); a longer one scrolls inside
     const h = Number(d.height) || 0, max = Math.min(Math.round(innerHeight * 0.8), 1200);
@@ -123,6 +152,11 @@ window.addEventListener('message', (e) => {
     st.f.classList.remove('wa-measure'); st.shown = true; st.f.dataset.shown = '1';
     const failed = Number(d.fontsFailed) || 0;
     if (state && state.page && state.page.fontsFailed !== failed) { state.page.fontsFailed = failed; drawNotes(); }
+    if (drawing) drawing.end({});
+  } else if (typeof d.text === 'string' && !st.f.hidden && st === showing) {
+    // the text as the frame draws it (nothing the page hides), for the page or frame chosen under Show
+    const a = document.getElementById('wa-text');
+    if (a && !a.hasAttribute('href')) { const u = URL.createObjectURL(new Blob([d.text.trim() + '\n'], { type: 'text/plain;charset=utf-8' })); urls.push(u); a.href = u; }
   } else if (typeof d.link === 'string') {
     const box = document.getElementById('wa-link');
     if (!box) return;
@@ -162,7 +196,7 @@ function sentence(error, file) {
   if (c === 'save-big') return fmt(T.waSaveBig, { total: humanSize(error.total), max: humanSize(error.max) });
   if (c === 'memory') return fmt(T.waMemory, { file });
   if (c === 'engine') return T.waEngine;
-  if (c === 'crashed') return fmt(T.waCrashed, { file });
+  if (c === 'crashed' || c === 'failed') return fmt(T.waCrashed, { file });
   return fmt(T.waDamaged, { file });
 }
 const kindName = (k) => (k === 'mht' ? T.waKindMht : T.waKindWebarchive);
@@ -178,7 +212,7 @@ function saveBlob(blob, name) {
 }
 
 // the notes of a page of the archive: the archive's notices on its main page only (src/webarchive/notes.js pageNotes)
-const notesOf = (p, notices) => pageNotes(p, p.frame === 0 ? notices : [], T, fmt);
+const notesOf = (p, notices, forCopy) => pageNotes(p, p.frame === 0 ? notices : [], T, fmt, forCopy);
 function drawNotes() {
   const box = document.getElementById('wa-notes');
   if (!box || !state || !state.page) return;
@@ -190,17 +224,18 @@ function drawNotes() {
 // the saved HTML is shared without this page: the same lines that are under the buttons go at its top, folded away
 const escHtml = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 function savedWithNotes(p) {
-  const list = notesOf(p, state.notices);
-  if (!list.length) return p.savedHtml;
+  const list = notesOf(p, state.notices, true), [head, body] = p.saved;
+  if (!list.length) return head + body;
   const box = `<details style="font:14px/1.4 sans-serif;margin:8px;padding:8px;border:1px solid #888;background:#fff;color:#111"><summary>${escHtml(T.waSavedNotes)}</summary><ul>${list.map((x) => `<li>${escHtml(x.text)}</li>`).join('')}</ul></details>\n`;
-  const at = p.savedHtml.indexOf('<body>\n');
-  return at === -1 ? p.savedHtml : p.savedHtml.slice(0, at + 7) + box + p.savedHtml.slice(at + 7);
+  return head + box + body;
 }
 
+// the pictures among the files inside, each once
+const pictures = () => state.files.filter((f) => f.kind === 'picture' && !(f.same >= 0));
 function drawPage() {
   document.getElementById('wa-page')?.remove();
   const p = state.page, fr = state.frames[p.frame];
-  const stem = baseName(p.title || state.file.name);
+  const stem = baseName(p.title ? p.title + '.html' : state.file.name); // (a title has no extension to take off: "Version 2.0")
   const box = el('section', { class: 'wa-page', id: 'wa-page', 'aria-labelledby': 'wa-title' });
   box.append(el('h2', { id: 'wa-title', class: 'wa-title' }, p.title || T.waNoTitle));
   if (fr.url) box.append(el('p', { class: 'wa-from' }, fmt(p.frame ? T.waFrameFrom : T.waFrom, { url: fr.url })));
@@ -211,8 +246,11 @@ function drawPage() {
   box.append(el('div', { class: 'wa-actions' },
     el('button', { type: 'button', class: 'btn', id: 'wa-print' }, T.waPrint),
     link(new Blob([savedWithNotes(p)], { type: 'text/html;charset=utf-8' }), `${stem}.html`, T.waSaveHtml),
-    link(new Blob([p.text], { type: 'text/plain;charset=utf-8' }), `${stem}.txt`, T.waSaveText),
+    el('a', { class: 'dl btn', id: 'wa-text', download: `${stem}.txt` }, T.waSaveText), // its address comes with the text, from the frame
+    pictures().length ? el('button', { type: 'button', class: 'btn', id: 'wa-pics' }, fmt(pictures().length === 1 ? T.waPicsOne : T.waPics, { n: num(pictures().length) })) : '',
     el('button', { type: 'button', class: 'btn', id: 'wa-zip' }, fmt(state.files.length === 1 ? T.waZipOne : T.waZip, { n: num(state.files.length) }))));
+  const risky = pictures().filter((f) => f.risky).length;
+  if (risky) box.append(el('p', { class: 'wa-warn', id: 'wa-pics-risk' }, fmt(risky === 1 ? T.waPicsRiskOne : T.waPicsRisk, { n: num(risky) })));
   box.append(el('ul', { class: 'wa-notes', id: 'wa-notes', hidden: '' }));
   box.append(el('p', { class: 'hint wa-link', id: 'wa-link', 'aria-live': 'polite' }));
   output.append(box);
@@ -238,13 +276,16 @@ function drawFiles() {
 
 output.addEventListener('change', async (e) => {
   if (e.target.id !== 'wa-frame-pick' || !state) return;
-  const n = Number(e.target.value), mine = state;
+  const n = Number(e.target.value), mine = state, pick = e.target;
+  pick.disabled = true; // one frame at a time (drawPage makes a new list)
   setStatus(fmt(T.waOpeningFrame, { n: num(n) }));
   const r = await withStop(() => work({ type: 'page', frame: n, labels: LABELS }, (q) => setStatus(progressText(state.file.name, q))));
   if (state !== mine) return;
-  if (r.error) { setStatus(sentence(r.error, state.file.name), 'err'); return; }
+  if (r.error) { pick.disabled = false; setStatus(sentence(r.error, state.file.name), 'err'); return; }
   state.page = r.page;
-  drawPage();
+  const wrong = await draw();
+  if (wrong) { setStatus(sentence(wrong, mine.file.name), 'err'); return; }
+  if (state !== mine) return;
   document.getElementById('wa-frame-pick')?.focus();
   setStatus(n ? fmt(T.waFrameShown, { n: num(n) }) : T.waPageShown, 'ok');
 });
@@ -258,11 +299,12 @@ const onClick = async (e) => {
     saveBlob(r.blobs[0], r.names[0]); setStatus(fmt(T.waFileSaved, { file: r.names[0] }), 'ok');
     return;
   }
-  if (b.id === 'wa-zip') {
+  if (b.id === 'wa-zip' || b.id === 'wa-pics') {
+    const pics = b.id === 'wa-pics';
     b.disabled = true;
     try {
       await withStop(async () => {
-        const r = await work({ type: 'blobs', list: state.files.map((f) => f.n) });
+        const r = await work({ type: 'blobs', list: (pics ? pictures() : state.files).map((f) => f.n) });
         if (r.error) { setStatus(sentence(r.error, state.file.name), 'err'); return; }
         // the ZIP writer reads each file in pieces through slice(): counting those pieces is the progress, and Stop ends it there
         const total = r.total || 1;
@@ -276,8 +318,8 @@ const onClick = async (e) => {
         setStatus(fmt(T.waProgZip, { done: humanSize(0), total: humanSize(total) }));
         let z;
         try { z = await zipBlob(r.blobs.map((blob, k) => ({ name: r.names[k], blob: counted(blob) }))); } catch (x) { if (stopZip) { setStatus(fmt(T.waStopped, { file: state.file.name }), 'err'); return; } throw x; }
-        const name = `${baseName(state.file.name)}-files.zip`;
-        if (!z) setStatus(T.zipTooBig, 'err'); else { saveBlob(z, name); setStatus(fmt(r.same ? T.waZipSavedSame : T.waZipSaved, { file: name, n: num(r.blobs.length), same: num(r.same) }), 'ok'); }
+        const name = `${baseName(state.file.name)}-${pics ? 'pictures' : 'files'}.zip`;
+        if (!z) setStatus(T.zipTooBig, 'err'); else { saveBlob(z, name); setStatus(fmt(pics ? T.waPicsSaved : r.same ? T.waZipSavedSame : T.waZipSaved, { file: name, n: num(r.blobs.length), same: num(r.same) }), 'ok'); }
       });
     } catch (x) { console.warn(x); setStatus(T.zipNotLoaded, 'err'); } finally { b.disabled = false; b.focus({ preventScroll: true }); } // focus back on the button (disabling it dropped focus to the page)
   }
@@ -301,6 +343,7 @@ document.getElementById('run').addEventListener('click', () => run(async () => {
   const ms = Math.round(performance.now() - t0);
   state = { file: f, kind: r.kind, files: r.files, frames: r.frames, notices: r.notices, page: r.page };
   output.append(el('p', { class: 'sl-result' }, fmt(r.files.length === 1 ? T.waSummaryOne : T.waSummary, { file: f.name, kind: kindName(r.kind), n: num(r.files.length), frames: num(r.frames.length - 1), ms: num(ms) })));
-  drawPage();
+  const wrong = await draw();
+  if (wrong) throw new UserError(sentence(wrong, f.name));
   drawFiles();
 }, { autoSave: false }));

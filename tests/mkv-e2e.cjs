@@ -537,9 +537,13 @@ async function mkvChecks({ browser, base, results, external, errors, axeJs }) {
           return { bad, tracks: t.tBodies[0].rows.length, cols: [...t.tHead.rows[0].cells].filter((c) => getComputedStyle(c).display !== 'none').length }; });
         assert.deepEqual(dom.bad, [], `${w} px: the table's parts without their role`);
         const cdp = await pg.context().newCDPSession(pg);
-        const { nodes } = await cdp.send('Accessibility.getFullAXTree'); await cdp.detach();
+        // (counted under the tool's table: the text below has tables of its own since 2026-12-23. On the whole page, the
+        // tool's table and those of the text, and no other)
+        const { nodes: page } = await cdp.send('Accessibility.getFullAXTree'), { root } = await cdp.send('DOM.getDocument'), { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '.mkt-table table' }), { node } = await cdp.send('DOM.describeNode', { nodeId }); await cdp.detach();
+        const inPage = new Map(page.map((n) => [n.nodeId, n])), under = (n) => (!n ? [] : [n, ...(n.childIds || []).flatMap((c) => under(inPage.get(c)))]), nodes = under(page.find((n) => n.backendDOMNodeId === node.backendNodeId));
+        assert.equal(page.filter((n) => !n.ignored && n.role && n.role.value === 'table').length, 1 + await pg.$$eval('.article table', (l) => l.length), `${w} px: the tables of the page in the accessibility tree`);
         const ax = {}; for (const n of nodes) { const r = n.role && n.role.value; if (['table', 'row', 'rowheader', 'columnheader', 'cell', 'gridcell'].includes(r) && !n.ignored) ax[r] = (ax[r] || 0) + 1; }
-        assert.deepEqual(ax, { table: 1, row: dom.tracks + 1, rowheader: dom.tracks, columnheader: dom.cols, cell: dom.tracks * (dom.cols - 1) }, `${w} px: the table as cards in the accessibility tree (${dom.tracks} tracks, ${dom.cols} shown columns)`);
+        assert.deepEqual(ax, { table: 1, row: dom.tracks + 1, rowheader: dom.tracks, columnheader: dom.cols, cell: dom.tracks * (dom.cols - 1) }, `${w} px: the table as cards in the accessibility tree (${dom.tracks} tracks, ${dom.cols} shown columns): ${JSON.stringify(ax)}`);
         // the column's name shown before a field (td::before) is not read again in the cell's name: the hidden header cell
         // already gives it ("Name Name of track 1" before, 2026-12-12)
         const labels = await pg.$$eval('.mkt-table td[data-label]', (l) => [...new Set(l.map((x) => x.dataset.label))]);

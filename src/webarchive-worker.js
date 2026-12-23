@@ -54,44 +54,49 @@ const CSS_NAME = { weight: 'font-weight', style: 'font-style', stretch: 'font-st
 // cleaning): family names letters, digits, spaces and - _ . only (page.js FAMILY; a name with anything else is not used
 // at all), descriptors SAFE_DESCRIPTOR, the format one of three words. Fonts whose bytes were written already are not
 // written again under another name past MAX_SAVED_FONTS.
+const FONT_KIND = { wOF2: 'woff2', wOFF: 'woff', OTTO: 'otf' }; // by a font file's first four bytes
 const FAMILY_OK = /^[\p{L}\p{N} _.\-]{1,200}$/u;
 function fontRules(fonts) {
   let bytes = 0, left = 0;
   const css = [];
   for (const f of fonts) {
-    const r = archive.files[f.n];
     if (!FAMILY_OK.test(f.family)) { left++; continue; }
-    if (bytes + r.data.length > MAX_SAVED_FONTS) { left++; continue; }
-    bytes += r.data.length;
+    if (bytes + f.data.length > MAX_SAVED_FONTS) { left++; continue; }
+    bytes += f.data.length;
     let d = '';
     for (const [k, v] of Object.entries(f.descriptors)) if (CSS_NAME[k] && SAFE_DESCRIPTOR.test(v)) d += `;${CSS_NAME[k]}:${v}`;
-    css.push(`@font-face{font-family:"${f.family}";src:url(data:font/${/woff2/i.test(r.mime + r.url) ? 'woff2' : /woff/i.test(r.mime + r.url) ? 'woff' : 'ttf'};base64,${base64(r.data)})${d}}`);
+    css.push(`@font-face{font-family:"${f.family}";src:url(data:font/${FONT_KIND[String.fromCharCode(...f.data.subarray(0, 4))] || 'ttf'};base64,${base64(f.data)})${d}}`);
   }
   return { css: css.join(''), left };
 }
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const rootTag = (name, attrs) => `<${name}${Object.entries(attrs).map(([k, v]) => ` ${k}="${esc(v)}"`).join('')}>`;
 
 function present(frameNo, labels) {
   tell({ phase: 'page' }, true);
   const p = makePage(archive, frameNo, { index, labels, onProgress: (tokens) => tell({ phase: 'page', tokens }) });
-  if (p.error) return err(p.error.code === 'limit' ? 'too-long' : 'page', { why: p.error.why || '' });
+  if (p.error) return { error: p.error.code === 'limit' && p.error.limit === 'memory' ? { code: 'memory', why: p.error.why || '' } : p.error }; // (a limit with its value: the page's sentence() names it)
   const doc = forFrame(p.html);
   // one copy of each font file however many names use it (the same buffer twice in a message is sent once)
   const buffers = new Map();
-  const fonts = p.fonts.map((f) => { if (!buffers.has(f.n)) buffers.set(f.n, archive.files[f.n].data.slice().buffer); return { family: f.family, descriptors: f.descriptors, data: buffers.get(f.n) }; });
-  const main = archive.frames[frameNo].main;
-  const title = cleanLine(((/<title[^>]*>([\s\S]{0,2000}?)<\/title/i.exec(new TextDecoder().decode(main.data.subarray(0, 65536))) || [])[1] || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'"), 300);
+  const fonts = p.fonts.map((f) => { if (!buffers.has(f.n)) buffers.set(f.n, f.data.slice().buffer); return { family: f.family, descriptors: f.descriptors, data: buffers.get(f.n) }; });
+  const title = cleanLine(p.title, 300);
   const b = p.view.blocked;
   const fr = fontRules(p.fonts);
-  const saved = `<!DOCTYPE html>\n<html><head><meta charset="utf-8">${SAVED_POLICY}<title>${esc(title)}</title>${fr.css ? `<style>${fr.css}</style>` : ''}</head><body>\n${p.html}\n</body></html>\n`;
+  // what the frame gets besides the page's own sheets: the same rules, in the same order, go into the saved copy
+  const ours = [p.quirks ? QUIRKS_CSS : '', p.css].filter(Boolean);
+  // the saved copy in two parts: the page puts its list of what is not shown between them (src/tools/webarchive-viewer.js)
+  const saved = [`<!DOCTYPE html>\n${rootTag('html', p.root.html)}<head><meta charset="utf-8">${SAVED_POLICY}<title>${esc(title)}</title><style>${ours.join('')}</style>${fr.css ? `<style>${fr.css}</style>` : ''}</head>${rootTag('body', p.root.body)}\n`,
+    // (no line end before or after the two end tags: the parser puts it into whatever the page left open, a <pre> for one)
+    `${p.copy || p.html}</body></html>`];
   return {
     page: {
-      frame: frameNo, title, quirks: p.quirks, html: doc.html, css: p.quirks ? [QUIRKS_CSS, ...doc.css] : doc.css, fonts,
+      frame: frameNo, title, quirks: p.quirks, html: doc.html, css: [...ours, ...doc.css], root: p.root, fonts,
       counts: p.counts,
       blocked: { external: b.external, cssImports: b.cssImports, scripts: b.scripts, handlers: b.handlers, frames: b.frames, forms: b.forms, links: b.links, refresh: b.refresh, positions: b.positions, deep: b.deep, picturesOverLimit: b.picturesOverLimit, styleRules: b.styleRules },
       truncated: !!p.view.truncated || p.cut, scriptMade: p.scriptMade,
       charset: p.charset, guessed: p.guessed,
-      savedHtml: saved, savedFontsLeft: fr.left, text: p.text,
+      saved, savedFontsLeft: fr.left,
       uses: [...p.uses],
     },
   };

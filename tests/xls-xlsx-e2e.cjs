@@ -9,6 +9,8 @@ const fs = require('fs'), os = require('os'), path = require('path'), assert = r
 const { execFileSync, spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const RES = path.join(ROOT, 'research/xls-to-xlsx');
+// words the page does not use (checked on the built page here, and on its text before a build in tests/xls-xlsx.mjs)
+const BANNED = /\b(only tool|the only|unique|unlimited|no (file )?size limit|100 ?%|always|perfect|guarantee[ds]?|lossless|exactly the same)\b/i;
 
 function samples() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-xx-e2e-'));
@@ -65,7 +67,7 @@ async function xlsXlsxChecks({ browser, base, results, external, errors, axeJs }
   const blobOf = (pg, href) => pg.evaluate(async (h) => { const buf = new Uint8Array(await (await fetch(h)).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode(...buf.subarray(i, i + 8192)); return btoa(s); }, href).then((b) => Buffer.from(b, 'base64'));
   const start = async (pg) => { await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 180000 }); return pg.$eval('#status', (e) => [e.className, e.textContent]); };
   const notes = (pg) => pg.evaluate(() => [document.getElementById('status').textContent, ...[...document.querySelectorAll('#output ul.notes li')].map((l) => l.textContent)].join('\n'));
-  const X = ['x01-values.xls', 'x02-dates.xls', 'x03-1904.xls', 'x04-formulas.xls', 'x05-layout.xls', 'x06-sheets.xls', 'h09-left-out.xls'];
+  const X = ['x01-values.xls', 'x02-dates.xls', 'x03-1904.xls', 'x04-formulas.xls', 'x05-layout.xls', 'x06-sheets.xls', 'h09-left-out.xls', 'h16-newer-functions.xls', 'h17-parts.xls', 'h19-dates.xls', 'report.xls'];
 
   { // every workbook at once: one copy each and their ZIP, every copy equal to the original cell by cell, 0 requests
     const [ctx, pg] = await open(); const reqs = []; pg.on('request', (r) => reqs.push(r.url()));
@@ -89,8 +91,12 @@ async function xlsXlsxChecks({ browser, base, results, external, errors, axeJs }
     const lines = await pg.$$eval('#output .sl-result', (l) => l.map((x) => x.textContent));
     assert.ok(lines.some((l) => /^x04-formulas\.xlsx: 4 sheets, [\d,]+ cells with a value; all 49 formulas kept as formulas\./.test(l)), 'the result line of x04: ' + lines.join(' | '));
     assert.ok(lines.some((l) => /^h09-left-out\.xlsx: 2 sheets, .*; 1 of 3 formulas kept as formulas/.test(l) && /Conversion notes/.test(l)), 'the result line of h09: ' + lines.join(' | '));
+    assert.ok(lines.some((l) => l.startsWith('h16-newer-functions.xlsx: 1 sheet, 20 cells with a value; 7 of 19 formulas kept as formulas')) && lines.some((l) => l.startsWith('report.xlsx: 2 sheets, 21 cells with a value; 2 of 3 formulas kept as formulas')), 'the result lines of h16 and report: ' + lines.join(' | '));
     const said = await notes(pg);
-    for (const must of ['h09-left-out.xls: 2 formulas were saved as their values', 'it refers to another workbook (1)', 'it uses a macro or an Excel 4.0 macro function (1)', 'not in the copy: 1 chart sheet', 'not in the copy: 1 picture, 1 comment', '1 conditional formatting rule', '1 data validation rule', '1 hyperlink stored in a form this page does not read was left out', '1 hyperlink was left out: its address is not a web, mail, file or relative address (such as javascript:)', 'sheet names changed to ones an .xlsx allows: “Data/2024” → “Data_2024”', 'every sheet was hidden; “Data_2024” is shown', 'Save As there', 'counts dates from 1904', 'Keep the .xls file until you have opened the copy']) assert.ok(said.includes(must), `notes: missing "${must}" in ${said}`);
+    for (const must of ['h09-left-out.xls: 2 formulas were saved as their values', 'it refers to another workbook (1)', 'it uses a macro or an Excel 4.0 macro function (1)', 'not in the copy: 1 chart sheet (“Chart1”)', 'not in the copy: 1 picture, 1 comment', '1 conditional formatting rule', '1 data validation rule', '1 hyperlink stored in a form this page does not read was left out', '1 hyperlink was left out: its address is not a web, mail, file or relative address (such as javascript:)', 'sheet names changed to ones an .xlsx allows: “Data/2024” → “Data_2024”', 'every sheet was hidden; “Data_2024” is shown', 'Save As there', 'counts dates from 1904', 'Keep the .xls file until you have opened the copy',
+      'h16-newer-functions.xls: 12 formulas were saved as their values', 'it uses a macro or an Excel 4.0 macro function (1); it asks another program for live data (DDE or OLE) (1)', 'h17-parts.xls: not in the copy: 1 chart sheet (“Sales chart”), 1 macro sheet (“Commands”)', '1 table (its cells are kept, as plain cells), 1 sheet background picture', '3 records of kinds this page does not know were left out (types 0x08C8, 0x0EEE)', 'h19-dates.xls: 11 cells have a date format whose form depends on the language of Excel',
+      'report.xls: 1 formula was saved as its value, not as a formula: it refers to another workbook (1). Sheet: “Sales”.', 'report.xls: not in the copy: 1 chart, 1 comment.', 'report.xls: hidden sheets stay hidden in the copy: “Lists”.']) assert.ok(said.includes(must), `notes: missing "${must}" in ${said}`);
+    assert.ok(!said.includes('files converted'), 'every file converted, so no line about files that were not: ' + said.slice(0, 300));
     assert.ok(said.indexOf('formulas were saved as their values') < said.indexOf('counts dates from 1904') && said.indexOf('counts dates from 1904') < said.indexOf('Keep the .xls'), 'left out first, then the rest, the reminder last');
     // the preview: read back from the copy; a select of copies and sheets
     assert.ok(await pg.$('#output .xx-table'), 'a preview table');
@@ -126,6 +132,7 @@ async function xlsXlsxChecks({ browser, base, results, external, errors, axeJs }
       assert.ok(!r.rows.some((x) => x.cells.some((c) => c && c.f)), name + ': no formula');
     }
     const said = await notes(pg);
+    assert.ok(said.includes('3 of 9 files converted. Not converted: h01-password.xls, h02-excel95.xls, h05-tabs.xls and 3 more.'), 'how many were converted: ' + said.slice(0, 400));
     const WANT = { 'h01-password.xls': 'is protected with a password to open', 'h02-excel95.xls': 'is an Excel 5.0/95 workbook, which this page does not read', 'h05-tabs.xls': 'has an .xls name but is plain text with tab-separated columns', 'h06-empty.xls': 'is empty', 'h07-really-xlsx.xls': 'is already an Excel workbook of the newer kind (.xlsx)', 'h08-cut.xls': 'could not be read; it may be damaged or cut off' };
     for (const [f, w] of Object.entries(WANT)) assert.ok(said.includes(`${f} ${w}`), `${f}: "${w}" not in ${said}`);
     for (const w of ['h03-web-page.xls: 1 cell that looks like a number or a date was kept as text, as written: with a leading zero (1).', 'h03-web-page.xls: only the cell values are in the copy']) assert.ok(said.includes(w), `"${w}" not in ${said}`);
@@ -133,9 +140,23 @@ async function xlsXlsxChecks({ browser, base, results, external, errors, axeJs }
     await pg.setInputFiles('#file', path.join(DEV, 'h05-tabs.xls'));
     const [cls2, st2] = await start(pg);
     assert.ok(/\berr\b/.test(cls2) && st2.includes('h05-tabs.xls has an .xls name but is plain text with tab-separated columns'), 'all refused: ' + st2);
+    assert.ok(!st2.includes('files converted'), 'all refused: the reasons, no count: ' + st2);
     assert.equal(await pg.$$eval('#output a.dl', (l) => l.length), 0, 'no copy');
     await ctx.close();
     out.push(`${H.length - 2} refused files said by name and kind, the web page and the XML spreadsheet converted (result line naming the kind, cells read back), the good one converted; a tab-separated file alone ends in an error naming it`);
+  }
+  { // two of five files converted: the first note says so and names the other three, then why each was not, before what the
+    // two copies left out; the run ends as other tools' runs with some files left out do ("ok notes")
+    const [ctx, pg] = await open();
+    await pg.setInputFiles('#file', ['report.xls', 'fake/f22-html-1252-pound-degree.xls', 'fake/o02-other-xml.xls', 'h01-password.xls', 'h02-excel95.xls'].map((f) => path.join(DEV, f)));
+    const [cls, st] = await start(pg);
+    const lines = await pg.$$eval('#status > .ln', (l) => l.map((x) => x.textContent)), list = await pg.$$eval('#output ul.notes li', (l) => l.map((x) => x.textContent));
+    assert.deepEqual([cls.split(' ').sort(), lines.slice(0, 2)], [['notes', 'ok', 'status'], ['Done. Please note:', '2 of 5 files converted. Not converted: o02-other-xml.xls, h01-password.xls, h02-excel95.xls.']], 'the first note of a run with files that were not converted: ' + st);
+    assert.deepEqual([...lines.slice(2, 4), list[0]].map((t) => t.split(' ').slice(0, 3).join(' ')), ['o02-other-xml.xls has an', 'h01-password.xls is protected', 'h02-excel95.xls is an'], 'then why each was not, before the notes of the copies');
+    assert.ok(/^\(\+\d+ more/.test(lines[4]) && list[1].startsWith('report.xls: 1 formula was saved as its value') && list.at(-1).startsWith('Keep the .xls'), 'then what the copies left out, the reminder last: ' + list.join(' | '));
+    assert.deepEqual(await pg.$$eval('#output a.dl', (l) => l.map((a) => a.getAttribute('download'))), ['report-xlsx.zip', 'report.xlsx', 'f22-html-1252-pound-degree.xlsx'], 'the two copies and their ZIP');
+    await ctx.close();
+    out.push('2 of 5 files converted: said in the first note with the names of the other three, then why, before the notes of the copies');
   }
   { // every made-up web page and XML spreadsheet at once: a copy of each one that converts, judged by
     // research/xls-to-xlsx/check_fake.py (Python, not our code) against expected.json cell by cell; the others named;
@@ -152,21 +173,24 @@ async function xlsXlsxChecks({ browser, base, results, external, errors, axeJs }
     assert.equal(await pg.evaluate(() => document.querySelectorAll('[src*="203.0.113"], [href*="203.0.113"], [data*="example.invalid"], iframe, object, embed, base').length), 0, 'nothing of f06 is in the page');
     const links = await pg.$$eval('#output a.dl', (l) => l.map((a) => [a.getAttribute('download'), a.href]));
     const conv = names.filter((n) => EXP[n].convert);
-    assert.deepEqual(links.slice(1).map((l) => l[0]), conv.map((n) => n.replace(/\.xls$/, '.xlsx')), 'a copy of each file that converts');
+    assert.deepEqual(links.slice(1).map((l) => l[0]), conv.map((n) => n.replace(/\.\w+$/, '.xlsx')), 'a copy of each file that converts');
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-xx-fake-')), pairs = [];
-    for (const [name, href] of links.slice(1)) { const f = path.join(tmp, name); fs.writeFileSync(f, await blobOf(pg, href)); pairs.push(`${name.replace(/\.xlsx$/, '.xls')}=${f}`); }
+    for (const [name, href] of links.slice(1)) { const f = path.join(tmp, name); fs.writeFileSync(f, await blobOf(pg, href)); pairs.push(`${conv.find((n) => n.replace(/\.\w+$/, '.xlsx') === name)}=${f}`); }
     const j = spawnSync('python3', ['-I', path.join(RES, 'check_fake.py'), path.join(FAKE, 'expected.json'), ...pairs, '--notes'], { encoding: 'utf8', maxBuffer: 1 << 24 });
     fs.rmSync(tmp, { recursive: true, force: true });
     const rep = JSON.parse(j.stdout || '{}');
     assert.ok(j.status === 0 && rep.same, 'the judge: ' + (j.stdout || j.stderr).slice(0, 2000));
     const said = await notes(pg);
     for (const [n, e] of Object.entries(EXP)) if (!e.convert) {
-      const w = { entities: 'defines entities of its own', 'xml-broken': 'stops being well-formed XML part way', 'no-tables': 'is a web page without a table', 'not-a-spreadsheet': { tabs: 'is plain text with tab-separated columns', mhtml: 'is a web page saved as one file (MHTML)', xml: 'is an XML file of another kind' }[e.detail] }[e.error];
+      const w = { entities: 'defines entities of its own', 'xml-broken': 'stops being well-formed XML part way', 'no-tables': 'is a web page without a table', 'not-a-spreadsheet': { tabs: 'is plain text with tab-separated columns', mhtml: 'is a web page saved as one file (MHTML)', xml: `is an XML file of another kind (its first element is <${e.root}>)` }[e.detail] }[e.error];
       assert.ok(said.includes(`${n} `) && said.split('\n').some((l) => l.includes(n) && l.includes(w)), `${n}: "${w}" not said in ${said}`);
     }
     for (const w of ['f01-html-kinds.xls: 23 cells that look like numbers or dates were kept as text, as written: with a leading zero (2); more than 15 digits, past what Excel keeps exactly (1); with a comma (2); in exponent form such as 1E5 (2); starting with =, +, - or @ (5); shaped like a date or a time (4); other number forms such as 12%, $5 or .5 (7).',
-      'f03-html-cp949-nometa.xls: the file does not say which character encoding its text uses; it was read as Korean (EUC-KR, CP949).',
+      'f03-html-cp949-nometa.xls: the file does not say which character encoding its text uses, and its letters fit more than one: it was read as Korean (EUC-KR, CP949), but it may be Chinese (Big5). If letters look wrong in the copy, put <meta charset="big5"> in the file as its first line and convert it again.', // (Node names GBK here: its Big5 lacks one of the characters)
       'f06-html-hostile.xls: held 3 scripts, 3 pictures, 2 frames or embedded objects, 1 style sheet or link to one; none of them was run or loaded.',
+      'f04-html-bom-tables.xls: 2 pieces of text outside its tables were left out: “Export”, “between”.', 'f04-html-bom-tables.xls: the caption of 1 table is not in a cell of the copy: Table 2 “Second”.', 'f11-html-around.xls: 3 form fields',
+      'f12-html-1252-german.xls: the file does not say which character encoding its text uses; it was read as Western (Windows-1252). If letters look wrong in the copy, that guess was wrong: put the right encoding in the file as its first line, such as <meta charset="windows-1250">, and convert it again.', 'f16-html-sjis.xls: the file does not say which character encoding its text uses; it was read as Japanese (Shift_JIS). If letters look wrong in the copy, that guess was wrong: put the right encoding in the file as its first line, such as <meta charset="windows-1252">, and convert it again.', 'f22-html-1252-pound-degree.xls: the file does not say which character encoding its text uses, and its letters fit more than one: it was read as Western (Windows-1252), but it may be Central European (Windows-1250). If letters look wrong in the copy, put <meta charset="windows-1250"> in the file as its first line and convert it again.',
+      'x07-xml-bare.xml: sheets marked hidden are shown in the copy: “Lists”.', 'x07-xml-bare.xml: 2 parts of the file that this page does not read were left out, named in the file as QueryTable (1), Watches (1).',
       'f04-html-bom-tables.xls: 1 table inside a table cell was written into that cell as text, a line per row.', 'f07-html-spans.xls: 1 merged range overlapped one before it and was left out; its text is kept.',
       'f08-html-cut.xls: the file ends inside a table', 'x01-xml-types.xls: 1 cell had a formula; the copy holds the value the file saved with it, not the formula.', 'x01-xml-types.xls: 6 date cells are shown in the form 2025-01-31 13:30:00',
       'x02-xml-sheets.xls: sheet names changed to ones an .xlsx allows: “Sales/2024” → “Sales_2024”']) assert.ok(said.includes(w), `"${w}" not in ${said}`);
@@ -178,7 +202,34 @@ async function xlsXlsxChecks({ browser, base, results, external, errors, axeJs }
     assert.ok(copy.names.includes('xl/worksheets/sheet2.xml'), 'f06: a last sheet with the notes');
     const core = execFileSync('python3', ['-I', '-c', 'import sys,zipfile,io\nz=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read()))\nsys.stdout.write(z.read("docProps/core.xml").decode())'], { input: await blobOf(pg, links.find((l) => l[0] === 'f06-html-hostile.xlsx')[1]) }).toString();
     assert.ok(core.includes('f06-html-hostile.xls: 2 links in cells were left out; their text is kept.') && core.includes('f06-html-hostile.xls: only the cell values are in the copy'), 'f06: what was changed or left out is in the description of the copy too');
+    { // the encoding a file was read in is in the notes sheet and in the description of its copy
+      const c = await blobOf(pg, links.find((l) => l[0] === 'f22-html-1252-pound-degree.xlsx')[1]);
+      const parts = execFileSync('python3', ['-I', '-c', 'import sys,zipfile,io,html\nz=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read()))\nfor n in ("xl/sharedStrings.xml","docProps/core.xml"): sys.stdout.write(html.unescape(z.read(n).decode())+"\\n@@\\n")'], { input: c }).toString().split('@@');
+      for (const [k, where] of [[0, 'the last sheet'], [1, 'the description']]) assert.ok(parts[k].includes('it was read as Western (Windows-1252), but it may be Central European (Windows-1250). If letters look wrong in the copy, put <meta charset="windows-1250"> in the file as its first line'), 'f22: the encoding is in ' + where + ' of the copy');
+    }
     await ctx.close();
+    { // a .xml file that is an Excel 2003 spreadsheet is taken by its name; another kind of XML alone ends in an error that names its first element and links to the page that makes a table of it
+      const [c2, p2] = await open();
+      await p2.setInputFiles('#file', path.join(FAKE, 'x07-xml-bare.xml'));
+      const [k2, s2] = await start(p2);
+      const line = await p2.$eval('#output .sl-result', (e) => e.textContent);
+      assert.ok(/\bok\b/.test(k2) && line.startsWith('x07-xml-bare.xlsx: made from an Excel 2003 XML spreadsheet; 2 sheets, 2 cells with a value.'), 'a .xml file: ' + s2 + ' ' + line);
+      await p2.goto(URL_, { waitUntil: 'networkidle' });
+      await p2.setInputFiles('#file', path.join(FAKE, 'o03-catalog.xml'));
+      const [k3, s3] = await start(p2);
+      assert.ok(/\berr\b/.test(k3) && s3.includes('o03-catalog.xml is an XML file of another kind (its first element is <catalog>)') && s3.includes('makes a table from such a file.'), 'another XML: ' + s3);
+      assert.deepEqual(await p2.$$eval('main a[href="/en/xml-to-excel/"]', (l) => l.filter((a) => a.closest('.tool')).map((a) => a.textContent)), ['Make a table from this XML file: XML to Excel'], 'its link');
+      await p2.goto(URL_, { waitUntil: 'networkidle' });
+      await p2.setInputFiles('#file', path.join(FAKE, 'o02-other-xml.xls'));
+      const [k4, s4] = await start(p2);
+      assert.ok(/\berr\b/.test(k4) && s4.includes('makes a table from such a file once its name ends in .xml.'), 'another XML with an .xls name, which XML to Excel does not take: ' + s4);
+      // where the sentences send a file, that page takes it by its name: the tab-separated text under its .xls name, the XML once renamed, and not before
+      const RSS = fs.readFileSync(path.join(FAKE, 'o02-other-xml.xls')), TABS = Buffer.from('Name\tAmount\r\nA\t1\r\n');
+      const take = async (page, buffer, name) => { await p2.goto(`${base}/en/${page}/`, { waitUntil: 'networkidle' }); await p2.setInputFiles('#file', { name, mimeType: name.endsWith('.xls') ? 'application/vnd.ms-excel' : '', buffer }); await p2.waitForTimeout(300); return p2.$eval('main', (m) => m.innerText); };
+      const skipped = /^Skipped/m;
+      assert.deepEqual([skipped.test(await take('xml-to-excel', RSS, 'report.xls')), skipped.test(await take('xml-to-excel', RSS, 'report.xml')), skipped.test(await take('fix-csv-for-excel', TABS, 'report.xls'))], [true, false, false], 'the pages the sentences name take the file as they say');
+      await c2.close();
+    }
     out.push(`${names.length} made-up files at once: ${conv.length} converted and judged by check_fake.py (${rep.cellsSame}/${rep.cells} cells, ${rep.mergesSame}/${rep.merges} merged ranges, ${rep.sheetsSame}/${rep.sheets} sheet names, ${rep.formulas} formulas, ${rep.links} links), ${names.length - conv.length} named; 0 requests and 0 dialogs with scripts, pictures and frames in a file; no unfilled sentence`);
   }
   { // a heavy file (3,000,000 cells, the page's limit): the page keeps drawing frames (the longest gap between two
@@ -353,14 +404,13 @@ async function xlsXlsxChecks({ browser, base, results, external, errors, axeJs }
     const html = await (await fetch(URL_)).text();
     const own = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
     for (const must of ['Charts, pictures, comments and macros are not carried over', 'format and extension', 'Not tested']) assert.ok(own.includes(must), `xls-to-xlsx page: missing "${must}"`);
-    const banned = /\b(only tool|the only|unique|unlimited|no (file )?size limit|100 ?%|always|perfect|guarantee[ds]?|lossless|exactly the same)\b/i;
-    assert.ok(!banned.test(own), 'xls-to-xlsx page: claim not backed by the tests: ' + (own.match(banned) || [])[0]);
+    assert.ok(!BANNED.test(own), 'xls-to-xlsx page: claim not backed by the tests: ' + (own.match(BANNED) || [])[0]);
     out.push('page: limit line, required facts present, no banned words');
   }
   fs.rmSync(DEV, { recursive: true, force: true });
   results.push('xls-to-xlsx: ' + out.join('; '));
 }
-module.exports = { xlsXlsxChecks, xlsXlsxNodeChecks, samples };
+module.exports = { xlsXlsxChecks, xlsXlsxNodeChecks, samples, BANNED };
 
 if (require.main === module) { // alone: node tests/xls-xlsx-e2e.cjs [dist]
   const { chromium } = require(require('./paths.cjs').pwCore);

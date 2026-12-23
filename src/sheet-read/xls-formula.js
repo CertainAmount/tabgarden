@@ -22,9 +22,9 @@ export const builtinName = (code) => BUILTIN_NAMES[code];
 export function colName(c) { let s = ''; c++; while (c > 0) { const m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = Math.floor((c - 1) / 26); } return s; }
 
 // A sheet name as a formula writes it: quoted unless it is plain ASCII letters, digits, _ and . that cannot be read
-// as a cell reference or a value.
+// as a cell reference (Q1, R1C1, R, C2) or a value. Every sheet name of a formula or a defined name goes through here.
 export function sheetRef(name) {
-  if (/^[A-Za-z_][A-Za-z0-9_.]*$/.test(name) && !/^[A-Za-z]{1,3}\d+$/.test(name) && !/^[Rr]\d*[Cc]?\d*$/.test(name) && !/^(TRUE|FALSE)$/i.test(name)) return name;
+  if (/^[A-Za-z_][A-Za-z0-9_.]*$/.test(name) && !/^[A-Za-z]{1,3}\d+$/.test(name) && !/^(?:[Rr]\d*)?(?:[Cc]\d*)?$/.test(name) && !/^(TRUE|FALSE)$/i.test(name)) return name;
   return `'${name.replace(/'/g, "''")}'`;
 }
 
@@ -59,11 +59,38 @@ export function linkKind(target) {
   return scheme === 'file' ? 'file' : 'unsafe';
 }
 
+// ---------- functions newer than the .xls format ----------
+// None is in the Ftab table: Excel saves a call of one in an .xls file as a call of a hidden name, _xlfn.<NAME> or
+// _xlfn._xlws.<NAME>, defined as #NAME?. An .xlsx names them as [MS-XLSX] v20250819 2.2.2 writes them: these without a
+// prefix (the predefined functions of 2.2.2.1),
+const PLAIN = 'IFERROR SUMIFS COUNTIFS AVERAGEIF AVERAGEIFS ECMA.CEILING ISO.CEILING NETWORKDAYS.INTL WORKDAY.INTL';
+// these with _xlfn. (the list of 2.2.3), and the two of WORKSHEET (_xlws.) with both. Of that list left out here: the
+// functions that take a LAMBDA or names of their own (LET, LAMBDA, MAP …), whose names an .xls file has no form for that we have seen,
+const FUTURE_LIST = 'ACOT ACOTH AGGREGATE ARABIC BASE BETA.DIST BETA.INV BINOM.DIST BINOM.DIST.RANGE BINOM.INV BITAND BITLSHIFT BITOR BITRSHIFT BITXOR CEILING.MATH CEILING.PRECISE CHISQ.DIST CHISQ.DIST.RT CHISQ.INV CHISQ.INV.RT CHISQ.TEST CHOOSECOLS CHOOSEROWS COMBINA CONCAT CONFIDENCE.NORM CONFIDENCE.T COT COTH COVARIANCE.P COVARIANCE.S CSC CSCH DAYS DECIMAL DROP ERF.PRECISE ERFC.PRECISE EXPAND EXPON.DIST F.DIST F.DIST.RT F.INV F.INV.RT F.TEST FILTERXML FLOOR.MATH FLOOR.PRECISE FORECAST.ETS FORECAST.ETS.CONFINT FORECAST.ETS.SEASONALITY FORECAST.ETS.STAT FORECAST.LINEAR FORMULATEXT GAMMA GAMMA.DIST GAMMA.INV GAMMALN.PRECISE GAUSS HSTACK HYPGEOM.DIST IFNA IFS IMCOSH IMCOT IMCSC IMCSCH IMSEC IMSECH IMSINH IMTAN ISFORMULA ISOWEEKNUM LOGNORM.DIST LOGNORM.INV MAXIFS MINIFS MODE.MULT MODE.SNGL MUNIT NEGBINOM.DIST NORM.DIST NORM.INV NORM.S.DIST NORM.S.INV NUMBERVALUE PDURATION PERCENTILE.EXC PERCENTILE.INC PERCENTRANK.EXC PERCENTRANK.INC PERMUTATIONA PHI POISSON.DIST QUARTILE.EXC QUARTILE.INC RANDARRAY RANK.AVG RANK.EQ RRI SEC SECH SEQUENCE SHEET SHEETS SKEW.P SORTBY STDEV.P STDEV.S SWITCH T.DIST T.DIST.2T T.DIST.RT T.INV T.INV.2T T.TEST TAKE TEXTAFTER TEXTBEFORE TEXTJOIN TEXTSPLIT TOCOL TOROW UNICHAR UNICODE UNIQUE VAR.P VAR.S VSTACK WEIBULL.DIST WRAPCOLS WRAPROWS XLOOKUP XOR Z.TEST';
+const FUTURE = new Map([...PLAIN.split(' ').map((n) => [n, n]), ...FUTURE_LIST.split(' ').map((n) => [n, '_xlfn.' + n]), ...['FILTER', 'SORT'].map((n) => [n, '_xlfn._xlws.' + n])]);
+// and the ones that read from outside the workbook: WEBSERVICE from the web, the CUBE functions from a data connection.
+// A name that starts with _xl is the program's, not the user's (_xlfn., _xlpm., _xleta. …): what it is as a function,
+// { fn } the text an .xlsx writes, or { why } its formula is kept as its value; null for any other name.
+export function newerFunction(name) {
+  if (!/^_xl[a-z]+\./i.test(name) || /^_xlnm\./i.test(name)) return null; // (_xlnm. starts the built-in names, Print_Area and the like)
+  const m = /^_xlfn\.(?:_xlws\.)?([A-Za-z0-9_.]+)$/i.exec(name), n = m ? m[1].toUpperCase() : '';
+  const fn = FUTURE.get(n);
+  if (fn) return { fn };
+  return { why: n === 'WEBSERVICE' ? 'web-function' : /^CUBE/.test(n) ? 'connection' : 'newer-function' };
+}
+
+// The functions of the Analysis ToolPak, an add-in of Excel until 2003 and built in since (each is a predefined function
+// of [MS-XLSX] 2.2.2.1): an .xls file calls them as an add-in's, an .xlsx as its own. A function of any other add-in works
+// only where that add-in is.
+export const TOOLPAK = new Set('ACCRINT ACCRINTM AMORDEGRC AMORLINC BESSELI BESSELJ BESSELK BESSELY BIN2DEC BIN2HEX BIN2OCT COMPLEX CONVERT COUPDAYBS COUPDAYS COUPDAYSNC COUPNCD COUPNUM COUPPCD CUMIPMT CUMPRINC DEC2BIN DEC2HEX DEC2OCT DELTA DISC DOLLARDE DOLLARFR DURATION EDATE EFFECT EOMONTH ERF ERFC FACTDOUBLE FVSCHEDULE GCD GESTEP HEX2BIN HEX2DEC HEX2OCT IMABS IMAGINARY IMARGUMENT IMCONJUGATE IMCOS IMDIV IMEXP IMLN IMLOG10 IMLOG2 IMPOWER IMPRODUCT IMREAL IMSIN IMSQRT IMSUB IMSUM INTRATE ISEVEN ISODD LCM MDURATION MROUND MULTINOMIAL NETWORKDAYS NOMINAL OCT2BIN OCT2DEC OCT2HEX ODDFPRICE ODDFYIELD ODDLPRICE ODDLYIELD PRICE PRICEDISC PRICEMAT QUOTIENT RANDBETWEEN RECEIVED SERIESSUM SQRTPI TBILLEQ TBILLPRICE TBILLYIELD WEEKNUM WORKDAY XIRR XNPV YEARFRAC YIELD YIELDDISC YIELDMAT'.split(' '));
+
 class Stop extends Error { constructor(why) { super(why); this.why = why; } }
 
 // ctx: { row, col } of the cell (for RgceLocRel offsets; names give none), sheetName(itab) -> output name or null,
 // ref3d(ixti) -> { first, last } output sheet names, or { why }, name(index) -> text or { why },
-// nameX(ixti, index) -> text or { why }, shared: true for the tokens of a shared formula or a name (PtgRefN, PtgAreaN),
+// nameX(ixti, index) -> text or { why } (both { text, fn: true } for the name of a function newer than the format,
+// newerFunction below, and nameX { text, addin: true } for an add-in's function), copy: the text is for a copy that has no
+// pivot table (GETPIVOTDATA stops with 'pivot') and no add-in (a function of an add-in stops with 'addin-function'), shared: true for the tokens of a shared formula or a name (PtgRefN, PtgAreaN),
 // max: the longest text written (longer: { why: 'long' })
 export function toText(rgce, rgcb, ctx) {
   try { return { text: decode(rgce, rgcb || new Uint8Array(0), ctx) }; } catch (e) {
@@ -81,7 +108,10 @@ function decode(b, extra, ctx) {
   // time and memory in step with its tokens, not with the square of them
   const max = ctx.max || Infinity;
   const push = (t, prec = P.atom) => { if (t.length > max) throw new Stop('long'); st.push({ t, p: prec }); };
-  const pop = () => { if (!st.length) throw new Stop('damaged'); return st.pop(); };
+  // (a newer function's name is a function's first operand, never a value)
+  const value = (o) => { if (o.fn) throw new Stop('newer-function'); return o; };
+  const pop = () => { if (!st.length) throw new Stop('damaged'); return value(st.pop()); };
+  const pushName = (s) => { if (s.why) throw new Stop(s.why); push(s.text); if (s.fn || s.addin) { const o = st[st.length - 1]; o.fn = !!s.fn; o.addin = !!s.addin; } };
   const wrap = (o, min) => (o.p < min ? `(${o.t})` : o.t);
   const loc = (rw, cl, rel) => {
     const colRel = cl & 0x4000, rowRel = cl & 0x8000; // ColRelU 2.5.51: bit 14 colRelative, bit 15 rowRelative
@@ -118,10 +148,11 @@ function decode(b, extra, ctx) {
   // mail, file or relative one is the same as a hyperlink of that kind, which the copy leaves out
   const guard = (name, a) => {
     if (name === 'RTD') throw new Stop('rtd');
+    if (name === 'GETPIVOTDATA' && ctx.copy) throw new Stop('pivot');
     if (name === 'HYPERLINK' && /^".*"$/s.test(a[0] || '') && linkKind(a[0].slice(1, -1).replace(/""/g, '"')) === 'unsafe') throw new Stop('unsafe-link');
     return a;
   };
-  const args = (n) => { if (st.length < n) throw new Stop('damaged'); return st.splice(st.length - n, n).map((o) => (o.p === P.union ? `(${o.t})` : o.t)); };
+  const args = (n) => { if (st.length < n) throw new Stop('damaged'); return st.splice(st.length - n, n).map((o) => (value(o).p === P.union ? `(${o.t})` : o.t)); };
 
   while (p < b.length) {
     const ptg = b[p++];
@@ -180,10 +211,16 @@ function decode(b, extra, ctx) {
             p += 3;
             if (tab & 0x8000) throw new Stop('macro-function');
             if ((tab & 0x7fff) === 255) { // user defined: the first argument is the function's name
+              if (!n || st.length < n) throw new Stop('damaged');
+              const head = st[st.length - n], known = head.fn;
+              head.fn = false;
               const a = args(n);
               const name = a.shift();
-              if (!/^[A-Za-z_\\][A-Za-z0-9_.]*$/.test(name)) throw new Stop('function');
-              if (/^_xl(fn|udf|ws)\./i.test(name)) throw new Stop('newer-function');
+              if (!known) {
+                if (!/^[A-Za-z_\\][A-Za-z0-9_.]*$/.test(name)) throw new Stop('function');
+                if (/^_xl[a-z]+\./i.test(name)) throw new Stop('newer-function');
+                if (head.addin && ctx.copy && !TOOLPAK.has(name.toUpperCase())) throw new Stop('addin-function');
+              }
               push(`${name}(${a.join(',')})`);
               break;
             }
@@ -191,7 +228,7 @@ function decode(b, extra, ctx) {
             push(`${f.name}(${guard(f.name, args(n)).join(',')})`);
             break;
           }
-          case 0x23: { need(4); const s = ctx.name(u32(b, p)); p += 4; if (s.why) throw new Stop(s.why); push(s.text); break; }
+          case 0x23: { need(4); const s = ctx.name(u32(b, p)); p += 4; pushName(s); break; }
           case 0x24: case 0x2c: { need(4); const l = loc(u16(b, p), u16(b, p + 2), base === 0x2c && ctx.shared); p += 4; if (base === 0x2c && !ctx.shared) throw new Stop('damaged'); push(cellText(l)); break; }
           case 0x25: case 0x2d: {
             need(8);
@@ -207,7 +244,7 @@ function decode(b, extra, ctx) {
           case 0x29: need(2); p += 2; break; // PtgMemFunc
           case 0x2a: need(4); p += 4; push('#REF!'); break;
           case 0x2b: need(8); p += 8; push('#REF!'); break;
-          case 0x39: { need(6); const s = ctx.nameX(u16(b, p), u32(b, p + 2)); p += 6; if (s.why) throw new Stop(s.why); push(s.text); break; }
+          case 0x39: { need(6); const s = ctx.nameX(u16(b, p), u32(b, p + 2)); p += 6; pushName(s); break; }
           case 0x3a: { need(6); const pre = prefix3d(u16(b, p)); const l = loc(u16(b, p + 2), u16(b, p + 4), ctx.shared); p += 6; push(pre === null ? '#REF!' : pre + cellText(l)); break; }
           case 0x3b: {
             need(10);
@@ -225,7 +262,7 @@ function decode(b, extra, ctx) {
     }
   }
   if (st.length !== 1) throw new Stop('damaged');
-  return st[0].t;
+  return value(st[0]).t;
 }
 
 // a number as a formula writes it: the shortest text that reads back as the same double, with E for the exponent

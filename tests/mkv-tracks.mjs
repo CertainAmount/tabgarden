@@ -552,7 +552,7 @@ export const MUTATIONS = [
   ['writes one byte later', 'patches.push({ pos: start + i, bytes: next.slice(i, j),', 'patches.push({ pos: start + i + 1, bytes: next.slice(i, j),'],
   ['FlagDefault taken as 0 when not written', "flagDefault: 1, flagForced: 0, enabled", "flagDefault: 0, flagForced: 0, enabled"],
   ['language written in capitals', "want.set(ID.Language, enc.encode(edit.language));", "want.set(ID.Language, enc.encode(edit.language.toUpperCase()));"],
-  ['no LanguageBCP47 pair rule', "if (t.bcp47 !== null && ('language' in e) !== ('bcp47' in e)) {", 'if (false) {'],
+  ['no LanguageBCP47 pair rule', "if ('language' in e || 'bcp47' in e) {", 'if (false) {'],
   ['Void one byte too long', 'const d = total - 1 - len; if (d >= 0', 'const d = total - len; if (d >= 0'],
   ['saved Blob without the end of the file', 'if (at < file.size) parts.push(file.slice(at));', ''],
   ['sizes one too large', 'const s = sizeBytes(data.length, sizeLen && sizeLen <= maxLen ? sizeLen : 0);', 'const s = sizeBytes(data.length + 1, sizeLen && sizeLen <= maxLen ? sizeLen : 0);'],

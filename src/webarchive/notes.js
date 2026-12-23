@@ -3,14 +3,17 @@
 // above zero has a sentence here; tests/webarchive.mjs sets each one alone and checks that a sentence names it.
 // What is missing or changed in what you see comes first, things to know after (the order of the list).
 // S: the tool's strings (tools.mjs, webarchive-viewer strings.en); fmt: { key } -> text with {n} etc. filled in.
+// forCopy: the list at the top of a saved copy (Save HTML), where there is no Show to choose a frame from: a sentence that
+// has a form of its own for it (its key with Copy after it) is given in that form.
 
 const num = (n) => Number(n).toLocaleString('en-US');
 
-export function pageNotes(page, archiveNotices, S, fmt) {
+export function pageNotes(page, archiveNotices, S, fmt, forCopy = false) {
   const c = page.counts, b = page.blocked, first = [], after = [];
-  const add = (list, key, v) => { if (S[key]) list.push({ key, text: fmt(S[key], v) }); };
-  const pics = c.pictures + c.vector + c.picturesMissing + c.picturesNotShown;
-  if (c.picturesMissing) add(first, 'waNoteMissing', { m: num(pics - c.picturesMissing), n: num(pics), k: num(c.picturesMissing) });
+  const add = (list, key, v) => { if (S[key]) list.push({ key, text: fmt((forCopy && S[key + 'Copy']) || S[key], v) }); };
+  // (c.pictures: those shown, SVG and AVIF ones among them)
+  const pics = c.pictures + c.picturesMissing + c.picturesNotShown + c.picturesOverLimit;
+  if (c.picturesMissing) add(first, 'waNoteMissing', { m: num(c.pictures), n: num(pics), k: num(c.picturesMissing) });
   if (c.picturesNotShown) add(first, 'waNoteKinds', { n: num(c.picturesNotShown), kinds: c.picturesNotShownKinds.join(', ') || '?' });
   if (c.cssMissing) add(first, 'waNoteCssMissing', { n: num(c.cssMissing) });
   if (b.picturesOverLimit + (c.picturesOverLimit || 0)) add(first, 'waNotePicLimit', { n: num(b.picturesOverLimit + (c.picturesOverLimit || 0)) });
@@ -23,9 +26,13 @@ export function pageNotes(page, archiveNotices, S, fmt) {
   if (page.savedFontsLeft) add(first, 'waNoteSavedFonts', { n: num(page.savedFontsLeft) });
   if (page.scriptMade) add(first, 'waNoteScriptMade', {});
   if (b.forms) add(first, 'waNoteForms', { n: num(b.forms) });
-  if (b.frames) add(first, 'waNoteEmbeds', { n: num(b.frames) });
-  if (c.frames) add(first, 'waNoteFrames', { n: num(c.frames) });
-  if (c.svg - c.svgShown > 0) add(first, 'waNoteSvgBig', { n: num(c.svg - c.svgShown) });
+  if (c.leftOut + b.frames) add(first, 'waNoteEmbeds', { n: num(c.leftOut + b.frames), kinds: c.leftOut ? c.leftOutKinds.join(', ') : '?' });
+  if (c.frames > c.framesMissing) add(first, 'waNoteFrames', { n: num(c.frames - c.framesMissing) });
+  if (c.framesMissing) add(first, 'waNoteFramesMissing', { n: num(c.framesMissing) });
+  const large = c.svg - c.svgShown - c.svgEmpty - c.svgMissing; // (svgEmpty: they only keep shapes for others, and showed nothing)
+  if (c.svgMissing) add(first, 'waNoteSvgMissing', { n: num(c.svgMissing) });
+  if (large > 0) add(first, 'waNoteSvgBig', { n: num(large) });
+  if (c.unmatched) add(first, 'waNoteUnmatched', { n: num(c.unmatched) });
   if (page.truncated) add(first, 'waNoteTruncated', {});
   if (b.deep) add(first, 'waNoteDeep', { n: num(b.deep) });
   if (b.positions) add(first, 'waNotePositions', { n: num(b.positions) });
@@ -47,6 +54,7 @@ export function pageNotes(page, archiveNotices, S, fmt) {
   if (page.guessed) add(after, 'waNoteCharset', { charset: page.charset || '?' });
   if (c.vector) add(after, 'waNoteVector', { n: num(c.vector) });
   if (c.svgShown) add(after, 'waNoteSvg', { n: num(c.svgShown) });
+  if (c.formulas) add(after, 'waNoteFormulas', { n: num(c.formulas) });
   if (c.fonts) add(after, 'waNoteFonts', { n: num(c.fonts) });
   return [...first, ...after];
 }

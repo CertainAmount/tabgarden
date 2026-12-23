@@ -55,6 +55,7 @@ const cp949 = (fatal) => { let carry = null; return { encoding: 'euc-kr', decode
 } }; };
 const decoder = (label, fatal = false) => { const d = new TextDecoder(label, { fatal }); return d.encoding === 'euc-kr' ? cp949(fatal) : d; };
 setDecoderFactory((label, fatal) => decoder(label, fatal));
+(await import(path.join(ROOT, 'src/bookmarks/guess.js'))).setDecoder('euc-kr', { decode: (b) => cp949(true).decode(b) }); // the second guesser too
 eq(cp949(true).decode(new Uint8Array([0x8c, 0x63])), '\u{B620}', 'test decoder: CP949 extension');
 
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-fx-node-'));
@@ -71,7 +72,7 @@ let files = 0, pieces = 0;
 for (const [name, e] of Object.entries(EXP)) {
   const bytes = new Uint8Array(fs.readFileSync(path.join(DIR, name)));
   const k = sniff(bytes.subarray(0, 4096));
-  if (e.error === 'not-a-spreadsheet') { eq(k.kind, e.detail, `${name}: told as ${e.detail}`); continue; }
+  if (e.error === 'not-a-spreadsheet') { eq([k.kind, k.root], [e.detail, e.root], `${name}: told as ${e.detail}, by its first element`); continue; }
   eq(k.kind, name.startsWith('x') ? 'xml2003' : 'html', `${name}: told by its first bytes`);
   const whole = await read(bytes, bytes.length + 1);
   for (const piece of [1, 7, 65536]) { eq(plain(await read(bytes, piece)), plain(whole), `${name}: read in pieces of ${piece} bytes = whole`); pieces++; }
@@ -85,14 +86,14 @@ for (const [name, e] of Object.entries(EXP)) {
   const want = { ...newCounts() };
   for (const [key, v] of Object.entries(e.counts)) {
     if (key === 'renamed') continue;
-    want[key] = typeof v === 'object' ? { ...want[key], ...v } : v;
+    want[key] = typeof v === 'object' && !Array.isArray(v) ? { ...want[key], ...v } : v;
   }
   const got = { ...whole.counts, renamed: undefined, tables: undefined };
   eq({ ...got }, { ...want, renamed: undefined, tables: undefined }, `${name}: counts`);
   if (e.counts.renamed !== undefined) eq(whole.counts.renamed.length, e.counts.renamed, `${name}: renamed sheets counted`);
   for (const [key, v] of Object.entries(whole.counts)) if (typeof v === 'number' ? v : Array.isArray(v) ? v.length : Object.values(v).some((x) => x)) made.add(key);
   const { blob } = await xlsxOf(whole, { fflate, notes: ['Converted from ' + name], notesSheet: true });
-  const out = path.join(OUT, name.replace(/\.xls$/, '.xlsx'));
+  const out = path.join(OUT, name.replace(/\.(?:xls|xml)$/, '.xlsx'));
   fs.writeFileSync(out, Buffer.from(await blob.arrayBuffer()));
   pairs.push(`${name}=${out}`);
 }
@@ -176,7 +177,7 @@ zo.close(); print(n)`, src, dst, part, re, to], { encoding: 'utf8' }).trim();
 // the cell rule the page states, on its examples: [text, kind or why]
 for (const [t, want] of [['0', 'n'], ['-5', 'n'], ['1200', 'n'], ['3.25', 'n'], ['-0.5', 'n'], ['123456789012345', 'n'], ['1234567890123456', 'digits'], ['0.123456789012345', 'digits'],
   ['0123', 'zero'], ['00', 'zero'], ['1,234', 'comma'], ['1,5', 'comma'], ['1E5', 'exponent'], ['1.5e+3', 'exponent'], ['+5', 'formula'], ['+82 10', 'formula'], ['=1', 'formula'], ['@x', 'formula'],
-  ['-abc', 'formula'], ['-1+2', 'formula'], ['-0', 'formula'], ['(1,234)', 'number'], ['1.', 'number'], ['.5', 'number'], ['1 234', 'number'], ['12%', 'number'], ['$5', 'number'], ['\u{20A9}1,000', 'number'],
+  ['-abc', 'formula'], ['-1+2', 'formula'], ['-0', 'formula'], ['(1,234)', 'number'], ['1.', 'number'], ['.5', 'number'], ['1 234', 'number'], ['12%', 'number'], ['$5', 'number'], ['20 \u{20AC}', 'number'], ['5,00\u{20AC}', 'number'], ['20 kg', null], ['\u{20A9}1,000', 'number'],
   ['12/2', 'date'], ['2025-01-05', 'date'], ['1-2', 'date'], ['10:30', 'date'], ['abc', null], ['\u{A0}7\u{A0}', 'n'], [' 7 ', 'n']]) {
   const c = cellOf(t);
   eq(c.t === 'n' ? 'n' : c.why, want, `cell rule: ${JSON.stringify(t)}`);
@@ -245,6 +246,52 @@ console.log(JSON.stringify([...book.sheets[0].rows.get(1).cells].map((c) => c &&
   }
 }
 
+// names a plain object has too: an element, a namespace, an attribute and a document property named "constructor" or
+// "__proto__" are parts like any other, counted by name
+{
+  const enc = (s) => new TextEncoder().encode(s), SS = 'urn:schemas-microsoft-com:office:spreadsheet', X = 'urn:schemas-microsoft-com:office:excel', O = 'urn:schemas-microsoft-com:office:office';
+  const file = enc(`<?xml version="1.0"?><Workbook xmlns="${SS}" xmlns:ss="${SS}" xmlns:x="${X}" xmlns:o="${O}"><o:DocumentProperties><o:Title>T</o:Title><o:constructor>c</o:constructor><o:toString>t</o:toString></o:DocumentProperties>`
+    + '<Worksheet ss:Name="S" constructor="1" __proto__="2"><Table><Row><Cell><Data ss:Type="String">a</Data></Cell><constructor xmlns="constructor"/></Row></Table><constructor/><x:constructor/><x:toString/><x:toString/><__proto__ xmlns="__proto__"/><hasOwnProperty xmlns="toString"/></Worksheet></Workbook>');
+  const b = await read(file, 1 << 16);
+  eq([b.error, b.sheets && b.sheets[0].rows.get(0).cells[0].v, b.props && b.props.title], [undefined, 'a', 'T'], 'names of a plain object: the file is read');
+  eq(Object.entries(b.counts.parts).sort(), [['__proto__', 1], ['constructor', 3], ['hasOwnProperty', 1], ['toString', 2]], 'names of a plain object: each part counted by its name');
+  eq([b.counts.rules, Object.entries(b.props)], [{ filter: 0, cf: 0, dv: 0, pivot: 0 }, [['title', 'T']]], 'names of a plain object: no rule and no property made of them');
+  const page = await read(enc('<table constructor=1 __proto__=2><tr><td constructor=3 __proto__=4 colspan=2>a<constructor>b</constructor><__proto__>c</__proto__>&constructor;&__proto__;</td></tr></table>'), 1 << 16);
+  eq([page.sheets[0].rows.get(0).cells[0].v, page.sheets[0].merges], ['ab<__proto__>c&constructor;&__proto__;', [[0, 0, 0, 1]]], 'names of a plain object in a web page: text and spans as they are (a tag starts with a letter, so <__proto__> is text)');
+}
+
+// a page that names no encoding: the pages of make_encodings.py (made up, a fixed seed), in 8 encodings, with a few words or
+// signs and with 120 cells. encodings.csv holds how many of each kind the version before December 23, 2026 read right,
+// and how many the one that wrote it did: no page may be read worse than before it, and no kind less often than either
+{
+  const { execFileSync: run } = await import('node:child_process');
+  const pagesFile = path.join(DIR, 'encodings.json'), out = path.join(DIR, 'encodings-out.json');
+  run('python3', ['-I', path.join(RES, 'make_encodings.py'), pagesFile], { stdio: 'ignore' });
+  run(process.execPath, [path.join(RES, 'encodings.mjs'), pagesFile, out], { stdio: 'ignore' });
+  const pages = JSON.parse(fs.readFileSync(pagesFile, 'utf8')), got = JSON.parse(fs.readFileSync(out, 'utf8'));
+  const rows = fs.readFileSync(path.join(RES, 'encodings.csv'), 'utf8').trim().split('\n').slice(1).map((l) => /^"([^"]*)",([^,]*),(\w+),(.*)$/.exec(l)).filter((m) => m[1] !== 'all');
+  eq([rows.length, rows.reduce((a, m) => a + +m[4].split(',')[0], 0)], [new Set(pages.map((p) => p.kind + p.size)).size, pages.length], 'encodings: a row for each kind and size');
+  const worse = [];
+  for (const [, kind, , size, nums] of rows) {
+    const [all, before, now] = nums.split(',').map(Number), mine = pages.filter((p) => p.kind === kind && p.size === size), right = mine.filter((p) => got[p.name][0]).length;
+    if (mine.length !== all || right < before || right < now || (size === 'long' && right !== all)) worse.push(`${kind}, ${size}: ${right} of ${all} (${before} before, ${now} in encodings.csv)`);
+  }
+  eq(worse, [], 'encodings: no kind read right less often, and every page of 120 cells right');
+  // a wrong guess on a short page is said to be close, all but a few, and another encoding is named that reads other text
+  eq(pages.filter((p) => !got[p.name][0] && !got[p.name][2]).length <= 13, true, 'encodings: a wrong guess is nearly always said to be close');
+  eq(pages.filter((p) => p.encoding === 'utf-8' && got[p.name][2]).length, 0, 'encodings: UTF-8 is never said to be close');
+  // the way out the sentence gives: the encoding named in a first line is the one used
+  const p = pages.find((x) => x.kind === 'Cyrillic, by hand' && got[x.name][2] === 'windows-1251');
+  const named = await read(new Uint8Array(Buffer.concat([Buffer.from('<meta charset="windows-1251">\n'), Buffer.from(p.html, 'base64')])), 1 << 16);
+  eq([got[p.name][0], named.encoding, named.sheets[0].rows.get(0).cells[0].v], [false, { enc: 'windows-1251', how: 'declared', label: 'windows-1251' }, p.cells[0]], 'encodings: a first line with the encoding settles it');
+  // text without an end or a tag: the look at the bytes stays in step with the length (one text of the first MiB is cut to 64 KiB)
+  for (const unit of ['\u00a1', 'a\u00a1', '\u00fc', '\u00b0 1']) {
+    const make = (n) => Uint8Array.from('<table><tr><td>x</td></tr></table>' + unit.repeat(n) + '<p>', (c) => c.charCodeAt(0)), t = (b) => { const s = process.cpuUsage(); return async () => { await read(b, 1 << 20); const u = process.cpuUsage(s); return (u.user + u.system) / 1000; }; };
+    const ms = await t(make(1000000 / unit.length))();
+    eq(ms < 3000, true, `encodings: 1,000,000 bytes of ${JSON.stringify(unit)} read in ${Math.round(ms)} ms of processor time`);
+  }
+}
+
 // every string the page uses for these files exists, and every {placeholder} in it is one the page fills there
 {
   const fakePart = pageSrc.slice(pageSrc.indexOf('function fakeRefusal'), pageSrc.indexOf('// The sentences of one file:'));
@@ -254,7 +301,7 @@ console.log(JSON.stringify([...book.sheets[0].rows.get(1).cells].map((c) => c &&
     ...['cells', 'rows', 'parts', 'textChars', 'spans', 'memory'].map((k) => 'xxFakeLimit_' + k), 'xxFake_tables', 'xxFake_deep', 'xxFake_xmldeep', 'xxFake_tag'];
   const keys = [...new Set([...direct, ...built])];
   eq(keys.filter((k) => !(k in S)), [], 'every string the page names for these files exists');
-  const FILLED = new Set(['file', 'n', 'list', 'kind', 'enc', 'out', 'sheets', 'cells', 'done', 'total']);
+  const FILLED = new Set(['file', 'n', 'list', 'kind', 'rename', 'other', 'label', 'enc', 'out', 'sheets', 'cells', 'done', 'total', 'named', 'root']);
   eq(keys.flatMap((k) => [...(S[k] || '').matchAll(/\{(\w+)\}/g)].map((m) => m[1]).filter((p) => !FILLED.has(p)).map((p) => `${k}:{${p}}`)), [], 'every placeholder is one the page fills');
   eq(['xxReadingBytes', 'xxDoneFakeHtml', 'xxDoneFakeXml', 'xxFileHeadFake', 'xxMhtml', 'xxOtherXml'].filter((k) => !(k in S)), [], 'the result line, the head of the notes, the progress line and the named kinds exist');
   // every count of the reader has a sentence: named in fakeSentences as c.<key>, or in its lists of keys
@@ -271,6 +318,7 @@ console.log(JSON.stringify([...book.sheets[0].rows.get(1).cells].map((c) => c &&
   const enc = (s) => new TextEncoder().encode(s);
   const html = (body) => enc('<html><body><table>' + body);
   const xml = (body) => enc('<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="S"><Table><Row><Cell><Data ss:Type="String">' + body);
+  const XH = '<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet" xmlns:x="urn:schemas-microsoft-com:office:excel">';
   const CASES = [
     ['< that starts no tag', (n) => html('<tr><td>' + '< '.repeat(n))],
     ['& that ends no reference', (n) => html('<tr><td>' + '&'.repeat(n))],
@@ -279,9 +327,35 @@ console.log(JSON.stringify([...book.sheets[0].rows.get(1).cells].map((c) => c &&
     ['cells, one per row', (n) => html('<tr><td>1</td></tr>'.repeat(n / 18))],
     ['rowspans down a column', (n) => html('<tr><td rowspan=2>1</td><td>2</td></tr>'.repeat(n / 40))],
     ['a cell of <br>', (n) => html('<tr><td>' + '<br>'.repeat(n / 4))],
+    ['text outside the tables', (n) => enc('<p>a <b>b</b></p>'.repeat(n / 18) + '<table><tr><td>1</td></tr></table>')],
+    ['captions', (n) => enc('<table><caption>a<tr><td>1</table>'.repeat(900) + '<p>' + 'x '.repeat(n / 2))],
+    ['a title that is not closed', (n) => enc('<table><tr><td>1</table><title>' + '</titl '.repeat(n / 7))],
     ['tables in a cell', (n) => html('<tr><td>' + '<table><tr><td>x</td></tr></table>'.repeat(n / 34))],
     ['XML references', (n) => xml('&#65;'.repeat(n / 5) + '</Data></Cell></Row></Table></Worksheet></Workbook>')],
     ['XML cells', (n) => enc('<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="S"><Table>' + '<Row><Cell><Data ss:Type="Number">1</Data></Cell></Row>'.repeat(n / 54) + '</Table></Worksheet></Workbook>')],
+    // many that open and as many ends that fit none of them, and one name many times (a stack searched for each end, or a
+    // list for each name, takes the square of them); what may be open at once has a limit (LIMITS.depth, xmlDepth), so
+    // there the shape is that many levels over and over
+    ['blocks opened, ends of another', (n) => html('<tr><td>' + '<div>'.repeat(n / 12) + '</span>'.repeat(n / 12))],
+    ['blocks opened, ends of another block', (n) => html('<tr><td>' + '<div>'.repeat(n / 9) + '</p>'.repeat(n / 9))],
+    ['cells opened, ends of another part', (n) => html('<tr>' + '<td>'.repeat(n / 200) + '</caption>'.repeat(n / 11))],
+    ['ends of cells never opened', (n) => html('</td>'.repeat(n / 5))],
+    ['rows opened, ends of table bodies', (n) => html('<tr>'.repeat(n / 12) + '</tbody>'.repeat(n / 12))],
+    ['tables 60 deep, ends of cells', (n) => enc(('<table><tr><td>'.repeat(60) + '</th>'.repeat(60) + '</table>'.repeat(60)).repeat(n / 1680 / 8).concat('<p>' + 'x '.repeat(n / 4)))],
+    ['ends of tables never opened', (n) => enc('<table><tr><td>1</td></tr></table>' + '</table>'.repeat(n / 8))],
+    ['lists opened in no table, ends of another', (n) => enc('<select>'.repeat(n / 17) + '</option>'.repeat(n / 17) + '<table><tr><td>1</table>')],
+    ['titles opened, their end never', (n) => enc('<table><tr><td>1</table>' + '<title></titlex>'.repeat(n / 16))],
+    ['captions over and over in one table', (n) => html('<caption>a</caption>'.repeat(n / 20) + '<tr><td>1')],
+    ['one attribute name over and over', (n) => html(('<tr><td ' + 'colspan=1 '.repeat(n / 100) + '>1').repeat(10))],
+    ['other attribute names, each once', (n) => html(('<tr><td ' + Array.from({ length: n / 100 }, (_, k) => 'a' + k + '=1 ').join('') + '>1').repeat(10))],
+    ['XML levels, 200 deep, over and over', (n) => enc(XH + ('<x>'.repeat(200) + '</x>'.repeat(200)).repeat(n / 1400) + '</Workbook>')],
+    ['XML levels with a prefix of their own', (n) => enc(XH + ('<p:x xmlns:p="u">'.repeat(200) + '</p:x>'.repeat(200)).repeat(n / 4600) + '</Workbook>')],
+    ['XML prefixes in the first element, a prefix on each level', (n) => enc(XH.slice(0, -1) + Array.from({ length: n / 40 }, (_, k) => ` xmlns:n${k}="u"`).join('').slice(0, 1000000) + '>' + '<y xmlns:q="u"/>'.repeat(n / 32) + '</Workbook>')],
+    ['XML one attribute name over and over', (n) => enc(XH + '<Worksheet ss:Name="S"><Table>' + ('<Row><Cell ' + 'ss:StyleID="a" '.repeat(n / 150) + '/></Row>').repeat(10) + '</Table></Worksheet></Workbook>')],
+    ['XML one named range over and over', (n) => enc(XH + '<Names>' + '<NamedRange ss:Name="a" ss:RefersTo="=1"/>'.repeat(n / 42) + '</Names></Workbook>')],
+    ['XML one unknown part over and over', (n) => enc(XH + '<Worksheet ss:Name="S"><Table></Table>' + '<Odd xmlns="urn:schemas-microsoft-com:office:excel"/>'.repeat(n / 53) + '</Worksheet></Workbook>')],
+    ['XML unknown parts, each name once', (n) => enc(XH + '<Worksheet ss:Name="S"><Table></Table>' + Array.from({ length: n / 20 }, (_, k) => `<x:Odd${k}/>`).join('') + '</Worksheet></Workbook>')],
+    ['XML one merged range over and over', (n) => enc(XH + '<Worksheet ss:Name="S"><Table>' + '<Row ss:Index="1"><Cell ss:Index="1" ss:MergeAcross="3" ss:MergeDown="3"/></Row>'.repeat(n / 80) + '</Table></Worksheet></Workbook>')],
   ];
   // one long run that does not end the cell (the shape a /^\s+|\s+$/ or [0-9,]*,[0-9,]* expression takes the square of):
   // 300 cells (XML: 1,000, read faster) of about n characters each (a cell holds 32,767, so n is 10,000 -> 30,000; a run at the start too, so the

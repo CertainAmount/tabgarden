@@ -9,6 +9,8 @@
 
 import { colName, linkKind } from './sheet-read/xls-formula.js';
 import { rgbOf } from './sheet-read/xls-book.js';
+import { localFormat } from './sheet-read/xls-parts.js';
+import { BUILTIN } from './sheet-read/numfmt.js';
 import { xlsxText, xlsxAttr } from './safe-out.js';
 
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
@@ -28,6 +30,8 @@ const esc = (s) => String(s).replace(/[&<>\r]/g, (c) => (c === '&' ? '&amp;' : c
 export const xFormula = (s) => esc(s);
 // formula text holds no characters XML cannot carry (checked before it is written)
 const FORMULA_BAD = /[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+// characters no XML 1.0 text can hold (document properties, which have no _xHHHH_ rule)
+const NOT_XML = new RegExp(FORMULA_BAD.source, 'g');
 const num = (v) => (Object.is(v, -0) ? '0' : String(v));
 
 const FILLS = ['none', 'solid', 'mediumGray', 'darkGray', 'lightGray', 'darkHorizontal', 'darkVertical', 'darkDown', 'darkUp', 'darkGrid', 'darkTrellis', 'lightHorizontal', 'lightVertical', 'lightDown', 'lightUp', 'lightGrid', 'lightTrellis', 'gray125', 'gray0625'];
@@ -35,6 +39,10 @@ const BORDERS = [null, 'thin', 'medium', 'dashed', 'dotted', 'thick', 'double', 
 const HALIGN = ['general', 'left', 'center', 'right', 'fill', 'justify', 'centerContinuous', 'distributed'];
 const VALIGN = ['top', 'center', 'bottom', 'justify', 'distributed'];
 const UNDERLINE = { 1: 'single', 2: 'double', 0x21: 'singleAccounting', 0x22: 'doubleAccounting' };
+
+// built-in number formats a file may name without defining them: the ones ISO/IEC 29500-1 18.8.30 lists for all languages
+// (numfmt.js BUILTIN), and the currency and accounting forms Excel keeps at 5 to 8 and 41 to 44
+const EXCELS_OWN = new Set([5, 6, 7, 8, 41, 42, 43, 44]);
 
 // the styles the cells use, as styles.xml, and the map from the .xls XF index to the cellXfs index
 function styles(book, used) {
@@ -66,14 +74,16 @@ function styles(book, used) {
   const numFmts = [], fmtIx = new Map();
   const intern = (list, map, x) => { let i = map.get(x); if (i === undefined) { i = list.length; list.push(x); map.set(x, i); } return i; };
   const fmtOf = (id) => {
-    if (book.fmts[id] !== undefined) { // a format the file states: given an id of its own, so its meaning does not depend on the language
-      const code = book.fmts[id];
+    // a format the file states, or a date format it names by number only whose form depends on the language (27 to 36, 50 to
+    // 58): given an id of its own, so its meaning does not depend on the language
+    const code = book.fmts[id] !== undefined ? book.fmts[id] : (localFormat(id, book.countries || []) || {}).code;
+    if (code !== undefined) {
       if (code === 'General') return 0;
       let k = fmtIx.get(code);
       if (k === undefined) { k = 164 + numFmts.length; numFmts.push(`<numFmt numFmtId="${k}" formatCode="${xAttr(code)}"/>`); fmtIx.set(code, k); }
       return k;
     }
-    return id <= 49 ? id : 0;
+    return BUILTIN[id] || EXCELS_OWN.has(id) ? id : 0; // (0: counted by prepare)
   };
   const xfXml = (x) => {
     if (!x) return '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>';
@@ -110,9 +120,20 @@ function styles(book, used) {
 // sheet shown (an .xlsx must show one).
 export function prepare(book) {
   const c = book.counts;
-  c.linksUnsafe = 0; c.linksFile = 0;
+  c.linksUnsafe = 0; c.linksFile = 0; c.localDates = 0; c.formatsUnknown = 0; c.notNumbers = 0;
+  // the cell formats whose number format the file names by a number it does not define: a date format of a language the
+  // file does not tell (shown as 2025-01-31), or a number this page has no format for (shown as General)
+  const odd = new Map();
+  (book.xfs || []).forEach((x, i) => {
+    if (!x || book.fmts[x.fmt] !== undefined || BUILTIN[x.fmt] || EXCELS_OWN.has(x.fmt)) return;
+    const l = localFormat(x.fmt, book.countries || []);
+    if (!l) odd.set(i, 'formatsUnknown'); else if (l.guessed) odd.set(i, 'localDates');
+  });
   for (const s of book.sheets) {
     for (const r of s.rows.values()) for (const cell of r.cells) {
+      if (cell && cell.t === 'n' && odd.size && odd.has(cell.s)) c[odd.get(cell.s)]++;
+      // (NaN or an infinity stored as a number, by a program that is not Excel: an .xlsx has no such number)
+      if (cell && cell.t === 'n' && !Number.isFinite(cell.v)) { cell.t = 'e'; cell.v = '#NUM!'; c.notNumbers++; }
       if (cell && cell.f !== undefined && FORMULA_BAD.test(cell.f)) { delete cell.f; delete cell.arr; cell.fwhy = 'characters'; s.kept--; c.kept--; s.values.set('characters', (s.values.get('characters') || 0) + 1); c.formulaValues.set('characters', (c.formulaValues.get('characters') || 0) + 1); }
     }
     for (const l of s.links) {
@@ -130,6 +151,11 @@ export function prepare(book) {
   if (c.shownFirst) book.sheets[0].state = 'visible';
   return book;
 }
+
+// what a protected sheet still lets be done ([MS-XLS] 2.5.104 EnhancedProtection: a bit is 1 when it may), as the
+// attributes of sheetProtection (0 when it may); without the record, Excel's defaults: only cells can be selected
+const MAY = ['formatCells', 'formatColumns', 'formatRows', 'insertColumns', 'insertRows', 'insertHyperlinks', 'deleteColumns', 'deleteRows', 'selectLockedCells', 'sort', 'autoFilter', 'pivotTables', 'selectUnlockedCells'];
+const allowed = (fl) => (fl === null || fl === undefined ? '' : MAY.map((n, k) => { const may = !!(fl & (4 << k)), sel = n.startsWith('select'); return may !== sel ? ` ${n}="${sel ? 1 : 0}"` : ''; }).join(''));
 
 const ref = (r, c) => `${colName(c)}${r + 1}`;
 const range = (r1, c1, r2, c2) => (r1 === r2 && c1 === c2 ? ref(r1, c1) : `${ref(r1, c1)}:${ref(r2, c2)}`);
@@ -170,7 +196,8 @@ export async function xlsxOf(book, { fflate, notes = [], notesSheet = false, onS
     if (s.tabColor !== null && s.tabColor !== undefined && rgbOf(book, s.tabColor)) pr.push(`<tabColor rgb="FF${rgbOf(book, s.tabColor)}"/>`);
     if (s.outline.below === false || s.outline.right === false) pr.push(`<outlinePr${s.outline.below === false ? ' summaryBelow="0"' : ''}${s.outline.right === false ? ' summaryRight="0"' : ''}/>`);
     if (s.fitToPage) pr.push('<pageSetUpPr fitToPage="1"/>');
-    if (pr.length) x += `<sheetPr>${pr.join('')}</sheetPr>`;
+    const tr = s.transition || {}; // (Lotus 1-2-3 rules for reading and entering formulas)
+    if (pr.length || tr.eval || tr.entry) x += `<sheetPr${tr.eval ? ' transitionEvaluation="1"' : ''}${tr.entry ? ' transitionEntry="1"' : ''}>${pr.join('')}</sheetPr>`;
     // view
     const v = s.view;
     let sv = '<sheetView';
@@ -181,7 +208,9 @@ export async function xlsxOf(book, { fflate, notes = [], notesSheet = false, onS
     if (v.zeros === false) sv += ' showZeros="0"';
     if (v.rtl) sv += ' rightToLeft="1"';
     if (v.outline === false) sv += ' showOutlineSymbols="0"';
-    const zoom = v.scl || v.zoom;
+    if (v.gridIcv !== undefined && v.gridIcv !== 64 && v.gridIcv < 64) sv += ` defaultGridColor="0" colorId="${v.gridIcv}"`;
+    if (v.pageLayout || v.pageBreaks) sv += ` view="${v.pageLayout ? 'pageLayout' : 'pageBreakPreview'}"`;
+    const zoom = (v.pageLayout && v.plvZoom) || v.scl || v.zoom;
     if (zoom && zoom !== 100 && zoom >= 10 && zoom <= 400) sv += ` zoomScale="${zoom}"`;
     if ((v.top || v.left) && !s.pane) sv += ` topLeftCell="${ref(v.top || 0, v.left || 0)}"`;
     sv += ' workbookViewId="0"';
@@ -232,7 +261,7 @@ export async function xlsxOf(book, { fflate, notes = [], notesSheet = false, onS
     }
     tell(k);
     x += '</sheetData>';
-    if (s.protect && s.protect.sheet) x += `<sheetProtection${s.protect.password ? ` password="${s.protect.password.toString(16).toUpperCase().padStart(4, '0')}"` : ''} sheet="1"${s.protect.objects ? ' objects="1"' : ''}${s.protect.scenarios ? ' scenarios="1"' : ''}/>`;
+    if (s.protect && s.protect.sheet) x += `<sheetProtection${s.protect.password ? ` password="${s.protect.password.toString(16).toUpperCase().padStart(4, '0')}"` : ''} sheet="1"${s.protect.objects ? ' objects="1"' : ''}${s.protect.scenarios ? ' scenarios="1"' : ''}${allowed(s.protectFlags)}/>`;
     if (s.autoFilter) {
       const n = book.names.find((m) => m.name === '_xlnm._FilterDatabase' && m.local === k);
       const a = n && /!(\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?)$/.exec(n.text);
@@ -279,7 +308,8 @@ export async function xlsxOf(book, { fflate, notes = [], notesSheet = false, onS
     }
     // a header or footer without &L, &C or &R is all centre text in .xls; written with &C so every reader takes it so
     const hf = (t) => xText(/&[LCR]/.test(t.replace(/&&/g, '')) ? t : `&C${t}`);
-    if (s.header || s.footer) x += `<headerFooter>${s.header ? `<oddHeader>${hf(s.header)}</oddHeader>` : ''}${s.footer ? `<oddFooter>${hf(s.footer)}</oddFooter>` : ''}</headerFooter>`;
+    const h = s.hf || { scale: true, align: true };
+    if (s.header || s.footer || h.even || h.first) x += `<headerFooter${h.even ? ' differentOddEven="1"' : ''}${h.first ? ' differentFirst="1"' : ''}${h.scale ? '' : ' scaleWithDoc="0"'}${h.align ? '' : ' alignWithMargins="0"'}>${[['oddHeader', s.header], ['oddFooter', s.footer], ['evenHeader', h.even && h.evenHeader], ['evenFooter', h.even && h.evenFooter], ['firstHeader', h.first && h.firstHeader], ['firstFooter', h.first && h.firstFooter]].map(([tag, t]) => (t ? `<${tag}>${hf(t)}</${tag}>` : '')).join('')}</headerFooter>`;
     const brk = (tag, list, max) => (list.length ? `<${tag} count="${list.length}" manualBreakCount="${list.length}">${list.map(([id, a, z]) => `<brk id="${id}"${a ? ` min="${a}"` : ''} max="${Math.min(z, max)}" man="1"/>`).join('')}</${tag}>` : '');
     x += brk('rowBreaks', s.rowBreaks, 255) + brk('colBreaks', s.colBreaks, 65535);
     x += '</worksheet>';
@@ -316,13 +346,25 @@ export async function xlsxOf(book, { fflate, notes = [], notesSheet = false, onS
   let active = book.activeTab;
   if (sheetsOut[active] && sheetsOut[active].state !== 'visible') active = sheetsOut.findIndex((s) => s.state === 'visible');
   if (active < 0) active = 0;
-  const dn = book.names.map((n) => `<definedName name="${xAttr(n.name)}"${n.local !== null ? ` localSheetId="${n.local}"` : ''}${n.hidden ? ' hidden="1"' : ''}>${xFormula(n.text)}</definedName>`).join('');
-  part('xl/workbook.xml', `${XML}<workbook xmlns="${NS}" xmlns:r="${REL}"><workbookPr${book.date1904 ? ' date1904="1"' : ''}/>${wbp}<bookViews><workbookView activeTab="${active}"/></bookViews><sheets>${sheetsXml}</sheets>${dn ? `<definedNames>${dn}</definedNames>` : ''}<calcPr calcId="0"/></workbook>`);
+  const dn = book.names.map((n) => `<definedName name="${xAttr(n.name)}"${n.local !== null ? ` localSheetId="${n.local}"` : ''}${n.hidden ? ' hidden="1"' : ''}${n.comment ? ` comment="${xAttr(n.comment)}"` : ''}>${xFormula(n.text)}</definedName>`).join('');
+  // read-only recommended, and the password for saving changes; how the workbook is calculated (calcId 0: worked out
+  // again when it is opened, unless it is set to manual)
+  const sh = book.sharing, cv = book.calc || {};
+  const share = sh && (sh.readOnly || sh.password) ? `<fileSharing${sh.readOnly ? ' readOnlyRecommended="1"' : ''}${sh.user ? ` userName="${xAttr(sh.user)}"` : ''}${sh.password ? ` reservationPassword="${sh.password.toString(16).toUpperCase().padStart(4, '0')}"` : ''}/>` : '';
+  const calc = `<calcPr calcId="0"${cv.mode === 0 ? ' calcMode="manual"' : cv.mode === 2 ? ' calcMode="autoNoTable"' : ''}${cv.a1 === false ? ' refMode="R1C1"' : ''}${cv.iterate ? ' iterate="1"' : ''}${cv.count !== undefined && cv.count !== 100 ? ` iterateCount="${cv.count}"` : ''}${cv.delta > 0 && cv.delta !== 0.001 && Number.isFinite(cv.delta) ? ` iterateDelta="${num(cv.delta)}"` : ''}${cv.full === false ? ' fullPrecision="0"' : ''}${cv.onSave === false ? ' calcOnSave="0"' : ''}/>`;
+  part('xl/workbook.xml', `${XML}<workbook xmlns="${NS}" xmlns:r="${REL}">${share}<workbookPr${book.date1904 ? ' date1904="1"' : ''}/>${wbp}<bookViews><workbookView activeTab="${active}"/></bookViews><sheets>${sheetsXml}</sheets>${dn ? `<definedNames>${dn}</definedNames>` : ''}${calc}</workbook>`);
   const n = names.length;
   part('xl/_rels/workbook.xml.rels', `${XML}<Relationships xmlns="${PKG}">${names.map((x, i) => `<Relationship Id="rId${i + 1}" Type="${REL}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${n + 1}" Type="${REL}/styles" Target="styles.xml"/><Relationship Id="rId${n + 2}" Type="${REL}/sharedStrings" Target="sharedStrings.xml"/></Relationships>`);
-  part('docProps/core.xml', `${XML}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">${notes.length ? `<dc:description>${xText(notes.join('\n'))}</dc:description>` : ''}</cp:coreProperties>`);
-  part('_rels/.rels', `${XML}<Relationships xmlns="${PKG}"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`);
-  part('[Content_Types].xml', `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${CT}.sheet.main+xml"/>${names.map((x, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="${CT}.worksheet+xml"/>`).join('')}<Override PartName="/xl/styles.xml" ContentType="${CT}.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="${CT}.sharedStrings+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`);
+  // the document properties of the file; the notes go into the description, after the file's own
+  const p = book.props || {}, own = (t) => esc(String(t).replace(NOT_XML, ''));
+  const core = [['dc:title', p.title], ['dc:subject', p.subject], ['dc:creator', p.creator], ['cp:keywords', p.keywords], ['cp:lastModifiedBy', p.lastModifiedBy], ['cp:category', p.category]].map(([t, v]) => (v ? `<${t}>${own(v)}</${t}>` : '')).join('');
+  const dates = [['created', p.created], ['modified', p.modified]].map(([t, v]) => (v ? `<dcterms:${t} xsi:type="dcterms:W3CDTF">${v}</dcterms:${t}>` : '')).join('');
+  const about = [p.description ? own(p.description) : '', notes.length ? xText(notes.join('\n')) : ''].filter(Boolean).join('\n');
+  part('docProps/core.xml', `${XML}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${core}${about ? `<dc:description>${about}</dc:description>` : ''}${dates}</cp:coreProperties>`);
+  const app = p.manager || p.company;
+  if (app) part('docProps/app.xml', `${XML}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">${p.manager ? `<Manager>${own(p.manager)}</Manager>` : ''}${p.company ? `<Company>${own(p.company)}</Company>` : ''}</Properties>`);
+  part('_rels/.rels', `${XML}<Relationships xmlns="${PKG}"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>${app ? `<Relationship Id="rId3" Type="${REL}/extended-properties" Target="docProps/app.xml"/>` : ''}</Relationships>`);
+  part('[Content_Types].xml', `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${CT}.sheet.main+xml"/>${names.map((x, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="${CT}.worksheet+xml"/>`).join('')}<Override PartName="/xl/styles.xml" ContentType="${CT}.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="${CT}.sharedStrings+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>${app ? '<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>' : ''}</Types>`);
   zip.end();
   if (failed) throw failed;
   return { blob: new Blob(chunks, { type: `${CT}.sheet` }), carried };

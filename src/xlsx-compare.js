@@ -377,10 +377,10 @@ async function readXls(input, L, onProgress) {
   const keep = keeper(L);
   const other = newOther(), notes = newNotes();
   const c = book.counts;
-  other.macros = c.macros ? 1 : 0; other.externalLinks = c.externalLinks || 0; other.connections = c.dataConnections || 0;
+  other.macros = c.macros ? 1 : 0; other.externalLinks = (c.externalLinks || 0) + (c.ddeLinks || 0); other.connections = c.dataConnections || 0; // (an .xlsx keeps a link to another program as an external link too)
   other.comments = c.comments || 0; other.validations = c.validations || 0; other.condFormats = c.condFormats || 0;
   other.names = book.names.length;
-  for (const [k2, n] of c.objects || []) { if (k2 === 'chart') other.charts += n; else if (k2 === 'picture') other.pictures += n; }
+  for (const [k2, n] of c.objects || []) { if (k2 === 'chart') other.charts += n; else if (k2 === 'picture' || k2 === 'object') other.pictures += n; } // (an embedded object is drawn as a picture)
   for (const [k2, n] of c.sheetsLeft || []) { if (k2 === 'chart') other.chartSheets += n; else other.otherSheets += n; }
   notes.textCut += c.textCut || 0;
   const fmtOf = (s) => { const x = book.xfs[s]; const id = x ? x.fmt : 0; return book.fmts[id] !== undefined ? book.fmts[id] : BUILTIN[id] !== undefined ? BUILTIN[id] : null; };

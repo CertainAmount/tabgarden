@@ -5,6 +5,10 @@
 //   length, SHA-256) as the judge lists it; each refused file with its own error code
 //   the page made for the frame: nothing that runs or loads (no script, handler, javascript:, outside address in a
 //   picture or style), the pictures and styles put in, frames, character sets
+//   every element, visible word, style rule, title, frame, formula and drawing of each page against the page as saved, by a second
+//   reading (research/webarchive-viewer/check_page.py), and that this reading sees each kind of loss put in on purpose
+//   the saved copy (Save HTML) as the worker writes it; pages that try each way their own text goes into the frame
+//   the tables and limits in the page text (content/en/webarchive-viewer.md) against the tool's own output
 //   file names (folders, device names, direction marks, Unicode forms), the sentences for every counted value
 //   time: inputs of 100,000 and 300,000 opening tokens (url(, @import, @font-face, <img, <iframe, <svg) grow linearly
 // node tests/webarchive.mjs   (exit code 0 when all pass)
@@ -19,11 +23,14 @@ import { fileURLToPath } from 'node:url';
 import { readPlist, plistKind } from '../src/webarchive/plist.js';
 import { openArchive, saveList, READ_LIMITS } from '../src/webarchive/read.js';
 import { LIMITS as PLIST_LIMITS } from '../src/webarchive/plist.js';
-import { makePage, quirks, PAGE_LIMITS } from '../src/webarchive/page.js';
+import { makePage, quirks, PAGE_LIMITS, QUIRKS_CSS } from '../src/webarchive/page.js';
 import { nameOf, uniqueNames } from '../src/webarchive/names.js';
 import { pageNotes } from '../src/webarchive/notes.js';
 import { TOOLS } from '../tools.mjs';
 import { linear } from './timing.mjs';
+import { SAME, UNSEEN, LEFT } from '../src/webarchive/elements.js';
+import { workerJob, pageCode } from './hostile-seeds/limits.mjs';
+import { doors, doorShapes, webarchive } from './hostile-seeds/webarchive-viewer.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RES = path.join(HERE, '..', 'research', 'webarchive-viewer');
@@ -92,12 +99,14 @@ try {
     return found;
   };
   let pages = 0;
+  const made = []; // what check_page.py reads
   for (const c of cases.filter((x) => !x.error)) {
     const a = open(c.file);
     for (let n = 0; n < a.frames.length; n++) {
       const p = makePage(a, n);
       assert.ok(!p.error, `${c.file} frame ${n}: ${JSON.stringify(p.error)}`);
       assert.deepEqual(bad(p.html), [], `${c.file} frame ${n}: nothing that runs or loads`);
+      made.push({ file: c.file, frame: n, html: p.html, css: p.css, root: p.root, title: p.title, counts: p.counts, forms: p.view.blocked.forms });
       pages++;
     }
   }
@@ -257,9 +266,153 @@ try {
     const p = makePage({ kind: 'webarchive', notices: [], files: [], frames: [{ n: 0, parent: -1, name: '', main: { url: 'https://example.test/', encoding: 'utf-8', data: new TextEncoder().encode(big), n: 0, role: 'page' }, resources: [] }] }, 0);
     assert.equal(p.cut, true, 'a page over 16 M characters is cut and flagged');
   }
+  { // review 2026-12-23: what a page is cut at is said, and its end is not lost without a word
+    const lone = (html) => makePage({ kind: 'webarchive', notices: [], files: [], frames: [{ n: 0, parent: -1, name: '', main: { url: 'https://example.test/', encoding: 'utf-8', data: new TextEncoder().encode(html), n: 0, role: 'page' }, resources: [] }] }, 0);
+    const keep = { ...PAGE_LIMITS };
+    try {
+      PAGE_LIMITS.tokens = 1000;
+      assert.deepEqual([lone('<p>x'.repeat(400)).cut, lone('<p>x'.repeat(600)).cut], [false, true], 'more tags than are read: cut and flagged');
+      Object.assign(PAGE_LIMITS, keep, { written: 20000 });
+      const p = lone('<input>'.repeat(1000));
+      assert.ok(!p.error && p.cut && p.html.includes('wa-e-input'), 'stand-ins longer than the page: cut and flagged, not refused');
+      assert.equal(lone('<iframe src="a"></iframe>'.repeat(400)).cut, true, 'a box cut in its words');
+      Object.assign(PAGE_LIMITS, keep, { svgTaken: 20000 });
+      const d = lone('<svg><defs>' + Array.from({ length: 200 }, (_, i) => `<g id="d${i}">`).join('') + '</defs></svg>' + Array.from({ length: 200 }, (_, i) => `<svg><use href="#d${i}"/><path d="M${i} 0"/></svg>`).join('')).counts;
+      assert.ok(d.svg === 201 && d.svgEmpty === 1 && d.svgShown + d.svgMissing > 0 && d.svg - d.svgEmpty - d.svgShown - d.svgMissing > 100, 'shapes taken past the limit: those drawings are counted as not drawn: ' + JSON.stringify(d));
+    } finally { Object.assign(PAGE_LIMITS, keep); }
+    assert.equal(PAGE_LIMITS.written, Number(/^const LIMIT = (\d+) \* 1024 \* 1024;/m.exec(fs.readFileSync(path.join(HERE, '..', 'src/mail/safe-html.js'), 'utf8'))[1]) * 1024 * 1024, 'a page is cut where safeHtml would refuse it');
+  }
   const many = open('p08-many.webarchive');
   assert.equal(makePage(many, 0).counts.pictures, 1, 'p08: 3,000 addresses of one stored picture are one picture');
   out.push(`page: ${pages} pages and frames with no script, handler, javascript:, element that loads, or outside address left; pictures, sheets, fonts, frames, character sets and quirks mode as each file says`);
+
+  // ---- 2b. the pages against the pages as saved, read a second time (check_page.py) ----
+  const second = (list) => { fs.writeFileSync(path.join(DIR, 'pages.json'), JSON.stringify(list)); return JSON.parse(execFileSync('python3', ['-I', path.join(RES, 'check_page.py'), DIR], { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 120000 })); };
+  {
+    const r = second(made);
+    assert.deepEqual(r.errors, [], 'check_page.py: every element is shown, said or of a kind that shows nothing; the words seen and the style rules are the same');
+    assert.ok(r.pages === pages && r.elements > 3000 && r.selectors >= 75 && r.drawings >= 10, JSON.stringify({ ...r, errors: 0 }));
+    // it sees a loss of each kind: one page changed at a time, the way a mistake here would change it
+    const change = (file, f) => { const m = JSON.parse(JSON.stringify(made.find((x) => x.file === file))); const before = JSON.stringify(m); f(m); assert.ok(JSON.stringify(m) !== before, `${file}: changed (${f})`); return m; };
+    const broken = {
+      'a hidden part in view': [change('p16-hidden.webarchive', (m) => { m.html = m.html.replace('class="wa-hidden wa-a', 'class="wa-a'); }), /words seen|is seen/],
+      'the hidden rule before the display of the stand-ins': [change('p16-hidden.webarchive', (m) => { m.css = ':where(.wa-hidden){display:none}' + m.css.replace(':where(.wa-hidden){display:none}', ''); }), /HIDDEN-2 is seen/],
+      'the class of <html> lost': [change('p16-hidden.webarchive', (m) => { m.root.html = {}; }), /HIDDEN-8 is seen/],
+      'a rule that matches nothing': [change('p16-hidden.webarchive', (m) => { m.html = m.html.replace('body.theme-d > .t2', 'body.theme-d \\3e  .t2'); }), /selector|words seen/],
+      'an element gone': [change('p22-elements.webarchive', (m) => { m.html = m.html.replace(/<acronym class="[^"]*wa-e-video"[^>]*><\/acronym>/, ''); }), /elements:/],
+      'a tag gone, its words kept': [change('p22-elements.webarchive', (m) => { m.html = m.html.replace('<acronym class="wa-e wa-e-label">W-label</acronym>', 'W-label'); }), /elements:/],
+      'a player not counted': [change('p22-elements.webarchive', (m) => { m.counts.leftOut--; m.counts.leftOutKinds.shift(); }), /left out:/],
+      'a frame not said to be missing': [change('p18-frames-missing.webarchive', (m) => { m.counts.framesMissing--; }), /frames not in the file/],
+      'a title in the wrong characters': [change('p20-title-1252.webarchive', (m) => { m.title = m.title.replace('\u00e9', '\ufffd'); }), /title:/],
+      'a drawing without its shapes': [change('p23-sprite.webarchive', (m) => { m.counts.svgMissing = 0; m.counts.svgShown = 5; }), /name shapes that are not in them/],
+      'what comes after a player that its <div> ends': [change('p25-ends.webarchive', (m) => { m.html = m.html.replace('<p>SHOWN-2</p>', ''); }), /SHOWN-2 is not seen/],
+      'a picture in a drawing': [change('p25-ends.webarchive', (m) => { m.html = m.html.replace(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/g, (x, b) => 'data:image/svg+xml;base64,' + Buffer.from(Buffer.from(b, 'base64').toString('utf8').replace(/<img src="data:[^>]*>/, '')).toString('base64')); }), /pictures in a drawing: 0/],
+      'the words of a drawing': [change('p25-ends.webarchive', (m) => { m.html = m.html.replace(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/g, (x, b) => 'data:image/svg+xml;base64,' + Buffer.from(Buffer.from(b, 'base64').toString('utf8').replace('DRAWN-4', '')).toString('base64')); }), /words in a drawing/],
+      'a field in a drawing not counted': [change('p25-ends.webarchive', (m) => { m.counts.leftOut--; m.counts.leftOutKinds = m.counts.leftOutKinds.filter((x) => !/form field/.test(x)); }), /left out:/],
+      'an option that is not the chosen one': [change('p22-elements.webarchive', (m) => { m.html = m.html.replace('W-chosen', 'NOT-first'); }), /NOT-first is seen/],
+    };
+    for (const [what, [m, says]] of Object.entries(broken)) { const e = second([m]).errors; assert.ok(e.some((x) => says.test(x)), `check_page.py sees ${what}: ${e.slice(0, 3).join(' | ') || 'no error'}`); }
+    out.push(`second reading (Python html.parser and a selector engine): ${r.pages} pages, ${r.elements} elements each shown, said or of a kind that shows nothing; ${r.words} visible words and ${r.selectors} selectors the same as in the page as saved; ${r.drawings} drawings are XML with their shapes; ${Object.keys(broken).length} losses put in on purpose are all seen`);
+  }
+  { // a limit safeHtml gives has its own sentence with its value, and is not said to be a damaged file (review 2026-12-23)
+    const { sentence } = await pageCode('webarchive-viewer', ['QUIET', 'LIMIT_WHAT', 'limitSize', 'sentence'], {});
+    const says = sentence({ code: 'limit', limit: 'size', max: PAGE_LIMITS.written }, 'a.webarchive');
+    assert.ok(/more data than this tool reads/.test(says) && !/damaged/.test(says), says);
+    const S1 = TOOLS.find((t) => t.id === 'webarchive-viewer').strings.en, src = fs.readFileSync(path.join(HERE, '..', 'src/webarchive-worker.js'), 'utf8');
+    // every code the worker gives for a page has a branch of its own in sentence(), but those that do mean a damaged file
+    const damaged = S1.waDamaged.replace('{file}', 'a.webarchive');
+    const codes = [...src.matchAll(/\berr\('([a-z-]+)'/g)].map((m) => m[1]).concat(/code: memory \? '(memory)' : '(failed)'/.exec(src).slice(1)).filter((c) => !['no-archive', 'bad-job'].includes(c)); // (these two are never asked for by the page)
+    assert.ok(codes.length >= 4, codes.join(' '));
+    for (const c of codes) assert.notEqual(sentence({ code: c, max: 1, total: 1 }, 'a.webarchive'), damaged, `the worker's error "${c}" has a sentence`);
+    assert.ok(/a hidden frame has no box/.test(S1.waNoteFrames) && /a hidden frame has no box/.test(S1.waNoteFramesMissing) && /a hidden frame has no box/.test(S1.waNoteFramesCopy), 'a hidden frame is not said to have a box');
+  }
+  { // the element list is safeHtml's own (src/mail/safe-html.js KEEP): one added or taken away there has to be looked at here
+    const t = fs.readFileSync(path.join(HERE, '..', 'src/mail/safe-html.js'), 'utf8'), k = /const KEEP = new Set\(\(([\s\S]*?)\)\.split\(' '\)\)/.exec(t);
+    assert.ok(k, 'safeHtml KEEP');
+    assert.deepEqual([...SAME].sort(), [...k[1].matchAll(/'([^']*)'/g)].map((m) => m[1]).join('').split(' ').sort(), 'elements.js SAME is the list of safeHtml');
+    for (const x of SAME) assert.ok(!UNSEEN.has(x) && !LEFT[x], x + ': in one list only');
+  }
+  { // what goes into the frame has no <html>, <head> or <body> tag of its own, wherever a page writes them: their styles are
+    // rules (page.js hints), and the frame's script puts the style attributes on only what is inside <body>
+    const { forFrame } = await import('../src/mail-view.js');
+    const S = 'style="color:red"', odd = [`<html ${S}><body ${S}><p>a</p><body style="background:#123" class="z"><html style="margin:9px" lang="ko"><p>b`, `<p>x<head ${S}><title>t</title></head><body ${S}>y`,
+      `<HTML ${S}><HEAD ${S}><STYLE ${S}>p{color:red}</STYLE></HEAD><BODY ${S}>z`, `<svg><foreignObject><body ${S}>q</body></foreignObject></svg><math><mi><body ${S}>w`, `<textarea><body ${S}></textarea><title><body ${S}></title>`, `<frameset ${S}><frame src="a"></frameset><noframes><body ${S}>n</noframes>`];
+    let pages = 0;
+    const look = (what, a) => { if (a.error) return; for (let n = 0; n < a.frames.length; n++) { const p = makePage(a, n); if (p.error) continue; pages++; const m = /<\/?(?:html|head|body|frameset|title|meta|link|base|template|style)[\s/>]/i.exec(forFrame(p.html).html); assert.equal(m && m[0], null, `${what}, frame ${n}: a tag of the page's root in the frame's markup`); } };
+    for (const f of fs.readdirSync(DIR).filter((x) => /\.(webarchive|mht)$/.test(x))) look(f, open(f));
+    for (const [k, h] of [...Object.entries(doors), ...odd.entries()]) look('page ' + k, openArchive(webarchive(new TextEncoder().encode(h))));
+    assert.ok(pages > 60, `${pages} pages looked at`);
+  }
+  { // pictures, a background and a font written in the page as data: addresses (2026-12-23: dropped, and said to be addresses on the web)
+    const p = makePage(open('p17-data-uri.webarchive'), 0);
+    assert.deepEqual([p.counts.pictures, p.counts.vector, p.counts.picturesNotShown, p.counts.fonts, p.counts.picturesMissing, p.view.blocked.external], [4, 2, 1, 1, 0, 0], 'p17: 3 pictures and a background shown, one that is no picture said, the font, nothing on the web');
+    assert.ok(p.html.includes(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><circle r="4" cx="4" cy="4"/></svg>').toString('base64')), 'p17: the SVG written with %XX');
+    assert.ok(p.fonts[0].family === 'Written' && p.fonts[0].data.length > 100000, 'p17: the bytes of the font');
+    const rel = ['m03-relative.mht', 'm04-relative-page.mht'].map((f) => makePage(open(f), 0));
+    for (const r of rel) assert.deepEqual([r.counts.pictures, r.counts.styles, r.counts.picturesMissing, r.counts.stylesMissing], [1, 1, 0, 0], 'm03, m04: an .mht with relative addresses');
+  }
+  { // the saved copy (Save HTML) as the worker writes it: what the frame shows, with its rules, and words that are true of the copy
+    const words = { frame: 'Frame {n}: {name}. Choose it under Show', missing: 'Not in the file: {name}', nameless: '(none)', saved: 'Frame {n}: {name}. Not in this copy' };
+    const job = async (f) => { const r = await workerJob('src/webarchive-worker.js', { type: 'open', file: new Blob([fs.readFileSync(path.join(DIR, f))]), labels: words }); assert.ok(r.page, f + ': ' + JSON.stringify(r.error)); return r.page; };
+    const old = await job('p24-old-body.webarchive'), copy = old.saved.join('');
+    assert.ok(old.quirks && copy.startsWith('<!DOCTYPE html>\n<html><head>') && copy.includes('table{font-weight:initial') && old.css[0].startsWith('table{font-weight:initial'), 'p24: the rules for a page without a DOCTYPE are in the copy as in the frame');
+    assert.ok(copy.includes('<body class="old">') && copy.includes(old.css[1]) && copy.includes(':where(body){background-color:#ffffcc;color:navy;background-image:'), 'p24: the copy has the body\'s class, its colours and the rules of the stand-ins');
+    const both = await job('p19-frames-both.webarchive'), c2 = both.saved.join('');
+    assert.ok(both.html.includes('Choose it under Show') && !c2.includes('under Show') && c2.includes('Frame 1: https://example.test/dir/n/f.html. Not in this copy') && c2.includes('Not in the file: https://example.test/dir/n/gone.html'), 'p19: no Show in the copy');
+    const lone = await job('p18-frames-missing.webarchive');
+    assert.ok(!/under Show/.test(lone.html) && lone.html.includes('Not in the file: https://ads.example/x') && lone.html.includes('Not in the file: (none)'), 'p18: a frame that is not in the file is not offered');
+    const data = (await job('p17-data-uri.webarchive')).saved.join('');
+    assert.ok(/@font-face\{font-family:"Written";src:url\(data:font\/ttf;base64,/.test(data), 'p17: the font written in the page is in the copy');
+    assert.equal((await job('p20-title-1252.webarchive')).title, 'Caf\u00e9 \u2014 it\u2019s \u201cok\u201d 2.0', 'p20: the title the page shows');
+    out.push('saved copy as the worker writes it: the rules of the frame (no DOCTYPE, stand-ins, <body>), the font written in the page, no word about Show; titles in windows-1252 and EUC-KR with their references');
+  }
+  { // the page's own tables (content/en/webarchive-viewer.md) are what the tool gives for s01-article.webarchive
+    const md = fs.readFileSync(path.join(HERE, '..', 'content/en/webarchive-viewer.md'), 'utf8'), S = TOOLS.find((t) => t.id === 'webarchive-viewer').strings.en;
+    const table = (head) => { const l = md.split('\n'), a = l.findIndex((x) => x.startsWith(head)); assert.ok(a > 0, head); const rows = []; for (let i = a + 2; l[i].startsWith('|'); i++) rows.push(l[i].split('|').slice(1, -1).map((x) => x.replace(/[`*]/g, '').replace(/\u00a0/g, ' ').trim())); return rows; };
+    // the list of buttons: each item starts with a button's own words, then the file it gives (or, for printing, the print window)
+    const buttons = [...md.matchAll(/^- \*\*([^*]+)\*\* (?:gives `([^`]+)`|opens (your browser's print window))/gm)].map((m) => [m[1], m[2] || m[3]]);
+    const common = fs.readFileSync(path.join(HERE, '..', 'src/common.js'), 'utf8'), at = common.indexOf('export function humanSize('), size = new Function(common.slice(at + 7, common.indexOf('\n}\n', at) + 2) + '\nreturn humanSize;')();
+    const r = await workerJob('src/webarchive-worker.js', { type: 'open', file: new Blob([fs.readFileSync(path.join(RES, 'samples/s01-article.webarchive'))]), labels: {} });
+    const KIND = { page: S.waKPage, picture: S.waKPicture, style: S.waKStyle };
+    assert.deepEqual(table('| File inside |'), r.files.map((f) => [f.name, KIND[f.kind], f.type, size(f.size)]), 'the table of files is the tool\'s list');
+    assert.ok(md.includes(`**${S.waFiles.split(':')[0].replace('{n}', r.files.length)}**`), 'the title of the list');
+    const n = r.files.filter((f) => f.kind === 'picture').length, T2 = TOOLS.find((t) => t.id === 'webarchive-viewer');
+    assert.ok(md.includes(`**${T2.run.en}** shows the page here.`), 'what Open page gives');
+    assert.deepEqual(buttons, [[S.waSaveHtml, `${r.page.title}.html`], [S.waSaveText, `${r.page.title}.txt`], [S.waPrint, 'your browser\'s print window'],
+      [S.waPics.replace('{n}', n), 's01-article-pictures.zip'], [S.waZip.replace('{n}', r.files.length), 's01-article-files.zip']], 'the list of buttons: their words and the names of the files');
+    assert.equal(READ_LIMITS.resources, 20000); assert.equal(READ_LIMITS.size, 1024 * 1048576); assert.ok(md.includes('up to 1,024 MB with up to 20,000 files'), 'the limits in the text');
+    assert.ok(PAGE_LIMITS.vectorBytes === 4 * 1048576 && md.includes('One over 4 MB') && PAGE_LIMITS.html === 16 * 1048576 && md.includes('about 16 million characters') && PAGE_LIMITS.tokens === 2e6 && md.includes('about 2 million tags and pieces of text'), 'the limits of a page in the text');
+    assert.ok(/^table\{[^}]*font-size[^}]*text-align[^}]*\}img\[align=left i\]\{margin-right:3px\}img\[align=right i\]\{margin-left:3px\}$/.test(QUIRKS_CSS), 'a page without a DOCTYPE: the two rules the text names: ' + QUIRKS_CSS);
+    assert.ok(md.includes(S.waFrameBoxMissing.split(':')[0]), 'the words of the box of a frame that is not in the file');
+    out.push(`page text: its table of ${r.files.length} files and its list of ${buttons.length} buttons are what the tool gives for s01-article.webarchive; its limits are the reader's`);
+  }
+  { // pages that try each way their own text goes into the frame (tests/hostile-seeds/webarchive-viewer.mjs doors)
+    const te = new TextEncoder(), lone = (html) => ({ kind: 'webarchive', notices: [], files: [], frames: [{ n: 0, parent: -1, name: '', main: { url: 'https://example.test/', encoding: 'utf-8', data: te.encode(html), n: 0, role: 'page' }, resources: [] }] });
+    let drawings = 0;
+    for (const [name, html] of Object.entries(doors)) {
+      const p = makePage(lone(html), 0);
+      assert.ok(!p.error, name);
+      const all = p.html + (p.copy || '');
+      // (words of the page may say anything: only tags and style sheets are looked at)
+      const tags = (all.match(/<[a-z][^>]*>/gi) || []).join('\n'), css = (all.match(/<style>[\s\S]*?<\/style>/g) || []).join('\n');
+      const bare = tags.replace(/="[^"]*"/g, '=""'), styles = css + [...tags.matchAll(/ style="([^"]*)"/g)].map((m) => m[1]).join('\n'); // (what an attribute holds is words, but for addresses and styles)
+      assert.deepEqual([...bad(bare).filter((x) => !/=$/.test(x)), ...bad(tags).filter((x) => x !== 'handler'), ...bad(css.replace(/<\/?style>/g, '').replace(/"[^"]*"|'[^']*'/g, (s) => (/^.data:/.test(s) ? s : '""')))], [], `door ${name}: nothing that runs or loads`); // (words in the strings of a sheet are words)
+      assert.equal((all.match(/<style/g) || []).length, (all.match(/<\/style>/g) || []).length, `door ${name}: each sheet ends where it should`);
+      assert.ok(!/outside\.test/.test(css) && !/outside\.test/.test(tags.replace(/ (href|title)="[^"]*"/g, '')), `door ${name}: no address outside: ${/.{60}outside\.test.{20}/.exec(css + tags)}`);
+      assert.ok(!/position\s*:\s*(fixed|sticky)/i.test(styles), `door ${name}: nothing over the page`);
+      assert.ok(!/[<]|url\(|@import|expression|fixed/.test(p.css), `door ${name}: the tool's own rules are only its own`);
+      assert.ok(Object.values(p.root).every((r) => Object.keys(r).every((k) => ['class', 'id', 'lang', 'dir'].includes(k))), `door ${name}: attributes of <html> and <body>`);
+      for (const m of p.html.matchAll(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/g)) {
+        const d = Buffer.from(m[1], 'base64').toString('utf8');
+        if (d.includes('@import url(https://outside.test/i.css)') && d.startsWith('<svg xmlns=') && d.includes('<script>')) continue; // a data: picture as it was given: drawn as a picture, it runs and loads nothing (the browser test sees that)
+        const parts = (d.match(/<[^>]*>/g) || []).join('');
+        assert.ok(!/<script|\son[a-z]+=|<iframe|<set/i.test(parts.replace(/="[^"]*"/g, '=""')) && !/(href|to|values|from)="\s*(javascript|https?):/i.test(parts), `door ${name}: a drawing written in the page has no script: ${d.slice(0, 300)}`);
+        drawings++;
+      }
+    }
+    assert.ok(drawings >= 2, 'drawings looked at');
+    out.push(`${Object.keys(doors).length} pages that try each way their own text goes into the frame (data: pictures, sheets and fonts, names, attr(), <html> and <body>, sizes, drawings, fields, what is left out, covering): nothing that runs, loads or covers; ${drawings} drawings without script`);
+  }
 
   // ---- 3. names ----
   const a6 = open('p06-names.webarchive');
@@ -279,10 +432,12 @@ try {
   // ---- 4. a sentence for every counted value ----
   const S = TOOLS.find((t) => t.id === 'webarchive-viewer').strings.en;
   const fmt = (s, v) => String(s).replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m));
-  const zero = { counts: { pictures: 0, picturesMissing: 0, picturesNotShown: 0, picturesNotShownKinds: [], styles: 0, stylesMissing: 0, imports: 0, importsNotUsed: 0, fonts: 0, fontsMissing: 0, fontsOverLimit: 0, fontsBadName: 0, picturesOverLimit: 0, vector: 0, cssMissing: 0, scripts: 0, frames: 0, svg: 0, svgShown: 0 },
+  const zero = { counts: { pictures: 0, picturesMissing: 0, picturesNotShown: 0, picturesNotShownKinds: [], styles: 0, stylesMissing: 0, imports: 0, importsNotUsed: 0, fonts: 0, fontsMissing: 0, fontsOverLimit: 0, fontsBadName: 0, picturesOverLimit: 0, vector: 0, cssMissing: 0, scripts: 0, frames: 0, framesMissing: 0,
+    svg: 0, svgShown: 0, svgEmpty: 0, svgMissing: 0, leftOut: 0, leftOutKinds: [], formulas: 0, unmatched: 0 },
     blocked: { external: 0, cssImports: 0, scripts: 0, handlers: 0, frames: 0, forms: 0, links: 0, refresh: 0, positions: 0, deep: 0, picturesOverLimit: 0, styleRules: 0 }, truncated: false, scriptMade: false, guessed: false, fontsFailed: 0 };
   assert.deepEqual(Object.keys(zero.counts).sort(), Object.keys(p1.counts).sort(), 'every count of makePage is in this list');
-  const noSentence = new Set(['pictures', 'styles', 'imports', 'scripts', 'svg', 'picturesNotShownKinds']); // counts that are not a loss or a change (scripts: blocked.scripts says it)
+  // counts that are not a loss or a change (scripts: blocked.scripts says it; svgEmpty: drawings that only keep shapes for others and showed nothing in the page either; leftOutKinds: the words of leftOut)
+  const noSentence = new Set(['pictures', 'styles', 'imports', 'scripts', 'svg', 'svgEmpty', 'picturesNotShownKinds', 'leftOutKinds']);
   let said = 0;
   for (const [where, keys] of [['counts', Object.keys(zero.counts)], ['blocked', Object.keys(zero.blocked)], ['page', ['truncated', 'scriptMade', 'guessed', 'fontsFailed', 'savedFontsLeft']]]) {
     for (const k of keys) {
@@ -310,6 +465,13 @@ try {
     '<img': (n) => '<img src="a.png" srcset="b.png 1x, c.png 2x">'.repeat(n),
     '<iframe': (n) => '<iframe src="x.html"></iframe>'.repeat(n),
     '<svg': (n) => '<svg class="i"><path d="M0 0"/></svg>'.repeat(n),
+    // the shapes the pattern checker gave for four patterns that are read by index now (attribute, setUrls, restore, copyOf)
+    '[ spaces': (n) => '<style>[' + ' '.repeat(n) + '=[ ' + ' '.repeat(n) + '  \\"]{}</style>',
+    '[ a = ': (n) => '<style>' + '[ a = '.repeat(n) + '{}</style>',
+    '[a b]': (n) => '<style>' + '[a b]'.repeat(n) + '{}</style>',
+    'image-set URL(U': (n) => '<style>a{b:image-set(' + 'URL(U'.repeat(n) + ')}</style>',
+    'a > b * c < d': (n) => '<style>' + 'a > b * c < d{}'.repeat(n) + '</style>',
+    ...doorShapes,
     'names': null,
   };
   // timed with tests/timing.mjs linear(): processor time of this process, ratio of the two sizes under 5, measured again

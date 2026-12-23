@@ -78,6 +78,11 @@ function changeWhy(e) {
     default: return T.mkCannot;
   }
 }
+// what is said of a file whose changes are not saved: they do not fit, or (a code, a tag, a name or a title refused) are
+// not taken; the line under its table has the reason. noneSaved: files, [{ file, error }], when Save has no file to write
+const noRoom = (e) => e.code === 'room' || e.code === 'title-room';
+const stateSays = (s) => (!changed(s) ? T.mkStateNone : s.error ? (noRoom(s.error) ? T.mkStateNo : T.mkStateBad) : fmt(countOf(s) === 1 ? T.mkStateYes1 : T.mkStateYes, { n: num(countOf(s)) }));
+const noneSaved = (bad) => fmt(bad.every((b) => noRoom(b.error)) ? T.mkNoneFit : T.mkNoneTaken, { list: names(bad.map((b) => b.file)) });
 const KIND = (k) => T.mkKind[k] || T.mkKind.other;
 // what Save will do for one file (the plan of src/mkv-tracks.js planEdit)
 function planLine(n, p) {
@@ -98,6 +103,9 @@ function readNotes(m) {
   if (off.length) s.push(fmt(off.length === 1 ? T.mkDisabled1 : T.mkDisabled, { list: clip(off.join(', '), 80).text }));
   const dbl = m.tracks.filter((t) => t.twice).map((t) => num(t.number));
   if (dbl.length) s.push(fmt(T.mkTwiceRead, { list: clip(dbl.join(', '), 80).text }));
+  // a track that stores no language reads as eng, the format's default: the table cannot show which of the two it is
+  const noLang = m.tracks.filter((t) => (t.kind === 'audio' || t.kind === 'subtitle') && !t.written.language && t.bcp47 === null).map((t) => num(t.number));
+  if (noLang.length) s.push(fmt(noLang.length === 1 ? T.mkNoLanguage1 : T.mkNoLanguage, { list: clip(noLang.join(', '), 80).text }));
   s.push(m.room.spare ? fmt(T.mkSpare, { n: num(m.room.spare) }) : T.mkNoSpare);
   if (m.title.state === 'ok') s.push(fmt(T.mkTitleRoomNote, { max: num(m.title.room.max) }));
   return s;
@@ -222,7 +230,7 @@ function refresh(x) {
   const s = stateOf(x);
   if (x.line) { x.line.textContent = !changed(s) ? T.mkNoChange : s.error ? changeWhy(s.error) : planLine(countOf(s), s.plan); x.line.className = s.error ? 'cx-err' : 'hint'; }
   if (x.now) { const d = defaultsNow(x.model.tracks, x.ui, s.error); if (x.now.textContent !== d.now) x.now.textContent = d.now; x.next.textContent = d.next; x.next.hidden = !d.next; }
-  if (x.state) { x.state.textContent = !changed(s) ? T.mkStateNone : s.error ? T.mkStateNo : fmt(countOf(s) === 1 ? T.mkStateYes1 : T.mkStateYes, { n: num(countOf(s)) }); x.state.className = s.error ? 'mkt-state cx-err' : 'mkt-state'; }
+  if (x.state) { x.state.textContent = stateSays(s); x.state.className = s.error ? 'mkt-state cx-err' : 'mkt-state'; }
 }
 
 // one track's row: number, kind, codec, language (and its BCP 47 tag), name, Default, Forced
@@ -473,7 +481,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   const states = items.filter((x) => x.model).map((x) => [x, stateOf(x)]);
   const todo = states.filter(([, s]) => s.plan), bad = states.filter(([, s]) => s.error);
   const unread = items.filter((x) => x.error).map((x) => why(x.error, x.file.name));
-  if (!todo.length) throw new UserError([bad.length ? fmt(T.mkNoneFit, { list: names(bad.map(([x]) => x.file.name)) }) : T.mkNothing, ...unread].join(' '));
+  if (!todo.length) throw new UserError([bad.length ? noneSaved(bad.map(([x, s]) => ({ file: x.file.name, error: s.error }))) : T.mkNothing, ...unread].join(' '));
   const inPlace = whereValue() === 'original';
   if (inPlace && !(confirm && confirm.checked)) throw new UserError(T.mkConfirmFirst);
   // the write permission of every handle, asked first (while the press of Save still counts as the person's action)

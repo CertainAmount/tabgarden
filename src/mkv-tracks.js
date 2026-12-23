@@ -12,7 +12,7 @@
 //                                 moved)
 //   patchedBlob(file, plan)       the edited file as a Blob of the plan's bytes and slices of the original (not read)
 //   writePlan(writable, plan)     the plan's writes through a FileSystemWritableFileStream (the original file's handle)
-//   sameLanguage(a, b), languageMatches(track, typed)   two language codes compared (jpn and ja are one language), and a
+//   sameLanguage(code, tag), languageMatches(track, typed)   two language codes compared (jpn and ja are one language), and a
 //                                 track's language (its LanguageBCP47 when it has one) against a typed code
 //   exampleMkv()                  a small playable file to try the page with, made here (nothing is fetched)
 //   expectedTracks(model, edits)  the tracks as they must read after the edit; checkTracks(model2, expected, title) the
@@ -253,7 +253,7 @@ export async function readMkv(file, { signal = null } = {}) {
       else if (c.id === ID.CodecID) f.codec = text(v);
       else if (c.id === ID.FlagDefault) { f.flagDefault = uintOr(v, 1); f.written.default = true; }
       else if (c.id === ID.FlagForced) { f.flagForced = readUint(v); f.written.forced = true; }
-      else if (c.id === ID.Language) { f.language = v.length ? text(v) : 'eng'; f.written.language = true; }
+      else if (c.id === ID.Language) { f.language = v.length ? text(v) : 'eng'; f.written.language = v.length > 0; }
       else if (c.id === ID.FlagEnabled) f.enabled = uintOr(v, 1) !== 0;
       else if (c.id === ID.LanguageBCP47) f.bcp47 = text(v);
       else if (c.id === ID.Name) f.name = text(v);
@@ -497,7 +497,32 @@ export const validBcp47 = (s) => typeof s === 'string' && s.length <= 35 && BCP4
 // Two language codes, three-letter (either ISO 639-2 form: fre or fra) or BCP 47, compared by what they name: the
 // browser's own Intl.getCanonicalLocales gives one form for each language (jpn -> ja, ger and deu -> de)
 const canonical = (s) => { try { return Intl.getCanonicalLocales(String(s).trim())[0] || ''; } catch { return ''; } };
-export const sameLanguage = (a, b) => { const x = canonical(a).split('-')[0]; return x !== '' && x === canonical(b).split('-')[0]; };
+// A code may also name the group its tag is one of: Cantonese is chi with yue, and ISO 639-2 has no code of its own for
+// it. Each group and its languages: the "Macrolanguage" of the IANA Language Subtag Registry (File-Date 2026-11-30), without
+// the languages that have an ISO 639-2 code themselves (ind, not may, for id, once written in) and the groups that have none. Norwegian is
+// the one group kept with both: nor, nob and nno are written for one another (research/mkv-default-track/SOURCES.md)
+const GROUPS = new Map((
+  'ar aao abh abv acm acq acw acx acy adf aeb aec afb ajp apc apd arb arq ars ary arz auz avl ayh ayl ayn ayp bbz pga shu ssh; ' +
+  'ay ayc ayr; az azb azj; bal bcc bgn bgp; bik bcl bhk bln bto cts fbl lbl rbl ubl; bua bxm bxr bxu; chm mhr mrj; ' +
+  'cr crj crk crl crm csw cwd; del umu unm; den scs xsl; din dib dik dip diw dks; doi dgo xnr; et ekk vro; fa pes prs; ' +
+  'ff ffm fub fuc fue fuf fuh fui fuq fuv; gba bdt gbp gbq gmm gso gya; gn gnw gug gui gun nhd; gon esg gno wsg; ' +
+  'grb gbo gec grj grv gry; hai hax hdn; ' +
+  'hmn cqd hea hma hmc hmd hme hmg hmh hmi hmj hml hmm hmp hmq hms hmw hmy hmz hnj hrm huj mmr muq mww sfm; ' +
+  'ik esi esk; iu ike ikt; jrb ajt aju jye yhd yud; kg kng kwy ldi; kok gom knn; kpe gkp xpe; kr kby knc krt; ' +
+  'ku ckb kmr sdh; kv koi kpv; lah hnd hno jat phr pmu pnb skr xhe; lv ltg lvs; man emk mku mlq mnk msc mwk myq; ' +
+  'mg bhr bjq bmm bzc msh plt skg tdx tkg txy xmv xmw; mn khk mvf; ' +
+  'ms bjn btj bve bvu coa dup hji jak jax kvb kvr kxd lce lcf liw max meo mfa mfb mqg msi mui orn ors pel pse tmw urk vkk vkt xmm zlm zmi zsm; ' +
+  'mwr dhd mtr mve rwr swv wry; ne dty npi; no nb nn; oj ciw ojb ojc ojg ojs ojw otw; om gax gaz hae orc; or ory spv; ' +
+  'ps pbt pbu pst; ' +
+  'qu cqu qub qud quf qug quh quk qul qup qur qus quw qux quy quz qva qvc qve qvh qvi qvj qvl qvm qvn qvo qvp qvs qvw qvz qwa qwc qwh qws qxa qxc qxh qxl qxn qxo qxp qxr qxt qxu qxw; ' +
+  'raj bgq gda gju hoj mup wbr; rom rmc rmf rml rmn rmo rmw rmy; sa cls vsn; sc sdc sdn src sro; sq aae aat aln als; ' +
+  'sw swc swh; syr aii cld; tmh taq thv thz ttq; uz uzn uzs; yi ydd yih; ' +
+  'za zch zeh zgb zgm zgn zhd zhn zlj zln zlq zqe zyb zyg zyj zyn zzj; ' +
+  'zap zaa zab zac zad zae zaf zai zam zao zaq zar zas zat zav zaw zax zca zcd zoo zpa zpb zpc zpd zpe zpf zpg zph zpi zpj zpk zpl zpm zpn zpo zpp zpq zpr zps zpt zpu zpv zpw zpx zpy zpz zsr zte ztg ztl ztm ztn ztp ztq zts ztt ztu ztx zty; ' +
+  'zh cdo cjy cmn cnp cpx csp czh czo gan hak hnm hsn luh lzh mnp nan sjc wuu yue; zza diq kiu'
+).split('; ').map((g) => { const [group, ...of] = g.split(' '); return [group, new Set(of)]; }));
+const inGroup = (group, language) => !!GROUPS.get(group)?.has(language);
+export const sameLanguage = (code, tag) => { const x = canonical(code).split('-')[0], y = canonical(tag).split('-')[0]; return x !== '' && (x === y || inGroup(x, y) || (y === 'no' && inGroup('no', x))); };
 // a track's language is its LanguageBCP47 when it has one (Language is then ignored, RFC 9559 section 12); a typed code
 // with more parts (pt-BR, zh-Hant) needs them all, one without takes each country and script of the language
 export function languageMatches(track, typed) {
@@ -506,10 +531,10 @@ export function languageMatches(track, typed) {
 }
 
 // The writes for a set of changes: { mode, patches: [{ pos, bytes }], written, defaults, twice }. edits: Map track number
-// -> { default?, forced?, language?, bcp47?, name? } (only what changes). A change of one of Language and
-// LanguageBCP47 on a track that has LanguageBCP47 must come with the other when the two would name different languages
-// (RFC 9559 section 12: a player reads LanguageBCP47 first, and one that does not reads Language); por with pt-BR to
-// pt-PT, or the tag taken out beside a code of the same language, may change alone.
+// -> { default?, forced?, language?, bcp47?, name? } (only what changes). After a change of Language, LanguageBCP47 or
+// both, the two must name one language (RFC 9559 section 12: a player reads LanguageBCP47 first, and one that does not
+// reads Language): one changed alone, or both to two languages, is refused. por with pt-BR to pt-PT, or the tag taken
+// out beside a code of the same language, may change alone; the tag taken out leaves the typed code free.
 export function planEdit(model, edits, { title } = {}) {
   for (const [n, e] of edits) {
     const t = model.tracks.find((x) => x.number === n);
@@ -517,9 +542,9 @@ export function planEdit(model, edits, { title } = {}) {
     if ('language' in e && !validLanguage(e.language)) throw new MkvError('language', { number: n, value: e.language });
     if ('bcp47' in e && e.bcp47 !== null && !validBcp47(e.bcp47)) throw new MkvError('bcp47', { number: n, value: e.bcp47 });
     if ('name' in e && e.name !== null && CONTROL.test(e.name)) throw new MkvError('name', { number: n });
-    if (t.bcp47 !== null && ('language' in e) !== ('bcp47' in e)) {
-      const language = 'language' in e ? e.language : t.language, tag = e.bcp47 || t.bcp47;
-      if (!sameLanguage(language, tag)) throw new MkvError('pair', { number: n, bcp47: tag, language });
+    if ('language' in e || 'bcp47' in e) {
+      const language = 'language' in e ? e.language : t.language, left = 'bcp47' in e ? e.bcp47 : t.bcp47, tag = left ?? ('language' in e ? null : t.bcp47);
+      if (tag !== null && !sameLanguage(language, tag)) throw new MkvError('pair', { number: n, bcp47: tag, language });
     }
   }
   const T = model.title || { state: 'none' };

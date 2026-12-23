@@ -4,12 +4,14 @@
 //     colspan and rowspan as merged ranges, <br> as a line break in the cell;
 //   - an Excel 2003 XML spreadsheet (Microsoft's "XML Spreadsheet Reference", Office XP, 2001): a sheet per Worksheet,
 //     Row, Cell (ss:Index, ss:MergeAcross, ss:MergeDown) and Data (ss:Type).
-// Only the values come across: no formatting, no formula (a cell with ss:Formula keeps the value the file saved), no
-// hyperlink, picture or comment; each of those is counted and said. Nothing in a file is run or fetched: the text is
+// Only the values come across, and the document's title and other properties: no formatting, no formula (a cell with
+// ss:Formula keeps the value the file saved), no hyperlink, picture or comment, and no text that stands outside the cells
+// (a caption, a heading over a table); each of those is counted and said. Nothing in a file is run or fetched: the text is
 // read here token by token (no DOM, no HTML parser), so a <script>, <img>, <iframe>, <link>, <base> or <meta refresh>
 // is only counted. No DOM here: the worker (src/xls-xlsx-worker.js) and the site's Node tests use it.
 //
-//   sniff(head) -> { kind, bom, text }   kind: 'cfb' | 'zip' | 'xml2003' | 'xml' | 'html' | 'mhtml' | 'tabs' | 'text' | 'binary'
+//   sniff(head) -> { kind, bom, wide, root }   kind: 'cfb' | 'zip' | 'xml2003' | 'xml' | 'html' | 'mhtml' | 'tabs' | 'text' | 'binary'
+//     (root: the name of the first element of another kind of XML)
 //   readFake(src, kind, { piece, onProgress, decoder, guess, limits }) -> book | { error, detail }
 //     src: a Blob or a Uint8Array; piece: bytes read at a time (the result is the same for any piece size);
 //     onProgress({ phase: 'read', done, total, cells }) after each piece.
@@ -19,6 +21,7 @@
 // kept until its '>' (at most LIMITS.tag characters), comments, scripts and styles are skipped where they stand with
 // only their last characters kept, and text is kept only inside a cell (at most LIMITS.raw characters a cell).
 import { unescapeHtml } from './bookmarks/index.js';
+import { CANDIDATES, decode1252, decodeAs, rank } from './bookmarks/guess.js';
 import { detect } from './csv-excel.js';
 import { tally, LimitError } from './heavy.js';
 import { BOOK_LIMITS, WEIGHTS } from './sheet-read/xls-book.js';
@@ -34,9 +37,11 @@ export const LIMITS = {
   colspan: 1000, rowspan: 65534,             // HTML: the values a colspan and a rowspan are taken to (WHATWG HTML, tables)
 };
 export const SS = 'urn:schemas-microsoft-com:office:spreadsheet';
-const XL = 'urn:schemas-microsoft-com:office:excel';
+const XL = 'urn:schemas-microsoft-com:office:excel', OFFICE = 'urn:schemas-microsoft-com:office:office';
 
 export class FakeError extends Error { constructor(code, detail = '') { super(code); this.code = code; this.detail = detail; } }
+
+const isWs = (c) => c === 32 || c === 9 || c === 10 || c === 12 || c === 13 || c === 0xa0;
 
 // ---------- what the file is ----------
 const startsWith = (b, sig) => sig.every((v, i) => b[i] === v);
@@ -56,6 +61,21 @@ function zeros(b) {
   if (pairs >= 8 && even >= pairs * 0.3 && odd <= pairs * 0.05) return 'utf-16be';
   return null;
 }
+// The name of a text's first element, past comments, <?…?> and a <!DOCTYPE …>, or null (each look goes on from the last)
+function firstElement(t) {
+  for (let i = 0; i < t.length;) {
+    if (isWs(t.charCodeAt(i))) { i++; continue; }
+    if (t.startsWith(']>', i)) { i += 2; continue; } // the end of a DOCTYPE with declarations, read one by one here
+    const end = t.startsWith('<!--', i) ? '-->' : t.startsWith('<?', i) ? '?>' : t.startsWith('<!', i) ? '>' : null;
+    if (!end) { const m = /^<([A-Za-z_][^\s/>]{0,60})/.exec(t.slice(i, i + 64)); return m ? m[1] : null; }
+    const at = t.indexOf(end, i + 2);
+    if (at < 0) return null;
+    i = at + end.length;
+  }
+  return null;
+}
+// elements a piece of a web page may start with (another name first, and no table: XML of another kind)
+const HTML_FIRST = new Set('html head body title meta base link style script noscript table caption thead tbody tr td th a b i u s p br hr div span font center big small strong em tt code pre h1 h2 h3 h4 h5 h6 ul ol li dl form input button select label img iframe object embed map section main article header footer nav aside blockquote address marquee'.split(' '));
 // head: the first bytes of the file (4 KiB is enough)
 export function sniff(head) {
   if (startsWith(head, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) return { kind: 'cfb' };
@@ -65,11 +85,14 @@ export function sniff(head) {
   if (wide) text = new TextDecoder(wide).decode(head.subarray(bom ? 2 : 0));
   else { text = ''; for (let i = bom ? 3 : 0; i < head.length; i++) text += String.fromCharCode(head[i]); } // ASCII markers only
   const t = text.replace(/^\ufeff/, '').trimStart(), low = t.slice(0, 4096).toLowerCase();
-  if (/^<\?xml/.test(low)) {
+  const root = t[0] === '<' ? firstElement(t.slice(0, 4096)) : null, local = root && root.replace(/^[^:]*:/, '');
+  if (/^<\?xml/.test(low) && !(root && /^html$/i.test(root))) {
     if (/urn:schemas-microsoft-com:office:spreadsheet|<\?mso-application\s+progid\s*=\s*["']excel\.sheet["']/.test(low)) return { kind: 'xml2003', bom, wide };
-    if (!/<html/.test(low)) return { kind: 'xml', bom, wide };
+    if (!/<html/.test(low)) return { kind: 'xml', bom, wide, root };
   }
+  if (local === 'Workbook' && low.includes(SS)) return { kind: 'xml2003', bom, wide }; // (XML may leave its first line out)
   if (/^mime-version\s*:/m.test(low.slice(0, 2048)) || /content-type\s*:\s*multipart\/related/.test(low.slice(0, 2048))) return { kind: 'mhtml', bom, wide };
+  if (root && !HTML_FIRST.has(root.toLowerCase()) && !/<html[\s>]|<table[\s>]/.test(low)) return { kind: 'xml', bom, wide, root };
   if (/^<(!doctype\s+html|html|head|body|table|meta|style|title|!--)/.test(low) || /<html[\s>]|<table[\s>]/.test(low)) return { kind: 'html', bom, wide };
   if (!wide) { for (let i = 0; i < Math.min(head.length, 4096); i++) if (head[i] === 0) return { kind: 'binary' }; }
   const printable = ![...t.slice(0, 4096)].some((c) => { const u = c.charCodeAt(0); return u < 9 || u === 11 || u === 12 || (u > 13 && u < 32); });
@@ -81,8 +104,9 @@ export function sniff(head) {
 // ---------- the encoding ----------
 // HTML: a byte order mark, else a <meta charset> or <meta http-equiv content="…charset=…"> in the first 4 KiB (a meta
 // that says UTF-16 is read as UTF-8, as the HTML standard does), else a guess over the first MiB (src/csv-excel.js
-// detect: UTF-8 when the bytes are valid UTF-8, else CP949 or Shift_JIS). XML: a byte order mark, else the encoding of
-// the XML declaration, else UTF-8 (XML 1.0, 4.3.3).
+// detect: UTF-8 when the bytes are valid UTF-8, else CP949 or Shift_JIS; and when it is not UTF-8, guessPage below, which
+// also knows Windows-1252, 1250 and 1251, GBK and Big5). XML: a byte order mark, else the encoding of the XML
+// declaration, else UTF-8 (XML 1.0, 4.3.3).
 const labelOf = (label, decoder) => { try { return decoder(label).encoding; } catch { return null; } };
 async function encodingOf(src, kind, sniffed, decoder, guess) {
   if (sniffed.bom) return { enc: sniffed.bom, how: 'bom' };
@@ -104,10 +128,122 @@ async function encodingOf(src, kind, sniffed, decoder, guess) {
     if (enc) return { enc, how: 'declared', label: m[1] };
   }
   const g = await guess(src);
-  return { enc: g.encoding, how: g.how === 'ascii' ? 'ascii' : 'guessed', label: m ? m[1] : null };
+  return { enc: g.encoding, how: g.how === 'ascii' ? 'ascii' : 'guessed', label: m ? m[1] : null, ...(g.other ? { other: g.other } : {}) };
+}
+// A page that names no encoding. csv-excel.js detect answers for UTF-8, Korean (CP949) and Japanese (Shift_JIS); its answer
+// stays unless the bytes have the shape of another writing, looked for run by run (a run: bytes past ASCII side by side):
+//   Latin     letters stand alone among ASCII letters (M\xFCller), signs alone by a digit or a space (\xA3 5, 20 \xB0C)
+//   Cyrillic  runs of Russian letters, small ones or a capital first, hardly any other byte
+//   Chinese   pairs in the rows of the common characters, not in those of Hangul alone (GB 2312), or many second bytes
+//             in ASCII (Big5)
+// A few characters can have more than one of these shapes: Korean signs (circled digits, the won sign, square metres) are
+// Cyrillic letters or Big5 characters by their bytes, half-width katakana Cyrillic capitals or GBK. So the last three need
+// several characters, and a byte from 0xE0 up, which half-width katakana has not; and the page says so when it was close.
+const HIGH_LETTER = (c) => c >= 0xc0 && c !== 0xd7 && c !== 0xf7;
+const EAST = new Set([0x8a, 0x8c, 0x8d, 0x8e, 0x8f, 0x9a, 0x9c, 0x9d, 0x9e, 0x9f, 0xa3, 0xa5, 0xaa, 0xaf, 0xb3, 0xb9, 0xba, 0xbc, 0xbe, 0xbf]); // letters of 1250 (some of 1252) below 0xC0
+const letterByte = (c) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+const digitByte = (c) => c >= 48 && c <= 57;
+// one byte past ASCII with ASCII on both sides, as a sign of Windows-1252 where such a sign stands: 1 yes, 0 it may be
+function signAt(c, p, i) {
+  const at = (k) => (k >= 0 && k < p.length ? p[k] : 32), prev = at(i - 1), next = at(i + 1);
+  const before = digitByte(prev) || (prev === 32 && digitByte(at(i - 2))), after = digitByte(next) || (next === 32 && digitByte(at(i + 2)));
+  const m = prev === 109 && (!letterByte(at(i - 2)) || ([99, 100, 107, 109].includes(at(i - 2)) && !letterByte(at(i - 3)))); // m, cm, dm, km, mm
+  if (c === 0x80 || c === 0xa3 || c === 0xa5) return (before || after) && !letterByte(prev) && !letterByte(next) ? 1 : 0; // euro, pound, yen
+  if (c === 0xb0) return before && (next < 0x40 || next === 0x43 || next === 0x46) ? 1 : 0;                       // degree
+  if (c >= 0xbc && c <= 0xbe) return before || after || (prev < 0x40 && next === 32 && letterByte(at(i + 2))) ? 1 : 0; // a fraction
+  if (c === 0xb1 || c === 0xd7 || c === 0xf7) return before || after ? 1 : 0;                                       // plus-minus, times, divided by
+  if (c === 0xb2 || c === 0xb3) return m && next < 0x40 ? 1 : 0;                                                   // square and cubic metres
+  if (c === 0xaa || c === 0xba) return (digitByte(prev) || prev === 46 || prev === 78 || prev === 110) && next < 0x40 ? 1 : 0; // 1.a, N.o
+  if (c === 0xa7) return after ? 1 : 0;                                                                            // section
+  if (c === 0xb5) return before && letterByte(next) ? 1 : 0;                                                       // micro
+  if (c === 0xa1 || c === 0xbf) return prev < 0x40 && letterByte(next) && p.subarray(i, i + 300).includes(c === 0xa1 ? 33 : 63) ? 1 : 0; // Spanish marks, with ! or ? after
+  if (c === 0x92) return letterByte(prev) && (letterByte(next) || next < 0x40) ? 1 : 0;                            // apostrophe
+  if (c === 0x91 || c === 0x93) return prev < 0x40 && letterByte(next) ? 1 : 0;                                    // opening quotes
+  if (c === 0x85 || (c >= 0x94 && c <= 0x97) || c === 0x99 || c === 0xa9 || c === 0xae) return next < 0x40 ? 1 : 0; // dots, quotes, dashes, marks
+  return 0;
+}
+// the bytes past ASCII of the text between the tags: at most 64 KiB of text from the first MiB
+async function shapeOf(src) {
+  const b = await src.read(0, Math.min(src.size, 1 << 20)), samples = [];
+  const h = { letters: 0, lone: 0, twos: 0, signs: 0, east: 0, other: 0, beside: 0, runs: 0, bytes: 0, top: 0, seen: new Set(), russian: 0, slavic: 0, small: 0, turned: 0, half: 0, pairs: [] };
+  let total = 0;
+  for (let i = 0; i < b.length && total < 65536;) {
+    let j = b.indexOf(0x3c, i);
+    if (j < 0) { if (src.size > b.length) break; j = b.length; } // (cut by the MiB: a character may be cut too)
+    // (one long text is cut after a byte of ASCII, so that no character is cut in two)
+    let q = j;
+    if (j - i > 65536 - total) { q = i + 65536 - total; while (q > i && b[q - 1] > 0x7f) q--; if (q === i) q = i + ((65536 - total) & ~1); }
+    const p = b.subarray(i, q);
+    let high = false;
+    for (let k = 0; k < p.length;) {
+      if (p[k] < 0x80) { k++; continue; }
+      let e = k;
+      while (e < p.length && p[e] > 0x7f) e++;
+      high = true; h.runs++; h.bytes += e - k;
+      const prev = k ? p[k - 1] : 32, next = e < p.length ? p[e] : 32, beside = letterByte(prev) || letterByte(next), c = p[k], d = p[k + 1];
+      if (e - k > 1 && beside) h.beside++;
+      if (e - k === 1) {
+        if (HIGH_LETTER(c)) { if (beside) h.letters++; else h.lone++; }
+        else if (signAt(c, p, k)) h.signs++;
+        else if (EAST.has(c) && beside) { if ((c !== 0x9c && c !== 0x8c) || (next | 32) !== 117) h.east++; } // (oeuvre, soeur in 1252)
+        else h.other++;
+      } else if (e - k === 2 && ((c === 0x92 && letterByte(prev)) || ((c === 0x91 || c === 0x93) && !letterByte(prev))) && HIGH_LETTER(d) && letterByte(next)) h.letters++; // an apostrophe or a quote, then a letter
+      else if (e - k <= 4 && (beside || e - k > 2) && p.subarray(k, e).every((x) => HIGH_LETTER(x) || EAST.has(x))) h.twos++;
+      else h.other++;
+      for (let q = k; q < e; q++) {
+        const x = p[q];
+        h.seen.add(x);
+        if (x >= 0xe0) h.top++;
+        if (x >= 0xa1 && x <= 0xdf) h.half++;
+        if (x >= 0xc0 || x === 0xa8 || x === 0xb8) h.russian++; else if (x === 0xaa || x === 0xaf || x === 0xb2 || x === 0xb3 || x === 0xba || x === 0xbf) h.slavic++;
+        if (x >= 0xe0) h.small++;
+        if (q > k && p[q - 1] >= 0xe0 && x >= 0xc0 && x < 0xe0) h.turned++;
+      }
+      k = e;
+    }
+    // the same bytes as pairs (a second byte may be in ASCII)
+    if (high) {
+      for (let k = 0; k < p.length; k++) if (p[k] > 0x7f) { h.pairs.push([p[k], k + 1 < p.length ? p[k + 1] : 0]); k++; }
+      samples.push(p); total += p.length;
+    }
+    const end = b.indexOf(0x3e, j);
+    if (end < 0) break;
+    i = end + 1;
+  }
+  return { h, samples };
+}
+const share = (l, f) => (l.length ? l.filter(f).length / l.length : 0);
+// { encoding, how, other: another encoding the same bytes fit, when it was close }
+async function guessPage(src, first) {
+  const { h, samples } = await shapeOf(src);
+  if (!samples.length) return first;
+  const legacy = CANDIDATES.filter((e) => e !== 'utf-8'), all = rank(samples, legacy), valid = (e) => all.some((x) => x.encoding === e && x.valid), broken = first.how === 'unreadable';
+  const text = (e) => samples.map((b) => decodeAs(b, e)).join('\n');
+  // the best other encoding that reads the bytes as other text
+  const rival = (enc, among = legacy) => { const own = text(enc), x = all.find((r) => r.valid && r.encoding !== enc && among.includes(r.encoding) && text(r.encoding) !== own); return x ? x.encoding : null; };
+  const as = (encoding, sure, among) => { const other = sure ? null : rival(encoding, among); return { encoding, how: 'guess', ...(other ? { other } : {}) }; };
+  const good = h.letters + h.signs + (h.letters || broken ? h.east : 0) + (broken ? h.lone : 0), seen = (...l) => l.filter((c) => h.seen.has(c)).length;
+  if (good && h.other <= 0.1 * h.runs && h.twos <= good) {
+    // Windows-1250 or 1252: bytes that are letters only in 1250, else letters that go together in one language
+    const czech = (seen(0xf8) && seen(0xec, 0xe1, 0xed, 0xe8, 0xfd, 0xf9, 0x9a, 0x9e) && !seen(0xe5, 0xe6)) || (seen(0x8a, 0x8e, 0x9a, 0x9e) && seen(0xe8, 0xf8, 0xec, 0xf2, 0xc8, 0xe1, 0xed));
+    const magyar = seen(0xf5, 0xfb) && seen(0xe1, 0xe9, 0xed, 0xf3, 0xfa) > 1 && !seen(0xe0, 0xe3, 0xe4, 0xe7, 0xe8, 0xea);
+    const enc = valid('windows-1250') && (h.east || czech || magyar) ? 'windows-1250' : 'windows-1252';
+    return as(enc, good >= 12, broken || good > 2 ? ['windows-1250', 'windows-1252'] : legacy);
+  }
+  const n = h.pairs.length, cyr = h.russian + h.slavic;
+  if (valid('windows-1251') && h.bytes >= (broken ? 3 : 8) && h.bytes >= (broken ? 2 : 3) * h.runs && h.beside <= 0.2 * h.runs && cyr >= 0.95 * h.bytes && h.russian >= 0.7 * h.bytes && h.small >= 0.3 * h.bytes && h.turned <= 0.03 * h.bytes) return as('windows-1251', broken || h.bytes > 20);
+  const row = (lo, hi) => share(h.pairs, ([c]) => c >= lo && c <= hi), twoHigh = share(h.pairs, ([, d]) => d >= 0xa1), korean = first.encoding === 'euc-kr' && !broken;
+  if (h.top && valid('gbk') && n >= (broken ? 3 : 6) && twoHigh >= 0.95 && row(0xb0, 0xd7) >= 0.75 && row(0x81, 0xa0) < 0.05 && (!korean || (row(0xc9, 0xd7) >= 0.25 && row(0xd8, 0xfe) <= 0.15))) return as('gbk', n > 12);
+  if (h.top && valid('big5') && n >= (broken ? 3 : 6) && row(0xa4, 0xc6) >= 0.8 && twoHigh <= 0.85 && !korean) return as('big5', n > 12); // (CP949 has no such second bytes but for rare syllables)
+  // the first guess: close when few characters speak for it (Hangul or the rows of signs; kana, kanji or katakana in half width)
+  const own = first.encoding === 'euc-kr' ? share(h.pairs, ([c, d]) => ((c >= 0xb0 && c <= 0xc8) || (c >= 0xa1 && c <= 0xac)) && d >= 0xa1) : Math.max(h.half >= 0.95 * h.bytes ? 1 : 0, share(h.pairs, ([c]) => (c >= 0x81 && c <= 0x9f) || (c >= 0xe0 && c <= 0xea)));
+  const other = n >= 6 && own >= (n > 30 ? 0.5 : 0.9) ? null : rival(first.encoding);
+  return other ? { ...first, other } : first;
 }
 const defaultGuess = async (src) => {
-  try { return await detect(src.blob()); } catch { return { encoding: 'utf-8', how: 'unreadable' }; }
+  let g;
+  try { g = await detect(src.blob()); } catch { return { encoding: 'utf-8', how: 'unreadable' }; }
+  return ['bom', 'zeros', 'ascii', 'utf-8'].includes(g.how) ? g : guessPage(src, g);
 };
 
 // ---------- a cell's text as a value ----------
@@ -116,7 +252,6 @@ const defaultGuess = async (src) => {
 // digits, with a minus sign or none; everything else stays text, and what it looked like is counted.
 // spaces and U+00A0 at both ends taken off by two indexes, not by a regular expression: /^\s+|\s+$/g looks at every
 // run of spaces to the end of the text, which is the square of its length for a long run that does not end the text
-const isWs = (c) => c === 32 || c === 9 || c === 10 || c === 12 || c === 13 || c === 0xa0;
 export function trimWs(s) {
   let a = 0, b = s.length;
   while (a < b && isWs(s.charCodeAt(a))) a++;
@@ -140,7 +275,7 @@ function commaNumber(s) {
 const INT = /^-?(?:0|[1-9][0-9]*)$/, DEC = /^-?(?:0|[1-9][0-9]*)\.[0-9]+$/;
 const digits = (s) => s.replace(/[^0-9]/g, '').length;
 const DATE = /^(?:\d{1,4}[-/.]\d{1,2}(?:[-/.]\d{1,4})?(?:[ T]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?|\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s?[AaPp][Mm])?)$/;
-const OTHER_NUM = /^[(]?[-+]?[$€£¥₩]?\s?(?:[0-9][0-9 ,.]*|\.[0-9][0-9 ,.]*)\s?%?[)]?$|^[$€£¥₩]/;
+const OTHER_NUM = /^[(]?[-+]?[$€£¥₩]?\s?(?:[0-9][0-9 ,.]*|\.[0-9][0-9 ,.]*)\s?[%$€£¥₩]?[)]?$|^[$€£¥₩]/;
 export function cellOf(text) {
   const s = trimWs(text);
   if (s === '') return { t: 's', v: text, why: null };
@@ -208,6 +343,8 @@ export const newCounts = () => ({
   tables: 0, nested: 0, emptyTables: 0, hiddenRows: 0, hiddenCells: 0, hiddenTables: 0, hiddenCols: 0,
   spanFixed: 0, overlap: 0, covered: 0, shortened: 0, cellLinks: 0, outside: 0, unclosed: 0, textCut: 0, badChars: 0,
   scripts: 0, pictures: 0, frames: 0, styleSheets: 0,
+  around: 0, aroundText: [], captions: [], fields: 0, // a web page: pieces of text outside its tables (the first five of them), [{ sheet, text }], form fields
+  hiddenSheets: [], customProps: 0, parts: Object.create(null), // XML: names, the document's custom properties, elements of other kinds by name
   formulas: 0, mismatch: 0, dates: 0, errors: 0, comments: 0, names: 0, rules: { filter: 0, cf: 0, dv: 0, pivot: 0 }, rich: 0, renamed: [], indexBack: 0,
 });
 
@@ -234,7 +371,7 @@ function attrsOf(src) {
 
 // ---------- the tokens ----------
 // new Tokens(mode, sink): push(text) … end(). sink.start(name, attrText, selfClosing), sink.end(name), sink.text(raw),
-// sink.decl(text) (XML: a <!DOCTYPE …>). The mode decides what is not markup: in HTML a '<' that starts no tag is text,
+// sink.decl(text) (XML: a <!DOCTYPE …>), sink.raw(name, text) (HTML: the text of a raw-text element). The mode decides what is not markup: in HTML a '<' that starts no tag is text,
 // and script, style and the other raw-text elements are skipped to their end tag; in XML a '<' that starts nothing is
 // an error (FakeError 'xml-broken').
 const RAW = new Set(['script', 'style', 'title', 'textarea', 'xmp', 'iframe', 'noembed', 'noframes', 'template']);
@@ -301,9 +438,11 @@ export class Tokens {
         const want = '</' + this.raw, low = b.slice(i).toLowerCase();
         let k = -1;
         for (let from = 0; ; ) { const at = low.indexOf(want, from); if (at < 0) break; const after = low[at + want.length]; if (after === undefined) { k = -2 - at; break; } if (/[\s/>]/.test(after)) { k = at; break; } from = at + 1; }
-        if (k === -1) { i = Math.max(i, n - want.length); break; }
-        if (k < -1) { i += -2 - k; break; } // the name ends the piece: wait
-        i += k; this.state = T.TEXT; continue; // the end tag is read as a tag
+        const to = k === -1 ? Math.max(i, n - want.length) : i + (k < -1 ? -2 - k : k);
+        if (to > i) this.sink.raw(this.raw, b.slice(i, to));
+        i = to;
+        if (k < 0) break; // its end tag is not here yet, or its name ends the piece: wait
+        this.state = T.TEXT; continue; // the end tag is read as a tag
       }
       if (this.state === T.DECL || this.state === T.PI || this.state === T.BOGUS) {
         let j = this.scan, end = -1;
@@ -380,17 +519,18 @@ function newSheet(name) {
 
 // the styles the copy uses: the default, three date forms, and wrapped text for cells with line breaks
 export const XF = { def: 0, date: 1, datetime: 2, time: 3, wrap: 4 };
-function bookOf(kind, sheets, counts, encoding) {
+function bookOf(kind, sheets, counts, encoding, props) {
   const xf = (o) => ({ font: 0, fmt: 0, locked: true, hidden: false, fls: 0, ...o });
   return {
     format: kind, fake: kind, date1904: false, fmts: { 164: 'yyyy-mm-dd', 165: 'yyyy-mm-dd hh:mm:ss', 166: 'hh:mm:ss' }, activeTab: 0, protect: {}, names: [],
     fonts: [{ sz: 11, name: 'Calibri', icv: 0x7fff, family: 2 }], xfs: [xf({}), xf({ fmt: 164 }), xf({ fmt: 165 }), xf({ fmt: 166 }), xf({ wrap: true })], palette: [],
-    sheets, counts, encoding,
+    sheets, counts, encoding, props,
   };
 }
 
 // ---------- HTML ----------
 const BLOCK = new Set(['p', 'div', 'li', 'ul', 'ol', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'pre', 'blockquote', 'dl', 'dt', 'dd', 'address', 'center', 'section', 'article', 'header', 'footer', 'hr']);
+const PARTS = new Set(['table', 'caption', 'colgroup', 'col', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th']); // of a table
 const BR = { br: 1 }, SOFT = { soft: 1 };
 const hiddenBy = (a) => a.has('hidden') || /display\s*:\s*none/i.test(a.get('style') || '');
 // HTML's rules for parsing non-negative integers: leading spaces, digits; anything else -> null
@@ -418,13 +558,23 @@ function cellText(parts) {
 function htmlSink(counts, budget, sheets, onTable) {
   const stack = []; // open tables: { sheet | null (written into the cell of the table around it), g, r, c, rowOpen, cell, rows (nested: lines) }
   const top = () => stack[stack.length - 1];
-  let caption = 0, stray = false; // stray: text outside the cells has been counted since the last tag
+  let stray = false; // text inside a table and outside its cells has been counted since the last tag
+  let place = null;  // the text outside the tables since the last block edge
+  let select = false; // inside a <select>: its choices are not the cell's text
+  let title = '', titled = false;
+  const props = {};
   const addText = (cell, s) => {
     if (cell.cut) return;
     const last = cell.parts.length - 1;
     if (last >= 0 && typeof cell.parts[last] === 'string') cell.parts[last] += s; else cell.parts.push(s);
     if ((cell.len += s.length) > LIMITS.raw) cell.cut = true; // (counted once, when the cell ends)
   };
+  // a text outside the cells as one line, or '' when it is only spaces
+  const line = (parts) => trimWs(cellText(parts).replace(/\n/g, ' '));
+  const cutAt = (t, n) => (t.length > n ? t.slice(0, n).replace(/[\ud800-\udbff]$/, '') + '…' : t);
+  const outsideText = (t) => { if (!t) return; counts.around++; if (counts.aroundText.length < 5) counts.aroundText.push(cutAt(t, 60)); };
+  const endPlace = () => { if (place) { const p = place; place = null; outsideText(line(p.parts)); } };
+  const endCaption = (t) => { if (t.cap) { const c = t.cap; t.cap = null; const text = line(c.parts); if (text) t.caps.push(text); } };
   const endCell = (t) => {
     const cell = t.cell;
     if (!cell) return;
@@ -455,9 +605,9 @@ function htmlSink(counts, budget, sheets, onTable) {
     if (stack.length >= LIMITS.depth) throw new FakeError('deep', String(LIMITS.depth));
     if (hiddenBy(a)) counts.hiddenTables++;
     if (outer && outer.cell) { counts.nested++; stack.push({ flat: true, lines: [], lineDone: true, cell: null, outer }); return; }
-    if (outer) endCell(outer);
+    if (outer) { endCell(outer); endCaption(outer); } else endPlace();
     const sheet = newSheet('');
-    const t = { sheet, r: -1, c: 0, rowOpen: false, cell: null, cells: 0, lastRow: -1, flat: false };
+    const t = { sheet, r: -1, c: 0, rowOpen: false, cell: null, cells: 0, lastRow: -1, flat: false, cap: null, caps: [], hidden: false };
     t.g = grid(sheet, budget, counts);
     stack.push(t);
   };
@@ -476,7 +626,8 @@ function htmlSink(counts, budget, sheets, onTable) {
       }
       return;
     }
-    if (!t.cells) { counts.emptyTables++; return; }
+    endCaption(t);
+    if (!t.cells) { counts.emptyTables++; t.caps.forEach(outsideText); return; }
     // a rowspan that reaches past the last row of its table ends at that row (HTML's table model)
     const kept = [];
     for (const m of t.sheet.merges) {
@@ -488,6 +639,7 @@ function htmlSink(counts, budget, sheets, onTable) {
     t.sheet.name = `Table ${sheets.length + 1}`;
     sheets.push(t.sheet);
     counts.tables++;
+    for (const text of t.caps) counts.captions.push({ sheet: t.sheet.name, text: cutAt(text, 200) });
     if (onTable) onTable(sheets.length);
   };
   const sink = {
@@ -499,11 +651,20 @@ function htmlSink(counts, budget, sheets, onTable) {
       else if (n === 'img' || n === 'image' || n === 'picture' || n === 'svg') counts.pictures++;
       else if (n === 'iframe' || n === 'frame' || n === 'object' || n === 'embed') counts.frames++;
       else if (n === 'link' || n === 'style') counts.styleSheets++;
+      else if (n === 'select' || n === 'textarea' || (n === 'input' && !/\btype\s*=\s*["']?hidden/i.test(attrText))) counts.fields++;
+      if (n === 'select') { select = true; return; }
+      if (PARTS.has(n)) select = false;
       if (n === 'table') { openTable(attrsOf(attrText)); return; }
-      if (!t) return;
-      if (n === 'caption') { endCell(t); caption++; return; }
-      if (n === 'tr') { newRow(t); if (!t.flat && hiddenBy(attrsOf(attrText))) counts.hiddenRows++; return; }
-      if (n === 'thead' || n === 'tbody' || n === 'tfoot') { endRow(t); return; }
+      if (!t) { if (n === 'br') { if (place) place.parts.push(BR); } else if (BLOCK.has(n) || PARTS.has(n)) endPlace(); return; }
+      if (n === 'caption') {
+        endCell(t);
+        if (t.flat) { t.lines.push([]); t.lineDone = false; t.cell = { parts: [], len: 0 }; } else { endCaption(t); t.cap = { parts: [], len: 0 }; } // (inside a cell: a line of its own)
+        return;
+      }
+      if (PARTS.has(n) && t.cap) endCaption(t); // (a caption without its end tag ends where the table's columns or rows start)
+      if (n === 'col') { if (!t.flat) { const a = attrsOf(attrText); if (hiddenBy(a)) counts.hiddenCols += Math.min(htmlInt(a.get('span')) || 1, LIMITS.colspan); } return; }
+      if (n === 'tr') { newRow(t); if (!t.flat && (t.hidden || hiddenBy(attrsOf(attrText)))) counts.hiddenRows++; return; }
+      if (n === 'thead' || n === 'tbody' || n === 'tfoot') { endRow(t); t.hidden = hiddenBy(attrsOf(attrText)); return; }
       if (n === 'td' || n === 'th') {
         if (t.flat) { endCell(t); if (t.lineDone) { t.lines.push([]); t.lineDone = false; } t.cell = { parts: [], len: 0 }; return; }
         if (!t.rowOpen) newRow(t); else endCell(t);
@@ -520,7 +681,7 @@ function htmlSink(counts, budget, sheets, onTable) {
         t.cells++;
         return;
       }
-      const cell = t.cell;
+      const cell = t.cell || t.cap;
       if (!cell) return;
       if (n === 'br') { cell.parts.push(BR); return; }
       if (n === 'a' && /\bhref\s*=/i.test(attrText) && !t.flat) { counts.cellLinks++; return; }
@@ -531,31 +692,49 @@ function htmlSink(counts, budget, sheets, onTable) {
       const n = name.toLowerCase();
       const t = top();
       stray = false;
+      if (n === 'title') titled = true;
+      if (n === 'select' || PARTS.has(n)) select = false;
       if (n === 'table') { if (t) closeTable(); return; }
-      if (!t) return;
-      if (n === 'caption') { if (caption) caption--; return; }
+      if (!t) { if (BLOCK.has(n) || PARTS.has(n)) endPlace(); return; }
+      if (n === 'caption') { if (t.flat) { endCell(t); t.lineDone = true; } else endCaption(t); return; }
       if (n === 'td' || n === 'th') { endCell(t); return; }
       if (n === 'tr') { endRow(t); return; }
-      if (n === 'thead' || n === 'tbody' || n === 'tfoot') { endRow(t); return; }
-      if (n === 'br' && t.cell) { t.cell.parts.push(BR); return; } // </br> is a <br> in HTML
-      if (BLOCK.has(n) && t.cell) t.cell.parts.push(SOFT);
+      if (n === 'thead' || n === 'tbody' || n === 'tfoot') { endRow(t); t.hidden = false; return; }
+      const cell = t.cell || t.cap;
+      if (n === 'br' && cell) { cell.parts.push(BR); return; } // </br> is a <br> in HTML
+      if (BLOCK.has(n) && cell) cell.parts.push(SOFT);
     },
     text(s) {
       const t = top();
-      if (!t || caption) return;
-      if (t.cell) { addText(t.cell, s); return; }
+      if (select) return;
+      if (!t) { if (place || /[^\t\n\f\r ]/.test(s)) addText(place ||= { parts: [], len: 0 }, s); return; }
+      if (t.cell || t.cap) { addText(t.cell || t.cap, s); return; }
       if (!stray && !t.flat && /[^\t\n\f\r ]/.test(s)) { counts.outside++; stray = true; } // (one place, however many pieces it came in)
+    },
+    raw(name, s) {
+      if (name === 'title' && !titled && !stack.length && title.length < 4096) title += s;
+      else if (name === 'xmp') this.text(s.replace(/&/g, '&amp;'));
     },
     decl() {},
     finish() {
       if (stack.length) { counts.unclosed = 1; while (stack.length) closeTable(); }
+      endPlace();
+      const t = line([title]);
+      if (t) props.title = cutAt(t, 255);
     },
+    props,
   };
   return sink;
 }
 
 // ---------- XML Spreadsheet 2003 ----------
-const RULES = { AutoFilter: 'filter', ConditionalFormatting: 'cf', DataValidation: 'dv', PivotTable: 'pivot' };
+// (no prototype: a file may name an element or a namespace "constructor")
+const RULES = { __proto__: null, AutoFilter: 'filter', ConditionalFormatting: 'cf', DataValidation: 'dv', PivotTable: 'pivot' };
+// The elements the reference lists under Workbook, Worksheet, Table, Row and Cell that are read, counted, or hold what the
+// page says it leaves out of every such file (styles, options, page breaks, the last sort); any other one is named
+const KNOWN = { __proto__: null, [SS]: new Set('Workbook Styles Names Worksheet Table Column Row Cell Data Comment NamedCell'.split(' ')), [XL]: new Set(['ExcelWorkbook', 'WorksheetOptions', 'PageBreaks', 'Sorting', ...Object.keys(RULES)]), [OFFICE]: new Set(['DocumentProperties', 'CustomDocumentProperties', 'OfficeDocumentSettings']) };
+const HOLDS = new Set(['Workbook', 'Worksheet', 'Table', 'Row', 'Cell']);
+const PROPS = { __proto__: null, Title: 'title', Subject: 'subject', Author: 'creator', Keywords: 'keywords', Description: 'description', LastAuthor: 'lastModifiedBy', Created: 'created', LastSaved: 'modified', Category: 'category', Manager: 'manager', Company: 'company' };
 const FORBIDDEN = /[\\/?*[\]:\u0000-\u001f]/g;
 // sheet names an .xlsx can hold: none of \ / ? * [ ] :, not starting or ending with ', at most 31 characters, not
 // "History", none empty, none the same as another ignoring case (the rule of src/sheet-read/xls-book.js outNames)
@@ -585,7 +764,8 @@ export function sheetNames(list) {
 function xmlSink(counts, budget, sheets, onTable) {
   const stack = []; // { name, ns: Map | null } open elements
   const scopes = [new Map([['xml', 'http://www.w3.org/XML/1998/namespace']])];
-  let root = null, rootDone = false, ws = null, row = -1, col = 0, inTable = false, cell = null, data = null, dataDepth = 0, comment = 0, names = [];
+  let root = null, rootDone = false, ws = null, row = -1, col = 0, inTable = false, cell = null, data = null, dataDepth = 0, comment = 0, names = [], grab = null;
+  const props = {};
   const resolve = (qname, isAttr) => {
     const k = qname.indexOf(':');
     const prefix = k < 0 ? '' : qname.slice(0, k), local = k < 0 ? qname : qname.slice(k + 1);
@@ -687,11 +867,16 @@ function xmlSink(counts, budget, sheets, onTable) {
         } else if (local === 'Comment' && p === 'Cell') { counts.comments++; comment = stack.length; }
         else if (local === 'NamedRange') counts.names++;
       } else if (ns === XL && RULES[local] && (!parent || parent.local !== local)) counts.rules[RULES[local]]++;
+      if (!data && !comment && parent && !(KNOWN[ns] && KNOWN[ns].has(local)) && parent.ns === SS && HOLDS.has(parent.local)) counts.parts[local.slice(0, 40)] = (counts.parts[local.slice(0, 40)] || 0) + 1;
+      if (parent && parent.ns === OFFICE && parent.local === 'CustomDocumentProperties') counts.customProps++;
+      // texts read outside the cells: a document property, whether a sheet is hidden
+      if (!selfClosing && parent && ((ns === OFFICE && parent.ns === OFFICE && parent.local === 'DocumentProperties' && PROPS[local]) || (ns === XL && local === 'Visible' && parent.local === 'WorksheetOptions'))) grab = { depth: stack.length, local, text: '' };
       if (selfClosing) this.end(qname, true);
     },
     end(qname, fromStart = false) {
       const top = stack.pop();
       if (!top) throw new FakeError('xml-broken', 'an end tag with no start');
+      if (grab && stack.length < grab.depth) { grabbed(grab.local, trimWs(grab.text)); grab = null; }
       const [ns, local] = resolve(qname, false);
       if (!fromStart && (ns !== top.ns || local !== top.local)) throw new FakeError('xml-broken', 'an end tag of another element');
       scopes.pop();
@@ -720,7 +905,8 @@ function xmlSink(counts, budget, sheets, onTable) {
         return;
       }
       if (!root || rootDone) { if (/[^\t\n\r ]/.test(s)) throw new FakeError('xml-broken', 'text outside the root element'); return; }
-      if (s.includes('&')) xmlRefs(s); // (a broken reference anywhere is not XML)
+      const t = xmlRefs(s); // (a broken reference anywhere is not XML)
+      if (grab && grab.text.length < LIMITS.cell) grab.text += t;
     },
     decl(text) {
       if (/<!ENTITY/i.test(text)) throw new FakeError('entities', '');
@@ -729,9 +915,15 @@ function xmlSink(counts, budget, sheets, onTable) {
       if (!root) throw new FakeError('xml-other', '');
       if (stack.length || !rootDone) throw new FakeError('xml-broken', 'the file ends before its last element is closed');
       const out = sheetNames(names);
-      out.forEach((n, k) => { if (n !== names[k]) counts.renamed.push({ from: names[k], to: n }); sheets[k].name = n; });
+      out.forEach((n, k) => { if (n !== names[k]) counts.renamed.push({ from: names[k], to: n }); sheets[k].name = n; if (sheets[k].wasHidden) counts.hiddenSheets.push(n); });
     },
+    props,
   };
+  function grabbed(local, text) {
+    if (local === 'Visible') { if (ws && /^Sheet(?:Very)?Hidden$/.test(text)) ws.sheet.wasHidden = true; return; }
+    const k = PROPS[local], date = k === 'created' || k === 'modified';
+    if (text && (!date || /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?Z?$/.test(text))) props[k] = date ? text.replace(/Z?$/, 'Z') : text.slice(0, LIMITS.cell);
+  }
   function c_rich() { if (data && !data.rich) { data.rich = true; counts.rich++; } }
 }
 
@@ -756,7 +948,8 @@ export async function readFake(input, sniffed, { piece = 1 << 20, onProgress = n
     let tables = 0;
     const sink = kind === 'xml2003' ? xmlSink(counts, budget, sheets, (n) => { tables = n; }) : htmlSink(counts, budget, sheets, (n) => { tables = n; });
     const tokens = new Tokens(kind === 'xml2003' ? 'xml' : 'html', sink);
-    const dec = decoder(enc.enc);
+    // (Windows-1252 through a table of our own: Chromium 128's TextDecoder read some of its bytes wrong, see decode1252)
+    const dec = enc.enc === 'windows-1252' ? { decode: (b) => (b ? decode1252(b) : '') } : decoder(enc.enc);
     const skip = sniffed.bom === 'utf-8' ? 3 : sniffed.bom ? 2 : 0;
     let first = true, cr = false;
     const xml = kind === 'xml2003';
@@ -777,7 +970,7 @@ export async function readFake(input, sniffed, { piece = 1 << 20, onProgress = n
     if (!tokens.end() && kind === 'xml2003') throw new FakeError('xml-broken', 'the file ends inside a tag');
     sink.finish();
     if (!sheets.length) throw new FakeError(kind === 'xml2003' ? 'no-worksheets' : 'no-tables', '');
-    return bookOf(kind, sheets, counts, enc);
+    return bookOf(kind, sheets, counts, enc, sink.props);
   } catch (e) {
     if (e instanceof FakeError) return { error: e.code, detail: e.detail };
     if (e instanceof LimitError) return { error: 'too-big', detail: `limit:${e.code}:${e.info.limit}` };

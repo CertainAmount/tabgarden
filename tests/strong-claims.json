@@ -3771,96 +3771,20 @@
  ],
  "webarchive-viewer": [
   {
-   "s": "Choose the .webarchive (or an .mht / .mhtml file, a page saved as one MIME HTML message) and press Open page: the page appears as it was saved, with the pictures, style sheets and fonts the file holds, and below it every file inside, to download one at a time or as a ZIP.",
-   "basis": "old sentence, basis not checked"
+   "s": "Its scripts are taken out, and it is written so that it loads nothing from the web.",
+   "basis": "tests/webarchive-e2e.cjs the saved copy (of each hostile page, opened by itself: 0 scripts, 0 requests to other hosts)"
   },
   {
-   "s": "A saved page that had no DOCTYPE gets the style rules browsers keep for such old pages (tables do not take on the font around them), though not every detail of that old layout.",
-   "basis": "old sentence, basis not checked"
+   "s": "Download all 5 files (ZIP) gives s01-article-files.zip: the page's HTML, style sheets, pictures and whatever else is stored, the same bytes once.",
+   "basis": "tests/webarchive-e2e.cjs ZIP: every file as stored, in order (the SHA-256 Python reads from the archive), and p14: the ZIP holds the same bytes once; tests/webarchive.mjs the list of buttons"
   },
   {
-   "s": "Files inside, folded away: every file of the archive with its address, kind (page, picture, style sheet, script, font) and size, and a Download button for each.",
-   "basis": "old sentence, basis not checked"
+   "s": "The PNG, JPEG and GIF pictures those pages showed were there in all of them.",
+   "basis": "research/webarchive-viewer/SOURCES.md:121 pictures_shown equals pictures_original in all 24 rows of render.csv and render-site.csv"
   },
   {
-   "s": "Download all files (ZIP) saves them together, as they are stored; when several addresses hold the very same stored bytes, the ZIP holds them once.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A large archive is read in the background: the line under the button counts how far it is (bytes read, files found), and Stop ends the reading or the ZIP at any point, ready for the next file.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Save HTML (scripts removed) writes one .html file with the pictures, styles and fonts inside it, so it opens without the archive; its scripts are taken out and its security policy lets it load nothing from the web.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Save text (.txt) keeps only the words.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The ZIP's file names come from the addresses the files were loaded from, cleaned before saving: only the last part of the address, without characters Windows refuses or invisible direction marks, a _ in front of device names such as CON or nul, and a number when two names would be the same file on a computer that ignores capitals.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "An archive holds what the browser had loaded when the page was saved, and nothing more.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Safari keeps the pictures, style sheets and fonts the page loaded, but a page that loads more as you scroll, or a picture that was never shown, is not in the file.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "This page fetches nothing from the web to fill the gap; that would tell those servers you opened it.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "What a script drew on a canvas, or put in a hidden part of the page that is not saved with it, is gone; the page says so when almost nothing is left.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "SVG pictures from the file, and SVG drawings written in the page (icons, charts), are shown as pictures: an SVG shown as a picture runs no script and loads nothing.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "In 22 of the 24, every block of text of the page was there with the same font size, weight, colour and background, and every PNG, JPEG and GIF picture the page showed that the file held was shown (SVG pictures are shown too, but were not part of this count).",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Python's plistlib and email package read every test file independently.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "For 32 archives, the 4,112 files inside had the same address, type, frame, length and SHA-256 as Python found; for the 23 property lists, every value was the same as plistlib's.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Python wrote 13 of those archives itself (11 web archives with plistlib, in the binary and the XML form, and 2 .mht files with its email package), so the reader was not checked only against files from the same tools.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A page with scripts, event attributes, javascript: links, a form, a frame and a refresh to another site, a <base> pointing elsewhere, CSS that loads from other servers, a cover over the whole screen and an SVG with a script: nothing ran, and nothing was requested from another site.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Can I open a .webarchive on Windows or Android without installing anything?",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Nothing is installed, and the file stays on your device.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Our guide on online file converters and privacy shows how to check with the browser's developer tools that a page like this sends nothing.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Open it, unfold Files inside, and press Download next to a picture, or Download all files (ZIP).",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The pictures come out byte for byte as they are stored in the archive.",
-   "basis": "old sentence, basis not checked"
+   "s": "They come out byte for byte as they are stored, one copy of each.",
+   "basis": "tests/webarchive-e2e.cjs ZIP of the pictures: those three, as stored (the SHA-256 Python reads from the archive); tests/webarchive.mjs p14 keeps the same bytes once"
   },
   {
    "s": "Open a Safari .webarchive or an .mht file on Windows, Android or any browser: see the saved page and extract its HTML, pictures and styles.",
@@ -5987,111 +5911,7 @@
  ],
  "xls-to-xlsx": [
   {
-   "s": "What an .xlsx made this way cannot hold, such as charts, pictures, comments and macros, is counted file by file and listed under the result.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A file with an .xls name that is really a web page or an Excel 2003 XML file is converted too, but only its cell values come across; see the section on the format and extension warning below.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "One file gives one .xlsx; several also give a ZIP of all.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Every worksheet comes across cell by cell: numbers as the same double-precision values (a 17-digit number stays as stored, not rounded to what the screen showed), text, true and false, error values such as #N/A, and dates as date cells under their own format, in the 1900 or the 1904 date system the file uses.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Hyperlinks to web, mail and file addresses and to places in the workbook are kept; a link to any other kind of address, such as javascript:, or one with hidden or control characters in it is left out and counted, and so is a HYPERLINK formula written with such an address (kept as its value), and an RTD formula, which asks a program for live data.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Links to files on a computer or a network share are kept and counted, as they open only where those files are; that includes a share written with forward slashes, //server/share, which a browser would read as another web host.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "To keep any of those, open the .xls in Excel or another spreadsheet program and use Save As there.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Each cell gets the text of its <td> or <th>, with every run of spaces, tabs and line breaks read as one space, inside <pre> too (where a browser keeps them), a cell of spaces or &nbsp; only left empty, and text the page hides with CSS kept; colspan and rowspan become merged ranges, and <br> a line break inside the cell.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "An Excel 2003 XML spreadsheet becomes an .xlsx with its worksheets in their order and under their names; a name an .xlsx cannot hold is changed, and the change is listed.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "From these files the copy holds the cell values only, with dates in a date format and cells with line breaks set to wrap: no other formatting, no formula, no picture.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A cell becomes a number only when its text, without spaces at either end, is a whole number without a leading zero, such as 1200 or -5, or a decimal with one point, such as 3.25, of at most 15 digits.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Everything else stays text, with its spaces read as above, and the result counts each kind it kept: a leading zero (01234), more than 15 digits, a comma (1,234), exponent form (1E5), a start with =, +, - or @, the shape of a date or time (12/2, 2025-01-05, 10:30), and other number forms (12%, $5, .5).",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Two reasons from Microsoft's own help: Excel keeps a number to at most 15 digits, which is why Microsoft says that card numbers and other codes of 16 digits or more need a text format, and it deletes the leading zero of a number such as a product code (Format numbers as text); and text such as 12/2 turns into a date as it is entered (Stop automatically changing numbers to dates).",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A Number takes the same two forms, or an exponent form with at most 15 significant digits; a longer one, or one with a leading zero, is kept as text and counted with the others.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The text of a web page is read in the encoding named by a byte order mark at its start or by its <meta> tag; when it names none, the page guesses between UTF-8, Korean (CP949, EUC-KR) and Japanese (Shift_JIS) and says that it guessed.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The limits are those of the .xls files, 3,000,000 cells at once and the same estimate of memory, and 1,000 tables or worksheets in a file; a table that goes past row 1,048,576 or column 16,384 of an Excel sheet is refused, with nothing cut off; text longer than the 32,767 characters a cell holds is cut there, counted, and kept as text whatever it began with.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Not converted at all: workbooks protected with a password to open (the page does not try to open them), Excel 5.0/95 and older files, which use an earlier record format, and files that are damaged or cut short.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "On December 2, 2026 (Node 24.22.3 and Python 3.12.10 on a Mac with an Apple M2 Pro) we converted three groups of .xls files with the page's own code and compared every copy with two readers that are not ours: xlrd 2.0.2 read the .xls, openpyxl 3.1.5 read the .xlsx.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "All 10,488 cells under a date format were date cells in the copy.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "On the 268,802 cells compared, the number format, the font (weight, italic, underline, size, name, colour), the fill colour, the borders and the alignment were the same in every one; so were 378 of 378 merged ranges, 8,060 of 8,060 column widths, 492 of 492 row heights set by hand, 79,126 of 79,126 row hidden states, 6 of 6 frozen panes and 22 of 22 hyperlinks.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "All 49 formulas we gave xlwt as text came back as the same text, and openpyxl's formula reader read all 10,856 formula texts in the copies.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "On the same 71 workbooks, every one of 249,810 cells was the same as read by the cell reader that Excel to VCF uses.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Before writing anything, the page also adds up what a file will hold in memory (cells, rows, text, formulas, links, merged ranges) and refuses one that would pass about 700 MB, with a sentence: of files made to be small on disk and large in memory, a million merged ranges took 33 times their file size and one shared text under a million cells 25 times, and a million cells with a formula each was refused.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "On December 5, 2026 (Node 24.22.3 and Python 3.12.10 on the same Mac) a script made 21 such files, and we wrote down by hand the kind and value every cell of their copies must have: 10 web pages (UTF-8, UTF-16, Korean CP949 with and without a <meta> tag, three tables and a table inside a cell, scripts, pictures and frames, spans that HTML does not allow, a page cut short, a page without a table), 6 Excel 2003 XML files (every cell type, positions and merges, five worksheets, four of them with names an .xlsx cannot hold, entities of its own, a file cut short, UTF-16), 3 tab-separated texts, an MHTML file and an XML file of another kind.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The page converted 13 of them, and a reader in Python that is not ours found 175 of 175 cells, 7 of 7 merged ranges and all 19 sheet names in the copies as written down, with no formula and no link in any copy; the 8 others were named or refused as expected.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "Convert .xls files to .xlsx in your browser: every sheet, formulas as formulas, number formats, fonts, merges and widths.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "It reads Excel 97–2003 workbooks (.xls), and keeps only the cell values of web pages (HTML tables) and Excel 2003 XML files saved with an .xls name.",
    "basis": "old sentence, basis not checked"
   },
   {
@@ -6147,10 +5967,6 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "{file} has an .xls name but is a web page without a table, so there is nothing to convert.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "{file} is an Excel 2003 XML spreadsheet without a worksheet, so there is nothing to convert.",
    "basis": "old sentence, basis not checked"
   },
@@ -6189,6 +6005,82 @@
   {
    "s": "{file}: every sheet was hidden; “{name}” is shown in the copy, because an .xlsx must show one.",
    "basis": "old sentence, basis not checked"
+  },
+  {
+   "s": "is longer than 8,192 characters, holds control characters, or has a part this page does not know or cannot read;",
+   "basis": "tests/xls-xlsx.mjs h16-newer-functions.xls, and h09-left-out.xls: files with these reasons; 'characters' in the list of reasons that have a sentence"
+  },
+  {
+   "s": "Macros need the .xlsm format: an .xlsx cannot store VBA code or Excel 4.0 macro sheets (Microsoft's table of formats).",
+   "basis": "research/xls-to-xlsx/SOURCES.md:15 the words of Microsoft's table"
+  },
+  {
+   "s": "The copy has room for more rows, but cannot bring back rows that were cut off before.",
+   "basis": "research/xls-to-xlsx/check_records.py:1 the copy holds the cells the file holds, compared one by one"
+  },
+  {
+   "s": "Microsoft's advice is to decide first whether you trust the source of the file, not to open it if you cannot tell, and to save it under the extension that fits its real format (its article on the warning).",
+   "basis": "research/xls-to-xlsx/SOURCES.md:17 the words of the article"
+  },
+  {
+   "s": "You get one sheet per table, named Table 1, Table 2 and so on, with the cell values only.",
+   "basis": "tests/fake-xls.mjs check_fake.py, which judges every copy: sheet names, values, no formula, no link"
+  },
+  {
+   "s": "Links keep their text only, and form fields are left out and counted.",
+   "basis": "tests/fake-xls.mjs check_fake.py, which judges every copy: no link in any copy, and the fields of f11 counted"
+  },
+  {
+   "s": "You get its worksheets under their names, with the cell values only: a formula becomes the value saved with it.",
+   "basis": "tests/fake-xls.mjs check_fake.py, which judges every copy: sheet names, values, no formula"
+  },
+  {
+   "s": "\"Cell values only\" means no fonts, colours, number formats, column widths, frozen panes, print settings or protection.",
+   "basis": "tests/fake-xls.mjs check_fake.py, which judges every copy; the sentences xxFakeValuesOnly and xxFakeValuesOnlyXml on each result"
+  },
+  {
+   "s": "A cell becomes a number when its text is a whole number without a leading zero (1200, -5) or a decimal with one point (3.25), and has at most 15 digits.",
+   "basis": "tests/fake-xls.mjs check_fake.py, which judges every copy: the kind of each cell of f01 written down by hand"
+  },
+  {
+   "s": "a leading zero (01234), or more than 15 digits;",
+   "basis": "tests/fake-xls.mjs check_fake.py, which judges every copy: the counts by kind of f01"
+  },
+  {
+   "s": "Microsoft describes what can go wrong in Excel itself: a number keeps at most 15 digits and loses its leading zero (Format numbers as text), and text such as 12/2 turns into a date as it is entered (Stop automatically changing numbers to dates).",
+   "basis": "research/xls-to-xlsx/SOURCES.md:108 and the line after it"
+  },
+  {
+   "s": "When it names none, this page guesses between UTF-8, the Western, Central European and Cyrillic Windows encodings, Korean, Japanese and Chinese, and the result says which one it took.",
+   "basis": "tests/fake-xls.mjs setDecoder: f03 and f12 to f22, one file per encoding"
+  },
+  {
+   "s": "A file that has, in all its sheets together, more than 3,000,000 cells with a value or a format, or more than 1,000,000 rows.",
+   "basis": "research/xls-to-xlsx/SOURCES.md:61 which limits are reached, tried lower, or not tried"
+  },
+  {
+   "s": "Of web pages (HTML tables) with an .xls name and of Excel 2003 XML files (.xls or .xml) it keeps only the cell values.",
+   "basis": "tests/fake-xls.mjs check_fake.py, which judges every copy: values, no formula, no link"
+  },
+  {
+   "s": "{file}: only the cell values are in the copy (with dates in a date format and line breaks wrapped); the fonts, colours, number formats, column widths, row heights, frozen panes, print settings and sheet protection of the file are not.",
+   "basis": "tests/fake-xls.mjs check_fake.py, which judges every copy: values, no other part"
+  },
+  {
+   "s": "{file} {named} a web page without a table, so there is nothing to convert.",
+   "basis": "tests/fake-xls.mjs make_fake.py, whose f09 must be refused so"
+  },
+  {
+   "s": "Web pages with an .xls name and Excel 2003 XML files (.xls or .xml) are converted too, but only their cell values.",
+   "basis": "tests/fake-xls.mjs check_fake.py, which judges every copy: values, no formula, no link"
+  },
+  {
+   "s": "A web page that is cut short is converted up to the cut, and an .xls with single records that cannot be read is converted without them; the result says so.",
+   "basis": "tests/xls-xlsx.mjs h17-parts.xls: a record cut short in it is counted; f08 of make_fake.py (tests/fake-xls.mjs) is cut inside a table"
+  },
+  {
+   "s": "We also made 4,002 web pages that name no encoding: all 810 with 120 cells were read in the right one, and 2,795 of the 3,192 with 12 cells or fewer.",
+   "basis": "research/xls-to-xlsx/encodings.csv:64 the sums of the table"
   }
  ],
  "find-external-links-in-excel": [
@@ -7561,10 +7453,6 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "Before publication (December 2, 2026), our test build drew 9 made-up pages and 3 pages of this site from their .webarchive and .mht files with every PNG, JPEG and GIF picture each file holds, and with the network switched off after the page had opened it still opened a saved page, with 0 network requests.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "We ran 8 of the test photos again after publishing (November 30, 2026), with two shifts each and 3 runs offline: all 19 results matched our earlier run on a local copy, it kept working after the network was cut, and shifting the dates and saving made 0 network requests.",
    "basis": "old sentence, basis not checked"
   },
@@ -7633,62 +7521,6 @@
  ],
  "mkv-default-track": [
   {
-   "s": "Tick Forced on a subtitle track that should be chosen in its language even when subtitles would otherwise stay off, such as one holding only signs or foreign-language lines.",
-   "basis": "research/mkv-default-track/SOURCES.md:11 (RFC 9559 5.1.4.1.6)"
-  },
-  {
-   "s": "To make the same track the default in a whole season of episodes, use Rule for every file: choose Audio or Subtitle, type a language (jpn or ja), and press Make it the default.",
-   "basis": "tests/mkv-e2e.cjs mkvChecks: (the rule on 7 files)"
-  },
-  {
-   "s": "In every file, the first track of that kind in that language becomes the default and the others of that kind stop being one; files without such a track are listed and keep theirs.",
-   "basis": "tests/mkv-e2e.cjs mkvChecks: (the rule said: 2 files without French audio listed)"
-  },
-  {
-   "s": "No default of this kind takes Default off every track of that kind.",
-   "basis": "tests/mkv-e2e.cjs mkvChecks; src/tools/mkv-default-track.js ruleBox none"
-  },
-  {
-   "s": "To take the title out of a whole season of episodes, press Clear the file title under Rule for every file.",
-   "basis": "tests/mkv-e2e.cjs mkvChecks: (Clear the file title on four files)"
-  },
-  {
-   "s": "A new or longer title has to fit in the segment information and any empty space right after it.",
-   "basis": "tests/mkv-tracks.mjs T_long: refused as title-room; research/mkv-default-track/results.csv, sample m01-plain, scenario T_long"
-  },
-  {
-   "s": "It first copies the whole file to a temporary file next to it, writes the change into that copy, and puts the copy in place when it is done (the File System Standard describes this, and Chrome's source makes the copy this way).",
-   "basis": "research/mkv-default-track/SOURCES.md:25 and research/mkv-default-track/SOURCES.md:27"
-  },
-  {
-   "s": "This page rewrites only that list:",
-   "basis": "tests/mkv-tracks.mjs editOnce: (writes inside the track header room)"
-  },
-  {
-   "s": "The new track header must fit in the bytes of the old one plus any empty space (a Void element) right after it.",
-   "basis": "tests/mkv-tracks.mjs editOnce: (rooms); research/mkv-default-track/results.csv, sample s09-infer, scenario D_all"
-  },
-  {
-   "s": "The saved file has the same size as the original, and every byte outside the planned writes is the same.",
-   "basis": "tests/mkv-tracks.mjs editOnce: (length changed, byte changed outside the writes)"
-  },
-  {
-   "s": "RFC 9559 also allows a player to choose otherwise: \"The Matroska Player MAY override the Default flag for any reason\" (section 18.1).",
-   "basis": "research/mkv-default-track/SOURCES.md:16"
-  },
-  {
-   "s": "We did not open the saved files in VLC or any other player; the tests below read the flags with ffprobe.",
-   "basis": "research/mkv-default-track/SOURCES.md:42 (ffprobe in the test, no player)"
-  },
-  {
-   "s": "Its --delete option \"Deletes all occurrences of the property name\", so mkvpropedit movie.mkv --edit info --delete title takes the title out (put together from those two parts of the documentation, and not run here).",
-   "basis": "research/mkv-default-track/SOURCES.md:31"
-  },
-  {
-   "s": "Its documentation gives ffmpeg -i in.mkv -c copy -disposition:a:1 default out.mkv; without -map 0, ffmpeg picks one stream of each kind, so add -map 0 to keep every track.",
-   "basis": "research/mkv-default-track/SOURCES.md:32"
-  },
-  {
    "s": "Open a file to see its tracks, or use the rule for every file.",
    "basis": "tests/mkv-e2e.cjs mkvChecks"
   },
@@ -7725,26 +7557,6 @@
    "basis": "tests/mkv-e2e.cjs mkvChecks: (no link)"
   },
   {
-   "s": "The page reads only the file's headers, shows every track in a table (kind, Default, Forced, language, name, codec), and writes the change only into the header bytes of the file: the audio and video bytes are not rewritten, and the saved file has the same size (in Chrome and Edge, if you choose to change your original file, the browser makes a temporary copy of the whole file first; see below).",
-   "basis": "tests/mkv-tracks.mjs editOnce: rooms, length kept; research/mkv-default-track/measure.csv:5"
-  },
-  {
-   "s": "RFC 9559 (section 18.1) speaks of the default track \"for a given language\"; this page keeps one default per kind in each file when you tick Default or use the rule (ticking one takes Default off the other tracks of that kind), and No default of this kind clears them all.",
-   "basis": "research/mkv-default-track/SOURCES.md:16; tests/mkv-e2e.cjs mkvChecks: Default taken off the other audio track"
-  },
-  {
-   "s": "That writes a whole new file: on our 87.5 MiB test file (91,745,688 bytes: 30 seconds of uncompressed video, two audio and two subtitle tracks, made by ffmpeg), moving Default to the second audio track that way wrote 91,745,688 bytes, a new file as large as the original, in 0.11 seconds of CPU time, and ffprobe read the second audio track as the default.",
-   "basis": "research/mkv-default-track/measure.csv:4"
-  },
-  {
-   "s": "Not every change applies to every file: the language codes need a track without a BCP 47 tag, taking names out needs names, and taking the title out needs a title.",
-   "basis": "tests/mkv-tracks.mjs SCENARIOS"
-  },
-  {
-   "s": "In every saved copy, the bytes that differed from the original were all inside the track header, the segment information and the empty space after them, and the other top-level elements were unchanged; where a name or title was changed or taken out, no piece of 6 bytes or more of the old text was left in the file.",
-   "basis": "tests/mkv-tracks.mjs editOnce: rooms, another top-level element, old text left in the file"
-  },
-  {
    "s": "Only headers are rewritten; the audio and video bytes stay the same.",
    "basis": "tests/mkv-tracks.mjs editOnce: rooms"
   },
@@ -7757,36 +7569,40 @@
    "basis": "tests/mkv-tracks.mjs editOnce: rooms"
   },
   {
-   "s": "On December 22, 2026, this page's code ran under Node 24 on a Mac against 23 MKV and WebM files made with ffmpeg 8.1.1 (a test picture, two tones and two small subtitle files, written with different ffmpeg options, three of them with a file title) and 47 files we wrote from the Matroska specification (31 to change and 16 that must be refused, among them files with CRC-32 checks, the track header after the audio and video, a live recording, BCP 47 tags, empty flags, titles, the segment information written twice, names and a title to be taken out, and no room at all).",
-   "basis": "research/mkv-default-track/SOURCES.md:36"
+   "s": "The picture and the sound are not encoded again, and nothing is uploaded.",
+   "basis": "tests/mkv-tracks.mjs editOnce: rooms (bytes are written in the headers alone); tests/e2e.cjs external requests"
   },
   {
-   "s": "Each file got up to eleven changes: seven of its tracks (Default and Forced turned over, two language codes, a longer name with Korean letters, every track changed at once, every name taken out, a language with its BCP 47 tag, Default on the second audio track alone) and four of its title (taken out, a one-letter title, a long one, a short one together with flag changes).",
-   "basis": "tests/mkv-tracks.mjs SCENARIOS"
+   "s": "Forced is for subtitles, such as translated signs, in the language that the viewer prefers: a player \"SHOULD display this subtitle track, even if user preferences usually would not call for any subtitles to be displayed alongside the audio track that is currently selected\".",
+   "basis": "research/mkv-default-track/SOURCES.md:17 and research/mkv-default-track/SOURCES.md:11"
   },
   {
-   "s": "Our own files: 178 track changes and 69 title changes were saved, 29 and 27 did not fit, 7 title changes were refused on the two files whose title or segment information is written twice, all 126 bad inputs were refused, and all 16 files that must be refused were.",
-   "basis": "tests/mkv-tracks.mjs madeUp: research/mkv-default-track/results.csv, samples m01 to m31 and r01 to r16 (outcome counted by scenario)"
+   "s": "RFC 9559 allows that: a player \"MAY override the Default flag for any reason\", and in the example for audio it \"will first consider the track languages\".",
+   "basis": "research/mkv-default-track/SOURCES.md:16 and research/mkv-default-track/SOURCES.md:18"
   },
   {
-   "s": "On 198 of the 218 copies made from the ffmpeg files (the other 20 are the copies changed a second time, not read with ffprobe), ffprobe 8.1.1 read the default and forced flags, the language and the name of every stream and the file's title as we had set them, and the packets of each copy had the same framemd5 hashes as the original's.",
-   "basis": "tests/mkv-tracks.mjs runAll: research/mkv-default-track/results.csv, columns probe and packets of the samples s01 to s23"
+   "s": "Under Rule for every file, choose Audio or Subtitle, type the language (jpn or ja) and press Make it the default.",
+   "basis": "tests/mkv-e2e.cjs mkvChecks: (the rule on 7 files); tests/mkv-page.mjs textRows: (the names of the buttons)"
   },
   {
-   "s": "A Python reader of ours, which shares no code with the page, read all 481 copies with the values we set, and every CRC-32 check in them matched.",
-   "basis": "tests/mkv-tracks.mjs runAll: research/mkv-default-track/results.csv, column py of the saved copies (outcome ok, scenarios A_flags to T_both and D_all+A_flags)"
+   "s": "A file that has such tracks, but none in that language, keeps its default and is listed.",
+   "basis": "tests/mkv-e2e.cjs mkvChecks: (the rule said: 2 files without French audio listed); tests/mkv-page.mjs pageRows"
   },
   {
-   "s": "Several copies come in one ZIP only when it would stay under 4 GiB (4,294,967,296 bytes); otherwise each file has its own link.",
-   "basis": "tests/mkv-e2e.cjs mkvChecks: (ZIP first, then a link per copy); src/common.js zipBlob (0xffffffff)"
+   "s": "We tested this with files in the browser's own storage and not with a file on a device, so keep a backup of a file that you cannot replace.",
+   "basis": "tests/mkv-e2e.cjs mkvChecks: (saveInPlace on an OPFS file; Into the original files with a stand-in picker)"
   },
   {
-   "s": "ffmpeg files: 149 track changes were saved and 5 were refused because they did not fit (on files with 4, 11 and 62 bytes of room); 49 title changes were saved, the long title did not fit in any of the 23 files, and all 92 bad inputs were refused.",
-   "basis": "tests/mkv-tracks.mjs D_all: research/mkv-default-track/results.csv, samples s01 to s23, scenarios A_flags to T_both and H_ to L_ (outcome counted; not fitting: s09-infer D_all, s18-videoonly-webm and s23-title-korean-webm C_name and D_all)"
+   "s": "In our 23 test files made with ffmpeg, a title could be at most 7 bytes longer than the old one, or 4 bytes long where there was none.",
+   "basis": "research/mkv-default-track/title-room.csv:2; tests/mkv-page.mjs numberRows: (page: title room)"
   },
   {
-   "s": "We also changed the code that reads and writes the headers on purpose in 57 places (writes one byte off, a wrong CRC-32, a missing Default read as off, changes given to the next track, the end of the file left out of the saved copy, a cleared title's text left in its Void, the old bytes left after a shorter header, each limit refused at its own value, among others): the tests caught all 57.",
-   "basis": "tests/mkv-tracks.mjs MUTATIONS; tests/mkv-page.mjs MUTATIONS: (49 and 8)"
+   "s": "A second reader of ours, written in Python apart from the page, found the values we had set in all 481.",
+   "basis": "tests/mkv-page.mjs numberRows: (page: second reader): research/mkv-default-track/results.csv, column py"
+  },
+  {
+   "s": "For larger films we tried only the first half of the work: on stand-ins of 5 GiB, made up while they were read, the page's code found the tracks and planned the change, and no file was saved.",
+   "basis": "tests/mkv-page.mjs bigRows"
   }
  ],
  "mp3-volume-without-re-encoding": [

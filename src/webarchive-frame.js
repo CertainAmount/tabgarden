@@ -1,5 +1,6 @@
 // Webarchive Viewer: the only script inside the frame that shows a saved page. It is src/xslt-frame.js (the frame of
-// XML + XSLT Viewer and Email File Viewer) with one thing added: the fonts the saved page carries.
+// XML + XSLT Viewer and Email File Viewer) with three things added: the fonts the saved page carries, the class, id and
+// language of its <html> and <body>, and the text it shows, sent to the tool for Save text.
 // The frame is <iframe sandbox="allow-scripts allow-modals"> (no allow-same-origin: its origin is opaque, so nothing in
 // it can reach the page, its storage or its cookies) with a srcdoc whose policy allows this one file and nothing else:
 //   default-src 'none'; script-src <this file's address>; style-src 'unsafe-inline'; img-src data:
@@ -22,7 +23,8 @@
   // html: safeHtml's output with its <style> elements taken out (css) and its style attributes renamed to
   // data-tg-style by the tool, so the parser below meets no inline style (Chromium checks the policy already while
   // parsing, even in a DOMParser document, and reports every refusal)
-  async function show(html, css, fonts) {
+  // root: { html, body }, the class, id, lang and dir of the saved page's own two elements (src/webarchive/page.js)
+  async function show(html, css, fonts, rootAttrs) {
     const me = ++run;
     for (const f of faces) document.fonts.delete(f);
     faces = [];
@@ -40,20 +42,71 @@
     if (loading.length) await Promise.race([Promise.all(loading), new Promise((ok) => setTimeout(ok, 3000))]);
     if (me !== run) return;
     const d = new DOMParser().parseFromString(html, 'text/html');
-    const root = document.importNode(d.documentElement, true);
+    const from = d.body, root = document.importNode(d.documentElement, false), body = document.importNode(from, false);
+    root.append(document.importNode(d.head, true), body);
+    for (const [to, given] of [[root, rootAttrs.html], [body, rootAttrs.body]]) {
+      for (const n of ['class', 'id', 'lang', 'dir']) if (given && typeof given[n] === 'string') to.setAttribute(n, given[n]);
+    }
     document.replaceChild(root, document.documentElement);
-    for (const el of root.querySelectorAll('[data-tg-style]')) { el.style.cssText = el.getAttribute('data-tg-style'); el.removeAttribute('data-tg-style'); }
     document.adoptedStyleSheets = css.map((t) => { const s = new CSSStyleSheet(); s.replaceSync(t); return s; });
+    if (!await pour(from, body, () => me === run)) return;
     shown = true;
     window.scrollTo(0, 0);
     tell({ shown: true, fontsFailed: failed, height: Math.ceil(document.documentElement.scrollHeight), width: Math.ceil(document.documentElement.scrollWidth) });
+    setTimeout(() => { if (me === run) tell({ text: shownText() }); }); // (after the page has been drawn)
+  }
+  // Puts the page into the frame in its order, a long one in pieces: laying out a page near the HTML limit takes seconds,
+  // and a browser that runs the frame on the tab's own thread would answer nothing meanwhile (Chromium 128, 16 MB of
+  // HTML: 3 to 7 s in one go; Chrome 143 runs such a frame in a process of its own). After each piece the frame has it
+  // laid out, says how far it is, and lets the tab run. The next piece is sized to take PIECE_MS, but is never less than
+  // a twelfth of what is there: a table is laid out again whole for every piece added to it. An element without
+  // elements in it goes in whole, so a single text of millions of letters is one piece.
+  // still(): false when another page has been asked for; the rest is left out then.
+  const PIECE = 2000, PIECE_MS = 200; // PIECE: elements and texts, a long text counting as one more for every 512 letters
+  async function pour(from, body, still) {
+    const total = from.getElementsByTagName('*').length;
+    let at = from.firstChild, into = body, size = PIECE, room = size, put = 0, elements = 0;
+    while (at) {
+      const open = !!at.firstElementChild, made = document.importNode(at, !open);
+      if (made.nodeType === 1) {
+        elements++;
+        if (made.hasAttribute('data-tg-style')) { made.style.cssText = made.getAttribute('data-tg-style'); made.removeAttribute('data-tg-style'); }
+      }
+      into.append(made);
+      const weight = 1 + (open ? 0 : made.textContent.length / 512);
+      room -= weight; put += weight;
+      if (room <= 0) {
+        const t = performance.now();
+        void document.documentElement.scrollHeight; // (has the piece laid out now)
+        const ms = Math.max(1, performance.now() - t);
+        tell({ drawn: elements, total });
+        await new Promise((ok) => setTimeout(ok));
+        if (!still()) return false;
+        room = size = Math.max(PIECE, put / 12, size * Math.min(2, Math.max(0.5, PIECE_MS / ms)));
+      }
+      if (open) { into = made; at = at.firstChild; continue; }
+      while (at !== from && !at.nextSibling) { at = at.parentNode; into = into.parentNode; }
+      at = at === from ? null : at.nextSibling;
+    }
+    return true;
+  }
+  // the text as the page shows it: what its styles hide, and the closed parts of <details>, are not in innerText. The
+  // boxes that stand where frames were (wa-box) are the tool's words, so they are taken out of the count of lines too
+  function shownText() {
+    const body = document.body;
+    if (!body || getComputedStyle(body).display === 'none') return ''; // (innerText of what is not drawn is all its text)
+    const sheets = [...document.adoptedStyleSheets], boxes = body.querySelector('.wa-box');
+    if (boxes) { const s = new CSSStyleSheet(); s.replaceSync('.wa-box.wa-box.wa-box{display:none!important}'); document.adoptedStyleSheets = [...sheets, s]; }
+    const text = body.innerText;
+    if (boxes) document.adoptedStyleSheets = sheets;
+    return text;
   }
   window.addEventListener('message', (e) => {
     if (e.source !== parent || !e.data || typeof e.data !== 'object') return;
     const d = e.data;
     if (typeof d.html === 'string' && Array.isArray(d.css)) {
       const fonts = Array.isArray(d.fonts) ? d.fonts.filter((f) => f && typeof f.family === 'string' && f.data instanceof ArrayBuffer) : [];
-      show(d.html, d.css.map(String), fonts); // the tool uses the frame again for the next page
+      show(d.html, d.css.map(String), fonts, d.root && typeof d.root === 'object' ? d.root : {}); // the tool uses the frame again for the next page
     } else if (d.print === true && shown) window.print();
   });
   // A link never moves the frame. A link to #id scrolls to that element here: the frame's address is about:srcdoc but its

@@ -4,6 +4,8 @@
 // number formats, the 1904 date system and the refusals of encrypted and older files are theirs).
 //
 //   const book = await readBook(fileOrBytes)    // the model below, or { error, detail } as open() gives them
+//   readBook(fileOrBytes, { copy: true })       // for writing a copy that has no pivot tables, connections, add-ins or
+//                                               // names left out: a formula that needs one keeps its value and says so
 //
 // From Microsoft's [MS-XLS] v20250819: records 2.1.4 and their order in the globals and worksheet substreams 2.1.7.20
 // (an embedded chart is a substream of its own, BOF to EOF, inside the worksheet's: the OBJECTS rule), Font 2.4.122, XF
@@ -19,13 +21,16 @@
 // BottomMargin 2.4.27, Setup 2.4.257, Header 2.4.136, Footer 2.4.124, HCenter 2.4.135, VCenter 2.4.342, PrintGrid
 // 2.4.202, PrintRowCol 2.4.203, HorizontalPageBreaks 2.4.142, VerticalPageBreaks 2.4.343. Record 0x00D6 (a text cell
 // with formatting runs, written by some older programs) is not in [MS-XLS]; it is read with the layout of Label 2.4.148
-// and counted as rich text.
+// and counted as rich text. Also Country 2.4.63, FileSharing 2.4.118, NameCmt 2.4.176, HeaderFooter 2.4.137, PLV 2.4.200,
+// FeatHdr 2.4.112 with EnhancedProtection 2.5.104, Feat 2.4.111, ExtRst 2.5.109, CalcMode, CalcCount, CalcDelta, CalcIter,
+// CalcPrecision, CalcRefMode and CalcSaveRecalc 2.4.31 to 2.4.37. Every other record kind: xls-parts.js, so no kind goes by unsaid.
 import { ReadError, byteSource } from './zip.js';
 import { openCfb } from './cfb.js';
 import { openXls, charsAt } from './xls.js';
 import { open as openAny } from './index.js';
 import { LIMITS as XLSX_LIMITS } from './xlsx.js';
-import { toText, builtinName, colName, ERRORS, u16, u32, f64 } from './xls-formula.js';
+import { toText, builtinName, colName, sheetRef, newerFunction, ERRORS, u16, u32, f64 } from './xls-formula.js';
+import { LEFT, NONE, streamsLeft, docProps } from './xls-parts.js';
 
 export { colName, sheetRef } from './xls-formula.js';
 
@@ -62,7 +67,23 @@ const R = {
   AUTOFILTER: 0x009e, SXVIEW: 0x00b0, SHEETEXT: 0x0862, OBJPROTECT: 0x0063, SCENPROTECT: 0x00dd,
   LEFTMARGIN: 0x0026, RIGHTMARGIN: 0x0027, TOPMARGIN: 0x0028, BOTTOMMARGIN: 0x0029, SETUP: 0x00a1, HEADER: 0x0014, FOOTER: 0x0015,
   HCENTER: 0x0083, VCENTER: 0x0084, PRINTGRID: 0x002b, PRINTROWCOL: 0x002a, HPAGEBREAKS: 0x001b, VPAGEBREAKS: 0x001a,
+  COUNTRY: 0x008c, FILESHARING: 0x005b, NAMECMT: 0x0894, PROT4REV: 0x01af, HEADERFOOTER: 0x089c, PLV: 0x088b, FEATHDR: 0x0867, FEAT: 0x0868,
+  VIEWBEGIN: 0x01aa, VIEWEND: 0x01ab, AUTOFILTER12: 0x087e,
+  CALCCOUNT: 0x000c, CALCMODE: 0x000d, CALCPRECISION: 0x000e, CALCREFMODE: 0x000f, CALCDELTA: 0x0010, CALCITER: 0x0011, CALCSAVE: 0x005f,
 };
+// records read elsewhere: BoundSheet8, Date1904 and Format by xls.js, FilePass refused by it; Continue with the record before it
+const ELSEWHERE = new Set([0x0085, 0x0022, 0x041e, 0x002f]);
+// The least bytes of the records that hold a cell, a range or a setting: a shorter one cannot be read, and is counted.
+const LEAST = {
+  [R.LABELSST]: 10, [R.LABEL]: 9, [R.RSTRING]: 9, [R.NUMBER]: 14, [R.RK]: 10, [R.MULRK]: 6, [R.BOOLERR]: 8, [R.FORMULA]: 22, 0x0406: 22, 0x0206: 22, [R.SHRFMLA]: 8, [R.ARRAY]: 8, [R.TABLE]: 8,
+  [R.MERGECELLS]: 2, [R.ROW]: 16, [R.COLINFO]: 10, [R.AUTOFILTERINFO]: 2, [R.WINDOW2]: 6, [R.OBJ]: 6, [R.FONT]: 15, [R.XF]: 20, [R.LBL]: 14, [R.SUPBOOK]: 4,
+};
+// A record no case above took: counted by its name (xls-parts.js LEFT), known to hold nothing the copy is missing (NONE),
+// or counted by its number.
+function other(book, type) {
+  if (LEFT[type]) count(book.counts.parts, LEFT[type]);
+  else if (!NONE.has(type) && !ELSEWHERE.has(type)) count(book.counts.unknown, type);
+}
 
 // Icv 2.5.161: 0-7 fixed, 8-63 the default palette (replaced by a Palette record when there is one)
 const DEFAULT_PALETTE = [
@@ -131,10 +152,11 @@ function rk(x) {
   return x & 1 ? v / 100 : v;
 }
 
-// Which shared strings have formatting runs (rich text): the SST walked again only for its flags.
+// Which shared strings have formatting runs (rich text) and which have furigana (a phonetic string, ExtRst): the SST
+// walked again only for these. [rich, phonetic]
 function richStrings(w, sstPos) {
-  const rich = new Set();
-  if (sstPos < 0) return rich;
+  const rich = new Set(), phonetic = new Set();
+  if (sstPos < 0) return [rich, phonetic];
   const list = [];
   let pos = sstPos;
   for (;;) {
@@ -163,11 +185,12 @@ function richStrings(w, sstPos) {
         const k2 = Math.min(cch, can);
         o += k2 * (high ? 2 : 1); cch -= k2;
       }
-      skip(runs * 4); skip(ext);
+      skip(runs * 4);
       if (runs) rich.add(k);
+      if (ext >= 12) { skip(10); if (byte() | byte()) phonetic.add(k); skip(ext - 12); } else skip(ext); // (its characters' count is at byte 10)
     }
   } catch { /* the reader of xls.js has said what it could read */ }
-  return rich;
+  return [rich, phonetic];
 }
 
 function readGlobals(doc, book) {
@@ -177,6 +200,7 @@ function readGlobals(doc, book) {
   const lbls = [];
   walk(w, 0, (type, d, depth, pos) => {
     if (depth !== 1) return;
+    if (d.length < LEAST[type]) book.counts.damaged++;
     switch (type) {
       case R.FONT: {
         if (d.length < 15) { fonts.push(null); break; }
@@ -204,7 +228,10 @@ function readGlobals(doc, book) {
       }
       case R.SUPBOOK: {
         const kind = d.length >= 4 ? u16(d, 2) : 0;
-        lastSup = { kind: kind === 0x0401 ? 'self' : kind === 0x3a01 ? 'addin' : 'external', names: [] };
+        // a link to a workbook, or by its path: one space, a link no longer used; U+0000 alone, the same sheet; an
+        // application, U+0003 and a topic, data another program gives (DDE or OLE)
+        const path = kind > 0 && kind <= 0xff && d.length > 5 ? charsAt(d, 5, Math.min(kind, Math.floor((d.length - 5) / (d[4] & 1 ? 2 : 1))), d[4] & 1) : '';
+        lastSup = { kind: kind === 0x0401 ? 'self' : kind === 0x3a01 ? 'addin' : path === ' ' || path === '\u0000' ? 'unused' : path.charCodeAt(0) !== 1 && path.includes('\u0003') ? 'dde' : 'external', names: [] };
         supbooks.push(lastSup);
         break;
       }
@@ -227,7 +254,7 @@ function readGlobals(doc, book) {
         for (let j = 0; j < cch && q + j * (high ? 2 : 1) + (high ? 1 : 0) < d.length; j++) s += String.fromCharCode(high ? u16(d, q + 2 * j) : d[q + j]);
         const start = q + cch * (high ? 2 : 1);
         const builtin = !!(fl & 0x20);
-        lbls.push({ name: builtin ? null : s, builtin: builtin ? s.charCodeAt(0) : null, hidden: !!(fl & 1), macro: !!(fl & 0x0e), itab, rgce: d.subarray(start, start + cce), rgcb: d.subarray(Math.min(start + cce, d.length)) });
+        lbls.push({ newer: builtin ? null : newerFunction(s), name: builtin ? null : s, builtin: builtin ? s.charCodeAt(0) : null, hidden: !!(fl & 1), macro: !!(fl & 0x0e), itab, rgce: d.subarray(start, start + cce), rgcb: d.subarray(Math.min(start + cce, d.length)) });
         break;
       }
       case R.WINDOW1: if (d.length >= 12) book.activeTab = u16(d, 10); break;
@@ -237,14 +264,27 @@ function readGlobals(doc, book) {
       case R.XFEXT: ext.push(1); break;
       case R.STYLE: if (d.length >= 2 && !(u16(d, 0) & 0x8000)) book.counts.namedStyles++; break; // Style 2.4.269: a style the user named (not a built-in one)
       case R.SST: sstPos = pos; break;
-      default:
+      case R.COUNTRY: if (d.length >= 4) book.countries = [u16(d, 0), u16(d, 2)]; break;
+      case R.FILESHARING: if (d.length >= 4) book.sharing = { readOnly: u16(d, 0) === 1, password: u16(d, 2), user: u16(d, 2) && d.length > 6 ? xlString(d, 4, false).s : '' }; break;
+      case R.NAMECMT: { // the comment of the name before it
+        const l = lbls[lbls.length - 1];
+        if (!l || d.length < 17) { book.counts.damaged++; break; }
+        const n = u16(d, 12), high = d[16] & 1, q = 17 + n * (high ? 2 : 1), m = u16(d, 14);
+        if (q < d.length) l.comment = charsAt(d, q + 1, Math.min(m, Math.floor((d.length - q - 1) / (d[q] & 1 ? 2 : 1))), d[q] & 1);
+        break;
+      }
+      case R.PROT4REV: if (d.length >= 2 && u16(d, 0)) book.counts.parts.set('sharing', 1); break;
+      case 0x0051: case 0x0052: case 0x01b5: break; // here the source range of a pivot table, which is counted as one
+      case R.CALCPRECISION: if (d.length >= 2) book.calc.full = u16(d, 0) !== 0; break;
+      case R.FEATHDR: case R.OBJPROTECT: case R.SCENPROTECT: break; // (a sheet's settings: outside a sheet they are of none)
+      default: other(book, type);
     }
   });
   book.fonts = fonts;
   book.xfs = xfs;
   book.palette = palette || DEFAULT_PALETTE;
   book.counts.xfExt = ext.length;
-  book.rich = richStrings(w, sstPos);
+  [book.rich, book.phonetic] = richStrings(w, sstPos);
   book.sup = supbooks;
   book.xti = xti;
   book.lbls = lbls;
@@ -301,11 +341,23 @@ export async function readBook(input, options = {}) {
     // (src/xls-xlsx-write.js prepare() sets linksUnsafe and shownFirst)
     const counts = {
       formulas: 0, kept: 0, formulaValues: new Map(), macros: doc.notes.some((n) => n.code === 'macros') ? 1 : 0, externalLinks: noted('external-links'), dataConnections: noted('data-connections'),
-      sheetsLeft: new Map(), renamed: [], namesLeft: new Map(), linksLeft: 0, linksUnsafe: 0, objects: new Map(), comments: 0, condFormats: 0, validations: 0, filters: 0, pivots: 0, rich: 0, splits: 0,
+      sheetsLeft: new Map(), sheetsLeftNames: [], renamed: [], namesLeft: new Map(), linksLeft: 0, linksUnsafe: 0, objects: new Map(), comments: 0, condFormats: 0, validations: 0, filters: 0, pivots: 0, rich: 0, splits: 0,
       textCut: noted('text-cut'), stringsCut: noted('strings-cut'), badStrings: 0, textDamaged: 0, xfExt: 0, shownFirst: 0, linksFile: 0, namedStyles: 0,
+      // parts by name (xls-parts.js), record kinds this reader does not know (number -> how many), records too short to
+      // read, cells with furigana, links to another program, texts of the document properties not read; and, set by
+      // prepare(), cells whose number format the file does not define
+      parts: streamsLeft(names), unknown: new Map(), damaged: 0, phonetic: 0, ddeLinks: 0, propsUnread: 0, localDates: 0, formatsUnknown: 0, notNumbers: 0,
     };
-    const book = { format: 'xls', date1904: doc.date1904, fmts: doc.fmts, activeTab: 0, protect: {}, sheets: [], names: [], counts, sst: doc.sst };
+    const book = { format: 'xls', date1904: doc.date1904, fmts: doc.fmts, activeTab: 0, protect: {}, sheets: [], names: [], counts, sst: doc.sst, countries: [], sharing: null, calc: {}, props: {} };
+    const stream = (n) => { const e = cfb.streams.get(n); return e && e.size && e.size <= 4194304 ? cfb.open(n) : null; };
+    try {
+      const p = docProps(stream('\u0005summaryinformation'), stream('\u0005documentsummaryinformation'));
+      book.props = p.props; counts.propsUnread = p.unread;
+      if (p.custom) counts.parts.set('customProperty', p.custom);
+    } catch (err) { if (!(err instanceof ReadError)) throw err; counts.propsUnread = 1; }
     readGlobals(doc, book);
+    counts.externalLinks = book.sup.filter((s) => s.kind === 'external').length;
+    counts.ddeLinks = book.sup.filter((s) => s.kind === 'dde').length;
     // the totals, and the progress: { phase: 'read', sheet, sheets, cells } about every 65,536 records
     const used = { cells: 0, rows: 0, parts: 0, textChars: 0, links: 0, formulaCells: 0, styles: 0, names: 0, records: 0, memory: 0 };
     const budget = (name, n = 1) => {
@@ -316,7 +368,7 @@ export async function readBook(input, options = {}) {
     budget('names', book.lbls.length);
     // the worksheets kept, in order; the others counted by kind
     const kept = [];
-    doc.sheets.forEach((s, i) => { if (s.kind === 'worksheet') kept.push(i); else count(book.counts.sheetsLeft, s.kind); });
+    doc.sheets.forEach((s, i) => { if (s.kind === 'worksheet') kept.push(i); else { count(book.counts.sheetsLeft, s.kind); counts.sheetsLeftNames.push({ kind: s.kind, name: s.name }); } });
     if (!kept.length) throw new ReadError('no-worksheets', 'the workbook has no worksheets');
     const outName = outNames(kept.map((i) => doc.sheets[i].name));
     const outOf = new Map(kept.map((i, k) => [i, k]));
@@ -330,23 +382,29 @@ export async function readBook(input, options = {}) {
       if (!t) return { why: 'damaged' };
       const sb = book.sup[t.sup];
       if (!sb) return { why: 'damaged' };
-      if (sb.kind !== 'self') return { why: 'external' };
+      if (sb.kind !== 'self') return { why: sb.kind === 'dde' ? 'dde' : 'external' };
       if (t.first < 0 || t.last < 0) return { deleted: true };
       const a = sheetOut(t.first), z = sheetOut(t.last);
       if (a === null || z === null) return { why: 'sheet-left-out' };
       return { first: a, last: z };
     };
+    let nameUse = null; // while the names themselves are read: the names each one uses
     const nameText = (index, curSheet) => {
       const l = book.lbls[index - 1];
       if (!l) return { why: 'damaged' };
+      // the name of a function newer than the format, whatever its flags say (Excel marks it as a hidden macro function)
+      if (l.newer) return l.newer.fn ? { text: l.newer.fn, fn: true } : { why: l.newer.why };
       if (l.macro) return { why: 'macro-function' };
+      if (options.copy && nameUse) nameUse.push(index - 1);
+      if (options.copy && l.left) return { why: 'name-left-out' };
       const nm = l.builtin !== null ? `_xlnm.${builtinName(l.builtin) || 'Unknown'}` : l.name;
       if (l.builtin !== null && !builtinName(l.builtin)) return { why: 'damaged' };
-      if (l.itab && l.itab - 1 !== curSheet) { const s = sheetOut(l.itab - 1); if (s === null) return { why: 'sheet-left-out' }; return { text: `${s.match(/^'/) ? s : sheetRefOf(s)}!${nm}` }; }
+      // (curSheet counts the sheets kept, itab all of them)
+      if (l.itab && outOf.get(l.itab - 1) !== curSheet) { const s = sheetOut(l.itab - 1); if (s === null) return { why: 'sheet-left-out' }; return { text: `${sheetRef(s)}!${nm}` }; }
       return { text: nm };
     };
     const ctxFor = (curSheet, row, col, shared) => ({
-      row, col, shared,
+      row, col, shared, copy: !!options.copy,
       ref3d,
       name: (i) => nameText(i, curSheet),
       nameX: (ixti, i) => {
@@ -354,8 +412,8 @@ export async function readBook(input, options = {}) {
         const sb = t && book.sup[t.sup];
         if (!sb) return { why: 'damaged' };
         if (sb.kind === 'self') return nameText(i, curSheet);
-        if (sb.kind === 'addin') { const n = sb.names[i - 1]; if (!n) return { why: 'damaged' }; return /^[A-Za-z_][A-Za-z0-9_.]*$/.test(n) ? { text: n } : { why: 'function' }; }
-        return { why: 'external' };
+        if (sb.kind === 'addin') { const n = sb.names[i - 1]; if (!n) return { why: 'damaged' }; const f = newerFunction(n); if (f) return f.fn ? { text: f.fn, fn: true } : { why: f.why }; return /^[A-Za-z_][A-Za-z0-9_.]*$/.test(n) ? { text: n, addin: true } : { why: 'function' }; }
+        return { why: sb.kind === 'dde' ? 'dde' : 'external' };
       },
     });
     let formulaTotal = 0;
@@ -365,18 +423,32 @@ export async function readBook(input, options = {}) {
       return r;
     };
 
-    // defined names
-    book.lbls.forEach((l) => {
-      if (!l) { count(book.counts.namesLeft, 'damaged'); return; }
-      if (l.macro || (l.builtin !== null && [1, 2, 8, 9, 10, 11].includes(l.builtin))) { count(book.counts.namesLeft, 'macro-function'); return; }
-      if (l.builtin !== null && !builtinName(l.builtin)) { count(book.counts.namesLeft, 'damaged'); return; }
-      let local = null;
-      if (l.itab) { if (!outOf.has(l.itab - 1)) { count(book.counts.namesLeft, 'sheet-left-out'); return; } local = outOf.get(l.itab - 1); }
-      const r = toText(l.rgce, l.rgcb, { ...ctxFor(local, 0, 0, true), max: blimits.formulaChars });
-      if (r.why) { count(book.counts.namesLeft, r.why); return; }
-      if (!l.rgce.length) { count(book.counts.namesLeft, 'damaged'); return; }
-      book.names.push({ name: l.builtin !== null ? `_xlnm.${builtinName(l.builtin)}` : l.name, local, hidden: l.hidden, text: r.text.replace(/^\((.*)\)$/s, (m, inner) => (/[(),]/.test(inner) ? m : inner)) });
+    // defined names; the names of newer functions are the program's marks, not names of the workbook. A name whose
+    // definition uses a name that is left out is left out too (in a copy it would be #NAME?).
+    const left = (i, why) => { book.lbls[i].left = why; count(counts.namesLeft, why); };
+    const usedBy = new Map(), queue = [];
+    book.lbls.forEach((l, i) => {
+      if (!l) { count(counts.namesLeft, 'damaged'); return; }
+      if (l.newer) return;
+      const text = nameOf(l);
+      if (text.why) { left(i, text.why); queue.push(i); return; }
+      for (const u of text.uses) { const m = usedBy.get(u); if (m) m.push(i); else usedBy.set(u, [i]); }
+      l.out = { name: l.builtin !== null ? `_xlnm.${builtinName(l.builtin)}` : l.name, local: l.itab ? outOf.get(l.itab - 1) : null, hidden: l.hidden, text: text.text, ...(l.comment ? { comment: l.comment } : {}) };
     });
+    function nameOf(l) {
+      if (l.macro || (l.builtin !== null && [1, 2, 8, 9, 10, 11].includes(l.builtin))) return { why: 'macro-function' };
+      if (l.builtin !== null && !builtinName(l.builtin)) return { why: 'damaged' };
+      if (l.itab && !outOf.has(l.itab - 1)) return { why: 'sheet-left-out' };
+      if (!l.rgce.length) return { why: 'damaged' };
+      nameUse = [];
+      const r = toText(l.rgce, l.rgcb, { ...ctxFor(l.itab ? outOf.get(l.itab - 1) : null, 0, 0, true), max: blimits.formulaChars });
+      const uses = nameUse; nameUse = null;
+      if (r.why) return r;
+      if ((formulaTotal += r.text.length) > blimits.formulaTotal) throw new ReadError('too-big', `limit:formulaTotal:${blimits.formulaTotal}`);
+      return { uses, text: r.text.replace(/^\((.*)\)$/s, (m, inner) => (/[(),]/.test(inner) ? m : inner)) };
+    }
+    if (options.copy) for (let i; (i = queue.pop()) !== undefined;) for (const k of usedBy.get(i) || []) if (!book.lbls[k].left) { left(k, 'name-left-out'); queue.push(k); }
+    book.names = book.lbls.filter((l) => l && l.out && !l.left).map((l) => l.out);
 
     for (const [k, i] of kept.entries()) {
       const tell = options.onProgress ? () => options.onProgress({ phase: 'read', sheet: k + 1, sheets: kept.length, cells: used.cells }) : null;
@@ -393,14 +465,12 @@ export async function readBook(input, options = {}) {
   }
 }
 
-const sheetRefOf = (s) => (/^[A-Za-z_][A-Za-z0-9_.]*$/.test(s) ? s : `'${s.replace(/'/g, "''")}'`);
-
 function readSheet(doc, book, sh, index, name, budget, tell) {
   const w = doc.w;
   const out = {
     name, origName: sh.name, state: sh.state, rows: new Map(), cols: [], merges: [], links: [], view: {}, pane: null, protect: null,
     margins: {}, setup: null, header: '', footer: '', print: {}, rowBreaks: [], colBreaks: [], tabColor: null, format: {}, outline: {}, fitToPage: false,
-    formulas: 0, values: new Map(), objects: new Map(), comments: 0, condFormats: 0, validations: 0, filters: 0, pivots: 0, rich: 0, linksLeft: 0, splits: 0, chartsInSheet: 0,
+    formulas: 0, values: new Map(), objects: new Map(), comments: 0, condFormats: 0, validations: 0, filters: 0, pivots: 0, rich: 0, phonetic: 0, linksLeft: 0, splits: 0, chartsInSheet: 0, hf: null, protectFlags: null,
   };
   const row = (r) => { let x = out.rows.get(r); if (!x) { budget('rows'); x = { cells: [] }; out.rows.set(r, x); } return x; };
   const put = (r, c, cell) => {
@@ -415,12 +485,17 @@ function readSheet(doc, book, sh, index, name, budget, tell) {
   const pendingExp = []; // formula cells whose tokens are in a ShrFmla, Array or Table record
   let pending = null, autoFilterButtons = 0, dropdowns = 0, tooltips = [];
   let lastFormula = null;
+  // a custom view (UserSViewBegin to UserSViewEnd) holds margins, headers and page breaks of its own: not the sheet's
+  let inView = false;
   walk(w, sh.pos, (type, d, depth, pos) => {
     budget('records');
     if (tell && (++recs & 0xffff) === 0) tell();
     if (depth !== 1) return; // inside an embedded chart
+    if (type === R.VIEWBEGIN) inView = true; else if (type === R.VIEWEND) inView = false;
+    if (inView) return;
+    if (d.length < LEAST[type]) book.counts.damaged++;
     switch (type) {
-      case R.LABELSST: if (d.length >= 10) { const i = u32(d, 6); let s = book.sst[i]; if (s === undefined) { s = ''; book.counts.badStrings++; } if (book.rich.has(i)) out.rich++; put(u16(d, 0), u16(d, 2), { t: 's', v: s, s: u16(d, 4) }); } break;
+      case R.LABELSST: if (d.length >= 10) { const i = u32(d, 6); let s = book.sst[i]; if (s === undefined) { s = ''; book.counts.badStrings++; } if (book.rich.has(i)) out.rich++; if (book.phonetic.has(i)) out.phonetic++; put(u16(d, 0), u16(d, 2), { t: 's', v: s, s: u16(d, 4) }); } break;
       case R.LABEL: case R.RSTRING: if (d.length >= 9) { const t = stringAcross([d.subarray(6)]); if (t.cut) book.counts.textDamaged++; put(u16(d, 0), u16(d, 2), { t: 's', v: text(t.s.slice(0, 32767)), s: u16(d, 4) }); if (type === R.RSTRING) out.rich++; } break;
       case R.NUMBER: if (d.length >= 14) put(u16(d, 0), u16(d, 2), { t: 'n', v: f64(d, 6), s: u16(d, 4) }); break;
       case R.RK: if (d.length >= 10) put(u16(d, 0), u16(d, 2), { t: 'n', v: rk(u32(d, 6)), s: u16(d, 4) }); break;
@@ -438,7 +513,7 @@ function readSheet(doc, book, sh, index, name, budget, tell) {
         for (let j = 0; j < n; j++) put(r, c0 + j, { t: 'z', s: u16(d, 4 + 2 * j) });
         break;
       }
-      case R.FORMULA: {
+      case R.FORMULA: case 0x0406: case 0x0206: { // (some programs write the number older versions used, with the same contents)
         if (d.length < 22) break;
         const r = u16(d, 0), c = u16(d, 2), x = u16(d, 4);
         let cell;
@@ -499,11 +574,11 @@ function readSheet(doc, book, sh, index, name, budget, tell) {
       case R.DEFAULTROWHEIGHT: if (d.length >= 4) { const fl = u16(d, 0); out.format.rowHeight = u16(d, 2) / 20; out.format.customHeight = !!(fl & 1); out.format.zeroHeight = !!(fl & 2); } break;
       case R.DEFCOLWIDTH: if (d.length >= 2) out.format.baseColWidth = u16(d, 0); break;
       case R.STANDARDWIDTH: if (d.length >= 2) out.format.colWidth = u16(d, 0) / 256; break;
-      case R.WSBOOL: if (d.length >= 2) { const fl = u16(d, 0); out.fitToPage = !!(fl & 0x100); out.outline.below = !!(fl & 0x40); out.outline.right = !!(fl & 0x80); } break;
+      case R.WSBOOL: if (d.length >= 2) { const fl = u16(d, 0); out.fitToPage = !!(fl & 0x100); out.outline.below = !!(fl & 0x40); out.outline.right = !!(fl & 0x80); out.transition = { eval: !!(fl & 0x4000), entry: !!(fl & 0x8000) }; } break;
       case R.WINDOW2: {
         if (d.length < 6) break;
         const fl = u16(d, 0);
-        out.view = { formulas: !!(fl & 1), grid: !!(fl & 2), headers: !!(fl & 4), frozen: !!(fl & 8), zeros: !!(fl & 16), rtl: !!(fl & 64), outline: !!(fl & 128), selected: !!(fl & 0x200), pageLayout: !!(fl & 0x400), top: u16(d, 2), left: u16(d, 4), zoom: d.length >= 14 ? u16(d, 12) : 0 };
+        out.view = { formulas: !!(fl & 1), grid: !!(fl & 2), headers: !!(fl & 4), frozen: !!(fl & 8), zeros: !!(fl & 16), rtl: !!(fl & 64), outline: !!(fl & 128), selected: !!(fl & 0x200), pageBreaks: !!(fl & 0x800), gridIcv: fl & 32 || d.length < 8 ? 64 : u16(d, 6), top: u16(d, 2), left: u16(d, 4), zoom: d.length >= 14 ? u16(d, 12) : 0 };
         break;
       }
       case R.SCL: if (d.length >= 4 && u16(d, 2)) out.view.scl = Math.round((100 * u16(d, 0)) / u16(d, 2)); break;
@@ -518,7 +593,7 @@ function readSheet(doc, book, sh, index, name, budget, tell) {
       case R.OBJ: {
         if (d.length < 6 || u16(d, 0) !== 0x15) break;
         const ot = u16(d, 4);
-        const kind = ot === 5 ? 'chart' : ot === 8 ? 'picture' : ot === 25 ? null : ot === 20 ? 'dropdown' : [7, 11, 12, 13, 14, 15, 16, 17, 18, 19].includes(ot) ? 'control' : ot === 0 ? null : 'shape';
+        const kind = ot === 5 ? 'chart' : ot === 8 ? pictureKind(d) : ot === 25 ? null : ot === 20 ? 'dropdown' : [7, 11, 12, 13, 14, 15, 16, 17, 18, 19].includes(ot) ? 'control' : ot === 0 ? null : 'shape';
         if (kind === 'dropdown') dropdowns++;
         else if (kind) count(out.objects, kind);
         break;
@@ -527,7 +602,7 @@ function readSheet(doc, book, sh, index, name, budget, tell) {
       case R.CF: case R.CF12: out.condFormats++; break;
       case R.DV: out.validations++; break;
       case R.AUTOFILTERINFO: if (d.length >= 2) autoFilterButtons = u16(d, 0); break;
-      case R.AUTOFILTER: out.filters++; break;
+      case R.AUTOFILTER: case R.AUTOFILTER12: out.filters++; break;
       case R.SXVIEW: out.pivots++; break;
       case R.SHEETEXT: if (d.length >= 20) { const icv = u32(d, 16) & 0x7f; out.tabColor = icv; } break;
       case R.PROTECT: if (d.length >= 2 && u16(d, 0)) (out.protect ||= {}).sheet = true; break;
@@ -550,7 +625,26 @@ function readSheet(doc, book, sh, index, name, budget, tell) {
         for (let j = 0; j < n && 2 + 6 * j + 6 <= d.length; j++) budget('parts'), (type === R.HPAGEBREAKS ? out.rowBreaks : out.colBreaks).push([u16(d, 2 + 6 * j), u16(d, 4 + 6 * j), u16(d, 6 + 6 * j)]);
         break;
       }
-      default:
+      case R.HEADERFOOTER: { // the headers and footers of even pages and of the first page (the GUID is not zero for a custom view's)
+        if (d.length < 38) { book.counts.damaged++; break; }
+        if (d.subarray(12, 28).some((v) => v)) break;
+        const fl = u16(d, 28), hf = { even: !!(fl & 1), first: !!(fl & 2), scale: !!(fl & 4), align: !!(fl & 8) };
+        let q = 38;
+        ['evenHeader', 'evenFooter', 'firstHeader', 'firstFooter'].forEach((k, j) => { if (!u16(d, 30 + 2 * j)) return; const t = xlString(d, q, false); hf[k] = t.s; q = t.end; });
+        out.hf = hf;
+        break;
+      }
+      case R.PLV: if (d.length >= 16) { out.view.pageLayout = !!(u16(d, 14) & 1); out.view.plvZoom = u16(d, 12); } break;
+      case R.FEATHDR: if (d.length >= 23 && u16(d, 12) === 2 && u32(d, 15) === 0xffffffff) out.protectFlags = u32(d, 19); break;
+      case R.FEAT: count(book.counts.parts, { 2: 'protectedRange', 3: 'errorCheck', 4: 'smartTag' }[d.length >= 14 ? u16(d, 12) : 0] || 'feature'); break;
+      case R.CALCMODE: if (d.length >= 2) book.calc.mode ??= u16(d, 0); break;
+      case R.CALCCOUNT: if (d.length >= 2) book.calc.count ??= u16(d, 0); break;
+      case R.CALCITER: if (d.length >= 2) book.calc.iterate ??= u16(d, 0) === 1; break;
+      case R.CALCDELTA: if (d.length >= 8) book.calc.delta ??= f64(d, 0); break;
+      case R.WINPROTECT: case R.WINDOW1: break; // (settings of the workbook some programs write in each sheet too)
+      case R.CALCREFMODE: if (d.length >= 2) book.calc.a1 ??= u16(d, 0) !== 0; break;
+      case R.CALCSAVE: if (d.length >= 2) book.calc.onSave ??= u16(d, 0) !== 0; break;
+      default: other(book, type);
     }
   });
   // formulas kept in ShrFmla, Array and Table records
@@ -583,8 +677,22 @@ function readSheet(doc, book, sh, index, name, budget, tell) {
   const c = book.counts;
   for (const [k, n] of out.values) count(c.formulaValues, k, n);
   for (const [k, n] of out.objects) count(c.objects, k, n);
-  c.comments += out.comments; c.condFormats += out.condFormats; c.validations += out.validations; c.filters += out.filters; c.pivots += out.pivots; c.rich += out.rich; c.linksLeft += out.linksLeft; c.splits += out.splits;
+  c.comments += out.comments; c.condFormats += out.condFormats; c.validations += out.validations; c.filters += out.filters; c.pivots += out.pivots; c.rich += out.rich; c.phonetic += out.phonetic; c.linksLeft += out.linksLeft; c.splits += out.splits;
   return out;
+}
+
+// An Obj of the picture kind: a picture, an embedded or linked object of another program shown as one (it has an FtPictFmla,
+// 0x09), or a control drawn so (FtPioGrbit fCtl); a picture of cells (fCamera) is a picture
+function pictureKind(d) {
+  let control = false, camera = false;
+  for (let q = 4 + u16(d, 2); q + 4 <= d.length;) {
+    const ft = u16(d, q), n = u16(d, q + 2);
+    if (ft === 0) break;
+    if (ft === 0x08 && q + 6 <= d.length) { const fl = u16(d, q + 4); control = !!(fl & 0x10); camera = !!(fl & 0x80); }
+    if (ft === 0x09 && n) return control ? 'control' : camera ? 'picture' : 'object';
+    q += 4 + n;
+  }
+  return 'picture';
 }
 
 // HLink: { r1, c1, r2, c2, url?, location?, tooltip? } or null when its target is a kind this reader does not know
