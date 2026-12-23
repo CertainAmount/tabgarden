@@ -12,6 +12,7 @@
 //             2 guides or more (its `guides` and the guide links of its article: e2e.cjs "related guides")
 //   ko name   a name for the Korean pages' menus: name.ko, or UI.ko.toolNames[id] (else an English name on a Korean page)
 //   keys      no key written twice in one object of tools.mjs (tests/tool-strings.test.mjs, run from here)
+//   home      the home page's short list (UI.en.homeStart) names tools only, none of them kept out of search
 //   records   with --records <json file>: an entry for each tool id with track (rare, general, new: the three lanes of DISCOVERY.md §0, 2026-12-21; or unknown), live_since
 //             (a date or null) and note (the per-tool records kept next to the site, read only when named)
 //   search    with --records: the tools kept out of search results in tools.mjs (`search: false`: noindex and not in
@@ -78,6 +79,12 @@ export function problems({ TOOLS, GROUPS, RESULTS, UI, e2e, exists, read, record
   const tt = Object.keys(e2e.toolTests);
   for (const id of e2e.toolIds.filter((x) => !tt.includes(x))) bad('files', `${id}: no TOOL_TESTS line`);
   for (const id of tt.filter((x) => !e2e.toolIds.includes(x))) bad('files', `TOOL_TESTS line ${id}: not in TOOL_IDS`);
+  // the home page's short list: every id a tool, none of them kept out of search (e2e reads the same on the built page;
+  // 2026-12-24: a tool taken out of search was still in the list, and only the full run before a deploy said so)
+  for (const id of UI.en.homeStart.ids) {
+    const t = TOOLS.find((x) => x.id === id);
+    if (!t || t.search === false) bad('home', `${id}: in the home page's short list (UI.en.homeStart), but ${t ? 'kept out of search' : 'not a tool'}`);
+  }
   if (records) {
     for (const id of ids) {
       const r = records[id];
@@ -108,7 +115,7 @@ const T = (f) => M.TOOLS.map((t, i) => f(t, i) ?? t);
 const id = (k) => M.TOOLS[k].id;
 // a records file in good form: every tool, the ones kept out of search named so
 const goodRecords = (f = (t, r) => r) => Object.fromEntries(M.TOOLS.map((t, i) => [t.id, f(t, { track: 'general', live_since: null, note: 'x', ...(t.search === false ? { search: { state: 'out', since: '2026-12-23', why: 'x' } } : {}) }, i)]));
-const outTool = M.TOOLS.find((t) => t.search === false), inTool = M.TOOLS.find((t) => t.search !== false);
+const outTool = M.TOOLS.find((t) => t.search === false), inTool = M.TOOLS.find((t) => t.search !== false && !M.UI.en.homeStart.ids.includes(t.id)); // not one of the home page's short list: that is a rule of its own
 // a file tool whose article links no guide and whose list has 2 or more
 const noLinks = M.TOOLS.find((t) => !e2e.calcIds.includes(t.id) && (t.guides || []).length >= 2 && !/\]\(\/en\/guides\//.test(read(`content/en/${t.id}.md`)));
 assert.ok(noLinks, 'a tool to break: guides in its list only'); n++;
@@ -120,6 +127,8 @@ const SELF = [
   ['a guide that does not exist', { TOOLS: T((t) => (t.id === 'merge-pdf' ? { ...t, guides: [...t.guides, 'no-such-guide'] } : null)) }, 'guides'],
   ['a tool without a Korean name', { TOOLS: T((t) => (t.id === 'merge-pdf' ? { ...t, name: { en: t.name.en } } : null)) }, 'ko name'],
   ['a Korean name only in UI.ko.toolNames, taken out', { UI: { ...M.UI, ko: { ...M.UI.ko, toolNames: {} } } }, 'ko name', (rs) => rs.length === Object.keys(M.UI.ko.toolNames || {}).length && rs.length > 0],
+  ['a tool of the home page\'s short list taken out of search', { TOOLS: T((t) => (t.id === M.UI.en.homeStart.ids[0] ? { ...t, search: false } : null)) }, 'home', (rs) => rs.length === 1],
+  ['a name in the home page\'s short list that is no tool', { UI: { ...M.UI, en: { ...M.UI.en, homeStart: { ...M.UI.en.homeStart, ids: [...M.UI.en.homeStart.ids, 'no-such-tool'] } } } }, 'home', (rs) => rs.length === 1],
   ['no RESULTS line', { RESULTS: Object.fromEntries(Object.entries(M.RESULTS).filter(([k]) => k !== id(5))) }, 'files'],
   ['no TOOL_TESTS line', { e2e: { ...e2e, toolTests: Object.fromEntries(Object.entries(e2e.toolTests).filter(([k]) => k !== id(6))) } }, 'files'],
   ['no SECTIONS line', { e2e: { ...e2e, sectionTools: new Set([...e2e.sectionTools].filter((x) => x !== id(7))) } }, 'files'],

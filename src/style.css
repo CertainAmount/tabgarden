@@ -206,7 +206,7 @@ main > p.meta, main > p.measured, main > .measured > p { max-width: var(--measur
 summary { padding-block: 12px; cursor: pointer; }
 .output .dl-row { padding: 4px 0; } .output .sl-result { margin: 4px 0 8px; overflow-wrap: anywhere; } /* Remove Location: one line per file, long names wrap */
 .output .wav-result, .output .wav-part { margin: 4px 0 8px; overflow-wrap: anywhere; } .options .wav-plan { flex-basis: 100%; margin: 0; padding-left: 1.2em; overflow-wrap: anywhere; } .options .wav-plan:empty { display: none; } .options label.wav-big { flex-wrap: wrap; max-width: 100%; min-width: 0; } .options label.wav-big select { max-width: 100%; min-width: 0; } /* Repair WAV */
-.output .wav-listen { display: flex; width: max-content; max-width: 100%; height: 48px; margin: 6px 0 0; } .output .wav-play { display: block; width: 100%; max-width: 360px; height: 48px; margin: 6px 0 0; } .output .wav-play[hidden] { display: none; } .output .wav-noplay { margin: 6px 0 0; overflow-wrap: anywhere; } .output .wav-noplay:empty { margin: 0; } /* Repair WAV: the player beside each copy, its sentence when the browser cannot play it */
+.options .wav-plan .wav-len { display: block; } .output .wav-len { margin: 0 0 6px; font-weight: 600; overflow-wrap: anywhere; } .options .wav-sample-row { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; } .options .wav-sample-row[hidden] { display: none; } .output .wav-listen { display: flex; width: max-content; max-width: 100%; height: 48px; margin: 6px 0 0; } .output .wav-play { display: block; width: 100%; max-width: 360px; height: 48px; margin: 6px 0 0; } .output .wav-play[hidden] { display: none; } .output .wav-noplay { margin: 6px 0 0; overflow-wrap: anywhere; } .output .wav-noplay:empty { margin: 0; } /* Repair WAV: the player beside each copy, its sentence when the browser cannot play it */
 .output .pd-result { margin: 4px 0 8px; overflow-wrap: anywhere; } /* Shift Photo Dates: one line per file */
 .pd-preview.pm-table th:first-child { min-width: 7.1em; } .pm-table td.v { min-width: 8.4em; } .pd-preview.pm-table th:last-child, .pm-table td.c { min-width: 4.5em; } .pm-table thead th { overflow-wrap: normal; } .pm-table tr.g th { background: var(--soft); } /* Remove PDF Metadata: words are not cut one letter a line at 360 px; the table scrolls sideways instead */
 .pd-preview.pm-table :is(th[scope=row], td) { vertical-align: middle; } .pm-table td.b { padding: 0; } .pm-pick { display: flex; align-items: center; min-width: 48px; min-height: 48px; padding: 0 10px; cursor: pointer; } .pm-pick input { flex: none; width: 22px; height: 22px; margin: 0; } /* the whole cell ticks its box: 48 px to touch */
@@ -248,7 +248,10 @@ summary { padding-block: 12px; cursor: pointer; }
 .sp-box.none::before { border-style: solid; background: repeating-linear-gradient(45deg, transparent 0 6px, var(--line) 6px 7px); }
 .sp-box canvas { display: block; max-width: 88px; max-height: 88px; box-shadow: 0 0 0 1px var(--line); }
 .sp-num { font-weight: 600; } .sp-file { min-height: 1.6em; color: var(--muted); } .sp-page.out .sp-box { opacity: .35; } .sp-page.out .sp-file { color: var(--err); }
-/* Split PDF by size: the common limits beside the field, the pages hidden while a size is typed, each file's line under its link */
+/* Split PDF: the fields of the chosen way, laid out as the options are; without the ✂ where the way is not Pages */
+.options .sp-way { flex: 1 1 100%; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; } .options .sp-way[hidden] { display: none; } .options #sp-way-box { flex-flow: row wrap; column-gap: 18px; } .options .sp-way input#sp-every { width: 4.5em; }
+.sp-pages.no-cut .sp-cut, .sp-pages.no-cut #sp-cut-help { display: none; } #sp-left > .hint { margin: 12px 0 0; }
+/* Split PDF by size: the common limits beside the field, the pages hidden, each file's line under its link */
 .sz-presets { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; } .sz-off { display: none; } .sz-line { margin: 8px 0; } .output .sz-info { display: block; margin-top: 2px; overflow-wrap: anywhere; }
 .sp-cut { position: absolute; top: 24px; right: -26px; z-index: 1; width: 24px; height: 48px; padding: 0; border: 1px dashed var(--control); border-radius: var(--r-sm); background: var(--raised); color: var(--muted); font: inherit; font-size: 15px; cursor: pointer; }
 .sp-cut[aria-pressed=true] { border: 2px solid var(--accent); background: var(--accent); color: var(--on-accent); }
@@ -372,13 +375,26 @@ main:focus { outline: none; }
 @media (scripting: enabled) { .options:empty { min-height: var(--o, 0); } }
 [data-tool=images-to-pdf] { --o: 46px; }
 [data-tool=pdf-to-images] { --o: 46px; }
-[data-tool=split-pdf] { --o: 94px; }
+/* Split PDF with How to split (drawn heights, measured December 24, 2026) */
+[data-tool=split-pdf] { --o: 184.17px; }
+@media (max-width: 960px) { [data-tool=split-pdf] { --o: 206.56px; } }
+@media (max-width: 785px) { [data-tool=split-pdf] { --o: 258.56px; } }
+@media (max-width: 663px) { [data-tool=split-pdf] { --o: 306.56px; } }
+@media (max-width: 648px) { [data-tool=split-pdf] { --o: 328.95px; } }
+@media (max-width: 504px) { [data-tool=split-pdf] { --o: 351.34px; } }
+@media (max-width: 460px) { [data-tool=split-pdf] { --o: 403.34px; } }
+@media (max-width: 414px) { [data-tool=split-pdf] { --o: 425.73px; } }
+@media (max-width: 388px) { [data-tool=split-pdf] { --o: 473.73px; } }
+@media (max-width: 359px) { [data-tool=split-pdf] { --o: 496.13px; } }
+@media (max-width: 338px) { [data-tool=split-pdf] { --o: 544.13px; } }
+@media (max-width: 318px) { [data-tool=split-pdf] { --o: 566.52px; } }
+@media (max-width: 290px) { [data-tool=split-pdf] { --o: 588.91px; } }
 [data-tool=compress-pdf] { --o: 240px; }
 [data-tool=watermark-pdf] { --o: 225px; }
 [data-tool=split-long-pdf-page] { --o: 130.4px; }
 [data-tool=compress-image] { --o: 150px; }
 [data-tool=resize-image] { --o: 150px; } /* Resize Image with its sample row (2026-12-22): #options drawn in Chromium 128 at every width from 280 to 1920 px in 1 px steps, with a mouse and with touch, 2 px under the drawn height as before */
-[data-tool=repair-wav] { --o: 48px; }
+[data-tool=repair-wav] { --o: 100px; } /* with its example row (2026-12-24): #options drawn in Chromium 128 at every width from 280 to 1920 px in 1 px steps, with a mouse and with touch, rounded down to 0.01 px */
 [data-tool=xml-to-excel] { --o: 48px; } /* the closed paste box (a 48 px summary), drawn at load; measured 48 px at 360, 768, 1280 and 1920 px */
 [data-tool=json-to-excel] { --o: 205.51px; } /* the open paste box, drawn at load: #options measured at every width from 280 to 1920 px in 1 px steps (touch, and mouse from 768), Chromium, 2026-12-17, rounded down to 0.01 px */
 @media (max-width: 794px) { [data-tool=json-to-excel] { --o: 227.9px; } }
@@ -390,16 +406,9 @@ main:focus { outline: none; }
 @media (max-width: 442px) { [data-tool=excel-to-markdown] { --o: 265.56px; } }
 @media (max-width: 358px) { [data-tool=excel-to-markdown] { --o: 287.95px; } }
 @media (max-width: 291px) { [data-tool=excel-to-markdown] { --o: 310.34px; } }
-@media (max-width: 394px) { [data-tool=repair-wav] { --o: 76.4px; } } /* measured again 2026-11-30: 76.39 px from 300 to 394 px */
+@media (max-width: 394px) { [data-tool=repair-wav] { --o: 128.39px; } }
+@media (max-width: 383px) { [data-tool=repair-wav] { --o: 154.78px; } }
 /* Split PDF with its One file per range button and its split by size row (2026-12-10): heights drawn in Chromium at every width from 290 to 1920 px */
-@media (max-width: 681px) { [data-tool=split-pdf] { --o: 299px; } }
-@media (max-width: 484px) { [data-tool=split-pdf] { --o: 321px; } }
-@media (max-width: 471px) { [data-tool=split-pdf] { --o: 344px; } }
-@media (max-width: 460px) { [data-tool=split-pdf] { --o: 396px; } }
-@media (max-width: 377px) { [data-tool=split-pdf] { --o: 418px; } }
-@media (max-width: 319px) { [data-tool=split-pdf] { --o: 474px; } }
-@media (max-width: 318px) { [data-tool=split-pdf] { --o: 493px; } }
-@media (max-width: 316px) { [data-tool=split-pdf] { --o: 516px; } }
 /* Compress PDF with its size limit field and help (2026-11-30): heights drawn in Chromium 128 at every width */
 @media (max-width: 781px) { [data-tool=compress-pdf] { --o: 262px; } }
 @media (max-width: 647px) { [data-tool=compress-pdf] { --o: 285px; } }
@@ -536,7 +545,7 @@ html:has(.crop:not([hidden])) .run-bar { border-top-color: var(--line); }
 .lp-scroll { max-height: 420px; overflow: auto; border: 1px solid var(--line); flex-shrink: 0; }
 .lp-scroll canvas { display: block; } .lp-whole canvas { max-height: 418px; width: auto; } /* (SEEN_H in split-long-pdf-page.js) */
 .lp-part { overflow-x: hidden; overflow-y: scroll; } .lp-more { position: sticky; bottom: 0; height: 32px; margin-top: -32px; background: linear-gradient(transparent, var(--accent) 50%); color: var(--on-accent); font-weight: 700; line-height: 32px; text-align: center; pointer-events: none; } .lp-end { visibility: hidden; }
-.lp-notes { font-size: var(--fs-sm); margin: 8px 0; padding-left: 24px; } .lp-notes li { margin: 2px 0; }
+:is(.lp-notes, .wav-points) { font-size: var(--fs-sm); margin: 8px 0; padding-left: 24px; } :is(.lp-notes, .wav-points) li { margin: 2px 0; } .wav-points { overflow-wrap: anywhere; }
 .lp-page figcaption { min-width: 0; overflow-wrap: anywhere; }
 /* Sign PDF: a row of add buttons, the signature maker, then the pages, each with its items on a layer of the same size */
 .options #sg-info, .options .sg-warn { flex-basis: 100%; min-width: 0; margin: 0; overflow-wrap: anywhere; }
@@ -665,10 +674,6 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
 @media (min-width: 501px) and (max-width: 670px) { [data-tool=split-long-pdf-page] { --o: 182.4px; } } /* with the How to cut row (2026-12-12) */
 @media (min-width: 671px) { [data-tool=split-long-pdf-page] { --o: 130.4px; } }
 @media (max-width: 330px) { [data-tool=split-long-pdf-page] { --o: 230.4px; } } /* How to cut: its title on a line, the 48 px round buttons under it (measured 2026-12-12) */
-@media (min-width: 501px) and (max-width: 681px) { [data-tool=split-pdf] { --o: 299px; } } /* with the split by size row (2026-12-10) */
-@media (min-width: 682px) and (max-width: 724px) { [data-tool=split-pdf] { --o: 277px; } }
-@media (min-width: 725px) and (max-width: 785px) { [data-tool=split-pdf] { --o: 225px; } }
-@media (min-width: 786px) { [data-tool=split-pdf] { --o: 173px; } }
 @media (min-width: 501px) and (max-width: 652px) { [data-tool=watermark-pdf] { --o: 299px; } }
 @media (min-width: 653px) and (max-width: 708px) { [data-tool=watermark-pdf] { --o: 277px; } }
 @media (min-width: 709px) and (max-width: 1185px) { [data-tool=watermark-pdf] { --o: 225px; } }
@@ -1508,13 +1513,13 @@ html:has(.sign:not([hidden])) .run-bar { border-top-color: var(--line); }
      touch and on narrow screens is the one above. Not here: tools whose drawn height is unchanged (XML to Excel, 48 px) */
   [data-tool=images-to-pdf] { --o: 40px; }
   [data-tool=pdf-to-images] { --o: 40px; }
-  [data-tool=split-pdf] { --o: 159.17px; } @media (max-width: 781px) { [data-tool=split-pdf] { --o: 203.17px; } }
+  [data-tool=split-pdf] { --o: 168.17px; } @media (max-width: 960px) { [data-tool=split-pdf] { --o: 190.56px; } } @media (max-width: 781px) { [data-tool=split-pdf] { --o: 234.56px; } }
   [data-tool=compress-pdf] { --o: 181.56px; } @media (max-width: 1189px) { [data-tool=compress-pdf] { --o: 203.95px; } } @media (max-width: 962px) { [data-tool=compress-pdf] { --o: 226.34px; } } @media (max-width: 800px) { [data-tool=compress-pdf] { --o: 248.73px; } }
   [data-tool=watermark-pdf] { --o: 136.78px; } @media (max-width: 1264px) { [data-tool=watermark-pdf] { --o: 159.17px; } } @media (max-width: 1185px) { [data-tool=watermark-pdf] { --o: 203.17px; } }
   [data-tool=split-long-pdf-page] { --o: 114.39px; }
   [data-tool=compress-image] { --o: 136.78px; }
   [data-tool=resize-image] { --o: 82px; } @media (max-width: 961px) { [data-tool=resize-image] { --o: 126px; } }
-  [data-tool=repair-wav] { --o: 40px; }
+  [data-tool=repair-wav] { --o: 84px; }
   [data-tool=add-photo-date-from-filename] { --o: 40px; } @media (max-width: 844px) { [data-tool=add-photo-date-from-filename] { --o: 66.39px; } }
   [data-tool=remove-pdf-metadata] { --o: 40px; } @media (max-width: 785px) { [data-tool=remove-pdf-metadata] { --o: 66.39px; } }
   [data-tool=shift-photo-dates] { --o: 203.17px; } @media (max-width: 977px) { [data-tool=shift-photo-dates] { --o: 247.17px; } } @media (max-width: 786px) { [data-tool=shift-photo-dates] { --o: 269.56px; } }

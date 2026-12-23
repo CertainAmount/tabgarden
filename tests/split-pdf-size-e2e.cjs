@@ -36,6 +36,7 @@ async function splitSizeChecks({ browser, base, results, external, errors, axeJs
     return [ctx, pg];
   };
   const choose = (pg, f) => pg.setInputFiles('#file', f);
+  const way = (pg, w) => pg.check(`#sp-way-${w}`); // "How to split": pages, every, marks, size
   const status = (pg) => pg.$eval('#status', (e) => [e.className, e.textContent]);
   const finish = async (pg) => { await pg.waitForSelector('#status.ok, #status.err', { timeout: 120000 }); return status(pg); };
   // the result links (not the ZIP) with their bytes, and the ZIP's
@@ -56,10 +57,11 @@ async function splitSizeChecks({ browser, base, results, external, errors, axeJs
     return execFileSync('pdftotext', ['-layout', f, '-'], { encoding: 'utf8' }).split('\f').slice(0, n).map((t) => { const m = /Sample page (\d+) of/.exec(t); return m ? +m[1] : null; });
   };
 
-  { // a common limit fills the field; the file within it is not split; Pages and the marks are off while a size is typed
+  { // a common limit fills the field; the file within it is not split; Pages and the marks are off while the split is by size
     const [ctx, pg] = await open();
     await choose(pg, files['text-40']);
     await pg.waitForSelector('.sp-page');
+    await way(pg, 'size');
     await pg.click('.sz-presets button[data-mb="10"]');
     assert.deepEqual([await pg.inputValue('#sz-limit'), await pg.inputValue('#sz-unit')], ['10', 'MB'], 'the 10 MB button fills the field');
     assert.deepEqual(await pg.evaluate(() => [document.getElementById('ranges').disabled, document.getElementById('each').disabled, document.getElementById('per-range').disabled, getComputedStyle(document.querySelector('.sp-pages')).display]), [true, true, true, 'none'], 'Pages, its box and button, the pages: off');
@@ -68,24 +70,27 @@ async function splitSizeChecks({ browser, base, results, external, errors, axeJs
     const size = fs.statSync(files['text-40']).size;
     assert.ok(/\bok\b/.test(cls) && st.includes(`text-40.pdf is ${size.toLocaleString('en-US')} bytes`) && st.includes('already within 10 MB (10,000,000 bytes): nothing to split'), st);
     assert.equal(await pg.$$eval('#output a.dl', (a) => a.length), 0, 'no file made');
-    // the hint under Pages says why it is off and how to have it back (2026-12-10 review: it still said "Leave Pages empty")
-    assert.equal(await pg.textContent('#pages-hint'), 'While a size per file is typed, the file is split by size: Pages and the pages below are not used. Empty the size field to split by Pages again.');
+    // only the size's own fields are shown: no "Leave Pages empty" beside a size (2026-12-10 review: the hint of Pages still
+    // said it), and no fields of the other ways
+    const seen = () => pg.evaluate(() => ['ranges', 'pages-hint', 'sp-every', 'sp-every-hint', 'sp-marks', 'sz-limit', 'sz-help'].filter((id) => document.getElementById(id).checkVisibility()));
+    assert.deepEqual(await seen(), ['sz-limit', 'sz-help'], 'by size: only its own fields');
     // a number past what a byte count holds: within it, said as typed (2026-12-10 review: "a number above 0")
     await pg.fill('#sz-limit', '99999999999999999999999'); await pg.click('#run');
     const [cls3, st3] = await finish(pg);
     assert.ok(/\bok\b/.test(cls3) && st3.includes(`text-40.pdf is ${size.toLocaleString('en-US')} bytes`) && st3.includes('already within 99999999999999999999999 MB: nothing to split'), st3);
     assert.equal(await pg.$$eval('#output a.dl', (a) => a.length), 0, 'no file made for a huge limit');
-    await pg.fill('#sz-limit', '');
-    assert.deepEqual(await pg.evaluate(() => [document.getElementById('ranges').disabled, getComputedStyle(document.querySelector('.sp-pages')).display !== 'none']), [false, true], 'Pages and the pages back on with the field empty');
+    await way(pg, 'pages');
+    assert.deepEqual(await pg.evaluate(() => [document.getElementById('ranges').disabled, document.getElementById('each').disabled, document.getElementById('per-range').disabled, getComputedStyle(document.querySelector('.sp-pages')).display !== 'none', document.getElementById('sz-limit').disabled]), [false, false, false, true, true], 'Pages and the pages back on, the size off');
+    assert.deepEqual(await seen(), ['ranges', 'pages-hint'], 'by pages: only its own fields');
     assert.ok((await pg.textContent('#pages-hint')).startsWith('Leave Pages empty'), 'the Pages hint back');
     await ctx.close();
-    said.push('10 MB button fills the field, Pages off while a size is typed and the hint says why, a file within the limit is not split (also for 99999999999999999999999 MB)');
+    said.push('10 MB button fills the field, by size only its own fields are shown and Pages is off, a file within the limit is not split (also for 99999999999999999999999 MB)');
   }
   { // a typed limit in KB: the parts in order, each at most the limit as saved, read with Poppler; the ZIP; the same objects
     // as the Pages way for the same pages (dates aside)
     const [ctx, pg] = await open();
     await choose(pg, files['text-40']);
-    await pg.fill('#sz-limit', '500'); await pg.selectOption('#sz-unit', 'KB');
+    await way(pg, 'size'); await pg.fill('#sz-limit', '500'); await pg.selectOption('#sz-unit', 'KB');
     await pg.click('#run');
     const [cls, st] = await finish(pg);
     assert.ok(/\bok\b/.test(cls), st);
@@ -109,7 +114,7 @@ async function splitSizeChecks({ browser, base, results, external, errors, axeJs
     assert.ok(/(\d+) files from 40 pages\./.test(await pg.textContent('#sz-summary')), await pg.textContent('#sz-summary'));
     // the Pages way with the same parts
     const ranges = seen.map((s) => `${s[0]}-${s[s.length - 1]}`).join('; ');
-    await pg.fill('#sz-limit', '');
+    await way(pg, 'pages');
     await pg.fill('#ranges', ranges);
     await pg.click('#run');
     const [cls2, st2] = await finish(pg);
@@ -123,7 +128,7 @@ async function splitSizeChecks({ browser, base, results, external, errors, axeJs
   { // a page over the limit on its own: by itself, said with its number and bytes, a link to Compress PDF
     const [ctx, pg] = await open();
     await choose(pg, files['big-page']);
-    await pg.fill('#sz-limit', '1');
+    await way(pg, 'size'); await pg.fill('#sz-limit', '1');
     await pg.click('#run');
     const [cls, st] = await finish(pg);
     const ls = (await links(pg)).filter((l) => l.name.endsWith('.pdf'));
@@ -144,6 +149,7 @@ async function splitSizeChecks({ browser, base, results, external, errors, axeJs
   { // refusals, each followed by a file that works: every page over, encrypted, damaged, more pages than the limit, a
     // limit that is no number
     const [ctx, pg] = await open();
+    await way(pg, 'size');
     const refuse = async (file, limit, re, what) => {
       await choose(pg, file); await pg.fill('#sz-limit', limit); await pg.click('#run');
       const [cls, st] = await finish(pg);
@@ -175,7 +181,7 @@ async function splitSizeChecks({ browser, base, results, external, errors, axeJs
         .observe(document, { subtree: true, childList: true, characterData: true });
     };
     const [ctx, pg] = await open({ width: 1280, height: 800 }, init);
-    await choose(pg, files['text-2000']); await pg.fill('#sz-limit', '3 KB');
+    await choose(pg, files['text-2000']); await way(pg, 'size'); await pg.fill('#sz-limit', '3 KB');
     await pg.evaluate(() => { window.__watch = true; });
     await pg.click('#run');
     await finish(pg);
@@ -218,7 +224,7 @@ async function splitSizeChecks({ browser, base, results, external, errors, axeJs
       const [ctx, pg] = await open({ width: w, height: 800 });
       const wide = () => pg.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       assert.ok(await wide() <= 0, `${w} px before a file: sideways scroll`);
-      await choose(pg, files['big-page']); await pg.click('.sz-presets button[data-mb="25"]'); await pg.fill('#sz-limit', '1');
+      await choose(pg, files['big-page']); await way(pg, 'size'); await pg.click('.sz-presets button[data-mb="25"]'); await pg.fill('#sz-limit', '1');
       assert.ok(await wide() <= 0, `${w} px with a size typed: sideways scroll`);
       await pg.click('#run'); await finish(pg);
       assert.ok(await wide() <= 0, `${w} px with the results: sideways scroll`);

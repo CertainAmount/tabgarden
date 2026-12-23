@@ -31,7 +31,6 @@
    "crop-image",
    "add-photo-date-from-filename",
    "rename-photos-by-date-taken",
-   "repair-wav",
    "fix-zip-file-names",
    "fix-mp3-tag-encoding",
    "fix-csv-for-excel",
@@ -244,80 +243,8 @@
  ],
  "split-pdf": [
   {
-   "s": "The work runs in a background thread of this tab: a line counts the pages placed so far (such as File 3: 120 of 2,000 pages placed), and Stop ends it without saving anything.",
-   "basis": "tests/split-pdf-size-e2e.cjs nothing saved after Stop"
-  },
-  {
    "s": "{file} is {bytes} bytes ({size}), already within {limit}: nothing to split, so no new file was made.",
    "basis": "tests/split-pdf-size-e2e.cjs no file made"
-  },
-  {
-   "s": "With the Pages field left empty, every page becomes its own PDF, and a ZIP holds them all.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Type a list such as 1-3, 5 and you get one new PDF with only those pages; put a semicolon between ranges, as in 1-3; 4-10; 11-, and each range becomes a PDF of its own in the same run.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Choose one PDF (Choose a file, or drop it anywhere on the page).",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "To split the whole file into single pages, leave Pages empty.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "To keep only some pages, type them, for example 1-3, 5.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The page pictures are drawn on your device with the PDF engine PDF.js, which this page fetches from this site when you choose a file (5 files, about 513 KB after gzip -9, 1 KB = 1,000 bytes, measured December 1, 2026); offline before that, the pages show their numbers only and the ✂ buttons still work.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "When there are several, your browser usually starts saving their ZIP right away; if it does not, Download all (ZIP) at the top saves everything in one click, and each file keeps its own link.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Parts are numbered in the order you typed them, with a leading zero from 10 parts on (part01), for the same reason.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A list with no page in it (only commas, say), something that is not a page number, a 0, a page past the end or a backwards range like 7-3 stops the job with a sentence that quotes the part, for example The page range \"7-9\" is outside this PDF, which has pages 1 to 5.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A part may repeat pages of another part, such as 1-2; 2-3, when every file needs the same cover page; the status line then names the pages that went into more than one file, in case that was a typing slip.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "With the box ticked, a semicolon counts like a comma and every listed page is still a file of its own.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "When pages share something, such as a background image or an embedded font, every new file needs its own copy.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "If you plan to send several pages, one extract with all of them is usually much smaller than many single-page files.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "An encrypted PDF, including one that opens freely but forbids printing or editing, cannot be opened by pdf-lib; the message says so.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Splitting a long, image-heavy file keeps every result in memory until the next run or until the tab is closed, whether it makes one file per page or one per part.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "In 61 runs the page saved 769 PDFs: every run gave the number of files its parts asked for, each with the right page count, Poppler's pdfinfo opened all of them, and the text of each of the 1,857 pages we compared matched the page of the original it should have come from.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "If every letter is one page, leave the field empty instead.",
-   "basis": "old sentence, basis not checked"
   },
   {
    "s": "Extract chosen pages, or save every page as its own PDF.",
@@ -326,6 +253,58 @@
   {
    "s": "All in your browser, no upload.",
    "basis": "old sentence, basis not checked"
+  },
+  {
+   "s": "By file size is for an attachment limit such as 10 MB, and Every few pages starts a new file after the number of pages you set.",
+   "basis": "tests/split-pdf-ways.mjs every 2 pages"
+  },
+  {
+   "s": "In this book, more files meant more bytes in all, and fewer links that still work:",
+   "basis": "research/split-pdf/pub17.csv:7 with lines 6 8 9 and 14: 2 3 13 15 and 142 files"
+  },
+  {
+   "s": "Every few pages, 71 in each file",
+   "basis": "research/split-pdf/pub17.csv:7"
+  },
+  {
+   "s": "Every few pages, 10 in each file",
+   "basis": "research/split-pdf/pub17.csv:8"
+  },
+  {
+   "s": "A picture that lies behind every page does the same: in another test, 20 single pages came to 19.9 times the original.",
+   "basis": "research/extract-pages-from-pdf/sizes.csv:19"
+  },
+  {
+   "s": "An index taken out by itself loses them: the 12 index pages of the book (131-) had 2,012 links to other pages, and all of them were gone.",
+   "basis": "research/split-pdf/pub17.csv:13"
+  },
+  {
+   "s": "Files attached to the PDF as a whole stay behind; notes, highlights and files attached to a spot on a page come along.",
+   "basis": "tests/split-pdf-kinds.mjs an attached file that a note on the page has"
+  },
+  {
+   "s": "The pictures and fonts of the pages you left out do not go along, even if the PDF keeps those of all its pages in one shared list.",
+   "basis": "tests/pdf-used.mjs one list for all pages"
+  },
+  {
+   "s": "Page 1 uses none of them, and by itself it came out at 0.84 KB.",
+   "basis": "research/split-pdf/example.csv:4"
+  },
+  {
+   "s": "If the tool cannot read how a page is drawn, it keeps whatever that page might use.",
+   "basis": "tests/pdf-used.mjs the pages said to be unsure"
+  },
+  {
+   "s": "Split it with Every few pages first, such as 5000 pages in each file, then each part by size.",
+   "basis": "research/split-pdf/limits.csv:3 the limit is 10 000 pages and 5000 is within it"
+  },
+  {
+   "s": "Remove PDF Metadata takes all of it out.",
+   "basis": "tests/pdf-meta.mjs after stripMeta with everything chosen"
+  },
+  {
+   "s": "Entries drawn on the pages still show; an entry that only the XFA part holds is missing.",
+   "basis": "tests/split-pdf-kinds.mjs a form in XFA alone"
   }
  ],
  "organize-pdf": [
@@ -2564,132 +2543,76 @@
  ],
  "repair-wav": [
   {
-   "s": "We checked this with ffprobe and afinfo only.",
-   "basis": "old sentence, basis not checked"
+   "s": "Only the first moment of a longer recording.",
+   "basis": "tests/wav-repair.mjs killed while writing: 0.050 s in ffprobe and afinfo, 1.700 s in the copy, each sample as written (research/repair-wav/stopped.py)"
   },
   {
-   "s": "In a headless Chromium 128 test run on November 30, 2026, the 67 broken files among 89 test files we generated all came back as copies that ffprobe 8.1.1 opened without an error, with the expected number of samples and audio bytes whose SHA-256 matched the original audio.",
-   "basis": "old sentence, basis not checked"
+   "s": "LIST and bext chunks it finds whole are kept.",
+   "basis": "tests/wav-repair.mjs u8even_data0_LIST: and the other hand cases with ids, the chunks of the copy compared with those of the file; bext in the files of make_cases.py"
   },
   {
-   "s": "Before anything is saved, it says what is wrong with the header, what the copy will change and how long the audio is, for example \"the data chunk says it holds 0 bytes of audio, as when a recording stops before the file is closed; the RIFF size says 0 bytes instead of 144,336.",
-   "basis": "old sentence, basis not checked"
+   "s": "In 8-bit sound a zero is not silence, and the line says that.",
+   "basis": "tests/wav-repair.mjs a zero byte: read by ffmpeg in 8-bit PCM, A-law and mu-law, not the middle value; and the sentences for zeros in 8-bit audio"
   },
   {
-   "s": "The limit is the size of the whole copy, not the length of the audio.",
-   "basis": "old sentence, basis not checked"
+   "s": "\"nothing to fix\": the sizes in the header agree with each other, so there is no copy.",
+   "basis": "research/repair-wav/wav-results.csv:2 the 14 rows marked unchanged: 0 copies"
   },
   {
-   "s": "A file whose header already matches it gets no copy, only a line: \"nothing to fix.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Before any repair, we opened the 67 broken test files with two programs: ffprobe 8.1.1 read the right number of samples from 29 of them, a wrong number from 20, and gave an error for 18; afinfo on macOS 26.5 gave the right duration for 27, 0 seconds for 15, and an error for 25.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A RIFF size field has 32 bits, so it cannot count past 4 GiB; a longer recording written as plain WAV can end up with its true length minus 4 GiB (or 8 GiB, and so on) there.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The tool reads only the chunk headers, a few bytes at a time, and builds the copy from the new header and slices of your original file, so a large recording is not loaded into memory.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "In all 4 runs ffprobe read every sample frame, the audio SHA-256 matched, and Start made 0 network requests; the sizes of the results, their timing and memory are in the guide WAV files over 4 GB.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "We tested only two programs. ffprobe 8.1.1 opened the RF64 copies and read every sample frame, and afinfo on macOS 26.5 opened them and printed a duration (we did not compare that duration with the expected one).",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "When the audio is split, the first file keeps the chunks that came before the audio, the last one keeps the chunks that came after it, and the files between carry only the format chunk (and fact, if there was one).",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Files it cannot read as a WAV (empty, not starting with RIFF or RF64, or with no audio) are refused the same way.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A-law and mu-law files are accepted too, but none were among our test files.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "WAV files that hold compressed audio, such as MP3 (our test file) or ADPCM (not tested, but any format outside PCM, float, A-law and mu-law is refused), are refused with their format code, and their header is not changed.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "It cannot bring back sound that the recorder did not write to the file, and it does not clean up noise or clicks inside the audio.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Bytes after the audio that are not a chunk: when the data size is a whole number of sample frames, fits the file, and is followed by fewer bytes than one frame, those bytes are left where they are and the file counts as correct.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "For audio whose sample frame is an odd number of bytes (for example 8-bit mono and 24-bit mono), a header with no usable sizes cannot show whether a last byte is one more sample or the pad byte that follows an odd-sized chunk.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "At the end of the file it does so only when the byte is 0, keeps it as the pad byte, and says so in the line.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Every copy was checked with programs other than the tool: ffprobe 8.1.1 (opens without an error; sample count), ffmpeg 8.1.1 (the SHA-256 of the audio it copies out of the file, compared with the SHA-256 the script wrote down for that file's audio), and afinfo on macOS 26.5.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "67 of 67 broken files: a copy that ffprobe opened with the expected sample count, with the same audio SHA-256. afinfo opened all 67.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "14 of 14 correct files (12 WAV, 2 RF64): \"nothing to fix\", no copy.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "0 network requests after pressing Start, in all 92 runs (the 89 files, plus 3 runs in which we switched the network off once the page was open).",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The script that makes the files, the scripts that run the page and read the originals, and every row: {{RESEARCH:repair-wav}}.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A separate guide shows how to check where any site sends your files.",
-   "basis": "old sentence, basis not checked"
+   "s": "PCM, float, A-law and mu-law are repaired; A-law and mu-law we tried only in small made-up files, outside the browser.",
+   "basis": "tests/wav-repair.mjs mulaw_zero: a mu-law file with both sizes 0, repaired like alaw_bits16"
   },
   {
    "s": "Rewrites sizes in the header only; it cannot bring back audio the recorder did not write, or a lost format chunk.",
-   "basis": "old sentence, basis not checked"
+   "basis": "research/repair-wav/wav-results.csv:2 audio_sha256_same of the 67 repaired rows (the audio bytes unchanged); the two files without a format chunk refused"
   },
   {
    "s": "{file}: nothing to fix.",
-   "basis": "old sentence, basis not checked"
+   "basis": "research/repair-wav/wav-results.csv:2 the 14 rows marked unchanged: 0 copies"
   },
   {
    "s": "No copy for {n} files: they had nothing to fix (see the line for each file).",
-   "basis": "old sentence, basis not checked"
+   "basis": "tests/e2e.cjs wavChecks: the correct files of the batch get no copy, and this note gives their number"
   },
   {
    "s": "No copy for 1 file: it had nothing to fix (see its line).",
-   "basis": "old sentence, basis not checked"
+   "basis": "tests/e2e.cjs wavChecks: a correct file alone gets no copy"
   },
   {
    "s": "the data chunk says {said} bytes of audio, but only {avail} follow it in the file",
-   "basis": "old sentence, basis not checked"
+   "basis": "tests/wav-repair.mjs midframe_cut: the line with the 2,002 bytes that follow"
   },
   {
    "s": "If the start of the file was overwritten, this tool cannot rebuild it.",
-   "basis": "old sentence, basis not checked"
+   "basis": "tests/wav-repair.mjs notwav: a header of zeros and a text file are refused"
   },
   {
    "s": "{file} holds audio in a format this tool does not repair (format code {tag}); it handles PCM, float, A-law and mu-law WAV files only, so the file was not changed.",
-   "basis": "old sentence, basis not checked"
+   "basis": "tests/wav-repair.mjs codec: format codes other than these are refused"
   },
   {
    "s": "{file} has no audio after its header, so there is nothing to repair.",
-   "basis": "old sentence, basis not checked"
+   "basis": "tests/wav-repair.mjs noaudio: a header with no audio after it is refused"
+  },
+  {
+   "s": "The audio is {d} of zero bytes from start to end.",
+   "basis": "tests/wav-repair.mjs zeros and silence: the sentences of the page on made files of zero bytes"
+  },
+  {
+   "s": "In 8-bit {codec} audio a zero byte is not silence: it plays as one constant level, with no sound in it.",
+   "basis": "tests/wav-repair.mjs what a zero byte is in 8-bit PCM, A-law and mu-law audio, by ffmpeg"
+  },
+  {
+   "s": "The last {d} of the audio are zero bytes.",
+   "basis": "tests/wav-repair.mjs zeros and silence: counted by quietEnd on made files"
+  },
+  {
+   "s": "In 8-bit {codec} audio a zero byte is not silence: they play as one constant level.",
+   "basis": "tests/wav-repair.mjs what a zero byte is in 8-bit PCM, A-law and mu-law audio, by ffmpeg"
+  },
+  {
+   "s": "At least the last {d} of the audio are zero bytes.",
+   "basis": "tests/wav-repair.mjs a limit ends it early: the count so far is said with at least"
   }
  ],
  "fix-zip-file-names": [
@@ -6720,6 +6643,10 @@
  ],
  "_ui": [
   {
+   "s": "Files with the same name got a number in the ZIP, so that none replaces another when you unpack it (such as {file} → {own}).",
+   "basis": "tests/zip-copies.test.mjs the names in the ZIP"
+  },
+  {
    "s": "Your files never leave your device.",
    "basis": "old sentence, basis not checked"
   },
@@ -7224,8 +7151,8 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "The same 92 test runs as on our local copy, repeated on the published site on November 30, 2026 (3 of them offline), matched it in every column except the timings; the repairs kept the sound data byte for byte, it kept working after the network was cut, and repairing and saving made 0 network requests.",
-   "basis": "old sentence, basis not checked"
+   "s": "With an earlier version of this page, 92 test runs on the published site on November 30, 2026 (3 of them offline) matched our local copy of that day in every column except the timings; the repairs kept the sound data byte for byte, it kept working after the network was cut, and repairing and saving made 0 network requests.",
+   "basis": "research/repair-wav/wav-results-2026-11-30.csv:2 the 92 rows of that day's local copy; the 92 rows of the published site (improve/data/2026-11-30-evening-live/wav-live-results.csv) compared with them again on 2026-12-24: no cell differs but the timings"
   },
   {
    "s": "Two days later, on the live site, no run made a request while it worked, and all 3 runs without a network finished.",
@@ -7274,10 +7201,6 @@
   {
    "s": "All of it runs in your browser; nothing is uploaded.",
    "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "When this tool saves a new copy, the copy still carries the signatures, but they no longer match it, so they cannot be checked there.",
-   "basis": "tests/pdf-sig-notice.mjs resave.csv: in each measured copy of the 11 tools the signature objects are kept and no signature in it has the document answer same or added"
   },
   {
    "s": "Each new page still holds all the pictures and drawings of the long page: what lies outside it is hidden, not removed.",

@@ -74,7 +74,7 @@ export const TOOLS = [
     title: { en: 'Merge PDF Files in Your Browser, No Upload Needed' },
     description: { en: 'Combine several PDF files into one, page by page, in the order you set by dragging or with Up and Down. Joined in your browser, never uploaded.' },
     guides: ['what-merging-pdfs-keeps-and-loses', 'extract-pages-from-pdf', 'online-file-converters-and-privacy'],
-    uses: ['src/pdf-pages.js', 'src/pdf-reach.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // what is copied with the pages and what is left out; the first-page pictures; dragging; the line before Start about digital signatures and the look it takes
+    uses: ['src/pdf-pages.js', 'src/pdf-used.js', 'src/pdf-reach.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // what is copied with the pages and what is left out; the first-page pictures; dragging; the line before Start about digital signatures and the look it takes
     measured: 'toolMeasuredMerge', // live site: round6-live; the file pictures (2026-11-30): improve/data/2026-11-30-evening-live
     jsKeys: ['sgnOne', 'sgnMany', 'sgnMaybe', 'sgnMore', 'sgnMoreOne', 'sgnAfter', 'sgnLink', 'unlockLink', 'mgPages', 'mgPagesOne', 'mgEncrypted', 'mgNoPreview', 'mgOffline', 'mgNoEngine', 'fileMoved', 'mgTouchHint'], // strings only this page's script reads
     strings: { en: { pgTooDeep: '{file} could not be copied: its parts point to each other in a chain too long for this page to follow (for example, thousands of comments, each an answer to the one listed after it). That does not mean the file is damaged.' } },
@@ -86,7 +86,7 @@ export const TOOLS = [
     title: { en: 'Split PDF: Separate Pages or Ranges Into Files, No Upload' },
     description: { en: 'Separate PDF pages into files, one per page or one per range (such as 1-3; 4-10), or extract chosen pages into one PDF. All in your browser, no upload.' },
     guides: ['extract-pages-from-pdf', 'what-merging-pdfs-keeps-and-loses', 'online-file-converters-and-privacy'],
-    uses: ['src/pdf-pages.js', 'src/pdf-reach.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/result-preview.js', 'src/heavy.js', 'src/pdf-size-split.js', 'src/pdf-size-split-worker.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // what is copied with the pages and what is left out; the page pictures to split by and the result preview; split by size in a worker; the line before Start about digital signatures and the look it takes
+    uses: ['src/pdf-pages.js', 'src/pdf-used.js', 'src/pdf-reach.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/result-preview.js', 'src/heavy.js', 'src/split-plan.js', 'src/pdf-split.js', 'src/pdf-size-split.js', 'src/pdf-split-worker.js', 'src/safe-out.js', 'src/csv-excel.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // what is copied with the pages and what is left out; the page pictures to split by and the result preview; which pages go into which file, and the worker that makes them (with the file names from bookmark titles); the line before Start about digital signatures and the look it takes
     measured: 'toolMeasuredSplit', // live site November 28 (round6-live); the page pictures (2026-12-01) only on a local copy so far
     next: ['compress-pdf', 'merge-pdf', 'organize-pdf'], // "Next:" under its results (src/common.js run option next; test R5 2026-12-10)
     jsKeys: ['sgnOne', 'sgnMany', 'sgnMaybe', 'sgnMore', 'sgnMoreOne', 'sgnAfter', 'sgnLink', 'unlockLink', 'spOverlap', 'spPerRange', 'spErrRange', 'spCutHelp', 'spCut', 'spPlanOne', 'spPlan', 'spPlanEach', 'spFile', 'spFiles', 'spOut', 'spGrid', 'spPlanPage', 'spCutOff', 'spCutNone', 'pagesLoading', // strings only this page's script reads
@@ -94,11 +94,44 @@ export const TOOLS = [
     // a radio button or check box whose chosen button was on a page left out of a saved file (src/pdf-pages.js copied.cleared)
     strings: { en: { pgTooDeep: '{file} could not be copied: its parts point to each other in a chain too long for this page to follow (for example, thousands of comments, each an answer to the one listed after it). That does not mean the file is damaged.',
       formClearedOne: 'In the form field {fields}, the option that was chosen is on a page that a saved file leaves out, so that file has no option chosen there.', formCleared: 'In {n} form fields ({fields}), the option that was chosen is on a page that a saved file leaves out, so that file has no option chosen there.',
+      // the ways to split, and what each says before and after Start
+      spWay: 'How to split', spWayPages: 'Pages or ranges', spWayEvery: 'Every few pages', spWayMarks: 'By bookmarks', spWaySize: 'By file size',
+      spEveryN: 'Pages in each file', spEveryHint: 'Each file gets this many pages in order; the last one gets what is left.',
+      spErrEvery: 'Pages in each file is "{text}". Enter a count from 1 up, such as 2.', spEveryAll: 'This PDF has {n} pages, so files of {size} pages would not split it. Enter a smaller number.', spOnePage: 'This PDF has one page: too few to split.',
+      spMarksHint: 'One file for each bookmark of the first level that has more than one, named after it. Choose a PDF to see what it has.',
+      spNoMarks: 'This PDF has no bookmarks (also called outline or contents panel). Choose another way above.', spMarksNowhere: 'The bookmarks of this PDF lead to no page of it. Choose another way above.', spMarksOne: 'The bookmarks of this PDF would give a single file ("{title}"). Choose another way above.',
+      spMarksHas: 'This PDF has {n} bookmarks at the level used.', spMarksHasOne: 'This PDF has 1 bookmark at the level used.', spMarksUnder: 'The level above it holds a single bookmark ("{title}"), so the one below is used.', spMarksNames: 'Each file starts at the page of its bookmark, ends before the next one and is named after it.',
+      spPlanMarks: 'Start gives {n} files: pages {list}.', spFront: '(before the first bookmark)',
+      spMarksFront: 'The {n} pages before the first bookmark are in {file}.', spMarksFrontOne: 'The page before the first bookmark is in {file}.', spMarksSame: 'These bookmarks start on a page where another one already starts, so they have no file of their own: {list}.', spMarksLost: 'These bookmarks lead to no page, so they have no file: {list}.', spMarksLow: 'These bookmarks start lower down on their page, so the end of the part before may be at the top of the first page of their file: {list}.',
+      spTwice: 'Listed twice, so twice in the file: pages {pages}.', spTwiceEach: 'Listed twice, so saved twice (the second name ends in -2): pages {pages}.',
+      spReading: 'Reading {file}: {done} of {total} MB…', spMaking: 'Making file {k} of {n} ({pages} pages)…', spMakingOne: 'Making file {k} of {n} (1 page)…', spZipping: 'Writing the ZIP: {done} of {total} MB…', spStill: '{s} s so far.', spZipStopped: 'The ZIP was stopped; the files are below, each with its own link.',
+      spTooLarge: 'Did not split {file}: it is over {limit} bytes, the largest file this page opens.',
+      // what the file has and the new files do not, and what to know about them (src/pdf-split.js leftOf, src/split-plan.js LEFT)
+      spLHead: 'About the new files from {file}:', spLSee: '{n} notes about the new files are listed under the links.', spLSeeOne: 'One note about the new files is listed under the links.', spLNoName: '(no name)',
+      spLUnsure: 'Something on these pages could not be read here, so pictures or fonts of pages you left out may still be inside the new files: {list}.',
+      spLLayers: 'The layer settings could not be carried over, so something {file} keeps hidden may show.',
+      spLHidden: 'These layers are hidden when the file is opened, as in the original. They are still inside, and a PDF program that lists layers can show them: {list}.',
+      spLMarks: 'The {n} bookmarks are not in the new files.', spLMarksOne: 'The bookmark is not in the new files.',
+      spLLinks: '{n} links lead to a page that is not in the same file, so they were taken out.', spLLinksOne: '1 link leads to a page that is not in the same file, so it was taken out.',
+      spLButtons: '{n} buttons lead to a page that is not in the same file; they still show but no longer work.', spLButtonsOne: '1 button leads to a page that is not in the same file; it still shows but no longer works.',
+      spLPlaces: '{n} named places in the PDF, which a link from outside can open (such as file.pdf#chapter3), are not in the new files.', spLPlacesOne: '1 named place in the PDF, which a link from outside can open (such as file.pdf#chapter3), is not in the new files.',
+      spLView: 'The page, zoom or full screen the PDF asks to open with is not set in the new files.',
+      spLXfa: 'The PDF holds a form in the XFA format, which is not in the new files. Entries drawn on the pages still show; an entry that only the XFA part holds is missing.',
+      spLLabels: 'The page labels (such as iv or A-3) could not be read, so the new files number their pages from 1.',
+      spLFiles: '{n} files attached to the PDF are not in the new files.', spLFilesOne: '1 file attached to the PDF is not in the new files.',
+      spLFields: '{n} form fields keep their look but can no longer be filled in.', spLFieldsOne: '1 form field keeps its look but can no longer be filled in.',
+      spLBare: '{n} form fields can no longer be filled in, and they may show blank or an old value: compare them with the original.', spLBareOne: '1 form field can no longer be filled in, and it may show blank or an old value: compare it with the original.',
+      spLSigned: 'The PDF holds {n} digital signatures. They vouch for the original file as it was, so the new files are not signed.', spLSignedOne: 'The PDF holds a digital signature. It vouches for the original file as it was, so the new files are not signed.',
+      spLTags: 'The tags that tell a screen reader the headings and the reading order are not in the new files.',
+      spLActions: '{n} actions the PDF runs by itself, such as scripts, are not in the new files.', spLActionsOne: '1 action the PDF runs by itself, such as a script, is not in the new files.',
+      spLThreads: '{n} article threads (a reading path over the pages) are not in the new files.', spLThreadsOne: '1 article thread (a reading path over the pages) is not in the new files.',
+      spLXmp: 'The XMP metadata packet is not in the new files; a title or author that it alone holds is missing too.',
+      spLIntents: 'The colour profile for printing (output intent) is not in the new files.',
+      spLOther: 'Entries of the document this page does not know are not in the new files: {list}.',
       // split by file size (src/pdf-size-split.js): the field, the progress line, the results and the refusals
-      szLimit: 'Or split by size, at most', szPerFile: 'per file', szUnit: 'Unit of the size per file', szPresets: 'Common size limits',
-      szHelp: 'Optional. Pages are kept in order and not cut; 1 MB = 1,000,000 bytes.',
-      szPagesOff: 'While a size per file is typed, the file is split by size: Pages and the pages below are not used. Empty the size field to split by Pages again.',
-      szErrLimit: 'Did not split {file}: enter the size per file as a number above 0, such as 10 or 9.5 (MB) or 500 (KB), or leave it empty to split by Pages.',
+      szLimit: 'At most', szPerFile: 'per file', szUnit: 'Unit of the size per file', szPresets: 'Common size limits',
+      szHelp: 'Pages are kept in order and not cut; 1 MB = 1,000,000 bytes.',
+      szErrLimit: 'Did not split {file}: enter the size per file as a number above 0, such as 10 or 9.5 (MB) or 500 (KB).',
       szReading: 'Reading {file}…', szTrying: 'File {part}: {placed} of {pages} pages placed; saving {range} to measure it (save {saves}).', szPage: 'page {page}', szPages: 'pages {from}–{to}', szStop: 'Stop',
       szStopped: 'Stopped. {file} was not split; press Start to try again.',
       szWithin: '{file} is {bytes} bytes ({size}), already within {limit}: nothing to split, so no new file was made.',
@@ -108,12 +141,12 @@ export const TOOLS = [
       szSummary: '{n} files from {pages} pages. The size next to each file is the length of that file as saved here, measured before it was offered ({saves} trial saves to find where to cut); the largest within the limit is {max} bytes, for a limit of {limit}.',
       szAllOver: 'Did not split {file}: each of its {pages} pages is over {size} on its own, so no file can be made within it. The smallest, page {page}, is {bytes} bytes; try a limit of {need} or more, or make the pages smaller with Compress PDF first.',
       szAllOverOne: 'Did not split {file}: its one page is {bytes} bytes, over {size}. Try a limit of {need} or more, or make the page smaller with Compress PDF first.',
-      szTooLarge: 'Did not split {file} by size: it is over {limit} bytes, the largest file this split opens. Split it by Pages instead.',
-      szTooManyPages: 'Did not split {file} by size: it has {pages} pages, more than {limit}, the most this split takes. Split it by Pages first, such as 1-5000; 5001-, then each part by size.',
+      szTooLarge: 'Did not split {file} by size: it is over {limit} bytes, the largest file this split opens. Split it by pages or ranges instead.',
+      szTooManyPages: 'Did not split {file} by size: it has {pages} pages, more than {limit}, the most this split takes. Split it with Every few pages first, such as 5000 pages in each file, then each part by size.',
       szUnreadable: 'Could not read {file}: the browser did not hand over its bytes (it may have been moved or changed since it was chosen). Choose it again.',
-      szEngine: 'The split by size did not start: its part of this page did not load (offline, or blocked). Reload the page while online and try again; splitting by Pages still works.',
-      szTime: 'The split by size stopped: it gave no sign of work for 2 minutes. Try a larger size per file, or split by Pages first.',
-      szCrashed: 'The split by size stopped: the browser ended its work, most often for lack of memory with a large file. Split it by Pages first, then each part by size.',
+      szEngine: 'The split did not start: a part of this page did not load (offline, or blocked). Reload the page while online and try again.',
+      szTime: 'The split stopped: it gave no sign of work for 10 minutes. Try fewer pages at a time.',
+      szCrashed: 'The split stopped: the browser ended its work, as it may when a large file needs more memory than there is. Try fewer pages at a time, under Pages or ranges.',
       szCompress: 'Make pages smaller with Compress PDF' } },
   },
   {
@@ -124,7 +157,7 @@ export const TOOLS = [
     title: { en: 'Organize PDF Pages: Rotate, Delete and Reorder, No Upload' },
     description: { en: 'See a preview of every PDF page, then rotate, remove or drag pages into a new order and save a new PDF. The previews are drawn on your device.' },
     guides: ['what-merging-pdfs-keeps-and-loses', 'extract-pages-from-pdf', 'online-file-converters-and-privacy'],
-    uses: ['src/pdf-pages.js', 'src/pdf-reach.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/page-size.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // what is copied with the pages and what is left out; previews; dragging; how pages are resized; the line before Start about digital signatures and the look it takes
+    uses: ['src/pdf-pages.js', 'src/pdf-used.js', 'src/pdf-reach.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/page-size.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // what is copied with the pages and what is left out; previews; dragging; how pages are resized; the line before Start about digital signatures and the look it takes
     measured: 'toolMeasuredOrganize', // measured on the live site with the other six tools; its line adds the preview font note
     // this tool's main button saves the arranged PDF, so it says so (other tools: Start)
     run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
@@ -142,7 +175,7 @@ export const TOOLS = [
     description: { en: 'Shrink a PDF by saving its scans and photos again as JPEG at up to 133, 165 or 300 dpi, or to fit a size limit such as 4 MB. Text stays selectable.' },
     guides: ['pdf-page-size-and-dpi', 'image-quality-vs-file-size', 'scan-documents-to-pdf-with-phone-photos'],
     measured: 'toolMeasuredCompress', // improve/data/round8-compress-pdf, then the live site (VERDICT.md, improve/data/2026-11-30-compress-pdf-verdict)
-    uses: ['src/pdf-pages.js', 'src/pdf-reach.js', 'src/compress-core.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js', 'src/crop-engine.js'], // objects nothing points at any more are not saved again; how pictures and pages are checked; the line before Start about digital signatures and the look it takes; a JPEG's frame header and Exif parts, read before it is decoded
+    uses: ['src/pdf-pages.js', 'src/pdf-used.js', 'src/pdf-reach.js', 'src/compress-core.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js', 'src/crop-engine.js'], // objects nothing points at any more are not saved again; how pictures and pages are checked; the line before Start about digital signatures and the look it takes; a JPEG's frame header and Exif parts, read before it is decoded
     jsKeys: ['sgnOne', 'sgnMany', 'sgnMaybe', 'sgnMore', 'sgnMoreOne', 'sgnAfter', 'sgnLink', 'unlockLink', 'notChanged', 'notChangedAgain', 'notChangedNotes', 'notChangedNotesAgain', 'cpHintKeep', 'cpHintGentler', 'cpGentler', 'cpKeptWhy', 'cpKeptWhyOnly', // strings only this page's script reads
       'cpTarget', 'cpTargetUnit', 'cpTargetHelp', 'cpErrTarget', 'cpLimitBytes', 'cpLimitAlready', 'cpLimitTrying', 'cpLimitFloor', 'cpLimitLossy', 'cpLimitMissed', 'cpLimitHow', 'cpLimitMissedWhy', 'cpLimitMissedKept', 'cpLimitSummary', 'cpLimitSummaryOver', 'cpLimitSummaryAlready', 'cpLimitStep', 'cpLimitLossyOver', 'cpHintLimit'],
     // pictures left as they were before they are read (src/compress-core.js PictureError)
@@ -156,7 +189,7 @@ export const TOOLS = [
     title: { en: 'Add a Text Watermark to a PDF in Your Browser, No Upload' },
     description: { en: 'Put DRAFT, CONFIDENTIAL or your own words on all or some pages of a PDF, diagonal or level, once or repeated. Written as text. Nothing is uploaded.' },
     guides: ['online-file-converters-and-privacy', 'what-merging-pdfs-keeps-and-loses', 'extract-pages-from-pdf'],
-    uses: ['src/pdf-pages.js', 'src/pdf-reach.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/pdf-stamp.js', 'src/result-preview.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // the page copied for the preview; drawing it; how the watermark is written into the file; the line before Start about digital signatures and the look it takes
+    uses: ['src/pdf-pages.js', 'src/pdf-used.js', 'src/pdf-reach.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/pdf-stamp.js', 'src/result-preview.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // the page copied for the preview; drawing it; how the watermark is written into the file; the line before Start about digital signatures and the look it takes
     jsKeys: ['sgnOne', 'sgnMany', 'sgnMaybe', 'sgnMore', 'sgnMoreOne', 'sgnAfter', 'sgnLink', 'unlockLink', 'wmText', 'wmTextHint', 'wmBadChars', 'wmSize', 'sizeSmall', 'sizeMedium', 'sizeLarge', 'wmOpacity', 'wmAngle', 'angleDiagonal', 'angleLevel', 'wmLayout', 'layoutCenter', 'layoutTile', 'wmColor', 'colorGray', 'colorRed', 'colorBlue', 'colorBlack', 'wmPagesHint', 'wmPreview', 'wmPreviewOf', 'wmPreviewWait', 'wmPreviewText', 'rpTitle', 'rpSome', 'rpFirst', 'rpMore', 'rpPx', 'rpOf', 'rpPageOf', 'rpPlay', 'rpStop', 'rpLength', 'rpNoScript', 'mgPages', 'mgPagesOne', 'mgNoPreview', 'mgOffline', 'mgNoEngine', 'errWmText', 'errWmChars', 'errWmNoPages', 'warnSigned'], // strings only this page's script reads
     measured: 'toolMeasuredWatermark', // local copy before it was published, then the live site (improve/data/2026-11-30-watermark-live)
     run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
@@ -238,7 +271,7 @@ export const TOOLS = [
     title: { en: 'Add Page Numbers to a PDF in Your Browser, No Upload' },
     description: { en: 'Number PDF pages at the top or bottom, left, middle or right, from any start number, skipping a cover page. See the first page before saving. No upload.' },
     guides: ['online-file-converters-and-privacy', 'extract-pages-from-pdf'],
-    uses: ['src/pdf-pages.js', 'src/pdf-reach.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/result-preview.js', 'src/pdf-stamp.js', 'src/page-numbers.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // the page copied for the preview; drawing it (src/result-preview.js, as Watermark PDF); the page geometry and font checks it shares with Watermark PDF; where each number goes and how it is written; the line before Start about digital signatures and the look it takes
+    uses: ['src/pdf-pages.js', 'src/pdf-used.js', 'src/pdf-reach.js', 'src/pdf-preview.js', 'src/reorder.js', 'src/result-preview.js', 'src/pdf-stamp.js', 'src/page-numbers.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // the page copied for the preview; drawing it (src/result-preview.js, as Watermark PDF); the page geometry and font checks it shares with Watermark PDF; where each number goes and how it is written; the line before Start about digital signatures and the look it takes
     jsKeys: ['sgnOne', 'sgnMany', 'sgnMaybe', 'sgnMore', 'sgnMoreOne', 'sgnAfter', 'sgnLink', 'unlockLink', 'colorBlack', 'colorGray'], // strings only this page's script reads (shared with Watermark PDF)
     measured: 'toolMeasuredPageNumbers', // measured on a local copy before it was published (research/add-page-numbers)
     run: { en: 'Save PDF', ko: 'PDF 저장' }, runAgain: { en: 'Save PDF again', ko: 'PDF 다시 저장' }, startDisabled: { en: 'Save PDF is available once you have chosen a file.', ko: '파일을 고르면 PDF 저장 버튼을 누를 수 있습니다.' },
@@ -277,7 +310,7 @@ export const TOOLS = [
     title: { en: 'Split a Long PDF Page into A4 or Letter Pages, No Upload' },
     description: { en: 'Cut a web page saved as one long PDF page into A4 or US Letter pages, in the gaps between lines where there is one. Text stays text. No upload.' },
     guides: ['pdf-page-size-and-dpi', 'online-file-converters-and-privacy'],
-    uses: ['src/pdf-pages.js', 'src/pdf-reach.js', 'src/page-size.js', 'src/long-page.js', 'src/long-page-worker.js', 'src/heavy.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // objects nothing points at any more are not saved again; the page geometry it reads; where cuts go and what each new page holds, and the grid's pieces (imported through src/long-page.js); the worker that cuts by height; the counted lines and Stop; the line before Start about digital signatures and the look it takes
+    uses: ['src/pdf-pages.js', 'src/pdf-used.js', 'src/pdf-reach.js', 'src/page-size.js', 'src/long-page.js', 'src/long-page-worker.js', 'src/heavy.js', 'src/pdf-sig-notice.js', 'src/pdf-sig-find.js', 'src/pdf-append/parse.js', 'src/pdf-sig-report.js'], // objects nothing points at any more are not saved again; the page geometry it reads; where cuts go and what each new page holds, and the grid's pieces (imported through src/long-page.js); the worker that cuts by height; the counted lines and Stop; the line before Start about digital signatures and the look it takes
     jsKeys: ['sgnOne', 'sgnMany', 'sgnMaybe', 'sgnMore', 'sgnMoreOne', 'sgnAfter', 'sgnLink', 'unlockLink', 'lpCustom', 'lpCustomName', 'lpHeight', 'lpHeightHint', 'lpNoEnlarge', 'lpFinding', 'lpFindingRows', 'lpCutsMore', 'lpPictureNote', 'lpPlan', 'lpPlanOne', 'lpCuts', 'lpPicture', 'lpForced', 'lpForcedNote', 'lpNoLong', 'lpMorePages', 'lpRotated', 'lpPart',
       'lpPreviewLabel', 'lpDone', 'lpDoneOne', 'lpOthers', 'lpOthersOne', 'lpSigned', 'errLpHeight', 'errLpTooWide', 'errLpTooLong', 'errLpEngine',
       'lpFrames', 'lpThrough', 'lpFindStopped', 'lpWorking', 'lpHidden', 'lpUndivided', 'lpAcross', 'lpAcrossOne', 'lpOutside', 'lpOutsideOne', 'lpLabels', 'lpLabelsKept', 'lpTags', 'lpLeft', 'lpLeftThumb', 'lpLeftScale', 'lpLeftApp', 'errLpUnreadable', 'errLpTime', 'errLpCrashed', 'errLpSteps'], // strings only this page's script reads
@@ -357,6 +390,7 @@ export const TOOLS = [
   },
   {
     id: 'protect-pdf', group: 'pdf', accept: 'application/pdf', multiple: true,
+    search: false, // 2026-12-24
     name: { en: 'Protect PDF' },
     short: { en: 'Lock a PDF with an AES-256 password, and optionally limit printing and copying.' },
     title: { en: 'Protect PDF: Add a Password with AES-256, Without Uploading' },
@@ -655,6 +689,7 @@ export const TOOLS = [
   },
   {
     id: 'resize-image', group: 'image', accept: 'image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif', multiple: true,
+    search: false, // 2026-12-24
     measured: 'toolMeasuredLive', // live site November 28 (round6-live): one of the 7 tools on the site then
     name: { en: 'Resize Image', ko: '이미지 크기 조절' },
     short: { en: 'Change image width and height in pixels or percent.', ko: '이미지 가로·세로를 픽셀이나 퍼센트로 바꿉니다.' },
@@ -878,20 +913,36 @@ export const TOOLS = [
     title: { en: 'Repair a Broken WAV File Header in Your Browser, No Upload' },
     description: { en: 'Rewrite the sizes in the header of a WAV file whose length fields are 0, wrong or wrapped past 4 GiB. The audio bytes are copied as they are.' },
     guides: ['wav-files-over-4-gb', 'online-file-converters-and-privacy'],
-    uses: ['src/wav-repair.js'], // what is checked, what is rewritten and what is refused
+    uses: ['src/wav-repair.js', 'src/heavy.js', 'src/safe-out.js', 'src/csv-excel.js'], // what is checked, what is rewritten and what is refused
     limit: { en: 'Rewrites sizes in the header only; it cannot bring back audio the recorder did not write, or a lost format chunk.' },
-    measured: 'toolMeasuredWav', // local copy before it was published, then the live site (improve/data/2026-11-30-evening-live)
+    measured: 'toolMeasuredWav', // the version of 2026-11-30: local copy before it was published, then the live site (improve/data/2026-11-30-evening-live)
     strings: { en: {
       wavBig: 'Audio over 4 GiB', wavBigRf64: 'One RF64 file', wavBigSplit: 'WAV files under 4 GiB each',
       wavSkipped: 'Skipped, not a WAV file by its name or type: {files}. If it is one, rename it to end in .wav.',
       wavWorking: 'Repairing {file}…',
+      wavSampleLead: 'No broken file at hand?', wavSample: 'Try an example file', wavStop: 'Stop',
+      wavReading: 'Reading the header of file {i} of {n}: {file}', wavRepairing: 'Repairing file {i} of {n}: {file}',
+      wavZerosLine: 'Looking at the bytes after the audio of {file}: {done} of {total} MiB', wavQuietLine: 'Looking for zeros at the end of {file}: {done} of {total} MiB', wavZipping: 'Making the ZIP: {done} of {total} MiB',
+      wavNotRepaired: '{n} files were not repaired: the line for each one, above, says why.',
+      wavReadStopped: 'Stopped after {n} of {all} files. Start reads the rest.', wavStopped: 'Stopped after {n} of {all} files.', wavZipStopped: 'The ZIP was stopped: save the copies one by one.',
+      wavLen: 'Length {was} → {now}', wavLenNew: 'No usable length → {now}', wavLenSame: 'Length {now}, as its old header said',
+      wavLeft: 'Left out: the {n} bytes of the incomplete sample frame.', wavLeftOne: 'Left out: the 1 byte of the incomplete sample frame.', wavLeftNone: 'No byte counted as audio is left out.', wavLeftName: 'The last {n} bytes of the file, the first letters of the name of a chunk cut off there, are left out too.', wavLeftNameOne: 'The last byte of the file, the first letter of the name of a chunk cut off there, is left out too.', wavLeftJunk: 'The {n}-byte JUNK chunk at the start is replaced by the ds64 chunk.',
+      wavNToEnd: 'No chunk was found after the audio, so the audio is taken to run to the end of the file.', wavNByteRate: 'The format chunk says {said} bytes per second, and its sample rate and its {block}-byte sample frames give {is}: that value is left as it is, and the length here counts {block}-byte frames.', wavNFoundTag: 'The audio is taken to end where an ID3 tag starts.', wavNTailSearched: 'What follows the audio was looked for in the last {mib} MiB of the file. A chunk after the audio that starts further back, if there is one, is counted as audio.',
+      wavNOwnName: 'After the audio, {n} bytes read as a chunk with a name this page does not know ({list}), by their first 4 letters and the length after them: they are kept as a chunk and not counted as audio.', wavNOwnNames: 'After the audio, {n} bytes read as chunks with names this page does not know ({list}), by the 4 letters and the length each starts with: they are kept as chunks and not counted as audio.',
+      wavNStale: 'The RIFF size agrees with the data size, as in a header that a recorder updates while it records, so the {n} bytes after that point are taken as audio too; if another program added them, they play as noise at the end of the copy.',
+      wavNStartGuess: 'The length of the {id} chunk is wrong, and {n} places after it look like the start of the audio; one of them is taken, so check the start of the copy.',
+      wavNRestId3: 'The last {n} bytes of the file are an ID3 tag: they are not counted as audio and stay where they are.', wavNRestZeros: 'The last {n} bytes of the file are zeros that belong to no chunk (space that was set aside, or silence recorded after the sizes were last written): they are not counted as audio and stay where they are.',
+      wavNRestShort: 'The last {n} bytes of the file are fewer than one sample frame and belong to no chunk: they are not counted as audio and stay where they are.', wavNRest: 'The last {n} bytes of the file belong to no chunk: they are not counted as audio and stay where they are.',
+      wavQuietAll: 'The audio is {d} of zeros from start to end: silence, with no sound in it.', wavQuietEnd: 'The last {d} of the audio are zeros: silence, or space that was set aside and not filled.', wavQuietLeast: 'At least the last {d} of the audio are zeros: silence, or space that was set aside and not filled.',
+      wavQuietAll8: 'The audio is {d} of zero bytes from start to end. In 8-bit {codec} audio a zero byte is not silence: it plays as one constant level, with no sound in it.', wavQuietEnd8: 'The last {d} of the audio are zero bytes. In 8-bit {codec} audio a zero byte is not silence: they play as one constant level.', wavQuietLeast8: 'At least the last {d} of the audio are zero bytes. In 8-bit {codec} audio a zero byte is not silence: they play as one constant level.',
+      wavQuietAll128: 'The audio is {d} of silence from start to end (128, the middle value of 8-bit audio), with no sound in it.', wavQuietEnd128: 'The last {d} of the audio are silence (128, the middle value of 8-bit audio).', wavQuietLeast128: 'At least the last {d} of the audio are silence (128, the middle value of 8-bit audio).',
       wavAudio: '{d} of {codec} audio, {rate} Hz, {bits}-bit, {ch}', wavMono: 'mono', wavStereo: 'stereo', wavChannels: '{n} channels',
-      wavPlan: '{file}: {problems}. Start makes a copy with new sizes in its header and the same {bytes} audio bytes: {what}.',
-      wavDone: '{file}: {problems}. The copy has new sizes in its header and the same {bytes} audio bytes: {what}.',
-      wavPlanN: '{file}: {problems}. Start makes {n} copies with new sizes in their headers and together the same {bytes} audio bytes: {what}.',
-      wavDoneN: '{file}: {problems}. The {n} copies have new sizes in their headers and together the same {bytes} audio bytes: {what}.',
-      wavSaid: 'The old header gave {d}.', wavKept: 'Other chunks kept: {list}.',
-      wavNone: '{file}: nothing to fix. The sizes in its header match the file ({what}), so no copy was made.',
+      wavPlan: 'Start makes a copy with new sizes in its header and the same {bytes} audio bytes: {what}.',
+      wavDone: 'The copy has new sizes in its header and the same {bytes} audio bytes: {what}.',
+      wavPlanN: 'Start makes {n} copies with new sizes in their headers and together the same {bytes} audio bytes: {what}.',
+      wavDoneN: 'The {n} copies have new sizes in their headers and together the same {bytes} audio bytes: {what}.',
+      wavKept: 'Other chunks kept: {list}.',
+      wavNone: '{file}: nothing to fix. The sizes in its header match the file ({what}), so no copy was made.', wavNoneRest: '{file}: nothing to fix. The sizes in its header agree with each other ({what}), so no copy was made.',
       wavNoneCount: 'No copy for {n} files: they had nothing to fix (see the line for each file).', wavNoneCountOne: 'No copy for 1 file: it had nothing to fix (see its line).',
       wavPart: 'Part {i} of {n}: {d}.',
       wavListen: 'Listen to {file}', wavListenBtn: 'Listen',
@@ -900,23 +951,29 @@ export const TOOLS = [
       wavPData0: 'the data chunk says it holds 0 bytes of audio, as when a recording stops before the file is closed', wavPData0ds: 'the 64-bit data size in ds64 is 0, as when a recording stops before the file is closed',
       wavPDataFF: 'the data size is the placeholder value 0xFFFFFFFF',
       wavPDataPast: 'the data chunk says {said} bytes of audio, but only {avail} follow it in the file',
-      wavPDataShort: 'the data chunk says {said} bytes of audio, but {avail} follow it and no chunk starts where it says the audio ends',
+      wavPDataShort: 'the data chunk says {said} bytes of audio, but {avail} follow it and no chunk that this page can follow starts where it says the audio ends',
       wavPDataWrap: 'the data size says {said} bytes: the real {is} minus {k} × 4 GiB, as a 32-bit size wraps past 4 GiB',
       wavPChunk: 'the {id} chunk says it is {said} bytes long, but the next chunk starts {is} bytes into it',
-      wavPPartial: 'the last {n} bytes are an incomplete sample frame and are left out', wavPPartialOne: 'the last byte is an incomplete sample frame and is left out',
-      wavPPadGuess: 'the last byte is 0 and would complete an odd-sized data chunk, so it is kept as that chunk\'s pad byte and not counted as a sample',
+      wavPNoPad: 'the {id} chunk has an odd length and its pad byte is missing',
+      wavPTailCut: 'the {id} chunk after the audio is cut short: it says {said} bytes, but the file ends {is} bytes into it, so its length is corrected',
+      wavPTailDrop: 'the {id} chunk after the audio is cut short, and the {n} bytes left of it (name and length included) are too few to read, so they are left out',
+      wavPPartial: 'the audio ends with {n} bytes of an incomplete sample frame', wavPPartialOne: 'the audio ends with 1 byte of an incomplete sample frame',
+      wavPPadGuess: 'the last byte of the audio is 0 and would complete an odd-sized data chunk, so it is kept as that chunk\'s pad byte and not counted as a sample',
       wavPTailUnsearched: 'no chunk was found after the audio in the last {mib} MiB of the file, so the audio is taken to run to the end ({is} bytes); a chunk of more than {mib} MiB after the audio, if there is one, is counted as audio',
       wavPFact: 'the fact chunk says {said} samples instead of {is}', wavPFrames: 'the sample count in ds64 says {said} instead of {is}',
       wavPBigRf64: 'the audio is too large for a RIFF WAV (4 GiB), so the copy is an RF64 file', wavPBigSplit: 'the audio is too large for a RIFF WAV (4 GiB), so it is split into {n} WAV files at sample boundaries',
       wavPLayout: 'the chunks are written again in order',
-      wavNotWav: '{file} does not start like a WAV file (RIFF or RF64), so it was not changed. If the start of the file was overwritten, this tool cannot rebuild it.',
+      wavNotWav: '{file} does not start like a WAV file (RIFF, RF64 or BW64), so it was not changed. If the start of the file was overwritten, this tool cannot rebuild it.',
       wavBigEndian: '{file} is a big-endian RIFX file, which this tool does not handle, so it was not changed.',
       wavNoFmt: '{file} has no readable format chunk (fmt) before the audio, so its sample rate, bit depth and channels are unknown. This tool does not guess them, so the file was not changed.',
+      wavFmtBad: '{file} has a format chunk whose values do not fit together (bits per sample {bits}, channels {ch}, bytes per sample frame {block}), so the length of its audio is unknown. This tool does not guess them, so the file was not changed.',
+      wavRawName: 'If its sound is uncompressed, Raw PCM to WAV can write a new header: that page goes by the file name, so first rename a copy to end in .raw.', wavRawSkip: 'The audio starts at byte {n}: enter {n} under “Skip bytes at the start” there.', wavRawLink: 'Write a new header with Raw PCM to WAV',
       wavCodec: '{file} holds audio in a format this tool does not repair (format code {tag}); it handles PCM, float, A-law and mu-law WAV files only, so the file was not changed.',
       wavNoData: '{file} has no audio (data) chunk after its format chunk, so it was not changed.',
       wavNoAudio: '{file} has no audio after its header, so there is nothing to repair.',
       wavStructure: '{file} has a structure this tool does not handle ({why}), so it was not changed.',
       wavWhyHead: 'more than 16 MiB or 10,000 chunks before the audio', wavWhyChunk: 'a chunk before the audio whose length is wrong, with no chunk header after it', wavWhyDs64: 'a missing or misplaced ds64 chunk', wavWhyTwoFmt: 'two format chunks',
+      wavWhyTail: 'more than 10,000 chunks after the audio', wavWhyWrong: 'more than 64 chunks with a wrong length before the audio', wavWhyTailBig: 'chunks after the audio that leave no room for it in WAV files under 4 GiB',
     } },
   },
   {
@@ -4471,7 +4528,7 @@ export const TOOLS = [
       dvEmpty: '{file} is empty (0 bytes).',
       dvTooBig: '{file} is larger than {mb} MB, the most this page reads in one file.',
       dvEncrypted: '{file} is protected with a password to open, so it was not read. This page does not ask for passwords: open it in Excel with its password, save a copy without one, and choose that copy.',
-      dvXls: '{file} is an Excel 97–2003 workbook (.xls), which this page does not read. Save it as .xlsx in Excel, or with XLS to XLSX on this site, and choose that copy.',
+      dvXls: '{file} is an Excel 97–2003 workbook (.xls), which this page does not read. Open it in Excel, save it as an Excel Workbook (.xlsx) and choose that copy. (XLS to XLSX on this site leaves data validation rules out, so its copy does not show them.)',
       dvXlsb: '{file} is an Excel binary workbook (.xlsb); this page reads .xlsx, .xlsm, .xltx and .xltm files. Save it as .xlsx in Excel and choose that copy.',
       dvOds: '{file} is an OpenDocument spreadsheet (.ods), which this page does not read. Save it as .xlsx and choose that copy.',
       dvXml2003: '{file} is an XML Spreadsheet 2003 file, which this page does not read.',
@@ -4541,7 +4598,7 @@ export const TOOLS = [
       cfrEmpty: '{file} is empty (0 bytes).',
       cfrTooBig: '{file} is larger than {mb} MB, the most this page reads in one file.',
       cfrEncrypted: '{file} is protected with a password to open, so it was not read. This page does not ask for passwords: open it in Excel with its password, save a copy without one, and choose that copy.',
-      cfrXls: '{file} is an Excel 97–2003 workbook (.xls), which this page does not read. Save it as .xlsx in Excel, or with XLS to XLSX on this site, and choose that copy.',
+      cfrXls: '{file} is an Excel 97–2003 workbook (.xls), which this page does not read. Open it in Excel, save it as an Excel Workbook (.xlsx) and choose that copy. (XLS to XLSX on this site leaves conditional formatting rules out, so its copy does not show them.)',
       cfrXlsb: '{file} is an Excel binary workbook (.xlsb); this page reads .xlsx, .xlsm, .xltx and .xltm files. Save it as .xlsx in Excel and choose that copy.',
       cfrOds: '{file} is an OpenDocument spreadsheet (.ods), which this page does not read. Save it as .xlsx and choose that copy.',
       cfrXml2003: '{file} is an XML Spreadsheet 2003 file, which this page does not read.',
@@ -5622,7 +5679,7 @@ export const UI = {
     downloadAll: 'Download all (ZIP)', working: 'Working…', done: 'Done.', doneAgain: 'Done again (run {n}).', runAgain: 'Start again', autoSaved: 'Your browser usually starts saving {file} now; if it does not, use the link below.', autoSavedZip: 'Your browser usually starts saving {file} now, one ZIP with all {n} files; if it does not, use the link below. Each file also has its own link.', error: 'The task did not finish.',
     privacy: 'Processed on your device. Nothing is uploaded.', moveUp: 'Up', moveDown: 'Down', remove: 'Remove',
     quality: 'Quality', width: 'Width', height: 'Height', keepRatio: 'Keep aspect ratio', unit: 'Size by', percent: 'Percent',
-    pages: 'Pages (e.g. 1-3, 5)', eachPage: 'Save each listed page as a separate PDF', pagesHint: 'Leave Pages empty to save every page as its own PDF (with a ZIP of all of them when the PDF has more than one page). Put ; between ranges to get one PDF for each range: 1-3; 4-10; 11-.', spOverlap: 'Some pages are in more than one of the files, as the ranges ask: {pages}.', spPerRange: 'One file per range', spErrRange: 'The page range "{part}" is not valid. Use page numbers and ranges such as 1-3, 5, with ; between files: 1-3; 4-10.', errNoPages: 'The page list "{text}" names no pages. Type page numbers such as 1-3, 5, or leave the field empty to save every page.', format: 'Format', scale: 'Resolution',
+    pages: 'Pages (e.g. 1-3, 5)', eachPage: 'Save each listed page as a separate PDF', pagesHint: 'Leave Pages empty to save every page as its own PDF (with a ZIP of all of them when the PDF has more than one page). Put ; between ranges to get one PDF for each range: 1-3; 4-10; 11-. With the box ticked, each listed page is its own PDF and ; counts like a comma.', spOverlap: 'Some pages are in more than one of the files, as the ranges ask: {pages}.', spPerRange: 'One file per range', spErrRange: 'The page range "{part}" is not valid. Use page numbers and ranges such as 1-3, 5, with ; between files: 1-3; 4-10.', errNoPages: 'The page list "{text}" names no pages. Type page numbers such as 1-3, 5, or leave the field empty to save every page.', format: 'Format', scale: 'Resolution',
     pageSize: 'Page size', fit: 'Same as image', a4: 'A4', letter: 'US Letter', before: 'Before', after: 'After',
     orientation: 'Orientation', portrait: 'Portrait', landscape: 'Landscape', orientAuto: 'Match each image', margin: 'Margin', marginNone: 'None', marginNarrow: 'Narrow', marginWide: 'Wide',
     noEnlarge: 'Do not enlarge smaller images', warnNotEnlarged: '{file} is already smaller than the size you chose, so it keeps its size of {w} × {h} pixels.',
@@ -5673,6 +5730,7 @@ export const UI = {
     errStopped: 'Stopped after page {i} of {n}: the images so far take {size}, the most this tab can safely keep in memory ({limit}). The pages done so far are below. For the rest, choose JPG or a lower resolution, or take out the remaining pages first with Split PDF.',
     zipTooBig: 'No ZIP was made because it would be larger than 4 GB; download the files one by one.',
     zipNotLoaded: 'No ZIP was made because the part of this page that writes ZIP files could not be loaded (check your internet connection); download the files one by one.',
+    zipSameNames: 'Files with the same name got a number in the ZIP, so that none replaces another when you unpack it (such as {file} → {own}).',
     zipFailed: 'No ZIP was made because the browser could not finish writing it (it may be short of memory); download the files one by one.',
     errNoPagesInPdf: '{file} has no pages, so there is nothing to take from it.', errMemoryAll: 'The browser ran out of memory. Try fewer or smaller files at a time.',
     howWeMeasure: 'How we measure', sourceCode: 'Source code',
@@ -5982,7 +6040,7 @@ export const UI = {
     sgnOne: '{file} has a digital signature.', sgnMany: '{file} has {n} digital signatures.',
     sgnMaybe: '{file} may have a digital signature: part of it looks like one but could not be read.',
     sgnMore: '{n} more of the chosen files have signatures too.', sgnMoreOne: 'One more of the chosen files has a signature too.',
-    sgnAfter: 'When this tool saves a new copy, the copy still carries the signatures, but they no longer match it, so they cannot be checked there. Keep the original.',
+    sgnAfter: 'A new copy this tool saves does not pass a signature check: the signatures do not match it, or are not in it. Keep the original.',
     sgnLink: 'Check the signatures first',
     ulPassword: 'Password',
     ulPasswordHint: 'The password that opens the file, or its permissions (owner) password, which also removes locks on printing, copying and editing. Leave it empty for a file that opens without a password. This tool does not guess passwords.',
@@ -6037,7 +6095,7 @@ export const UI = {
     toolMeasuredNameDates: 'Runs in this tab, in a background worker. Before publication (December 3, 2026), the test photos ran on a local copy of the site with the network cut after the page loaded: reading the names, writing the dates and saving made 0 network requests.',
     toolMeasuredRename: 'Runs in this tab, in a background worker. Before publication (December 4, 2026), the test files ran on a local copy of the site with the network cut after the page loaded: reading the dates, renaming and saving the ZIP made 0 network requests.',
     toolMeasuredHeic: 'Runs in this tab. In our test with sample files on a local copy of this site (November 30, 2026, before it was published), it kept working after the network was cut, and converting and saving made 0 network requests.',
-    toolMeasuredWav: 'Runs in this tab. The same 92 test runs as on our local copy, repeated on the published site on November 30, 2026 (3 of them offline), matched it in every column except the timings; the repairs kept the sound data byte for byte, it kept working after the network was cut, and repairing and saving made 0 network requests.',
+    toolMeasuredWav: 'Runs in this tab. With an earlier version of this page, 92 test runs on the published site on November 30, 2026 (3 of them offline) matched our local copy of that day in every column except the timings; the repairs kept the sound data byte for byte, it kept working after the network was cut, and repairing and saving made 0 network requests.',
     toolMeasuredCrop: 'Runs in this tab. Our test pictures, cropped on the public site on November 30, 2026 after a first round on a local copy, were saved with 0 network requests, and 4 of 4 runs finished with the network switched off.',
     toolMeasuredCompress: 'Runs in this tab. In our automated test with sample files on November 28, 2026 (a copy of this site on a test computer, before ads), it kept working after the network was cut, and compressing made 0 network requests. Two days later, on the live site, no run made a request while it worked, and all 3 runs without a network finished.',
     toolMeasuredMerge: 'Runs in this tab. In our test with sample files on the live site (November 28, 2026, before ads), it kept working after the network was cut, and starting a task made 0 network requests. The small picture of each file (added November 30) needs a PDF engine that this page downloads from this site when you add the first file. On the live site on November 30, 2026, adding 6 test PDFs made 2 requests, for the engine and its worker script, and no others; all 6 pictures were drawn, and after dragging, by mouse and by touch, the merged pages came out in the order shown. Drawing the pictures requests nothing else, except the worker script again after a file of 32 MB or more (restarting it frees its memory; tested on a local copy). Offline before that download, the list has no pictures and merging works the same, as it did on the live site.',
@@ -6080,7 +6138,7 @@ export const UI = {
     guidesTitle: 'PDF, Image and Other File Guides, Measured', guidesDescription: '{n} guides on PDF page size, merging, splitting, scanning, JPG vs PNG vs WebP, compression, resizing, photo orientation, WAV and ZIP files, with raw data.',
     // the short list over the group sections on the English home (test E4, 2026-12-08): fixed at build time, picked by
     // Search Console impressions in the scorecard, at most 2 per group (bets/webtools/improve/2026-12-08-home-first-screen.md)
-    homeStart: { title: 'Start with a tool', ids: ['split-pdf', 'unlock-pdf', 'trello-json-to-excel', 'repair-wav', 'xml-xslt-viewer', 'shift-photo-dates', 'resize-image', 'fix-csv-for-excel'] },
+    homeStart: { title: 'Start with a tool', ids: ['split-pdf', 'unlock-pdf', 'trello-json-to-excel', 'repair-wav', 'xml-xslt-viewer', 'shift-photo-dates', 'fix-csv-for-excel'] },
     homeTitle: 'TabGarden: Private PDF, Image and File Tools in Your Browser',
     homeDescription: 'Free tools to merge, split and compress PDFs, resize images, repair WAV files and fix ZIP file names. All of it runs in your browser; nothing is uploaded.',
     siteMap: 'Site map', siteMapIntro: 'The pages of TabGarden we want you to find: the tools, the guides and the pages about the site, each with what it is for and the date it last changed.', siteMapSite: 'Start', siteMapTools: 'Tools', siteMapGuideList: 'All guides', siteMapAbout: 'About this site', siteMapXml: 'A list for search engines:',
@@ -6099,7 +6157,7 @@ export const UI = {
     downloadAll: '모두 내려받기(ZIP)', working: '처리 중…', done: '완료했습니다.', doneAgain: '다시 완료했습니다({n}번째 실행).', runAgain: '다시 시작', autoSaved: '보통 브라우저가 지금 {file} 파일을 저장하기 시작합니다. 저장되지 않으면 아래 링크를 누르세요.', autoSavedZip: '보통 브라우저가 지금 파일 {n}개를 모두 담은 ZIP 하나({file})를 저장하기 시작합니다. 저장되지 않으면 아래 링크를 누르세요. 파일마다 따로 받는 링크도 있습니다.', error: '작업을 끝내지 못했습니다.',
     privacy: '내 기기에서 처리합니다. 아무것도 업로드하지 않습니다.', moveUp: '위로', moveDown: '아래로', remove: '빼기',
     quality: '화질', width: '가로', height: '세로', keepRatio: '비율 유지', unit: '크기 기준', percent: '퍼센트',
-    pages: '페이지 (예: 1-3, 5)', eachPage: '적은 페이지를 각각의 PDF로 저장', pagesHint: '페이지 칸을 비워 두면 모든 페이지를 각각의 PDF로 저장합니다(2쪽 이상이면 전체 ZIP도 만듭니다). 범위 사이에 ;를 넣으면 범위마다 PDF 하나씩 만듭니다: 1-3; 4-10; 11-.', spOverlap: '범위대로 둘 이상의 파일에 들어간 쪽이 있습니다: {pages}.', spPerRange: '범위마다 파일 하나', spErrRange: '페이지 범위 "{part}"를 알아볼 수 없습니다. 1-3, 5처럼 쪽 번호와 범위로 쓰고, 파일 사이에는 ;를 넣으세요: 1-3; 4-10.', errNoPages: '페이지 목록 "{text}"에 쪽 번호가 없습니다. 1-3, 5처럼 쪽 번호를 쓰거나, 칸을 비워 모든 쪽을 저장하세요.', format: '형식', scale: '해상도',
+    pages: '페이지 (예: 1-3, 5)', eachPage: '적은 페이지를 각각의 PDF로 저장', pagesHint: '페이지 칸을 비워 두면 모든 페이지를 각각의 PDF로 저장합니다(2쪽 이상이면 전체 ZIP도 만듭니다). 범위 사이에 ;를 넣으면 범위마다 PDF 하나씩 만듭니다: 1-3; 4-10; 11-. 상자를 켜면 적은 페이지마다 PDF가 하나씩 나오고 ;는 쉼표처럼 셉니다.', spOverlap: '범위대로 둘 이상의 파일에 들어간 쪽이 있습니다: {pages}.', spPerRange: '범위마다 파일 하나', spErrRange: '페이지 범위 "{part}"를 알아볼 수 없습니다. 1-3, 5처럼 쪽 번호와 범위로 쓰고, 파일 사이에는 ;를 넣으세요: 1-3; 4-10.', errNoPages: '페이지 목록 "{text}"에 쪽 번호가 없습니다. 1-3, 5처럼 쪽 번호를 쓰거나, 칸을 비워 모든 쪽을 저장하세요.', format: '형식', scale: '해상도',
     pageSize: '페이지 크기', fit: '이미지와 같게', a4: 'A4', letter: 'US Letter', before: '전', after: '후',
     orientation: '방향', portrait: '세로', landscape: '가로', orientAuto: '이미지마다 맞춤', margin: '여백', marginNone: '없음', marginNarrow: '좁게', marginWide: '넓게',
     noEnlarge: '더 작은 이미지는 키우지 않기', warnNotEnlarged: '{file} 파일은 고른 크기보다 이미 작아서 {w} × {h} 픽셀 그대로 두었습니다.',
@@ -6150,6 +6208,7 @@ export const UI = {
     errStopped: '{n}쪽 중 {i}쪽에서 멈췄습니다. 지금까지 만든 이미지가 {size}로, 이 탭이 메모리에 안전하게 담을 수 있는 양({limit})에 닿았습니다. 끝낸 쪽은 아래에서 받을 수 있습니다. 나머지는 JPG나 더 낮은 해상도를 고르거나, PDF 나누기로 남은 쪽을 먼저 떼어 내세요.',
     zipTooBig: 'ZIP이 4 GB를 넘게 되어 만들지 않았습니다. 파일을 하나씩 받으세요.',
     zipNotLoaded: '이 페이지에서 ZIP을 만드는 부분을 불러오지 못해 ZIP을 만들지 않았습니다(인터넷 연결을 확인하세요). 파일을 하나씩 받으세요.',
+    zipSameNames: '이름이 같은 파일은 ZIP을 풀 때 서로 덮어쓰지 않도록 번호를 붙였습니다(예: {file} → {own}).',
     zipFailed: '브라우저가 ZIP을 끝까지 쓰지 못해(메모리가 부족했을 수 있습니다) ZIP을 만들지 않았습니다. 파일을 하나씩 받으세요.',
     errNoPagesInPdf: '{file} 파일에는 쪽이 없어 꺼낼 것이 없습니다.', errMemoryAll: '브라우저 메모리가 부족해졌습니다. 한 번에 더 적거나 작은 파일로 해 보세요.',
     cpLevel: '압축', cpSmaller: '더 작게', cpBalanced: '균형', cpBetter: '화질 우선', cpOption: '{name}: {dpi} dpi, JPEG {q}',

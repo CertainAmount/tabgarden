@@ -1,5 +1,6 @@
-// Hostile seed of split-pdf (tests/hostile.mjs, TOOL_TESTS hostile.seed): the split by file size
-// (src/pdf-size-split.js splitBySize), which opens the file with pdf-lib and saves parts of it to measure them.
+// Hostile seed of split-pdf (tests/hostile.mjs, TOOL_TESTS hostile.seed): what its worker does with a file (src/pdf-split.js:
+// opened, its bookmarks read, its first pages each made a file) and the split by file size (src/pdf-size-split.js
+// splitBySize), which saves parts of it to measure them.
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { te, cat } from './common.mjs';
@@ -9,10 +10,15 @@ import { LIMITS } from '../../src/pdf-size-split.js';
 const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 // The function the page's worker gives a chosen file to, with pdf-lib passed in as the worker passes it (here the
 // package's ESM build; in the worker the same library from this site). HOSTILE_ROOT: the module from that copy of src/.
-let L = null, S = null;
+let L = null, S = null, W = null;
 export async function read(bytes, limit) {
   L ||= await import(pathToFileURL(process.env.PDF_LIB || path.join(SITE, 'node_modules/pdf-lib/dist/pdf-lib.esm.js')).href);
   S ||= await import(pathToFileURL(path.join(process.env.HOSTILE_ROOT || SITE, 'src/pdf-size-split.js')).href);
+  W ||= await import(pathToFileURL(path.join(process.env.HOSTILE_ROOT || SITE, 'src/pdf-split.js')).href);
+  if (bytes.length <= S.LIMITS.bytes) {
+    const doc = await W.openPdf(L, bytes);
+    if (doc.pages <= S.LIMITS.pages) { W.bookmarksOf(L, doc); await W.splitFiles(L, doc, Array.from({ length: Math.min(doc.pages, 20) }, (_, i) => [i]), { onFile: () => {} }); }
+  }
   return S.splitBySize(L, bytes, limit);
 }
 
@@ -40,7 +46,7 @@ export function manyPages(n) {
 
 // ---------- over the limits of src/pdf-size-split.js (tests/hostile.mjs over) ----------
 // the page's sentence (src/tools/split-pdf.js sizeRefusal(), run as the page has it), given the error as
-// src/pdf-size-split-worker.js passes it on ({ code, ...info }) and a typed limit of 1 MB
+// src/pdf-split-worker.js passes it on ({ code, ...info }) and a typed limit of 1 MB
 const refused = async (o) => {
   if (!o.refused || !o.error) return null;
   const P = await pageCode('split-pdf', ['nf', 'inUnit', 'SZ_SAYS', 'sizeRefusal']);

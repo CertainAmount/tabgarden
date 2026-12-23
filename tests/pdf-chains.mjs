@@ -197,6 +197,11 @@ if (!one && process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(i
     for (const id of ['merge-pdf', 'split-pdf', 'organize-pdf']) {
       const code = text[id], says = LIST.find((t) => t.id === id).strings.en.pgTooDeep;
       assert.match(says, /does not mean the file is damaged/, id); assert.match(says, /thousands of comments, each an answer to the one listed after it\)/, `${id}: the example is the chain refused here`);
+      if (id === 'split-pdf') { // (its worker gives the code, for every way of splitting; the page has the sentence)
+        const W = await imp(path.join(SRC, 'pdf-split.js')), doc = await W.openPdf(L, b);
+        await assert.rejects(() => W.splitFiles(L, doc, [[0]], { onFile: () => {} }), (e) => e.code === 'deep');
+        assert.match(code, /'deep': 'pgTooDeep'/, 'split-pdf says so'); continue;
+      }
       const calls = code.split('\n').filter((l) => /copyPagesClean\(/.test(l)); assert.ok(calls.length && calls.every((l) => /isTooDeep\(e\) \? new UserError\(fmt\(T\.pgTooDeep/.test(l)), `${id}: each copy says so`);
     }
   });

@@ -88,18 +88,35 @@ export function addDownload(blob, filename, label, first = false) {
 // each data chunk fflate passes through is swapped for a slice of the result Blob it was read from,
 // so "Download all" costs little extra memory even for hundreds of large pages.
 const ZIP_STEP = 8 << 20;
+// A name of its own for every file of the ZIP. Photos of two cameras, or files of two folders, often have the same name,
+// and their copies too: until 2026-12-24 both went in under that name, and unpacking left only the last one. The second
+// becomes "name (2).jpg". Names that differ only in capitals or in how an accent is stored are one file on Windows and macOS.
+export function zipNames(names) {
+  const key = (n) => n.normalize('NFC').toLowerCase(), given = new Set(names.map(key)), used = new Set(), next = new Map();
+  return names.map((name) => {
+    const k = key(name);
+    if (!used.has(k)) { used.add(k); return name; }
+    const dot = name.lastIndexOf('.'), at = dot > name.lastIndexOf('/') + 1 ? dot : name.length;
+    for (let i = next.get(k) || 2; ; i++) {
+      const own = `${name.slice(0, at)} (${i})${name.slice(at)}`, o = key(own);
+      if (used.has(o) || given.has(o)) continue;
+      next.set(k, i + 1); used.add(o); return own;
+    }
+  });
+}
 export async function zipBlob(files) {
   if (files.reduce((n, f) => n + f.blob.size + 100 + f.name.length * 2, 0) >= 0xffffffff || files.length > 0xffff) return null; // would need ZIP64
   const { Zip, ZipPassThrough } = await loadZip();
   const parts = [], refs = new Map();
   let failed = null;
+  const names = zipNames(files.map((f) => f.name));
   const zip = new Zip((err, dat) => {
     if (err) { failed = err; return; }
     const ref = refs.get(dat);
     if (ref) { refs.delete(dat); parts.push(ref); } else parts.push(new Blob([dat]));
   });
-  for (const f of files) {
-    const entry = new ZipPassThrough(f.name);
+  for (const [i, f] of files.entries()) {
+    const entry = new ZipPassThrough(names[i]);
     if (f.mtime) entry.mtime = f.mtime; // the entry's date (local time); Shift Photo Dates gives each copy its new date taken
     zip.add(entry);
     const size = f.blob.size;
@@ -126,6 +143,8 @@ export async function zipAndDownload(files, zipName, note) {
     console.warn(e); if (note) note(T.zipFailed); return null;
   }
   if (!z) { if (note) note(T.zipTooBig); return null; }
+  const own = zipNames(files.map((f) => f.name)), at = own.findIndex((n, i) => n !== files[i].name);
+  if (at >= 0 && note) note(fmt(T.zipSameNames, { file: files[at].name, own: own[at] }));
   return addDownload(z, zipName, T.downloadAll, true);
 }
 

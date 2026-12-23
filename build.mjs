@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import { LANGS as PUBLIC_LANGS, ALL_LANGS, TOOLS, TOOLS_KO, GROUPS, UI, MEASURED, RESULTS, FILE_TYPES } from './tools.mjs';
 import * as notices from './scripts/notices.mjs';
 import { linesDate } from './scripts/line-dates.mjs';
+import { gitAnswers } from './scripts/git-answers.mjs';
 import { RECORD_ENV, readRecord, datePage } from './scripts/page-dates.mjs';
 import { fileTypesJson } from './scripts/file-types.mjs';
 import { esc, inline } from './scripts/md-inline.mjs';
@@ -62,7 +63,7 @@ const HASH_LEN = 10;
 const HASH_MARK = '.h'; // between the hash and the extension of hashed file names (not folder names): see cacheRules
 const pkgVer = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', name, 'package.json'), 'utf8')).version;
 const ASSET_FILES = [ // [file in this folder, published plain path, how the manifest names the source]
-  ['src/common.js', '/assets/common.js'], ['src/nav.js', '/assets/nav.js'], ['src/zip-names.js', '/assets/zip-names.js'], ['src/csv-excel.js', '/assets/csv-excel.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/pdf-preview.js', '/assets/pdf-preview.js'], ['src/reorder.js', '/assets/reorder.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/long-page.js', '/assets/long-page.js'], ['src/long-page-worker.js', '/assets/long-page-worker.js'], ['src/pdf-stamp.js', '/assets/pdf-stamp.js'], ['src/page-numbers.js', '/assets/page-numbers.js'], ['src/pdf-crop.js', '/assets/pdf-crop.js'], ['src/compress-core.js', '/assets/compress-core.js'], ['src/location-meta.js', '/assets/location-meta.js'], ['src/photo-dates.js', '/assets/photo-dates.js'], ['src/heic-decode.js', '/assets/heic-decode.js'], ['src/wav-repair.js', '/assets/wav-repair.js'], ['src/ssim.js', '/assets/ssim.js'], ['src/style.css', '/assets/style.css'],
+  ['src/common.js', '/assets/common.js'], ['src/nav.js', '/assets/nav.js'], ['src/zip-names.js', '/assets/zip-names.js'], ['src/csv-excel.js', '/assets/csv-excel.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/pdf-used.js', '/assets/pdf-used.js'], ['src/pdf-preview.js', '/assets/pdf-preview.js'], ['src/reorder.js', '/assets/reorder.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/long-page.js', '/assets/long-page.js'], ['src/long-page-worker.js', '/assets/long-page-worker.js'], ['src/pdf-stamp.js', '/assets/pdf-stamp.js'], ['src/page-numbers.js', '/assets/page-numbers.js'], ['src/pdf-crop.js', '/assets/pdf-crop.js'], ['src/compress-core.js', '/assets/compress-core.js'], ['src/location-meta.js', '/assets/location-meta.js'], ['src/photo-dates.js', '/assets/photo-dates.js'], ['src/heic-decode.js', '/assets/heic-decode.js'], ['src/wav-repair.js', '/assets/wav-repair.js'], ['src/ssim.js', '/assets/ssim.js'], ['src/style.css', '/assets/style.css'],
   ['src/hwp-read.js', '/assets/hwp-read.js'], // HWP Viewer's reader of HWP 5 and HWPX files
   ['src/heavy.js', '/assets/heavy.js'], ['src/safe-out.js', '/assets/safe-out.js'], // shared by tools: heavy work (worker jobs, progress, Stop, totals) and what may be written into a result file
   ['src/vcard.js', '/assets/vcard.js'], // VCF to Excel's reader of vCard files
@@ -84,7 +85,7 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ['src/pdf-comments-read.js', '/assets/pdf-comments-read.js'], ['src/pdf-comments-sheet.js', '/assets/pdf-comments-sheet.js'], // PDF Comments to Excel: the reader (comments, the text under marks) and the table with its .xlsx
   ['src/pdf-forms-read.js', '/assets/pdf-forms-read.js'], ['src/pdf-forms-worker.js', '/assets/pdf-forms-worker.js'], ['src/pdf-forms-sheet.js', '/assets/pdf-forms-sheet.js'], // PDF Form Data to Excel: the reader of form fields, its worker, the table with its .xlsx and CSV
   ['src/pdf-forms-xfa.js', '/assets/pdf-forms-xfa.js'], // PDF Form Data to Excel: the values of an XFA form's data (its XML read by src/epub-xml.js)
-  ['src/pdf-size-split.js', '/assets/pdf-size-split.js'], ['src/pdf-size-split-worker.js', '/assets/pdf-size-split-worker.js'], // Split PDF by file size: the parts found by saving, and its worker
+  ['src/split-plan.js', '/assets/split-plan.js'], ['src/pdf-split.js', '/assets/pdf-split.js'], ['src/pdf-size-split.js', '/assets/pdf-size-split.js'], ['src/pdf-split-worker.js', '/assets/pdf-split-worker.js'], // Split PDF: which pages go into which file; opening, bookmarks and making one file; by file size, the parts found by saving; and the worker
   ['src/word-changes-read.js', '/assets/word-changes-read.js'], ['src/word-changes-worker.js', '/assets/word-changes-worker.js'], ['src/word-changes-sheet.js', '/assets/word-changes-sheet.js'], // Word Tracked Changes to Excel: the reader of revision marks, its worker, the table with its .xlsx and CSV (src/docx/ shared with Word Comments to Excel)
   ['src/sms-read.js', '/assets/sms-read.js'], ['src/sms-worker.js', '/assets/sms-worker.js'], ['src/sms-sheet.js', '/assets/sms-sheet.js'], // SMS Backup XML to Excel: the reader of the backup in pieces of bytes, its worker, the rows with their .xlsx and CSV
   ['src/xlsx-csv.js', '/assets/xlsx-csv.js'], ['src/xlsx-csv-worker.js', '/assets/xlsx-csv-worker.js'], // XLSX to CSV: the two passes over a workbook and the field rules, and its worker
@@ -348,7 +349,9 @@ const ALLOW_DIRTY = process.env.SITEMAP_ALLOW_UNCOMMITTED === '1' && path.resolv
 const isoUtc = (d) => new Date(d).toISOString().replace(/\.\d{3}Z$/, 'Z');
 const NOW = isoUtc(Date.now());
 const dateProblems = [];
-const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 });
+// each question asked once in a build; answers of `git log` shared between builds only where the build cannot be deployed
+const git = gitAnswers(ROOT, { dir: ALLOW_DIRTY ? process.env.GIT_ANSWERS_DIR || '' : '' });
+process.on('exit', (code) => { if (code === 0) try { git.leave(); } catch { /* the next build asks git itself */ } });
 const W3C_DT = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(Z|[+-]\d\d:\d\d)$/;
 const gitTimes = (out) => out.split('\n').filter((l) => W3C_DT.test(l));
 const later = (a, b) => (!a ? b : !b ? a : Date.parse(b) > Date.parse(a) ? b : a);
@@ -649,7 +652,7 @@ function loadGuides(lang) {
 // tools whose Start button sits in a band kept at the bottom of the screen (a tall grid or preview above it)
 const RUN_BAR = new Set(['organize-pdf', 'crop-image', 'sign-pdf']);
 const JS_KEYS = ['a4', 'letter', 'orientation', 'portrait', 'landscape', 'orientAuto', 'margin', 'marginNone', 'marginNarrow', 'marginWide', 'noEnlarge', 'warnNotEnlarged', 'warnAnimated', 'needFiles', 'needFile', 'needTwo', 'errWidth', 'errPercent', 'errRange', 'errRangeOut', 'errFirstPage', 'errFirstPageLow', 'errEngine', 'startDisabled', 'warnFontData', 'after', 'before', 'choose', 'chooseOne', 'done', 'download', 'downloadAll', 'eachPage', 'error', 'fit', 'format', 'height', 'keepRatio', 'moveDown', 'moveUp', 'pageSize', 'pages', 'percent', 'quality', 'remove', 'scale', 'selected', 'unit', 'width', 'working',
-  'doneNotes', 'moreNotes', 'details', 'skippedPdf', 'skippedImage', 'warnTruncated', 'warnKeptOriginal', 'warnKeptFormat', 'errEmpty', 'errEncrypted', 'errPassword', 'errBadPdf', 'errBadImage', 'errMemory', 'errUnknownFile', 'errUnknown', 'errCanvas', 'hintCanvasImage', 'errCanvasTarget', 'errPageTooBig', 'tryDpi', 'noDpiFits', 'errTooMuch', 'errStopped', 'zipTooBig', 'zipNotLoaded', 'pagesHint', 'autoSaved', 'errNoPages', 'autoSavedZip', 'zipFailed', 'errNoPagesInPdf', 'errMemoryAll', 'runAgain', 'doneAgain', 'doneNotesAgain',
+  'doneNotes', 'moreNotes', 'details', 'skippedPdf', 'skippedImage', 'warnTruncated', 'warnKeptOriginal', 'warnKeptFormat', 'errEmpty', 'errEncrypted', 'errPassword', 'errBadPdf', 'errBadImage', 'errMemory', 'errUnknownFile', 'errUnknown', 'errCanvas', 'hintCanvasImage', 'errCanvasTarget', 'errPageTooBig', 'tryDpi', 'noDpiFits', 'errTooMuch', 'errStopped', 'zipTooBig', 'zipNotLoaded', 'zipSameNames', 'pagesHint', 'autoSaved', 'errNoPages', 'autoSavedZip', 'zipFailed', 'errNoPagesInPdf', 'errMemoryAll', 'runAgain', 'doneAgain', 'doneNotesAgain',
   'targetSize', 'targetUnit', 'targetUsed', 'targetHelp', 'errTarget', 'namesMore', 'targetAlready', 'targetJpg', 'targetMissed', 'targetMissedKept', 'targetLossy',
   'pageTools', 'pagesLabel', 'rotateLeft', 'rotateRight', 'moveEarlier', 'moveLater', 'removePage', 'keepPage', 'pagesHelp', 'pageName', 'pageMoved', 'pageRotated', 'pageRemoved', 'removedShort', 'rotatePageN', 'removePageN', 'keepPageN',
   'saidRotated', 'saidMoved', 'saidRemoved', 'saidKept', 'pagesLoading', 'pagesReady', 'pagesReadyOne', 'previewFonts', 'pagesBig', 'errAllRemoved', 'errPreviewEngine',

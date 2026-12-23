@@ -9,7 +9,7 @@
 // - pages that share a large picture: the sum of single-page sizes, and the file's average bytes per page, both
 //   misjudge the parts (one gives far more parts than needed, the other a part over the limit), the saved size does not;
 // - a part holds what the other ways of splitting keep for the same pages: the same objects (dates aside, sameExceptDates) as the ranges
-//   path (copyPagesClean, dropUnreachable, save) on a file with bookmarks, a form, notes, a link and an attached file;
+//   path (src/pdf-split.js splitFiles) on a file with bookmarks, a form, notes, a link and an attached file;
 // - refusals: empty, damaged, encrypted, a limit that is no whole number of bytes, a limit as typed (parseSize, the
 //   same as Compress PDF's parseLimit on a list of texts);
 // - (5) mutants of the module (the limit check loosened, the boundary moved, the save skipped for an estimate, the page
@@ -95,14 +95,11 @@ export function partProblems({ got, res, n, limit, tmp, L }) {
 }
 // greedy: each part within the limit that is not the last cannot take its next page (saved again here with the same
 // path the module uses, so this is a size the module would have measured)
-async function greedyProblems(L, P, bytes, got, limit) {
-  const src = await L.PDFDocument.load(bytes), p = [];
+async function greedyProblems(L, W, bytes, got, limit) {
+  const doc = await W.openPdf(L, bytes), p = [];
   for (const [k, x] of got.entries()) {
-    if (x.over || x.to === src.getPageCount() || got[k + 1].over) continue;
-    const d = await L.PDFDocument.create();
-    for (const pg of await P.copyPagesClean(L, src, d, Array.from({ length: x.to - x.from + 2 }, (_, i) => x.from - 1 + i))) d.addPage(pg);
-    P.dropUnreachable(L, d);
-    const size = (await d.save()).length;
+    if (x.over || x.to === doc.pages || got[k + 1].over) continue;
+    const size = (await W.makeFile(L, doc, Array.from({ length: x.to - x.from + 2 }, (_, i) => x.from - 1 + i))).bytes.length;
     if (size <= limit) p.push(`part ${k + 1} (pages ${x.from}-${x.to}) could take page ${x.to + 1}: ${size} bytes within ${limit}`);
   }
   return p;
@@ -118,7 +115,7 @@ async function run(S, L, bytes, limit) {
 }
 
 // all the checks on module S (src/pdf-size-split.js or a mutant); returns the list of problems and the measured rows
-export async function checkAll(S, { L, P, tmp, quick = false }) {
+export async function checkAll(S, { L, P, W, tmp, quick = false }) {
   const problems = [], rows = [];
   const bytesOf = {};
   for (const [name, s] of Object.entries(SAMPLES)) if (!quick || name !== 'text-300') bytesOf[name] = await makeSample(L, s);
@@ -130,7 +127,7 @@ export async function checkAll(S, { L, P, tmp, quick = false }) {
     if (r.error) { problems.push(`${name} @ ${limit}: threw ${r.error.code || r.error.message}`); continue; }
     const tmp1 = fs.mkdtempSync(path.join(tmp, `${name}-`));
     for (const q of partProblems({ got: r.got, res: r.res, n, limit, tmp: tmp1, L })) problems.push(`${name} @ ${limit}: ${q}`);
-    for (const q of await greedyProblems(L, P, bytes, r.got, limit)) problems.push(`${name} @ ${limit}: ${q}`);
+    for (const q of await greedyProblems(L, W, bytes, r.got, limit)) problems.push(`${name} @ ${limit}: ${q}`);
     rows.push({ sample: name, file_bytes: bytes.length, pages: n, limit, parts: r.got.length, over_alone: r.got.filter((x) => x.over).length, saves: r.res.saves, cpu_ms: Math.round(r.cpuMs), max_part_bytes: Math.max(...r.got.filter((x) => !x.over).map((x) => x.size)) });
   }
   // a page over the limit on its own: page 4 of big-page, by itself and marked
@@ -217,16 +214,12 @@ export async function sameExceptDates(L, a, b) {
   for (const [k, v] of x) if (y.get(k) !== v) return false;
   return true;
 }
-export async function sameAsRanges(S, L, P, bytes, limit) {
+export async function sameAsRanges(S, L, W, bytes, limit) {
   const got = [];
   await S.splitBySize(L, bytes, limit, { onPart: (x) => got.push({ ...x }) });
-  const src = await L.PDFDocument.load(bytes), out = [];
-  for (const x of got) {
-    const d = await L.PDFDocument.create();
-    (await P.copyPagesClean(L, src, d, Array.from({ length: x.to - x.from + 1 }, (_, i) => x.from - 1 + i))).forEach((p) => d.addPage(p));
-    P.dropUnreachable(L, d);
-    out.push(await sameExceptDates(L, await d.save(), x.bytes));
-  }
+  const doc = await W.openPdf(L, bytes), out = [], whole = [];
+  await W.splitFiles(L, doc, got.map((x) => Array.from({ length: x.to - x.from + 1 }, (_, i) => x.from - 1 + i)), { onFile: (k, b) => whole.push(b) });
+  for (const [k, x] of got.entries()) out.push(await sameExceptDates(L, whole[k], x.bytes));
   return { parts: got.map((x) => `${x.from}-${x.to}`), same: out };
 }
 
@@ -241,17 +234,18 @@ async function main() {
   const root = process.env.SIZE_SPLIT_ROOT || path.join(HERE, '..'); // another copy of src/ (the mutants below)
   const S = await import(pathToFileURL(path.join(root, 'src/pdf-size-split.js')).href);
   const P = await import(pathToFileURL(path.join(HERE, '../src/pdf-pages.js')).href);
+  const W = await import(pathToFileURL(path.join(root, 'src/pdf-split.js')).href); // the other ways of splitting
   const C = await import(pathToFileURL(path.join(HERE, '../src/compress-core.js')).href);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-size-split-'));
   let count = 0; const fails = [];
   const ok = (c, what) => { count++; if (!c) fails.push(what); };
-  const { problems, rows } = await checkAll(S, { L, P, tmp, quick: !!process.env.SIZE_SPLIT_QUICK });
+  const { problems, rows } = await checkAll(S, { L, P, W, tmp, quick: !!process.env.SIZE_SPLIT_QUICK });
   for (const p of problems) ok(false, p);
   count += 20;
   if (process.env.SIZE_SPLIT_QUICK) { console.log(JSON.stringify({ problems: problems.length })); process.exit(problems.length ? 1 : 0); }
   // what a part keeps: the same objects as the ranges path, dates aside, on a file with a form, a note, a link, bookmarks
   // and an attached file (limit: the file in about three parts)
-  { const rich = await makeRich(L), r = await sameAsRanges(S, L, P, rich, Math.floor(rich.length / 2.5));
+  { const rich = await makeRich(L), r = await sameAsRanges(S, L, W, rich, Math.floor(rich.length / 2.5));
     ok(r.same.length >= 2 && r.same.every(Boolean), `rich: parts ${r.parts.join('; ')} the same objects as the ranges path: ${r.same.join(',')}`);
     // the comparison itself: a file is the same as itself saved again later, not as a file with one page more or a
     // changed text
@@ -280,7 +274,7 @@ async function main() {
     const MUTANTS = [
       ['the limit check loosened by 5 %', "if (r.size <= limit) { lo = e; best = r; }", "if (r.size <= limit * 1.05) { lo = e; best = r; }"],
       ['the boundary: under, not at most', "if (r.size <= limit) { lo = e; best = r; }", "if (r.size < limit) { lo = e; best = r; }"],
-      ['an estimate (pages times average) instead of the saved size', "      return { bytes: out, size: out.length, cleared: ps.cleared || [] };", "      return { bytes: out, size: Math.round((to - from + 1) * bytes.length / n), cleared: ps.cleared || [] };"],
+      ['an estimate (pages times average) instead of the saved size', "    return { bytes: out, size: out.length, said: one };", "    return { bytes: out, size: Math.round((to - from + 1) * size / n), said: one };"],
       ['a page over the limit dropped', "      placed = s + 1;\n      settle(", "      placed = s + 1;\n      if (false) settle("],
       ['the next part starts on the last page again', "    placed = lo + 1;\n    guess", "    placed = lo + (lo > s ? 0 : 1);\n    guess"],
       ['every page over: parts given anyway', "  if (!anyFits) {", "  if (onPart) for (const x of pending) onPart(x);\n  if (false) {"],
@@ -292,9 +286,9 @@ async function main() {
       const dir = fs.mkdtempSync(path.join(tmp, 'mut-'));
       fs.mkdirSync(path.join(dir, 'src'));
       fs.writeFileSync(path.join(dir, 'src/pdf-size-split.js'), text.replace(from, to));
-      for (const f of ['pdf-pages.js', 'pdf-reach.js']) fs.copyFileSync(path.join(HERE, '../src', f), path.join(dir, 'src', f));
+      for (const f of ['pdf-pages.js', 'pdf-used.js', 'pdf-reach.js', 'pdf-split.js', 'split-plan.js', 'safe-out.js', 'csv-excel.js']) fs.copyFileSync(path.join(HERE, '../src', f), path.join(dir, 'src', f));
       const M = await import(pathToFileURL(path.join(dir, 'src/pdf-size-split.js')).href);
-      const r = await checkAll(M, { L, P, tmp: dir, quick: true });
+      const r = await checkAll(M, { L, P, W, tmp: dir, quick: true });
       table.push(`${r.problems.length ? 'caught' : 'MISSED'}  ${what}: ${r.problems.length} problems${r.problems[0] ? ' — ' + r.problems[0].slice(0, 140) : ''}`);
       ok(r.problems.length > 0, `mutant "${what}" passed the checks`);
     }

@@ -1,9 +1,10 @@
 // A line before Start on the PDF tools that save a new file: when a chosen file holds digital signatures, it says how
-// many, that a copy this tool saves no longer matches them, and links to PDF Signature Check. Nothing is shown for a
+// many, that a copy this tool saves does not pass a check of them, and links to PDF Signature Check. Nothing is shown for a
 // file without one, and nothing stops the task.
 // What a saved copy does with a signature was measured on signed test files for each tool named in SAVES
-// (research/pdf-signature-check/resave.cjs -> resave.csv): every copy still held the signature objects, and none of them
-// could be checked in it (most were packed into a compressed object stream, where a byte range cannot name its value;
+// (research/pdf-signature-check/resave.cjs -> resave.csv): every copy still held the signature objects (all pages were kept;
+// a signature on a page that Split PDF or Organize PDF Pages leaves out is not in the copy: tests/split-pdf-kinds.mjs), and
+// none of them could be checked in it (most were packed into a compressed object stream, where a byte range cannot name its value;
 // in Protect PDF's and Unlock PDF's copies the byte range no longer fits the file). Sign PDF is not here: it adds its
 // items after the original bytes, and the signature keeps covering them (its own note says so).
 // The look is src/pdf-sig-find.js countSignatures: the file read in slices for the name /ByteRange and the object around

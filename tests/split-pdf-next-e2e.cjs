@@ -67,11 +67,11 @@ async function splitNextChecks({ browser, base, results, external, errors, axeJs
     await pg.fill('#ranges', '2'); await start(pg);
     assert.equal((await line(pg)).length, 1, 'one line after a second run in a row');
     // a run that ends in its own words without a file (the file is within the size typed): no line
-    await pg.click('.sz-presets button[data-mb="10"]');
+    await pg.check('#sp-way-size'); await pg.click('.sz-presets button[data-mb="10"]');
     assert.ok(/\bok\b/.test(await start(pg)), 'within 10 MB');
     assert.equal(await pg.$$eval('#output a.dl', (a) => a.length), 0, 'no file made');
     assert.deepEqual(await line(pg), [], 'no line after a run that made no file');
-    await pg.fill('#sz-limit', '');
+    await pg.check('#sp-way-pages');
     // an encrypted file: an error, no line
     await pg.setInputFiles('#file', path.join(FIX, 'enc.pdf'));
     assert.ok(/\berr\b/.test(await start(pg)), 'enc.pdf: an error');
