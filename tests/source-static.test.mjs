@@ -42,7 +42,8 @@ for (const line of String(importsOf).split('\n').map((l) => l.trim()).filter((l)
 const q = `(?:'[^'\\n]+'|"[^"\\n]+"|\`[^\`$\\n]+\`)`;
 const unwritten = (code) => [...code.matchAll(/\b(?:import|importAgain)\s*\(/g)].length - [...code.matchAll(new RegExp(`\\b(?:import|importAgain)\\s*\\(\\s*${q}\\s*[,)]`, 'g'))].length;
 eq([unwritten("import('../a.js'); importAgain(\"../b.js\", import.meta, 0);"), unwritten("import('../' + n + '.js')"), unwritten('import(base)')], [0, 1, 1], 'a path joined to a quoted start is not written out');
-const unread = TOOLS.filter((x) => { const t = fs.readFileSync(path.join(SRC, 'tools', `${x.id}.js`), 'utf8'); return importsOf(t).unread || unwritten(t); }).map((x) => x.id);
+const scripts = new Map(TOOLS.map((x) => [x.id, fs.readFileSync(path.join(SRC, 'tools', `${x.id}.js`), 'utf8')]));
+const unread = TOOLS.filter((x) => { const t = scripts.get(x.id); return importsOf(t).unread || unwritten(t); }).map((x) => x.id);
 eq(unread, [], 'tool scripts with an import() whose path is not written out (cannot check tools.mjs uses)');
 
 // 1b. column widths looked up by a heading: the heading can be a file's own text (a Trello custom field named
@@ -52,9 +53,21 @@ const openWidths = (code) => [...code.matchAll(/const (WIDE|WIDTH) = \{(?! __pro
 eq([openWidths('const WIDE = { A: 1 }; WIDE[h] || 8'), openWidths('const WIDE = { __proto__: null, A: 1 };'), openWidths('const WIDE = { A: 1 }; hasOwnProperty.call(WIDE, h) && WIDE[h]')], [1, 0, 0], 'the reader of width tables');
 eq(fs.readdirSync(SRC).filter((f) => f.endsWith('.js') && openWidths(fs.readFileSync(path.join(SRC, f), 'utf8'))), [], 'src files whose width table would answer constructor or __proto__');
 
+// 1c. every string a tool's script reads as T.key is carried by its page: JS_KEYS of build.mjs, the jsKeys of its tools.mjs
+// entry, its own strings, and next (build.mjs nextOf). One left out of the lists is undefined there, and the sentence came
+// out blank or as "undefined" (2026-12-23: Split Long PDF Page before it was published, Remove Hyperlinks from Excel live)
+const leftOut = (code, tool, common) => {
+  const have = new Set([...common, ...(tool.jsKeys || []), ...Object.keys((tool.strings || {}).en || {}), 'next']);
+  return [...new Set([...code.matchAll(/(?<![\w$.])T\.([A-Za-z_$][\w$]*)/g)].map((k) => k[1]))].filter((k) => !have.has(k));
+};
+eq(leftOut('note(T.one); note(fmt(T.two, {})); T.three; T.four; x.T.no; T.next', { jsKeys: ['one'], strings: { en: { three: '' } } }, ['four']), ['two'], 'the reader of T.keys: one in no list');
+const build = fs.readFileSync(path.join(ROOT, 'build.mjs'), 'utf8');
+const JS_KEYS = [...((/^const JS_KEYS = \[([\s\S]*?)\];/m.exec(build) || [])[1] || '').matchAll(/'([^']+)'/g)].map((k) => k[1]);
+assert.ok(JS_KEYS.length > 50, 'build.mjs: const JS_KEYS = [ … ]; not found');
+eq(TOOLS.flatMap((x) => leftOut(scripts.get(x.id), x, JS_KEYS).map((k) => `${x.id}: ${k}`)), [], "strings a tool's script reads that its page does not carry: put them in jsKeys of its tools.mjs entry");
+
 // 2. ASSET_FILES read from build.mjs (its text between `const ASSET_FILES = [` and the first `];` after it), run with
 // fs, path and ROOT, and a version for the npm files (those are not src/ files and are not counted)
-const build = fs.readFileSync(path.join(ROOT, 'build.mjs'), 'utf8');
 const at = build.indexOf('const ASSET_FILES = ['), end = build.indexOf('\n];', at);
 assert.ok(at >= 0 && end > at, 'build.mjs: const ASSET_FILES = [ … ]; not found');
 const ASSET_FILES = new Function('fs', 'path', 'ROOT', 'pkgVer', `return [${build.slice(at + 'const ASSET_FILES = ['.length, end)}\n];`)(fs, path, ROOT, () => 'x');

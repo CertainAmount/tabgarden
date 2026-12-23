@@ -35,4 +35,10 @@ stops('a calculator', block(["  'car-depreciation': { zq: 'image/x-zq' },"]), /n
 stops('no such tool', block(["  'zq-none': { zq: 'image/x-zq' },"]), /not a file tool/);
 stops('a line in another form', block(["  'tiff-to-pdf': {", "    tif: 'image/tiff' },"]), /not in the form/);
 stops('src/common.js table in another form', { commonSource: commonSource.replace(/^const EXT_TYPE = \{/m, 'const EXT_TYPE = Object.assign({}, {') }, /no one-line/);
+// the picker takes a file by the type its ending stands for (src/common.js mimeOf): an ending in a tool's accept list whose
+// type is not in that list is shown in the file dialog and then skipped (.olm in Email File Viewer, 2026-12-23)
+const EXT = Function(`return ${/^const EXT_TYPE = (\{.*\});/m.exec(commonSource)[1]}`)();
+const skippedEndings = (tools, types) => { const by = { ...EXT, ...Object.assign({}, ...Object.values(types)) }; return tools.filter((t) => t.accept).flatMap((t) => { const list = t.accept.split(','); return list.filter((x) => x[0] === '.' && !list.includes(by[x.slice(1).toLowerCase()])).map((x) => `${t.id} ${x}: ${by[x.slice(1).toLowerCase()] || 'no type'}`); }); };
+assert.deepEqual(skippedEndings(TOOLS, FILE_TYPES), [], 'every ending in an accept list is taken by the picker'); n++;
+assert.deepEqual(skippedEndings([{ id: 'x', accept: 'application/mbox,.mbox,.olm' }], { x: { mbox: 'application/mbox', olm: 'application/zip' } }), ['x .olm: application/zip'], 'an ending whose type is not in the list is seen'); n++;
 console.log(`file types: ${n} cases ok`);

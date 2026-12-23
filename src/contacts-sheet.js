@@ -1,6 +1,6 @@
 // Excel to VCF: reads a contact table (.xlsx, .xlsm and .xls through the sheet-read engine, a copy of
 // bets/webtools/engines/sheet-read/src in src/sheet-read/; .csv, .tsv and .txt through Fix CSV for Excel's encoding
-// guess and CSV reader, src/csv-excel.js), guesses which column holds what, and turns each row into a contact for
+// guess and CSV reader, src/text-encoding.js and src/csv-read.js), guesses which column holds what, and turns each row into a contact for
 // src/vcard-write.js. No DOM here: the page (src/tools/excel-to-vcf.js) and the Node tests (tests/excel-to-vcf.mjs) use it.
 //
 // Every pattern below runs on a value only after its length has been checked (at most SHORT characters), so the time
@@ -8,7 +8,9 @@
 // Nothing is invented: a phone number is written as the cell holds it, or as its stored number in full; the one change
 // offered (a 0 before a 10-digit number that starts with 10) is made only when chosen on the page.
 
-import { detect, CsvParser, guessDelimiter, CsvError } from './csv-excel.js';
+import { CsvParser, CsvError, guessDelimiter, markupOf } from './csv-read.js';
+import { decoderFor, detect, readBytes } from './text-encoding.js';
+export { setDecoderFactory } from './text-encoding.js'; // for the Node tests, whose euc-kr decoder does not know the CP949 extension
 
 export class SheetError extends Error {
   constructor(code, info = {}) { super(code); this.code = code; this.info = info; }
@@ -17,10 +19,6 @@ export const MAX_BYTES = 100 * 1048576; // larger files are refused before they 
 export const MAX_ROWS = 100000; // rows read from one sheet besides a row of column names; more is refused with a sentence
 export const MAX_COLS = 256; // columns offered for matching
 const CHUNK = 4 << 20;
-// Node's ICU decoder for euc-kr does not know the CP949 extension that browsers decode, so the Node tests put in
-// their own decoder (as for src/csv-excel.js); the page uses the browser's.
-let makeDecoder = (label) => new TextDecoder(label);
-export const setDecoderFactory = (f) => { makeDecoder = f; };
 const SHORT = 64; // the longest value that is tested against a pattern (phone forms, dates, header words)
 
 // ---------- fields ----------
@@ -90,8 +88,6 @@ const looksPhone = (c) => {
 };
 
 // ---------- reading the file ----------
-const readBytes = async (blob, from, to) => new Uint8Array(await blob.slice(from, Math.min(to, blob.size)).arrayBuffer());
-
 // What a file is, from its first bytes: 'book' (ZIP or OLE2 compound file: .xlsx, .xls), else 'text'.
 export async function sniff(blob) {
   const b = await readBytes(blob, 0, 8);
@@ -127,13 +123,14 @@ export async function openTable(blob, { sheetRead, name = '' } = {}) {
   let found;
   try { found = await detect(blob); } catch (e) { if (e instanceof CsvError) throw new SheetError(e.code === 'empty' ? 'empty' : 'notTable', { kind: e.code }); throw e; }
   const rows = await readCsv(blob, found.encoding, name);
-  return { kind: 'csv', encoding: found.encoding, how: found.how, delimiter: rows.delimiter, sheets: [{ name: '', state: 'visible', index: 0 }], async load() { return { rows: rows.rows, merges: [], notes: rows.notes, error: null }; } };
+  return { kind: 'csv', encoding: found.encoding, how: found.how, other: found.other || found.doubt || null, quotes: rows.quotes, sep: rows.sep, delimiter: rows.delimiter, sheets: [{ name: '', state: 'visible', index: 0 }], async load() { return { rows: rows.rows, merges: [], notes: rows.notes, error: null }; } };
 }
 
 // The whole CSV in one encoding, as rows of text cells; at most MAX_ROWS rows.
 async function readCsv(blob, encoding, name) {
-  const dec = makeDecoder(encoding);
+  const dec = decoderFor(encoding);
   const first = dec.decode(await readBytes(blob, 0, Math.min(blob.size, 1 << 20)), { stream: true });
+  if (markupOf(first)) throw new SheetError('notTable', { kind: 'markup' }); // a web page or XML under a .csv name
   const sep = guessDelimiter(first, name);
   const rows = []; let over = false;
   const p = new CsvParser(sep.delimiter, (r, n) => {
@@ -142,14 +139,14 @@ async function readCsv(blob, encoding, name) {
     if (r.length === 1 && r[0] === '') return; // an empty line
     rows.push({ row: n, cells: r.map((v) => (v === '' ? null : { t: 's', v })) });
   });
-  p.push(first);
+  p.push(sep.sep && sep.sep.ok ? first.slice(sep.sep.chars) : first); // (a first line sep=; is no row)
   for (let off = Math.min(blob.size, 1 << 20); off < blob.size && !over; off += CHUNK) p.push(dec.decode(await readBytes(blob, off, off + CHUNK), { stream: true }));
   if (!over) { p.push(dec.decode(new Uint8Array(0))); p.end(); }
   if (over) throw new SheetError('rows', { limit: MAX_ROWS });
   const notes = [];
   if (p.overflow) notes.push({ code: 'csv-cut', row: p.overflow.row });
   if (p.unclosed) notes.push({ code: 'csv-quote', row: p.unclosed });
-  return { rows, delimiter: sep.delimiter, notes };
+  return { rows, delimiter: sep.delimiter, notes, quotes: p.notes, sep: sep.sep && { sep: sep.sep.sep, ok: sep.sep.ok } };
 }
 
 // ---------- the column names ----------

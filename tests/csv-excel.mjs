@@ -1,4 +1,4 @@
-// Fix CSV for Excel engine (src/csv-excel.js) in Node, on the test files of research/fix-csv-for-excel/make_samples.py.
+// Fix CSV for Excel engine (src/csv-read.js, src/text-encoding.js, src/csv-excel.js) in Node, on the test files of research/fix-csv-for-excel/make_samples.py.
 // Each copy is judged by research/fix-csv-for-excel/check.py (Python's codecs, csv module, zipfile and ElementTree),
 // not by the engine's own reader. The browser's TextDecoder is checked on the same files by tests/e2e.cjs (csvChecks).
 //   node tests/csv-excel.mjs
@@ -6,7 +6,9 @@ import './tmp-root.cjs'; // this run's temporary folders: one root, taken away a
 import fs from 'fs'; import path from 'path'; import os from 'os'; import assert from 'assert'; import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import * as fflate from 'fflate';
-import { detect, preview, convert, guessDelimiter, CsvParser, CsvError, cellKind, plainNumber, formulaLike, sheetName, setDecoderFactory, bomOf, LIMITS } from '../src/csv-excel.js';
+import { preview, convert, guessDelimiter, CsvParser, cellKind, plainNumber } from '../src/csv-read.js';
+import { detect, setDecoderFactory, bomOf } from '../src/text-encoding.js';
+import { CsvError, formulaLike, sheetName, LIMITS } from '../src/csv-excel.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RES = path.join(HERE, '../research/fix-csv-for-excel');
@@ -60,7 +62,11 @@ for (const [f, x] of Object.entries(EXP)) {
     continue;
   }
   const d = await detect(b);
-  if (x.manual) { ok(typeof d.encoding === 'string', f + ': Automatic gives some encoding (this one is chosen by hand)'); }
+  if (x.manual) { 
+    ok(typeof d.encoding === 'string', f + ': Automatic gives some encoding (this one is chosen by hand)');
+    // since 2026-12-23 it reads three of the four, without naming another when none is close; EUC-JP is chosen by hand only, and is said to be read with characters it cannot read
+    eq([d.encoding, d.how, d.other], { 'm01-gb18030.csv': ['gb18030', 'guess', undefined], 'm02-big5.csv': ['big5', 'guess', undefined], 'm03-euc-jp.csv': ['euc-kr', 'unreadable', 'gb18030'], 'm04-windows-1252.csv': ['windows-1252', 'guess', 'windows-1250'] }[f], f + ': Automatic and the other encoding it names');
+  }
   else {
     all++; if (d.encoding === (x.auto || x.encoding)) right++;
     eq(d.encoding, x.auto || x.encoding, `${f}: encoding (${JSON.stringify(d)})`);
@@ -73,6 +79,7 @@ for (const [f, x] of Object.entries(EXP)) {
 eq(right, all, 'automatic encoding as expected on every test file it is meant for');
 
 // ---------- every convertible file, three outputs, judged by check.py ----------
+const sum = { files: 0, cells: 0 };
 for (const [f, x] of Object.entries(EXP)) {
   if (x.refuse) continue;
   const b = blobOf(f);
@@ -82,7 +89,7 @@ for (const [f, x] of Object.entries(EXP)) {
     const c = check(path.join(TMP, f), out, x.codec, x.delimiter);
     if (to === 'xlsx') {
       ok(c.zip_ok && c.cells_same && c.text_style, `${f} xlsx: ${JSON.stringify(c)}`);
-      eq(r.rows, c.source_rows, f + ': rows counted');
+      eq(r.rows, c.source_rows, f + ': rows counted'); sum.files++; sum.cells += c.cells;
       for (const [k, [all2, same]] of Object.entries(c.kinds)) eq(same, all2, `${f}: ${k} cells unchanged`);
     } else {
       ok(c.same_text && c.rows_same && c.bom === (to === 'csv-bom'), `${f} ${to}: ${JSON.stringify(c)}`);
@@ -158,7 +165,12 @@ eq([sheetName('data.csv'), sheetName('a/b:c?.csv'), sheetName("'x'.csv"), sheetN
       q.end(); eq(got, whole, `pieces of ${cut} for ${JSON.stringify(t)}`);
     }
     const py = JSON.parse(execFileSync('python3', ['-I', '-c', 'import csv,io,sys,json;print(json.dumps(list(csv.reader(io.StringIO(sys.stdin.read(),newline="")))))'], { input: t, encoding: 'utf8' }));
-    eq(whole.map((r) => (r.length === 1 && r[0] === '' ? [] : r)), py, 'same rows as Python csv for ' + JSON.stringify(t));
+    // text after a closing quote is outside RFC 4180: Python drops the quotes (ax), this reader keeps the cell as written
+    // ("a"x) and counts it (since 2026-12-23; before, the quotes were lost without a word)
+    const want = t === '"a"x,b"c\n' ? [['"a"x', 'b"c']] : py;
+    if (want !== py) eq([py, p.notes.odd], [[['ax', 'b"c']], { n: 1, row: 1 }], 'the one text where Python reads other cells');
+    else eq(p.notes.odd.n + p.notes.joined.n, 0, 'nothing counted as odd in ' + JSON.stringify(t));
+    eq(whole.map((r) => (r.length === 1 && r[0] === '' ? [] : r)), want, 'same rows as Python csv for ' + JSON.stringify(t));
   }
 }
 eq([guessDelimiter('1,5;2,5;3,5\n4,5;5,5;6,5\n7,5;8,5;9,5\n').delimiter, guessDelimiter('"a;b;c","d;e;f"\n"1;2;3","4;5;6"\n').delimiter, guessDelimiter('a,b\n1,2\n').delimiter, guessDelimiter('Seoul, Korea;10\nBusan, Korea;20\n').delimiter],
@@ -191,10 +203,14 @@ eq([bomOf(new Uint8Array([0xef, 0xbb, 0xbf])), bomOf(new Uint8Array([0xff, 0xfe]
   const p = await preview(blobOf('d13-cp949-late.csv'), { encoding: 'euc-kr' });
   ok(p.more && p.rows.length === 20, 'large file: 20 rows and more');
   const q = await preview(blobOf('d05-cp949.csv'), { encoding: 'euc-kr' });
-  eq([q.rows.length, q.more, q.kinds], [6, false, { zero: 7, long: 3, date: 4, formula: 1 }], 'd05 preview: all rows, cells Excel changes');
+  eq([q.rows.length, q.more, q.kinds], [6, false, { zero: 7, long: 3, exp: 0, date: 4, formula: 1 }], 'd05 preview: all rows, cells Excel changes');
   eq(q.rows[1][5], '똠방각하, "햏" 확인', 'd05: CP949 extension syllables read');
   const w = await preview(blobOf('d05-cp949.csv'), { encoding: 'utf-8' });
   ok(w.unreadable > 0, 'd05 read as UTF-8: unreadable characters counted');
 }
+{ // the page's own sentence about these copies
+  const md = fs.readFileSync(path.join(HERE, '../content/en/fix-csv-for-excel.md'), 'utf8'), num = (x) => x.toLocaleString('en-US');
+  ok(md.includes(`${sum.files} test tables`) && md.includes(`${num(sum.cells)} cells`), `the page: ${sum.files} test tables, ${num(sum.cells)} cells`);
+}
 fs.rmSync(TMP, { recursive: true, force: true });
-console.log(`csv-excel: ${n} checks passed`);
+console.log(`csv-excel: ${n} checks passed; ${sum.files} test files as .xlsx, ${sum.cells} cells the same as Python reads them`);

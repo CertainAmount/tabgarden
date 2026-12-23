@@ -18,7 +18,6 @@
    "watermark-pdf",
    "sign-pdf",
    "add-page-numbers",
-   "split-long-pdf-page",
    "crop-pdf",
    "unlock-pdf",
    "protect-pdf",
@@ -1085,186 +1084,6 @@
  ],
  "split-long-pdf-page": [
   {
-   "s": "The table gives every case.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "In the 21 results that Poppler read in full, every word came out once by Poppler: none missing, none twice.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Only pages more than 1.2 times as tall as the chosen paper, at the paper's width, are cut, so an A4 page stays whole when you choose US Letter; with a custom height, every taller page is cut.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "In a file with ordinary pages and one long page, the ordinary pages are kept exactly as they were and the long page's pieces take its place.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A cut goes where the pixels show a gap: next to a row of pixels that is one even colour (no two pixels of the row differ by more than 6 out of 255 in any colour channel), which is a blank row between lines, however thin; or, outside every estimated line box, where four rows in a row each differ from the next by no more than 6 out of 255, such as a plain background next to a sidebar.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Rows that only match each other inside a line box are not a gap: the inside of a tall letter's straight strokes looks like that.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "When there is no gap in that range, the cut goes through a picture or a drawing but outside every line of text, the preview draws it dashed and the status line says so after saving.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "That happened on our test page whose lines are closer together than their own height: all 3 of its cuts were made this way and 3 of them went through a line of text, as Poppler boxes the lines.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A line that such a cut goes through is drawn on every piece, clipped to each piece's slice, so each piece shows its own part of it, as a cut on paper would.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The drawing is only used to find the gaps and to show the preview.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Gradients and other pattern fills drawn on the page move with their piece; the ink column of the table compares all the ink on the new pages with the original's.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Nothing is turned into a picture: in the 24 results that have text, pdftotext and PDF.js read the text from the new pages, and every result held the same number of fonts and pictures as the original.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Each line of text is kept as text on one page only.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A page that only shows a slice of the original still has the whole page's drawing instructions, and a PDF reader may read out text that lies outside the visible part of a page.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "So every instruction that writes text belongs to the piece its baseline falls on, and the other pieces get the instructions without it.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The same cuts made by copying the whole page once per piece held it once per piece: 397 text instructions became 3,970 in a 10-piece result.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "We generated test PDFs and ran each through this page, then checked every result with programs that are not part of the tool: Poppler pdftotext, pdftoppm, pdfimages and pdffonts, Ghostscript 10.08.0, and PDF.js 4.10.38 text extraction.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "All test files were made by our scripts; pages saved from real websites, and text in Chinese, Japanese or Korean, were not tested.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "On the 6 px page 4 cuts were flagged by the pixel check and 9 line boxes by Poppler (which read only part of that page).",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Neither check sees a cut through the straight strokes of a large letter, where the rows above and below the cut are alike; for that, the ink column compares all the ink on the new pages with the ink on the original, both drawn at 72 dpi (1.00 means the same).",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "On the pages marked in the \"Looked at\" column we drew the original with each cut marked as a line (at 72 to 300 dpi, 300 dpi for the 6 px page) and looked at every cut, with these counts of cuts that fell in a gap: the <pre> page 4 of 4; tight lines 4 of 4; the receipt enlarged to A4 width 5 of 5; the 6 px page 4 of 4; the 80 pt headings 3 of 3; the 300 pt letters 2 of 2.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Each of those cuts lay between two lines, or between a line and a heading, with both whole.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "\"Words missing / extra\" compares every word pdftotext reads from the result with the original.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "So on those two pages the line boxes cover only that top part, and the text is compared by the character count of PDF.js instead, the same before and after.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "On the 6 px page pdftotext read 45,873 characters of the original and 58,019 of the result, while PDF.js read 58,019 from both, so that page is compared by PDF.js as well, and its line boxes cover only what Poppler read.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The pixel comparison covers the whole length of every page: on the 20 m page none of the 67 cuts and on the 50 m page none of the 169 cuts had a change of more than 24 out of 255 across them.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "In every result Poppler drew every page and Ghostscript read the file without an error, the number of fonts and pictures was the same as in the original (no picture was added), and the run made 0 network requests with the network switched off after the page had loaded.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The files grew by 0.06% to 86% in 25 of the 26 results, most where there is a lot of text and little else; the file whose text sits in one form XObject grew 2.84 times, because every piece gets its own copy of that form.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "On the noise picture, with no blank row anywhere and no text, the cuts went through the picture.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "In our runs the whole browser, with all its processes, held at most 612 MiB (1 MiB is 1,048,576 bytes) while it split the 20 m page and 646 MiB for the 50 m page; the run of the article (66,740 bytes) peaked at 573 MiB, the run of the screenshot at 674 MiB, and the runs that refused a file and did nothing else at 481 to 515 MiB, on the same machine.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A page up to 2,000 points (about 706 mm) wide and over 28 m long would need more than 120,000 rows at 1.5 pixels per point, so it is drawn at a lower resolution, as are wider pages; the 50 m page was drawn at about 0.85 pixel per point, and all 169 of its cuts still found a gap.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The tool refuses, before anything is drawn, a page that would need less than 0.75 pixel per point: a page longer than 56 m, or wider than 4,000 points (about 1,411 mm).",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Nothing was saved.\"",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A screen reader that follows the tags may skip or misorder the text on pages 2 and later; we did not test any screen reader.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "We tested this with a file that asks for a password, not with one that is only locked against editing or printing.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The scripts, the test files' description and every number: {{RESEARCH:split-long-pdf-page}}.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Type page numbers such as 1-3, 5 in Pages to cut only those pages; left empty, every page is cut, and pages you leave out stay as they were.",
-   "basis": "tests/pdf-grid.mjs empty list: every page; pages 1 and 3 keep their boxes"
-  },
-  {
-   "s": "When a page has a crop box, only the part inside it is cut.",
-   "basis": "tests/pdf-grid.mjs crop box, turned 90"
-  },
-  {
-   "s": "This way of cutting draws nothing again and moves nothing.",
-   "basis": "tests/pdf-grid.mjs the four pieces share one content stream; pictures put back with Poppler"
-  },
-  {
-   "s": "Each piece is the original page with a smaller page box, so all pieces share the page's drawing instructions, fonts and pictures, and the file grows only by a short description of each new page: a page that is one 800 × 600 pixel picture went from 1,441,250 to 1,441,330 bytes when cut into four, and 500 A4 pages of text cut into 2,000 went from 285,034 to 331,112 bytes.",
-   "basis": "research/split-long-pdf-page/grid-results.csv:7 (one picture page, g03) and line 8 (500 pages, g04)"
-  },
-  {
-   "s": "The other side of this is that each new page still holds everything that was on the whole page.",
-   "basis": "tests/pdf-grid.mjs the four pieces share one content stream"
-  },
-  {
-   "s": "In our test, Poppler 26.11.0 (pdftotext) and the text extraction of PDF.js 4.10.38 read only the words inside each piece, and a word lying across a cut line was read in parts, \"ACR\" on one piece and \"ROSS\" on the other; we did not test other programs.",
-   "basis": "research/split-long-pdf-page/grid-results.csv:2 (pieces 1 to 4: lines 2 to 5)"
-  },
-  {
-   "s": "A file may get at most 10,000 pages from the grid in one go, and a piece must be at least 3 points (about 1.1 mm) on each side; past either, the tool says so and saves nothing.",
-   "basis": "tests/pdf-grid.mjs over 10,000 pieces is refused before anything; a piece under 3 pt is refused"
-  },
-  {
-   "s": "An overlap as wide as a piece (before the overlap) or wider, across or down where the page is cut, is refused in a sentence under the box, and nothing is saved.",
-   "basis": "tests/pdf-grid.mjs an overlap as tall as a piece is refused; 2 across × 1 down: an overlap as wide as a piece is refused; 1 across: only the height of a piece bounds the overlap; tests/e2e.cjs the sentence under the box"
-  },
-  {
-   "s": "While it cuts, a line under the button counts the pages done, and Stop beside it ends the run without saving anything.",
-   "basis": "tests/e2e.cjs no file after Stop"
-  },
-  {
    "s": "Leave Pages empty to cut every page.",
    "basis": "tests/pdf-grid.mjs empty list: every page"
   },
@@ -1281,8 +1100,32 @@
    "basis": "tests/e2e.cjs no file after Stop"
   },
   {
-   "s": "Each new page shows only its piece, but still holds everything that was on the whole page: the rest is hidden, not removed.",
-   "basis": "tests/pdf-grid.mjs the four pieces share one content stream"
+   "s": "The second cut is 553 mm from the top, not 566: it would have gone through a link over four lines, so it moved up too, and the link is whole on page 7-3.",
+   "basis": "tests/long-page-pieces.mjs example: the list on the page is what came out"
+  },
+  {
+   "s": "The picture shows on page 7-2 only, but all 3 pages hold it.",
+   "basis": "tests/long-page-pieces.mjs example: the list on the page is what came out"
+  },
+  {
+   "s": "Cut by height, pictures and drawings: these are in all the new pages.",
+   "basis": "tests/long-page-pieces.mjs held: a picture on the first piece is in all three, and that is said"
+  },
+  {
+   "s": "A link, note or form field that lies across a cut all the same is on one page only; the page on the other side of the cut does not show the rest of it.",
+   "basis": "tests/long-page-pieces.mjs across: a mark taller than a page is counted, and its cut named"
+  },
+  {
+   "s": "Cut into a grid: each piece still holds all the text, pictures and drawings of the page.",
+   "basis": "tests/long-page-pieces.mjs held: a grid piece holds everything and shows its part"
+  },
+  {
+   "s": "Each new page shows only its piece, but still holds all the text, pictures and drawings of the whole page: the rest is hidden, not removed.",
+   "basis": "tests/long-page-pieces.mjs held: a grid piece holds everything and shows its part"
+  },
+  {
+   "s": "No text was missing from the 24 results that have text, by the words Poppler read or, where Poppler read only part of the original, by the number of characters PDF.js read.",
+   "basis": "research/split-long-pdf-page/SOURCES.md:105 words missing 0 in 21 results, the 6 px, 20 m and 50 m pages compared by the characters PDF.js read (split-results.csv t23, t16, t17)"
   }
  ],
  "crop-pdf": [
@@ -3171,160 +3014,96 @@
  ],
  "fix-csv-for-excel": [
   {
-   "s": "Fix CSV for Excel takes a CSV file whose Korean (or other) letters look garbled in Excel and writes it again in one of three forms: an Excel workbook (.xlsx) in which every cell is stored as text, so 010-0000-0000, the postal code 01234 and a 16-digit card number are kept as written; the same CSV text in UTF-8 with a byte order mark (BOM), which Excel reads as UTF-8; or UTF-8 without a BOM for web services.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "It recognizes UTF-8, UTF-16, Korean CP949 (EUC-KR) and Japanese Shift_JIS files by itself, reads four more encodings when you choose them, works on your device, and uploads nothing.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Under Save as, keep Excel workbook (.xlsx), every cell as text, or choose one of the two CSV forms.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The CSV, UTF-8 with a byte order mark (BOM) for Excel choice writes exactly that: the same text, the same rows and line endings, in UTF-8 with those three bytes in front.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "An .xlsx does: in the workbook this tool writes, every cell is stored as a string (an inline string, not a number), with number format 49, whose code is @ in the format's list of built-in number formats (ISO/IEC 29500-1, as Microsoft's Open XML SDK reference lists it).",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The preview counts the cells of these kinds in the first rows (numbers with a leading zero, numbers of 16 or more digits, values that look like a date or fraction such as 3-4 or 1/2), and the line after Start counts them in the whole file.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Where that has been done, a CSV with a BOM may be all you need.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Excel workbook (.xlsx), every cell as text: to open the data in Excel with every value as written.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Because every cell is text, Excel may not add up a column of amounts until you change its format.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The box In the .xlsx, store plain numbers (no leading zero, up to 11 digits) as numbers stores values such as 1200, -3.5 or 0.25 as numbers and keeps everything else as text: 010, 1.50 (as a number it would be 1.5), numbers of 12 or more digits, 1e5.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The two CSV forms change only the encoding: the text, the separators, the quotes and the line endings stay as they were.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Many zero bytes in every other position of the first 8,192 bytes, and almost none in the others: UTF-16 without a BOM.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Only plain ASCII letters, or bytes that are valid UTF-8: UTF-8.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A short Korean file can be valid UTF-8 by chance (징 is C2 A1 in CP949, which is UTF-8 for ¡): when a file has at most 64 bytes outside ASCII, all of them read as UTF-8 signs from the Latin-1 range, and CP949 also reads them, Automatic stays on UTF-8 and the page says it cannot be sure.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "When none of these reads every byte, the one that reads the most, and the preview says how many letters could not be read.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Automatic only tries the encodings above.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A file in one of them is often read by Automatic as Korean or Japanese without an error, but with the wrong letters, so the choice says only that, of the encodings Automatic tries, this one reads every byte; check the letters in the preview.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "CP949 with ? for letters it cannot hold",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A CP949 file of only 징징,1 (also valid UTF-8)",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "UTF-8, with the note that it cannot be sure",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Of the 24 test files meant for Automatic, 23 were read in their encoding and the 징징 file stayed on UTF-8 with its note, as described above; all 24 got the right separator.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A short file with only a few letters outside ASCII can be valid in more than one encoding; check the preview, and choose the encoding by hand if the letters look wrong.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "When letters were lost before the file reached you, they are not in the file any more:",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "In our test, Tiếng Việt ✓ 😀 saved in CP949 became Ti?ng Vi?t ? ? in the file; the copy has the same ? marks, because nothing in the file says what they were.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The tool counts them and says that they cannot be brought back.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "One sheet only, with no formulas, column widths or other formatting.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "It does not read .xlsx or old .xls workbooks: those are refused with a sentence, as are empty files and files with zero bytes where text has none.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Characters that an .xlsx file cannot hold as they are (control characters other than tab and line break) are written with the escape the format defines, such as _x0001_.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "We ran every test file on this page with the default settings (Automatic, .xlsx), and each copy was judged by a script that does not use this site's code: Python 3.12's own decoders and csv module read the source, and zipfile and ElementTree read the workbook.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "In all 28 copies (the 징징 file and the 4 files of the list's extra encodings with their encoding chosen by hand), each of the 66,497 non-empty cells of the sources had the same text in the same row and column of the sheet, and every cell was an inline string with number format 49.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The cells of the kinds Excel changes stayed as written: in the test files that have them, 22,098 numbers with a leading zero, 39 numbers of 16 or more digits and 56 date-like values.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "In the site's automated test, the two CSV forms of two CP949 files (comma and tab), a Shift_JIS file, a UTF-16 LE file and the file with formula-like cells had the same text and rows in UTF-8, with the BOM only when chosen.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "While it read the files and wrote the copies, the page asked the network for nothing.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "As an .xlsx it took 19.9 seconds from Start to the result line, the workbook was 41.6 MiB, and every cell passed the same check.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The scripts, the test file maker and every row: {{RESEARCH:fix-csv-for-excel}}.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Kept as written in the .xlsx: leading zero, 16+ digits, date-like",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Every number here is in compare.csv (research files above).",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "Fix a CSV with garbled Korean letters in Excel: an .xlsx with every cell as text, or UTF-8 CSV with a BOM.",
    "basis": "old sentence, basis not checked"
   },
   {
    "s": "Letters that were saved as ? or � before the file reached you cannot be brought back; look at the preview rows first.",
    "basis": "old sentence, basis not checked"
+  },
+  {
+   "s": "This page works out its encoding, shows the first 20 rows as it reads them, and saves a copy when you press Start: an Excel workbook (.xlsx) with every cell stored as text, so 010-0000-0000, 01234 and 16-digit numbers stay as written, or the same text as a CSV in UTF-8.",
+   "basis": "tests/csv-kept.mjs every character of every file is in a cell"
+  },
+  {
+   "s": "The result says *Cells of the kinds Excel changes when it opens a CSV, kept as written: 2 numbers with a leading zero; 2 numbers of 16 or more digits; 2 values that look like a date or fraction (such as 3-4 or 1/2).*",
+   "basis": "tests/csv-read.test.mjs the words of the page for the example are the ones quoted"
+  },
+  {
+   "s": "It keeps all three marks.",
+   "basis": "tests/csv-read.test.mjs every cell of the example is in the copy as written"
+  },
+  {
+   "s": "Characters that cannot be read in the chosen encoding are shown as � and counted: before Start in the first 1 MiB, after it in the whole file.",
+   "basis": "tests/csv-excel.mjs unreadable characters counted"
+  },
+  {
+   "s": "Excel workbook (.xlsx), every cell as text: to open the data in Excel as it was written.",
+   "basis": "tests/csv-read.test.mjs every cell of the example is in the copy as written"
+  },
+  {
+   "s": "A CSV copy keeps the text, separators, quotation marks and line ends of the file; only bytes that cannot be read become �.",
+   "basis": "tests/csv-kept.mjs the CSV copies are the text itself"
+  },
+  {
+   "s": "The page counts these and says that they cannot be brought back.",
+   "basis": "tests/csv-excel.mjs replacement characters already in the file"
+  },
+  {
+   "s": "A zero that Excel dropped: when the CSV was opened in Excel and saved, 010 may already be 10.",
+   "basis": "research/fix-csv-for-excel/SOURCES.md:47 (Microsoft: Excel removes leading zeros)"
+  },
+  {
+   "s": "The first line, sep={sep}, only names the separator, so it is not counted as a row.",
+   "basis": "tests/csv-read.test.mjs not in the .xlsx"
+  },
+  {
+   "s": "(Counted in the first 1 MiB; Start counts the whole file.)",
+   "basis": "tests/csv-read.test.mjs the two kinds are said apart"
+  },
+  {
+   "s": "The first line of the file, sep={sep}, only names the separator and is not in the .xlsx.",
+   "basis": "tests/csv-read.test.mjs not in the .xlsx"
+  },
+  {
+   "s": "{file} is a web page under another name, not CSV text, so nothing was changed.",
+   "basis": "tests/csv-e2e.cjs a web page refused"
+  },
+  {
+   "s": "{file} is an Excel 2003 XML spreadsheet, not CSV text, so nothing was changed.",
+   "basis": "tests/csv-read.test.mjs markup"
+  },
+  {
+   "s": "{file} is an XML file, not CSV text, so nothing was changed.",
+   "basis": "tests/csv-read.test.mjs markup"
+  },
+  {
+   "s": "A guess can be wrong, most of all in a short file or one with damaged bytes, so look at the rows under the buttons:",
+   "basis": "research/fix-csv-for-excel/encodings.csv:64 (3,126 of 3,192 short files; the row below: 810 of 810 long ones)"
+  },
+  {
+   "s": "When none of those splits the file, it takes the vertical bar if each row it looks at (two at least) has as many, without a space beside them.",
+   "basis": "tests/csv-read.test.mjs the vertical bar"
+  },
+  {
+   "s": "A list of addresses can fall apart at its commas; choose Nothing (each row is one cell) for that.",
+   "basis": "tests/csv-read.test.mjs not split"
+  },
+  {
+   "s": "In a test in Node on 4,002 CSV files of made-up text in 8 encodings, Automatic was right for all 810 files of 120 cells and for 3,126 of 3,192 short ones, up to 12 cells.",
+   "basis": "research/fix-csv-for-excel/encodings.csv:64 (3,126 of 3,192 short files; the row below: 810 of 810 long ones)"
+  },
+  {
+   "s": "The box is In the .xlsx, store plain numbers (no leading zero, up to 11 digits) as numbers. -3.5 becomes a number too; 010, 1.50, 1E5 and longer numbers stay text.",
+   "basis": "tests/csv-read.test.mjs the page names the choice as the screen does"
+  },
+  {
+   "s": "A file without a byte order mark that has zero bytes near its start and does not read as UTF-16 is refused as not text.",
+   "basis": "tests/csv-excel.mjs refused at detection (r04, binary bytes with zeros)"
+  },
+  {
+   "s": "Stopped before the copy was finished, so nothing was saved.",
+   "basis": "tests/csv-e2e.cjs Stopped before the copy was finished, so nothing was saved."
   }
  ],
  "hwp-viewer": [
@@ -3637,77 +3416,17 @@
   {
    "s": "That file opens on your device, outside this site and its protections: any scripts, forms and refresh instructions in it work as written, and it loads the addresses of other sites it names.",
    "basis": "old sentence, basis not checked"
+  },
+  {
+   "s": "Parts of the result are nested inside each other more than {max} levels deep; the deeper levels are shown flat, with all their text.",
+   "basis": "tests/counts-said.test.mjs deep: a result nested 203 levels deep is said"
+  },
+  {
+   "s": "Of the links that lead out of the document, only web and mail addresses stay links.",
+   "basis": "tests/xslt-e2e.cjs two links without a full address"
   }
  ],
  "email-file-viewer": [
-  {
-   "s": "All header fields, as written in the file, folded away under its own line: Received lines, Message-ID, the authentication results your provider added and the rest, exactly as stored.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "When an email has both a formatted and a plain version, Show the message switches between Formatted and Text only.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Plain-text email written with format=flowed is joined back into paragraphs instead of breaking at every 72nd character.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The message is shown in a sandboxed frame whose own security policy allows only pictures written into the message.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Clicking a link to another address does not open it, with any mouse button: the line under the message names the address the link really goes to, with an Open it in a new tab link for web and mail addresses.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Each attachment has its name, type, size and a Download button; with two or more there is also a ZIP of all of them.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Nothing is opened in the browser, whatever its type, so an HTML or SVG attachment cannot run here.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "The page reads the file in pieces to list every email with its subject, sender, date and size, 100 to a page, in the order they are stored.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Page jumps to any page.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Choosing an email reads only that email; Save this email (.eml) saves it as a file of its own.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A message kept only as RTF is shown as its text, without the formatting.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Outlook data files (.pst, .ost) are whole mailboxes in Outlook's own database format.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Encrypted email (S/MIME or PGP) can only be read with the recipient's private key.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "We wrote 165 test emails: 11 character sets (UTF-8, EUC-KR, ks_c_5601-1987, ISO-2022-KR, ISO-2022-JP, Shift_JIS, GB2312, Big5, ISO-8859-1, windows-1252, KOI8-R), each as base64, quoted-printable and 8-bit or 7-bit, each in five shapes: text only, text plus HTML, with an attachment, HTML with an embedded picture, and a forwarded email.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "For every one, the subject, the From, To and Cc addresses, the date, the plain text and every attachment's name, size and SHA-256 matched Python's reading: 0 differences in 165 × 7 fields: 99 attached files (66 PDFs and 33 pictures) the same byte for byte, and 33 forwarded emails with the same subject and text.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Five .msg files written by an independent Python writer from Microsoft's published format, including HTML inside compressed RTF, an attached Outlook item and an Exchange-only recipient: 26 of 26 checked values as expected.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Through the page: 0 scripts ran, 0 dialogs opened, 0 requests went to another site, neither the frame nor the page moved, and the saved HTML held none of it.",
-   "basis": "old sentence, basis not checked"
-  },
   {
    "s": "An embedded object (OLE); not stored as a file, so it cannot be saved here.",
    "basis": "old sentence, basis not checked"
@@ -3725,19 +3444,7 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "Text only (made from the formatted message)",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "Only the recipient's private key opens it, so its content cannot be shown here; the encrypted part is listed under Attachments.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Parts of this message are nested inside each other more than 200 levels deep, more than a browser tab can lay out quickly; the deeper levels are shown flat, with all their text.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "Nothing is fetched from other sites, so the sender cannot see that you opened the email.",
    "basis": "old sentence, basis not checked"
   },
   {
@@ -3767,6 +3474,58 @@
   {
    "s": "The email reader of this page could not be downloaded, so nothing was opened.",
    "basis": "old sentence, basis not checked"
+  },
+  {
+   "s": "Parts of this message are nested inside each other more than {max} levels deep, more than a browser tab can lay out quickly; the deeper levels are shown flat, with all their text.",
+   "basis": "tests/counts-said.test.mjs deep: a message nested 203 levels deep is said"
+  },
+  {
+   "s": "Pictures and styles given only as a file name or path, with no web address to load them from: {n}.",
+   "basis": "tests/counts-said.test.mjs paths: three pictures with no web address"
+  },
+  {
+   "s": "Part of the subject or of a name is in a character set this page cannot read ({charset}); it is shown as it is written in the file.",
+   "basis": "tests/counts-said.test.mjs notice: encoded-word-kept, with its character set"
+  },
+  {
+   "s": "The fields only such items have, like a start time or a place, are not read.",
+   "basis": "tests/mail-view.mjs appointment.msg: the note of an appointment"
+  },
+  {
+   "s": "Show the message switches between Formatted and Text only when the email has formatting.",
+   "basis": "tests/eml-e2e.cjs text only view"
+  },
+  {
+   "s": "All header fields opens the lines mail programs hide, such as Received and Message-ID: the first 300 fields, up to 4,000 characters of each.",
+   "basis": "tests/mail-dropped.mjs LIMITS.header"
+  },
+  {
+   "s": "Also not read from a .msg: categories, follow-up flags and other fields that only Outlook uses.",
+   "basis": "research/email-file-viewer/dropped.py:115"
+  },
+  {
+   "s": "Save HTML (scripts removed): the same header lines, names and notes, then the formatted message (also when Text only is on the screen), in one .html file that loads nothing from the web.",
+   "basis": "tests/eml-e2e.cjs the saved HTML holds nothing that runs or loads"
+  },
+  {
+   "s": "A separate reader, written with Python's standard library, found 2,103 things in them: 1,292 are shown, 672 are counted or named in a note, 1 is named on this page, and 138 say nothing to a reader by themselves, each with its reason in the script.",
+   "basis": "tests/mail-dropped.mjs the numbers the page gives are the ones of this run"
+  },
+  {
+   "s": "A part of this email is signed, not all of it.",
+   "basis": "tests/mail-view.mjs a signed part in a message"
+  },
+  {
+   "s": "This page shows the text of the whole email without marking which part that is, and does not check the signature.",
+   "basis": "tests/mail-view.mjs a signed part in a message"
+  },
+  {
+   "s": "Nothing is fetched from other sites, so these cannot tell the sender that you opened the email.",
+   "basis": "tests/eml-e2e.cjs 0 requests while working"
+  },
+  {
+   "s": "If only one part of the email is signed (PGP/MIME, or S/MIME as smime.p7s or smime.p7m), a note says so, and a smime.p7m file stays in the list.",
+   "basis": "tests/mail-view.mjs a signed part in a message"
   }
  ],
  "webarchive-viewer": [
@@ -4703,14 +4462,6 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "Text without one is read in one encoding for the whole file, which Read text without a CHARSET as sets: Automatic looks at the bytes that need it and chooses as Fix CSV for Excel does (UTF-8, or Korean CP949, or Japanese Shift_JIS), with one addition: when the bytes are not valid UTF-8 and nearly all of them are single accented letters inside Latin words (the shape of Müller or José saved as Windows-1252), it chooses Western European.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "A file in UTF-16 is recognized by its byte order mark or its zero bytes.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "The lines are joined as bytes, so a Korean letter split across two lines is whole again.",
    "basis": "old sentence, basis not checked"
   },
@@ -4781,6 +4532,14 @@
   {
    "s": "Nothing was saved.",
    "basis": "old sentence, basis not checked"
+  },
+  {
+   "s": "Text without one is read in one encoding for the whole file, which Read text without a CHARSET as sets: Automatic looks at the bytes that need it and guesses as Fix CSV for Excel does: UTF-8, UTF-16, or one of the older Korean, Japanese, Chinese and European encodings of that list.",
+   "basis": "tests/vcard.mjs still its own guess"
+  },
+  {
+   "s": "When the bytes are not valid UTF-8 and nearly all of them are single accented letters inside Latin words (the shape of Müller or José saved as Windows-1252), it chooses Western European.",
+   "basis": "tests/vcard.mjs Western European text without a CHARSET"
   }
  ],
  "split-csv-for-excel": [
@@ -4935,6 +4694,22 @@
   {
    "s": "Each part is an .xlsx workbook with every cell stored as text, as written.",
    "basis": "old sentence, basis not checked"
+  },
+  {
+   "s": "The first line, sep={sep}, only names the separator, so it is not counted as a row.",
+   "basis": "tests/csv-read.test.mjs not in the .xlsx"
+  },
+  {
+   "s": "The first line of the file, sep={sep}, only names the separator and is not in the .xlsx.",
+   "basis": "tests/csv-read.test.mjs not in the .xlsx"
+  },
+  {
+   "s": "The first line of the file, sep={sep}, names the separator and is the first line of every part.",
+   "basis": "tests/csv-read.test.mjs const parts = await split(b"
+  },
+  {
+   "s": "{file} is a web page or an XML file under another name, not CSV text, so nothing was split.",
+   "basis": "tests/csv-read.test.mjs web pages and XML refused; the page asks preview first"
   }
  ],
  "ics-to-csv": [
@@ -5595,6 +5370,10 @@
   {
    "s": "{file} has no worksheet with cells (only charts or other sheets).",
    "basis": "old sentence, basis not checked"
+  },
+  {
+   "s": "The first line, sep={sep}, only names the separator, so it is not counted as a row.",
+   "basis": "tests/csv-read.test.mjs not in the .xlsx"
   }
  ],
  "xlsx-to-csv": [
@@ -6079,8 +5858,8 @@
    "basis": "tests/xls-xlsx.mjs h17-parts.xls: a record cut short in it is counted; f08 of make_fake.py (tests/fake-xls.mjs) is cut inside a table"
   },
   {
-   "s": "We also made 4,002 web pages that name no encoding: all 810 with 120 cells were read in the right one, and 2,795 of the 3,192 with 12 cells or fewer.",
-   "basis": "research/xls-to-xlsx/encodings.csv:64 the sums of the table"
+   "s": "We also made 4,002 web pages that name no encoding: all 810 with 120 cells were read in the right one, and 3,155 of the 3,192 with 12 cells or fewer.",
+   "basis": "research/xls-to-xlsx/encodings.csv:64 (and the row below)"
   }
  ],
  "find-external-links-in-excel": [
@@ -7061,18 +6840,6 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "Dashed cuts ({list}) found no gap within the page height, so they are exactly at the page height and may go through a line of text.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "{file} has no page long enough to cut ({paper}), so there is nothing to split.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
-   "s": "{file}: the long page (page {pages}) is turned by its rotation setting, which this tool does not split, so there is nothing to save.",
-   "basis": "old sentence, basis not checked"
-  },
-  {
    "s": "Any change to the file, this one too, means the signature will no longer verify.",
    "basis": "old sentence, basis not checked"
   },
@@ -7197,8 +6964,8 @@
    "basis": "old sentence, basis not checked"
   },
   {
-   "s": "This file has only a few letters outside plain ASCII, and they read both as UTF-8 and as {enc}, so Automatic cannot be sure.",
-   "basis": "old sentence, basis not checked"
+   "s": "The letters outside plain ASCII in this file read both as UTF-8 and as {enc}, so Automatic cannot be sure.",
+   "basis": "tests/csv-excel.mjs unsure note"
   },
   {
    "s": "The part of this page that writes .xlsx files could not be loaded, so nothing was converted.",
@@ -7511,6 +7278,18 @@
   {
    "s": "When this tool saves a new copy, the copy still carries the signatures, but they no longer match it, so they cannot be checked there.",
    "basis": "tests/pdf-sig-notice.mjs resave.csv: in each measured copy of the 11 tools the signature objects are kept and no signature in it has the document answer same or added"
+  },
+  {
+   "s": "Each new page still holds all the pictures and drawings of the long page: what lies outside it is hidden, not removed.",
+   "basis": "tests/long-page-pieces.mjs held: a picture on the first piece is in all three, and that is said"
+  },
+  {
+   "s": "{n} links, notes or form fields lie across a cut: each is on one new page only, and the page on the other side of the cut does not show the rest of it.",
+   "basis": "tests/long-page-pieces.mjs across: a mark taller than a page is counted, and its cut named"
+  },
+  {
+   "s": "1 link, note or form field lies across a cut: it is on one new page only, and the page on the other side of the cut does not show the rest of it.",
+   "basis": "tests/long-page-pieces.mjs across: a mark taller than a page is counted, and its cut named"
   }
  ],
  "xml-to-excel": [

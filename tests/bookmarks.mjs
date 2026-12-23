@@ -170,7 +170,7 @@ for (const p of pairs) for (const s of SETTINGS) { await judge(p, s); copiesN++;
 // Python's json module reads from the same JSON, the SHA-256 of what was packed, and broken and hostile blocks (hex)
 // with what liblz4 made of each.
 const F = await import(path.join(ROOT, 'src/bookmarks-firefox.js'));
-const { CsvParser } = await import(path.join(ROOT, 'src/csv-excel.js'));
+const { CsvParser } = await import(path.join(ROOT, 'src/csv-read.js'));
 const crypto = await import('node:crypto');
 const FX = path.join(RES, 'firefox'), FXP = JSON.parse(fs.readFileSync(path.join(FX, 'expected.json'), 'utf8'));
 const bytesOf = (f) => new Uint8Array(fs.readFileSync(path.join(FX, f)));

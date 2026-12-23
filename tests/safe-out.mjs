@@ -1,7 +1,7 @@
 // src/safe-out.js on the inputs the reviews of 2026-12-03 used to get past each tool's own escaping (their values as
 // written in the review records), each read back by a reader that is not ours where there is one: XML by Python's
 // ElementTree (the _xHHHH_ rule undone by a separate decoder below), links by the WHATWG URL parser of Node, .ics and
-// CSV by this site's readers (src/icalendar-read.js, src/csv-excel.js CsvParser), CSS by a tokenizer written here from
+// CSV by this site's readers (src/icalendar-read.js, src/csv-read.js CsvParser), CSS by a tokenizer written here from
 // CSS Syntax Level 3 (4.3.5, a string token), names by the Windows rules written out here. Each check is also run on a
 // copy of the old, broken escaping, which must fail it (the check catches the hole it is for).
 // Exit code 0 when every check holds.
@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 const SITE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const S = await import(path.join(SITE, 'src/safe-out.js'));
 const { scan, parseLine, unText } = await import(path.join(SITE, 'src/icalendar-read.js'));
-const { CsvParser } = await import(path.join(SITE, 'src/csv-excel.js'));
+const { CsvParser } = await import(path.join(SITE, 'src/csv-read.js'));
 const { linkKind: engineLinkKind } = await import(path.join(SITE, 'src/sheet-read/xls-formula.js'));
 
 let n = 0;

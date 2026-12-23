@@ -26,6 +26,7 @@ import { LIMITS as PLIST_LIMITS } from '../src/webarchive/plist.js';
 import { makePage, quirks, PAGE_LIMITS, QUIRKS_CSS } from '../src/webarchive/page.js';
 import { nameOf, uniqueNames } from '../src/webarchive/names.js';
 import { pageNotes } from '../src/webarchive/notes.js';
+import { safeHtml } from '../src/mail/safe-html.js';
 import { TOOLS } from '../tools.mjs';
 import { linear } from './timing.mjs';
 import { SAME, UNSEEN, LEFT } from '../src/webarchive/elements.js';
@@ -36,6 +37,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RES = path.join(HERE, '..', 'research', 'webarchive-viewer');
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-webarchive-'));
 const out = [];
+// counts of safeHtml that page.js leaves nothing for (0 in every page of the test files, below)
+const NOT_LEFT_TO_IT = { other: 'page.js takes these elements out before and counts them (counts.leftOut)', cidMissing: 'page.js looks the picture up before (counts.picturesMissing)', cidNotDrawn: 'as cidMissing' };
 try {
   execFileSync('python3', ['-I', path.join(RES, 'make_cases.py'), DIR], { stdio: 'ignore' });
   const judge = JSON.parse(execFileSync('python3', ['-I', path.join(RES, 'judge.py'), DIR], { encoding: 'utf8', maxBuffer: 1 << 28 }));
@@ -104,6 +107,7 @@ try {
     const a = open(c.file);
     for (let n = 0; n < a.frames.length; n++) {
       const p = makePage(a, n);
+      if (p.view) for (const k of Object.keys(NOT_LEFT_TO_IT)) assert.equal(p.view.blocked[k], 0, `${c.file} ${n}: safeHtml counts ${k}, which no sentence gives`);
       assert.ok(!p.error, `${c.file} frame ${n}: ${JSON.stringify(p.error)}`);
       assert.deepEqual(bad(p.html), [], `${c.file} frame ${n}: nothing that runs or loads`);
       made.push({ file: c.file, frame: n, html: p.html, css: p.css, root: p.root, title: p.title, counts: p.counts, forms: p.view.blocked.forms });
@@ -151,6 +155,7 @@ try {
     // (each sheet once: 9 sheets put in, not 14^8 copies; the count of the repeats is what shows it)
     const p = makePage(open('p13-import-chain.webarchive'), 0);
     assert.ok(p.counts.importsNotUsed === 8 * 13 && /\.c8\{color:#080\}/.test(p.html), `p13: ${p.counts.importsNotUsed} imports not put in again`);
+    assert.deepEqual([p.view.blocked.external, p.view.blocked.cssImports], [0, 0], 'p13: they are in the file, not addresses on the web');
     out.push(`@import chain 14 × 8 levels: ${p.counts.importsNotUsed} repeated imports not put in again, each sheet once`);
   }
   { // review 2026-12-03: one 100 KB picture named by 1,000 resources is saved once
@@ -437,6 +442,12 @@ try {
     blocked: { external: 0, cssImports: 0, scripts: 0, handlers: 0, frames: 0, forms: 0, links: 0, refresh: 0, positions: 0, deep: 0, picturesOverLimit: 0, styleRules: 0 }, truncated: false, scriptMade: false, guessed: false, fontsFailed: 0 };
   assert.deepEqual(Object.keys(zero.counts).sort(), Object.keys(p1.counts).sort(), 'every count of makePage is in this list');
   // counts that are not a loss or a change (scripts: blocked.scripts says it; svgEmpty: drawings that only keep shapes for others and showed nothing in the page either; leftOutKinds: the words of leftOut)
+  { // every count of safeHtml goes to the page (src/webarchive-worker.js) or is here with its reason: a new one in the shared reader fails
+    const worker = fs.readFileSync(path.join(HERE, '../src/webarchive-worker.js'), 'utf8'), given = /blocked: \{([^}]*)\}/.exec(worker)[1].match(/\w+(?=:)/g);
+    const quiet = { paths: 'in external, which has the sentence', undrawn: 'in external', trackers: 'in external', base: 'the addresses are counted where they stand', ...NOT_LEFT_TO_IT };
+    assert.deepEqual([...given, ...Object.keys(quiet)].sort(), Object.keys(safeHtml('').blocked).sort(), 'the counts of safeHtml: given to the page, or quiet with a reason');
+    assert.deepEqual(given.sort(), Object.keys(zero.blocked).sort(), 'every count given to the page is in this list');
+  }
   const noSentence = new Set(['pictures', 'styles', 'imports', 'scripts', 'svg', 'svgEmpty', 'picturesNotShownKinds', 'leftOutKinds']);
   let said = 0;
   for (const [where, keys] of [['counts', Object.keys(zero.counts)], ['blocked', Object.keys(zero.blocked)], ['page', ['truncated', 'scriptMade', 'guessed', 'fontsFailed', 'savedFontsLeft']]]) {
@@ -445,8 +456,10 @@ try {
       const pg = JSON.parse(JSON.stringify(zero));
       if (where === 'page') pg[k] = k === 'fontsFailed' || k === 'savedFontsLeft' ? 1 : true; else pg[where][k] = 1;
       if (k === 'svgShown') pg.counts.svg = 1;
+      if (k === 'cssImports') pg.blocked.external = 1; // safeHtml counts the address of an @import in both: one address, said once
       const notes = pageNotes(pg, [], S, fmt);
       assert.equal(notes.length, 1, `${where}.${k}: one sentence`); assert.ok(!/\{\w+\}/.test(notes[0].text), `${where}.${k}: filled in`);
+      if (k === 'cssImports') assert.ok(/: 1\./.test(notes[0].text), 'an @import is one address: ' + notes[0].text);
       said++;
     }
   }
@@ -455,6 +468,11 @@ try {
 
   // ---- 5. time grows linearly ----
   const page = (html) => ({ kind: 'webarchive', notices: [], files: [], frames: [{ n: 0, parent: -1, name: '', main: { url: 'https://example.test/', encoding: 'utf-8', data: new TextEncoder().encode(html), n: 0, role: 'page' }, resources: [] }] });
+  { // the note on addresses that are not loaded gives each once, those of @import too (2026-12-23: two for each of them)
+    const of = (html) => { const p = makePage(page(html), 0); return [p.view.blocked.cssImports, pageNotes({ counts: p.counts, blocked: p.view.blocked }, [], S, fmt).map((n) => n.text).find((t) => t.startsWith('Addresses on the web'))]; };
+    // (an @import without its ; is left for safeHtml; a whole one is a sheet that is missing, and said as that)
+    assert.deepEqual([of('<style>@import url(https://outside.test/a.css)</style><img src="https://outside.test/c.png">'), of('<style>@import url(https://outside.test/a.css);</style>'), of('<form action="https://outside.test/f"><input></form>')], [[1, 'Addresses on the web that the page names, not loaded: 2. Nothing is fetched from other sites.'], [0, undefined], [0, undefined]], 'addresses not loaded, each counted once; where a form is sent is said with the form');
+  }
   const shapes = {
     'url(': (n) => '<style>' + 'a{b:url('.repeat(n) + '</style>',
     'url("': (n) => '<style>' + 'url("'.repeat(n) + '</style>',

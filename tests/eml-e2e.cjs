@@ -19,6 +19,10 @@ function samples() {
   execFileSync('python3', ['-I', path.join(RES, 'make_samples.py'), dir], { stdio: 'ignore' });
   return dir;
 }
+// width, height, touch, and how far under the top of "Done" the message may begin (px): with 16 attachments, 40 people and
+// four notes to read first, and with the same attachments and people and no such note. One window is the ceiling. Measured
+// on 2026-12-23: 499 and 374 px at 1440, 777 and 553 at 360; the page before that day had 2,816 and 4,453 for the first mail
+const BODY_TOP = [[1440, 900, false, 540, 410], [360, 800, true, 800, 600]];
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
 
 async function emlChecks({ browser, base, results, external, errors, axeJs }) {
@@ -47,6 +51,7 @@ async function emlChecks({ browser, base, results, external, errors, axeJs }) {
   const openFile = async (pg, f) => { await pg.setInputFiles('#file', f); await pg.click('#run'); await pg.waitForSelector('#status.ok, #status.err', { timeout: 120000 }); return pg.$eval('#status', (e) => [e.className, e.textContent]); };
   const shown = (pg) => until(pg, () => document.querySelector('.ev-frame:not([hidden])')?.dataset.shown === '1', 'the frame');
   const frame = async (pg) => { await shown(pg); return (await pg.$('.ev-frame')).contentFrame(); };
+  const allNotes = (pg) => pg.evaluate(() => [...document.querySelectorAll('.ev-notes li')].map((e) => e.textContent).join('\n')); // above the message, folded there, and under it
   const frameText = async (pg) => (await frame(pg)).evaluate(() => document.body.innerText);
   const g = (f) => path.join(DEV, 'grid', f);
   const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
@@ -102,7 +107,7 @@ async function emlChecks({ browser, base, results, external, errors, axeJs }) {
       assert.deepEqual(inside, { scripts: 0, handlers: 0, bad: 0, js: 0, fixed: 0, origin: 'null' }, `${a}: in the frame ${JSON.stringify(inside)}`);
       // the subject, sender and attachment name are text on the page
       assert.ok((await pg.$eval('#ev-subject', (e) => e.textContent)).includes('<script>'), `${a}: subject shown as text`);
-      assert.equal(await pg.$$eval('#output script, #output img, #output iframe', (l) => l.length), 0, `${a}: no element from the text on the page`);
+      assert.equal(await pg.$$eval('#output script, #output img, #output iframe, .ev-below script, .ev-below img, .ev-below iframe', (l) => l.length), 0, `${a}: no element from the text on the page`);
       const att = await pg.$eval('.ev-att-list a.dl', (x) => ({ name: x.getAttribute('download'), href: x.href, warn: x.closest('li').querySelector('.ev-warn')?.textContent || '' }));
       assert.ok(!/[\/\\<>"‮]/.test(att.name) && /^Check before opening/.test(att.warn), `${a}: attachment name ${JSON.stringify(att)}`);
       assert.equal(await pg.evaluate(async (h) => (await fetch(h)).headers.get('content-type'), att.href), 'application/octet-stream', `${a}: attachment saved as octet-stream`);
@@ -175,7 +180,7 @@ async function emlChecks({ browser, base, results, external, errors, axeJs }) {
       // the depth in the frame's DOM: 200 kept by safeHtml, plus html, body, the wrapper, and a tbody the browser adds to each kept table
       const d = await fr.evaluate(() => { let max = 0; const walk = (n, k) => { if (k > max) max = k; for (const c of n.children) walk(c, k + 1); }; walk(document.documentElement, 1); return [max, document.body.innerText.includes('innermost')]; });
       assert.ok(/\bok\b/.test(cls) && ms < 5000 && d[0] <= 300 && d[1], `${name}: ${ms} ms, frame depth ${d[0]}, text kept ${d[1]}: ${st}`);
-      assert.ok(/nested inside each other more than 200 levels deep/.test(await pg.$eval('.ev-notes', (e) => e.textContent)), `${name}: said`);
+      assert.ok(/nested inside each other more than 200 levels deep/.test(await allNotes(pg)), `${name}: said`);
       const [c2] = await openFile(pg, g(cases[2].file));
       assert.ok(/\bok\b/.test(c2), `${name}: next file opens`);
       said.push(`${name} ${ms} ms (depth ${d[0]})`);
@@ -195,7 +200,7 @@ async function emlChecks({ browser, base, results, external, errors, axeJs }) {
     const got = fs.readFileSync(await dl.path());
     assert.equal(require('crypto').createHash('sha256').update(got).digest('hex'), pdf.sha256, 'attachment saved byte for byte');
     assert.equal(dl.suggestedFilename(), pdf.filename, 'attachment name');
-    assert.ok(/Pictures and styles from the web, not loaded: 1/.test(await pg.$eval('.ev-notes', (e) => e.textContent)), 'tracking picture counted');
+    assert.ok(/Pictures and styles from the web, not loaded: 1/.test(await allNotes(pg)), 'tracking picture counted');
     // nested: an attached email opened and back
     [cls, st] = await openFile(pg, path.join(ENGINE_SAMPLES, 'made/forwarded-rfc822.eml'));
     await pg.click('[data-nested]'); await until(pg, () => document.getElementById('ev-subject')?.textContent === '원본 메일', 'the attached email');
@@ -213,13 +218,177 @@ async function emlChecks({ browser, base, results, external, errors, axeJs }) {
     assert.ok(/^From: Sample Sender <sender@example\.org>\nTo: Sample Reader <reader@example\.net>\nDate: .*\nSubject: LF only\n\nBody with LF line ends\.\n/.test(txt), 'saved text: ' + txt.slice(0, 200));
     // TNEF and encrypted: said, kept as files
     await openFile(pg, path.join(ENGINE_SAMPLES, 'made/tnef-calendar.eml'));
-    assert.ok(/winmail\.dat \(Outlook's TNEF wrapper\) is listed as a file but not opened/.test(await pg.$eval('.ev-notes', (e) => e.textContent)), 'TNEF said');
+    assert.ok(/winmail\.dat \(Outlook's TNEF wrapper\) is listed as a file but not opened/.test(await allNotes(pg)), 'TNEF said');
     await openFile(pg, path.join(ENGINE_SAMPLES, 'made/smime-encrypted.eml'));
-    assert.ok(/This email is encrypted \(S\/MIME\)/.test(await pg.$eval('.ev-notes', (e) => e.textContent)) && /encrypted part/.test(await pg.$eval('.ev-att-list', (e) => e.textContent)), 'encrypted said, part listed');
+    assert.ok(/This email is encrypted \(S\/MIME\)/.test(await allNotes(pg)) && /encrypted part/.test(await pg.$eval('.ev-att-list', (e) => e.textContent)), 'encrypted said, part listed');
     await openFile(pg, path.join(ENGINE_SAMPLES, 'made/flowed-delsp.eml'));
     assert.ok((await frameText(pg)).includes('This paragraph was wrapped by the sender at two places so it reads as one line.'), 'format=flowed joined');
     await ctx.close();
     out.push('.msg: subject, the PDF attachment saved byte for byte under its name, the tracking picture counted; an attached email opened and back; ZIP of attachments; print; text saved with its header lines; winmail.dat and S/MIME said and listed as files; format=flowed joined');
+  }
+
+  { // 2026-12-23: what is not shown is said, the copies hold what the file has, no rule of the mail writes beside an address or hides the sender
+    const [ctx, pg] = await open();
+    const make = (name, head, body) => { const p = path.join(DEV, name); fs.writeFileSync(p, ['From: Ann <ann\x40example.org>', 'To: bob\x40example.net', 'Date: Thu, 1 Jan 2026 09:00:00 +0900', 'Subject: ' + name, 'MIME-Version: 1.0', ...head].join('\r\n') + '\r\n\r\n' + body); return p; };
+    const html = (name, body, head = []) => make(name, [...head, 'Content-Type: text/html; charset=utf-8'], body);
+    const msg = (f) => path.join(ENGINE_SAMPLES, 'msg', f);
+    const must = async (f) => { const [cls, st] = await openFile(pg, f); assert.ok(/\bok\b/.test(cls), `${path.basename(f)}: ${st}`); return frame(pg); };
+    const notesNow = () => allNotes(pg);
+    const copy = (ext) => pg.evaluate(async (x) => (await fetch([...document.querySelectorAll('.ev-actions a.dl')].find((a) => a.getAttribute('download').endsWith(x)).href)).text(), ext);
+
+    // the address after a link: the sheets that try to write beside it or change it (the list of the engine's own test)
+    const { HOSTILE, TURNING } = await import(path.join(ROOT, '../engines/mail/tests/label-sheets.mjs'));
+    const LABEL = { text: ' [https://real.example/]', before: 'none', after: 'none', display: 'inline', visibility: 'visible', wide: true, color: 'rgb(85, 85, 85)', direction: 'ltr', bidi: 'isolate', fill: 'rgb(85, 85, 85)', writing: 'horizontal-tb' };
+    const INHERITED = ['p{letter-spacing:-9px;text-transform:uppercase}', 'body,p{-webkit-text-fill-color:transparent!important;writing-mode:vertical-rl!important}']; // what the label would take over from the elements it is in
+    for (const [k, css] of [...HOSTILE, ...TURNING, ...INHERITED].entries()) {
+      const fr = await must(html(`sheet-${k}.eml`, `<style>${css}</style><div class="x"><p class="a">t <a href="https://real.example/">bank</a></p></div>`));
+      const labels = await fr.evaluate(() => [...document.querySelectorAll('mail-link-url')].map((e) => { const c = getComputedStyle(e); return { text: e.textContent, before: getComputedStyle(e, '::before').content, after: getComputedStyle(e, '::after').content, display: c.display, visibility: c.visibility, wide: e.getBoundingClientRect().width > 60 && e.getBoundingClientRect().height < 60, color: c.color, direction: c.direction, bidi: c.unicodeBidi, fill: c.webkitTextFillColor, writing: c.writingMode }; }));
+      // (in a line turned to vertical, an element that keeps to horizontal writing is an inline-block by the CSS rules)
+      assert.deepEqual(labels, [/vertical-rl/.test(css) ? { ...LABEL, display: 'inline-block' } : LABEL], `label sheet ${k}: ${css} ${JSON.stringify(labels)}`);
+    }
+
+    // ordinary rules, the direction, hidden parts and the text after an unclosed drawing are as the sender wrote them
+    let fr = await must(html('ordinary.eml', '<style>div > p{color:rgb(1, 2, 3)}@media (min-width: 1px){.m{color:rgb(4, 5, 6)}}.email-container{color:rgb(7, 8, 9)}</style><body dir="rtl"><div><p id="a">AA</p></div><b class="m" id="b">BB</b><i class="email-container" id="c">CC</i><div hidden>GONE</div><form style="display:none">GONE</form><p><a href="https://x.example/?a=1&b=2" id="l">L</a> <a href="page2.html" id="r">relative</a></p><svg><p>AFTER</p></body>'));
+    assert.deepEqual(await fr.evaluate(() => [...'abc'].map((k) => getComputedStyle(document.getElementById('mail-' + k)).color).concat(getComputedStyle(document.getElementById('mail-a')).direction, document.getElementById('mail-l').getAttribute('href'), String(document.getElementById('mail-r').hasAttribute('href')), String(/GONE/.test(document.body.innerText)), String(/AFTER/.test(document.body.innerText)))),
+      ['rgb(1, 2, 3)', 'rgb(4, 5, 6)', 'rgb(7, 8, 9)', 'rtl', 'https://x.example/?a=1&b=2', 'false', 'false', 'true'], 'ordinary mail: colours by rule, direction, link, relative link as text, hidden parts, text after an unclosed drawing');
+    const said = await notesNow();
+    assert.ok(/Links shown as plain text[^\n]*: 1\./.test(said) && /drawings \(SVG\): 1/.test(said), 'ordinary mail: what is not shown is said: ' + said);
+
+    // print and saved HTML: the header lines, the attachments and the notes before the message, whatever the mail's rules say and leave open
+    const hide = '<style>div:not(#a#b#c){display:none!important}table,tr,td,th,ul,li,p{display:none!important;color:#fff!important}body{visibility:hidden}*{direction:rtl!important;unicode-bidi:bidi-override!important}</style><p><b hidden></p><ul><li><blockquote style="display:none"><li>';
+    await must(make('tail.eml', ['Sender: Sec <sec\x40example.org>', 'Reply-To: answers\x40example.org', 'Bcc: hidden\x40example.org', 'Content-Type: multipart/mixed; boundary=b'], ['', `Content-Type: text/html\r\n\r\n${hide}<b>BODY</b><img src="https://x.example/p.png">`, 'Content-Type: text/plain; name=a.txt\r\nContent-Disposition: attachment\r\n\r\nfile', 'Content-Type: text/plain; name=empty.txt\r\nContent-Disposition: attachment\r\n\r\n'].join('\r\n--b\r\n') + '\r\n--b--\r\n'));
+    const blocks = () => [...document.querySelectorAll('.mail-print-head')].map((e) => { const c = getComputedStyle(e), r = e.getBoundingClientRect(); return { display: c.display, seen: c.visibility === 'visible' && r.height > 30 && [...e.querySelectorAll('th, td, li')].every((x) => x.getClientRects().length > 0 && getComputedStyle(x).color === 'rgb(0, 0, 0)' && getComputedStyle(x).direction === 'ltr' && getComputedStyle(x).unicodeBidi === 'isolate'), text: e.innerText.replace(/\s+/g, ' ').trim() }; });
+    const wantBlocks = (b, what) => assert.ok(b.length === 2 && b.every((x) => x.display === 'block' && x.seen) && /From Ann <ann@example\.org> Sent by Sec <sec@example\.org> To bob@example\.net Bcc hidden@example\.org Reply to answers@example\.org Date .* Subject tail\.eml/.test(b[0].text) && /Attachments, not in this copy \(2\) a\.txt \(text\/plain, 4 B\) empty\.txt \(text\/plain, 0 B\) Notes of Email File Viewer .*not loaded: 1/.test(b[1].text), `${what}: ${JSON.stringify(b)}`);
+    assert.deepEqual((await (await frame(pg)).evaluate(blocks)).map((x) => x.display), ['none', 'none'], 'the blocks are for the print only');
+    await pg.emulateMedia({ media: 'print' });
+    wantBlocks(await (await frame(pg)).evaluate(blocks), 'print');
+    await pg.emulateMedia({ media: null });
+    fs.writeFileSync(path.join(DEV, 'saved.html'), await copy('.html'));
+    const sp = await ctx.newPage(); await sp.goto('file://' + path.join(DEV, 'saved.html'));
+    wantBlocks(await sp.evaluate(blocks), 'saved HTML');
+    await sp.close();
+    const txt = await copy('.txt');
+    assert.ok(/^From: Ann <ann@example\.org>\nSent by: Sec <sec@example\.org>\nTo: bob@example\.net\nBcc: hidden@example\.org\nReply to: answers@example\.org\nDate: /.test(txt) && /\nAttachments, not in this copy \(2\)\n- a\.txt \(text\/plain, 4 B\)\n- empty\.txt \(text\/plain, 0 B\)\n/.test(txt) && /\nNotes of Email File Viewer\n- /.test(txt), 'saved text: ' + txt.slice(0, 900));
+    // the ZIP has as many files as its button says, the empty one too
+    const zipped = async () => { const label = await pg.$eval('#ev-zip', (e) => e.textContent); const [z] = await Promise.all([pg.waitForEvent('download'), pg.click('#ev-zip')]); return [label, fs.readFileSync(await z.path()).toString('latin1').split('PK\x01\x02').length - 1]; };
+    assert.deepEqual(await zipped(), ['Download all 2 attachments (ZIP)', 2], 'ZIP: as many files as the button says');
+    // more recipients than the page shows: the number on the page, all of them in the copy
+    await must(make('people.eml', ['Cc: ' + Array.from({ length: 700 }, (_, k) => `Person ${k} <p${k}\x40example.org>`).join(',\r\n '), 'Content-Type: text/plain'], 'BODY'));
+    const ccNow = () => pg.evaluate(() => [...document.querySelectorAll('.ev-head dd')].map((e) => (e.querySelector('span') || e).textContent).find((x) => x.startsWith('Person 0')));
+    assert.equal((await ccNow()).split('@example.org').length - 1, 3, '700 people in Cc: three until the button is pressed');
+    await pg.click('.ev-more');
+    assert.ok(/ and \d+ more$/.test(await ccNow()) && (await ccNow()).split('@example.org').length > 50 && (await copy('.txt')).match(/^Cc: .*$/m)[0].split('@example.org').length - 1 === 700, '700 people in Cc');
+    // a picture that is in the mail but not drawn stays an attachment; an invitation without a name is an .ics file
+    await must(make('kinds.eml', ['Content-Type: multipart/related; boundary=b'], ['', 'Content-Type: text/html\r\n\r\n<p>x</p><img src="cid:t\x40x">', 'Content-Type: image/tiff\r\nContent-ID: <t\x40x>\r\n\r\nII*', 'Content-Type: text/calendar; method=REQUEST\r\n\r\nBEGIN:VCALENDAR'].join('\r\n--b\r\n') + '\r\n--b--\r\n'));
+    assert.ok((await pg.$$eval('.ev-att-list > li .ev-att-name', (l) => l.map((e) => e.textContent))).some((n) => n.endsWith('.ics')) && !(await pg.$('.ev-pics')), 'the undrawn picture is an attachment, the invitation an .ics');
+
+    // Outlook items: an item inside an item has no download and says why; the ZIP leaves out what the file does not hold; S/MIME
+    await must(msg('ansi-rtf-embedded.msg'));
+    assert.deepEqual(await pg.$eval('.ev-att-list > li', (e) => [!!e.querySelector('a[download]'), !!e.querySelector('[data-nested]'), /An Outlook item kept inside this one, not as a file/.test(e.textContent)]), [false, true, true], 'an item inside an item');
+    assert.equal(await pg.$('#ev-zip'), null, 'no ZIP of nothing');
+    await must(msg('attachment-kinds.msg'));
+    assert.deepEqual(await zipped(), ['Download 2 of 3 attachments (ZIP)', 2], 'ZIP of an item with an attachment that is not in the file');
+    fr = await must(msg('smime-opaque-signed.msg'));
+    assert.ok((await fr.evaluate(() => document.body.innerText)).includes('The signed text, café.') && /This email is signed/.test(await notesNow()), 'a signed .msg shows its message');
+    // a signed part next to other text: a file with its own line, and the email is not said to be signed as a whole
+    const p7 = /\r?\n\r?\n([^]*)$/.exec(fs.readFileSync(path.join(ENGINE_SAMPLES, 'made/smime-opaque-signed.eml'), 'latin1'))[1].trim();
+    await must(make('list.eml', ['Content-Type: multipart/mixed; boundary=b'], ['', 'Content-Type: text/plain\r\n\r\nFOOTER', `Content-Type: application/pkcs7-mime; name=smime.p7m\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=smime.p7m\r\n\r\n${p7}`].join('\r\n--b\r\n') + '\r\n--b--\r\n'));
+    assert.ok(/A part of this email is signed/.test(await notesNow()) && !/This email is signed/.test(await notesNow()) && await pg.$eval('.ev-att-list > li', (e) => !!e.querySelector('a[download="smime.p7m"]') && /The signed part of the email/.test(e.textContent)), 'a signed part: ' + await notesNow());
+    // the words of a form as text; a message printed as text only says what that text has not
+    fr = await must(html('form.eml', '<style>input.h,[type=checkbox],form label{display:none}button{color:rgb(1, 2, 3)}</style><form><input class="h" value="GONE"><input type="checkbox"><label>GONE</label><button id="b">B</button><select><option>Small<option selected>Large</select><input type="submit" value="Order now"></form><a href="https://x.example/">go</a>'));
+    assert.ok(/\u25cb Small \u25cf Large\s+Order now/.test(await fr.evaluate(() => document.body.innerText)) && !(await fr.$('select, input')) && !/GONE|\u2610/.test(await fr.evaluate(() => document.body.innerText)) && await fr.$eval('#mail-b', (e) => getComputedStyle(e).color) === 'rgb(1, 2, 3)' && /The words in form fields stay as text/.test(await notesNow()), 'the words of a form');
+    await pg.click('input[name="ev-view"][value="text"]');
+    await shown(pg);
+    await pg.emulateMedia({ media: 'print' });
+    assert.ok(/the addresses of its links are left out/.test(await (await frame(pg)).evaluate(() => [...document.querySelectorAll('.mail-print-head')].map((e) => e.innerText).join('\n'))), 'the print of the text view says what it leaves out');
+    await pg.emulateMedia({ media: null });
+    await must(msg('smime-encrypted.msg'));
+    assert.ok(/This email is encrypted \(S\/MIME\)/.test(await notesNow()), 'an encrypted .msg says so');
+    await must(msg('appointment.msg'));
+    assert.ok(/not an email but another kind of item \(IPM\.Appointment\)/.test(await notesNow()), 'an appointment is said to be one');
+    await must(msg('unicode-html.msg'));
+    assert.ok(/^Date: .*2025/m.test(await copy('.txt')), 'the date of a .msg in the saved text');
+    await ctx.close();
+    out.push(`${HOSTILE.length + TURNING.length + INHERITED.length} style sheets that try to write beside a link's address, turn it around or change it: the address stands alone and visible in each; ordinary rules, direction, hidden parts and links as written; print and saved HTML with every header line, the attachments and the notes under rules that hide everything; ZIP counts; 700 recipients in the copy; Outlook items inside items, signed, encrypted and not emails`);
+  }
+
+  { // 2026-12-23, where things stand: the message right after the buttons, the attachments under it (they stood above it:
+    // BODY_TOP has the numbers)
+    const names = ['report.pdf', 'invoice.csv', 'photo-1.jpg', 'minutes.docx', 'data.qqq', 'setup.exe', 'odd.docx', ...Array.from({ length: 9 }, (_, k) => `scan-${k}.png`)];
+    const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    const types = ['application/pdf', 'text/csv', 'image/jpeg', DOCX, 'application/x-unheard-of', 'application/octet-stream', 'application/pdf', ...Array(9).fill('image/png')];
+    const person = (k) => `Person ${k} <p${k}\x40example.org>`;
+    const write = (name, head, body) => { const p = path.join(DEV, name); fs.writeFileSync(p, ['From: Ann Example <ann\x40example.org>', 'Date: Thu, 8 Jan 2026 09:03:00 +0900', 'Subject: Files for the meeting', 'MIME-Version: 1.0', ...head].join('\r\n') + '\r\n\r\n' + body); return p; };
+    // the mail tries to hide lists, sections and the page's own blocks, and to lay itself over everything
+    const HIDE = 'ul,li,section,h3,a[download],.ev-below,.ev-atts,.ev-att-list,.ev-notes,#ev-atts-h{display:none!important;visibility:hidden!important;opacity:0!important}html,body{position:fixed;inset:0;z-index:99999}';
+    const many = write('layout.eml', ['To: ' + Array.from({ length: 40 }, (_, k) => person(k)).join(',\r\n '), 'Content-Type: multipart/mixed; boundary=b'],
+      ['', `Content-Type: text/html; charset=utf-8\r\n\r\n<style>${HIDE}</style><p>THE MESSAGE</p><img src="https://pics.example.net/a.png" width="300" height="200"><img src="cid:gone\x40x"><img src="b.png"><script>1</script><iframe></iframe><a href="tel:1">call</a>`,
+        ...names.map((n, k) => `Content-Type: ${types[k]}; name="${n}"\r\nContent-Disposition: attachment; filename="${n}"\r\n\r\nx${k}`)].join('\r\n--b\r\n') + '\r\n--b--\r\n');
+    const plain = write('layout-plain.eml', ['To: ' + Array.from({ length: 40 }, (_, k) => person(k)).join(',\r\n '), 'Content-Type: multipart/mixed; boundary=b'],
+      ['', 'Content-Type: text/html\r\n\r\n<p>THE MESSAGE</p>', ...names.map((n, k) => `Content-Type: ${types[k]}; name="${n}"\r\nContent-Disposition: attachment; filename="${n}"\r\n\r\nx${k}`)].join('\r\n--b\r\n') + '\r\n--b--\r\n');
+    for (const [w, h, touch, max, maxPlain] of BODY_TOP) {
+      const [ctx, pg] = await open({ viewport: { width: w, height: h }, isMobile: touch, hasTouch: touch, timezoneId: 'America/New_York' });
+      const box = (s) => pg.$eval(s, (e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height }; });
+      const [cls, st] = await openFile(pg, many); assert.ok(/\bok\b/.test(cls), `layout.eml: ${st}`);
+      const fr = await frame(pg); await pg.waitForTimeout(200);
+      const f = await box('.ev-frame'), done = await box('#status'), top = Math.round(f.top - done.top);
+      assert.ok(top <= max, `${w}x${h}: the message begins ${top} px under "Done", more than ${max}`);
+      assert.ok(done.top >= 0 && f.top < h, `${w}x${h}: "Done" (${done.top}) and the start of the message (${f.top}) are both in the window without scrolling`);
+      // the order, on the screen and for a screen reader
+      const order = ['#ev-subject', '.ev-head', '.ev-actions', '#ev-msg .ev-notes', '.ev-fold', '.ev-jump', '.ev-switch', '.ev-frame', '.ev-below > .ev-notes', '.ev-atts', '.ev-allh'];
+      const seen = await pg.evaluate((l) => l.map((s) => { const e = document.querySelector(s); return e && [s, Math.round(e.getBoundingClientRect().top), Math.round(e.getBoundingClientRect().bottom), e]; }).map((x, i, all) => !x ? 'missing: ' + l[i] : i && !(x[1] >= all[i - 1][2] - 1 && all[i - 1][3].compareDocumentPosition(x[3]) & 4) ? `${x[0]} is not under ${all[i - 1][0]}` : '').filter(Boolean), order);
+      assert.deepEqual(seen, [], `${w}x${h}: the order`);
+      // each note once: three above the message, the others of that kind folded, the rest under it; as many as in the copy
+      const lists = await pg.evaluate(() => ['#ev-msg > .ev-notes li', '.ev-fold li', '.ev-below > .ev-notes li'].map((s) => [...document.querySelectorAll(s)].map((e) => e.textContent)));
+      const txt = await pg.evaluate(async () => (await fetch([...document.querySelectorAll('#ev-msg a.dl')].find((x) => /\.txt$/.test(x.getAttribute('download'))).href)).text());
+      const flat = lists.flat();
+      assert.deepEqual([lists[0].length, lists[1].length > 0, lists[2].length > 0, new Set(flat).size === flat.length, flat.filter((x) => !txt.includes(x))], [3, true, true, true, []], `${w}: the notes: ${JSON.stringify(lists)}`);
+      assert.ok(lists[0].concat(lists[1]).some((x) => /^Pictures and styles from the web, not loaded: 1/.test(x)) && lists[0].concat(lists[1]).some((x) => /^Style rules not used/.test(x)) && lists[2].some((x) => /^Scripts and event attributes/.test(x)), `${w}: which notes stand where: ${JSON.stringify(lists)}`);
+      // the line that leads to the attachments
+      assert.equal(await pg.$eval('.ev-jump', (e) => e.textContent), '16 attachments: report.pdf, invoice.csv, photo-1.jpg and 13 more', 'the line above the message');
+      await pg.click('.ev-jump a'); await pg.waitForTimeout(100);
+      const h3 = await box('#ev-atts-h');
+      assert.ok(h3.top >= 0 && h3.bottom <= h && await pg.evaluate(() => document.activeElement.id === 'ev-atts-h' && location.hash === ''), `${w}: the line leads to the list: ${JSON.stringify(h3)}`);
+      // the list is in the page, not in the frame: the mail's own style sheet does hide what is in the frame, and not this
+      assert.deepEqual(await fr.evaluate(() => { const d = document.body.appendChild(document.createElement('section')); d.className = 'ev-atts'; const r = getComputedStyle(d).display; d.remove(); return r; }), 'none', 'in the frame such a block would be hidden');
+      const rows = await pg.$$eval('.ev-att-list > li', (l) => l.map((li) => {
+        const r = (e) => e.getBoundingClientRect(), n = r(li.querySelector('.ev-att-name')), m = li.querySelector('.ev-att-meta'), b = li.querySelector('a[download]');
+        b.scrollIntoView({ block: 'center' });
+        const at = r(b), hit = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);
+        const nn = r(li.querySelector('.ev-att-name')), mm = r(m);
+        return { name: li.querySelector('.ev-att-name').textContent, warn: !!li.querySelector('.ev-warn'), meta: m.textContent.replace(/\u00a0/g, ' '), title: m.title, seen: li.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && n.width > 0 && b.contains(hit), button: Math.round(at.height), same: nn.top < at.bottom && at.top < nn.bottom + mm.height && nn.right <= at.left, meta1: mm.top < nn.bottom - 4, end: Math.round(r(li).right - at.right), row: Math.round(r(li).height) };
+      }));
+      assert.deepEqual(rows.map((r) => r.name), names, `${w}: the names`);
+      assert.deepEqual(rows.filter((r) => !r.seen || !r.same || r.end > 1 || r.meta1 !== !touch || (touch && r.button < 48) || (!touch && r.row > 60 && !r.warn)), [], `${w}: one file, one row, its button at the end of it: ${JSON.stringify(rows.slice(0, 7))}`);
+      assert.deepEqual(rows.filter((r) => r.warn).map((r) => r.name), ['setup.exe'], 'the line under a program');
+      assert.deepEqual([rows[3].meta, rows[3].title, rows[4].meta, rows[5].meta, rows[6].meta, rows[6].title], ['Word document \u00b7 2 B', DOCX, 'application/x-unheard-of \u00b7 2 B', 'application/octet-stream \u00b7 2 B', 'application/pdf \u00b7 2 B', ''], 'words for a known type, the type itself for others and where the name disagrees');
+      assert.ok(txt.includes(`minutes.docx (${DOCX}, 2 B)`), 'the saved copy keeps the type as written');
+      // 40 people: three, all of them after a press, three again; all of them in the copies and in the print
+      const to = () => pg.$eval('.ev-more', (b) => [b.textContent, b.getAttribute('aria-expanded'), b.previousElementSibling.textContent.split('@example.org').length - 1]);
+      const steps = [await to()]; for (let i = 0; i < 2; i++) { await pg.click('.ev-more'); steps.push(await to()); }
+      assert.deepEqual(steps, [['and 37 more', 'false', 3], ['Show fewer', 'true', 40], ['and 37 more', 'false', 3]], `${w}: a long list of people`);
+      const saved = await pg.evaluate(async () => (await fetch([...document.querySelectorAll('#ev-msg a.dl')].find((x) => /\.html$/.test(x.getAttribute('download'))).href)).text());
+      const printed = await fr.evaluate(() => document.querySelector('.mail-print-head').textContent), all40 = (s) => Array.from({ length: 40 }, (_, k) => `p${k}\x40example.org`).filter((x) => !s.includes(x));
+      assert.deepEqual([all40(txt), all40(saved), all40(printed)], [[], [], []], 'the copies and the print name all 40');
+      // the two choices: under each other on a narrow screen, next to each other on a wide one
+      const [a, b] = await pg.$$eval('.ev-switch label', (l) => l.map((e) => { const r = e.getBoundingClientRect(); return { left: Math.round(r.left), top: r.top, bottom: r.bottom }; }));
+      assert.ok(touch ? a.left === b.left && b.top >= a.bottom - 1 : a.top === b.top && b.left > a.left, `${w}: the two choices: ${JSON.stringify([a, b])}`);
+      if (axeSrc) for (const scheme of ['light', 'dark']) { await pg.emulateMedia({ colorScheme: scheme }); await pg.evaluate(axeSrc); const v = await pg.evaluate((tags) => axe.run(document, { runOnly: { type: 'tag', values: tags } }).then((r) => r.violations.map((x) => `${x.id}(${x.nodes.length}): ${x.nodes[0].target}`)), AXE_TAGS); assert.deepEqual(v, [], `axe ${scheme} ${w} px, 16 attachments`); }
+      assert.equal(await pg.evaluate(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth), 0, `${w}: sideways scroll`);
+      // the same without a note to read first
+      await openFile(pg, plain); await shown(pg); await pg.waitForTimeout(200);
+      const f2 = await box('.ev-frame'), top2 = Math.round(f2.top - (await box('#status')).top);
+      assert.ok(top2 <= maxPlain && !(await pg.$('#ev-msg .ev-notes')) && f2.top + 120 <= h, `${w}x${h}, no notes: the message begins ${top2} px under "Done", more than ${maxPlain}, or is not in the window (${JSON.stringify(f2)})`);
+      // a mail with one file, one without any, and a file that does not open after them
+      await openFile(pg, write('one.eml', ['To: bob\x40example.net', 'Content-Type: multipart/mixed; boundary=b'], '--b\r\nContent-Type: text/plain\r\n\r\nx\r\n--b\r\nContent-Type: text/csv; name=a.csv\r\nContent-Disposition: attachment\r\n\r\na,b\r\n--b--\r\n'));
+      assert.deepEqual([await pg.$eval('.ev-jump', (e) => e.textContent), (await pg.$$('.ev-att-list > li')).length, await pg.$('.ev-more')], ['1 attachment: a.csv', 1, null], 'one attachment');
+      await openFile(pg, write('none.eml', ['To: bob\x40example.net', 'Content-Type: text/plain'], 'x'));
+      assert.deepEqual([await pg.$('.ev-jump'), await pg.$('.ev-atts'), await pg.$('#ev-msg .ev-notes')], [null, null, null], 'no attachments, no line; nothing of the message before is left');
+      const [bad] = await openFile(pg, { name: 'notes.eml', mimeType: 'message/rfc822', buffer: Buffer.from('no headers here') });
+      assert.ok(/\berr\b/.test(bad) && await pg.evaluate(() => !document.querySelector('#ev-msg') && !document.querySelector('.ev-below').firstChild && !document.querySelector('.ev-frame:not([hidden])')), 'a file that does not open leaves nothing of the message before');
+      out.push(`${w}x${h}: 16 attachments and 40 people: the message begins ${top} px under "Done" (limit ${max}), ${top2} without notes above it (limit ${maxPlain}), then notes, attachments and header fields; the line above it leads to the list; the mail's own rules do not hide the list; axe light and dark`);
+      await ctx.close();
+    }
   }
 
   { // mbox: the list, pages, one email, .eml saved; 100,000 emails
@@ -264,6 +433,10 @@ async function emlChecks({ browser, base, results, external, errors, axeJs }) {
       [{ name: 'fake.msg', mimeType: 'application/vnd.ms-outlook', buffer: Buffer.concat([Buffer.from('d0cf11e0a1b11ae1', 'hex'), Buffer.alloc(600, 7)]) }, /fake\.msg could not be read as an email; it may be damaged/],
       [{ name: 'mail.msg', mimeType: 'application/vnd.ms-outlook', buffer: Buffer.concat([Buffer.from('2142444e', 'hex'), Buffer.alloc(600)]) }, /an Outlook data file \(\.pst or \.ost\)/],
       [{ name: 'notes.eml', mimeType: 'message/rfc822', buffer: te('just some words\nno header lines') }, /notes\.eml does not look like an email/],
+      // files of other mail stores under their own names: the picker takes them, so that the page can say what they are
+      [{ name: 'mail.pst', mimeType: '', buffer: Buffer.concat([Buffer.from('2142444e', 'hex'), Buffer.alloc(600)]) }, /mail\.pst is an Outlook data file \(\.pst or \.ost\)/],
+      [{ name: 'mail.ost', mimeType: 'application/octet-stream', buffer: Buffer.concat([Buffer.from('2142444e', 'hex'), Buffer.alloc(600)]) }, /mail\.ost is an Outlook data file/],
+      [{ name: 'mail.olm', mimeType: '', buffer: Buffer.concat([Buffer.from('504b0304', 'hex'), Buffer.alloc(600)]) }, /mail\.olm starts as a ZIP file does, and this tool does not read ZIP files/],
       [{ name: 'nob.eml', mimeType: 'message/rfc822', buffer: te('From: a@example.org\r\nSubject: s\r\nContent-Type: multipart/mixed\r\n\r\nbody\r\n') }, /^Done/],
       [line, /^Done/],
       [sparse('huge.mbox', 9 * 1024 ** 3), /huge\.mbox is larger than the 8 GiB this tool reads for a mailbox/],
@@ -340,7 +513,7 @@ async function emlChecks({ browser, base, results, external, errors, axeJs }) {
     for (const must of ['0 network requests', '.pst', 'winmail.dat', 'Python', 'mbox', 'Chromium 128']) assert.ok(own.includes(must), `email-file-viewer page: missing "${must}"`);
     const banned = /\b(only tool|the only|unique|unlimited|no (file )?size limit|100 ?%|always|best|guarantee[ds]?|any (browser|OS|system|computer)|every (browser|version))\b/i;
     assert.ok(!banned.test(own), 'email-file-viewer page: claim not backed by the tests: ' + (own.match(banned) || [])[0]);
-    for (const f of ['SOURCES.md', 'make_samples.py', 'judge.py', 'measure.mjs', 'weight.cjs', 'grid.csv', 'mbox.csv', 'msg.csv', 'summary.md', 'weight.csv']) {
+    for (const f of ['SOURCES.md', 'make_samples.py', 'judge.py', 'dropped.py', 'measure.mjs', 'weight.cjs', 'grid.csv', 'mbox.csv', 'msg.csv', 'summary.md', 'weight.csv']) {
       const r = await fetch(`${base}/research/email-file-viewer/${f}`);
       assert.equal(r.status, 200, `research/email-file-viewer/${f} is published`);
     }

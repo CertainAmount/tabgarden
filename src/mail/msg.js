@@ -6,7 +6,9 @@ import { decodeWith, codePageLabel, decodeText } from './charset.js';
 import { decompressRtf, readRtf } from './rtf.js';
 import { parseFields, Headers, parseAddressList, parseDate, parseIdList, decodeUnstructured } from './header.js';
 import { htmlToText } from './html.js';
-import { toBytes } from './mime.js';
+import { toBytes, openEntity, hasPgpBlock, hasPgpSigned } from './mime.js';
+import { cmsContent } from './der.js';
+import { referencedCids } from './safe-html.js';
 import { safeFilename, safeMimeType, isRisky, cleanContentId } from './names.js';
 
 export const MSG_LIMITS = {
@@ -18,7 +20,7 @@ export const MSG_LIMITS = {
 
 const T = { I16: 0x0002, I32: 0x0003, BOOL: 0x000b, I64: 0x0014, TIME: 0x0040, STR8: 0x001e, STR: 0x001f, BIN: 0x0102, OBJ: 0x000d };
 const P = {
-  MESSAGE_CLASS: 0x001a, SUBJECT: 0x0037, CLIENT_SUBMIT_TIME: 0x0039, SENT_REP_NAME: 0x0042, SENT_REP_ADDRTYPE: 0x0064, SENT_REP_EMAIL: 0x0065,
+  IMPORTANCE: 0x0017, MESSAGE_CLASS: 0x001a, SENSITIVITY: 0x0036, SUBJECT: 0x0037, CLIENT_SUBMIT_TIME: 0x0039, SENT_REP_NAME: 0x0042, SENT_REP_ADDRTYPE: 0x0064, SENT_REP_EMAIL: 0x0065,
   TRANSPORT_HEADERS: 0x007d, RECIPIENT_TYPE: 0x0c15, SENDER_NAME: 0x0c1a, SENDER_ADDRTYPE: 0x0c1e, SENDER_EMAIL: 0x0c1f,
   DELIVERY_TIME: 0x0e06, BODY: 0x1000, RTF_COMPRESSED: 0x1009, HTML: 0x1013, INTERNET_MESSAGE_ID: 0x1035, IN_REPLY_TO: 0x1042,
   DISPLAY_NAME: 0x3001, ADDRTYPE: 0x3002, EMAIL: 0x3003, CREATION_TIME: 0x3007, ATTACH_DATA: 0x3701, ATTACH_EXTENSION: 0x3703, ATTACH_FILENAME: 0x3704,
@@ -186,7 +188,7 @@ function readMessage(ctx, cfb, storage, depth, parentLabel) {
     if (d) date = { text: headers.get('date'), ...d };
   } else {
     const c = r.time(P.CREATION_TIME);
-    if (c) date = { iso: c, offset: null, text: null, created: true };
+    if (c) { date = { iso: c, offset: null, text: null, created: true }; notice({ code: 'date-created' }); } // never sent or received
   }
 
   // bodies
@@ -225,7 +227,7 @@ function readMessage(ctx, cfb, storage, depth, parentLabel) {
         rtfKind = rt.kind;
         if (rt.kind === 'html' && html == null) html = rt.content;
         else if (rt.kind === 'text' && text == null) text = rt.content.replace(/\r\n?/g, '\n');
-        else if (rt.kind === 'rtf' && text == null) { text = rt.content.replace(/\r\n?/g, '\n'); notice({ code: 'rtf-as-text' }); }
+        else if (rt.kind === 'rtf' && html == null) { if (text == null) text = rt.content.replace(/\r\n?/g, '\n'); notice({ code: 'rtf-as-text' }); } // its formatting is not read
       }
     }
   }
@@ -257,7 +259,7 @@ function readMessage(ctx, cfb, storage, depth, parentLabel) {
       if (!sub || sub.type !== 'storage') a.notOpened = 'missing';
       else if (depth + 1 > ctx.limits.messageDepth) { a.notOpened = 'too-deep'; notice({ code: 'nested-too-deep', max: ctx.limits.messageDepth }); }
       else {
-        a.message = readMessage(ctx, cfb, sub, depth + 1, label);
+        a.message = { format: 'msg', ...readMessage(ctx, cfb, sub, depth + 1, label) };
         a.mimeType = a.mimeType || 'application/vnd.ms-outlook';
         if (!a.filename) a.filename = cleanName((a.message.subject || 'message').slice(0, 100) + '.msg');
       }
@@ -274,18 +276,53 @@ function readMessage(ctx, cfb, storage, depth, parentLabel) {
       }
       if (data) { a.bytes = data; a.size = data.length; }
       else if (method === 2 || method === 3 || method === 4) { a.notOpened = 'by-reference'; }
+      else if (!a.notOpened && !ar.has(P.ATTACH_DATA, T.BIN)) a.notOpened = 'missing';
     }
     if (a.filename && /^winmail\.dat$/i.test(a.filename)) { a.tnef = true; notice({ code: 'tnef-not-opened', id: a.id }); }
+    if (a.size && isP7m(a)) { const cms = cmsContent(a.bytes); a.sealed = cms ? cms.kind : a.mimeType === 'multipart/signed' ? 'signed' : 'unreadable'; }
     a.risky = isRisky(a.filename, a.rawName, a.mimeType);
     attachments.push(a);
   }
   attachments.sort((x, y) => (x.id < y.id ? -1 : 1));
-  for (const a of attachments) a.inline = a.hidden || (!!a.cid && html != null && html.includes('cid:' + a.cid));
+  // (the references of the HTML are found once: a search per attachment took attachments times the length of the HTML)
+  const referred = new Set(html != null && attachments.some((a) => a.cid) ? referencedCids(html).map((c) => c.toLowerCase()) : []);
+  for (const a of attachments) a.inline = a.hidden || (!!a.cid && referred.has(a.cid.toLowerCase()));
+
+  const messageClass = r.str(P.MESSAGE_CLASS);
+  let encrypted = null;
+  if (/\.SMIME(\.|$)/i.test(messageClass || '')) {
+    // [MS-OXOSMIME] 2.1.3.1.2.2, 2.1.3.2.2.2: the item's one attachment holds the message itself, a multipart/signed entity as written, or CMS
+    // data: signed content (an entity too) or an encrypted one
+    let k = attachments.findIndex((a) => a.size && isP7m(a));
+    if (k < 0 && attachments.length === 1 && attachments[0].size) k = 0;
+    const box = k < 0 ? null : attachments[k];
+    const cms = box && cmsContent(box.bytes);
+    if (cms && cms.kind === 'enveloped') { encrypted = 'smime'; notice({ code: 'encrypted', kind: 'smime' }); }
+    else {
+      const entity = box && (cms ? cms.content : box.bytes);
+      const inner = entity && openEntity(entity);
+      if (inner) {
+        html = inner.html;
+        if (inner.text != null) { text = inner.text; textFromHtml = inner.textFromHtml; }
+        if (cms) notice({ code: 'signature-not-verified', part: box.id, protocol: 'application/pkcs7-mime' });
+        inner.notices.forEach(notice);
+        attachments.splice(k, 1, ...inner.attachments);
+      } else notice({ code: text == null && html == null ? 'smime-unreadable' : 'smime-part' });
+    }
+  }
+  // items that are not emails: the class says so ([MS-OXCMSG] 2.2.1.3); fields only they have are not read here
+  if (messageClass && !/^IPM\.Note(\.|$)/i.test(messageClass)) notice({ code: 'other-item', class: messageClass.slice(0, 100) });
+  const importance = r.i32(P.IMPORTANCE), sensitivity = r.i32(P.SENSITIVITY);
+  if (importance === 0 || importance === 2) notice({ code: 'importance', value: importance === 2 ? 'high' : 'low' });
+  if (sensitivity > 0 && sensitivity < 4) notice({ code: 'sensitivity', value: ['personal', 'private', 'confidential'][sensitivity - 1] });
+  if (hasPgpBlock(text)) notice({ code: 'pgp-in-text' });
+  if (hasPgpSigned(text)) notice({ code: 'pgp-signed-text' });
 
   const subject = r.str(P.SUBJECT) ?? (headers ? decodeUnstructured(headers.get('subject')) : null);
   const messageId = (r.str(P.INTERNET_MESSAGE_ID) && parseIdList(r.str(P.INTERNET_MESSAGE_ID))[0]) || (headers && parseIdList(headers.get('message-id'))[0]) || null;
   return {
-    messageClass: r.str(P.MESSAGE_CLASS),
+    messageClass,
+    ...(encrypted ? { encrypted } : {}),
     subject,
     from: fromP ? [fromP] : [],
     sender: senderP && fromP && (senderP.address !== fromP.address) ? [senderP] : [],
@@ -305,6 +342,8 @@ function readMessage(ctx, cfb, storage, depth, parentLabel) {
     notices,
   };
 }
+
+const isP7m = (a) => /^application\/(x-)?pkcs7-mime$|^multipart\/signed$/.test(a.mimeType || '') || /\.p7m$/i.test(a.filename || '');
 
 function cleanName(name) {
   return safeFilename(name).filename;

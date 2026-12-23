@@ -21,8 +21,7 @@
 // kept until its '>' (at most LIMITS.tag characters), comments, scripts and styles are skipped where they stand with
 // only their last characters kept, and text is kept only inside a cell (at most LIMITS.raw characters a cell).
 import { unescapeHtml } from './bookmarks/index.js';
-import { CANDIDATES, decode1252, decodeAs, rank } from './bookmarks/guess.js';
-import { detect } from './csv-excel.js';
+import { decoderFor, detect, LEAN } from './text-encoding.js';
 import { tally, LimitError } from './heavy.js';
 import { BOOK_LIMITS, WEIGHTS } from './sheet-read/xls-book.js';
 
@@ -103,10 +102,9 @@ export function sniff(head) {
 
 // ---------- the encoding ----------
 // HTML: a byte order mark, else a <meta charset> or <meta http-equiv content="…charset=…"> in the first 4 KiB (a meta
-// that says UTF-16 is read as UTF-8, as the HTML standard does), else a guess over the first MiB (src/csv-excel.js
-// detect: UTF-8 when the bytes are valid UTF-8, else CP949 or Shift_JIS; and when it is not UTF-8, guessPage below, which
-// also knows Windows-1252, 1250 and 1251, GBK and Big5). XML: a byte order mark, else the encoding of the XML
-// declaration, else UTF-8 (XML 1.0, 4.3.3).
+// that says UTF-16 is read as UTF-8, as the HTML standard does), else a guess over the first MiB (src/text-encoding.js:
+// UTF-8 when the bytes are valid UTF-8, else Korean, Japanese, Chinese or one of three Windows code pages). XML: a byte
+// order mark, else the encoding of the XML declaration, else UTF-8 (XML 1.0, 4.3.3).
 const labelOf = (label, decoder) => { try { return decoder(label).encoding; } catch { return null; } };
 async function encodingOf(src, kind, sniffed, decoder, guess) {
   if (sniffed.bom) return { enc: sniffed.bom, how: 'bom' };
@@ -130,120 +128,24 @@ async function encodingOf(src, kind, sniffed, decoder, guess) {
   const g = await guess(src);
   return { enc: g.encoding, how: g.how === 'ascii' ? 'ascii' : 'guessed', label: m ? m[1] : null, ...(g.other ? { other: g.other } : {}) };
 }
-// A page that names no encoding. csv-excel.js detect answers for UTF-8, Korean (CP949) and Japanese (Shift_JIS); its answer
-// stays unless the bytes have the shape of another writing, looked for run by run (a run: bytes past ASCII side by side):
-//   Latin     letters stand alone among ASCII letters (M\xFCller), signs alone by a digit or a space (\xA3 5, 20 \xB0C)
-//   Cyrillic  runs of Russian letters, small ones or a capital first, hardly any other byte
-//   Chinese   pairs in the rows of the common characters, not in those of Hangul alone (GB 2312), or many second bytes
-//             in ASCII (Big5)
-// A few characters can have more than one of these shapes: Korean signs (circled digits, the won sign, square metres) are
-// Cyrillic letters or Big5 characters by their bytes, half-width katakana Cyrillic capitals or GBK. So the last three need
-// several characters, and a byte from 0xE0 up, which half-width katakana has not; and the page says so when it was close.
-const HIGH_LETTER = (c) => c >= 0xc0 && c !== 0xd7 && c !== 0xf7;
-const EAST = new Set([0x8a, 0x8c, 0x8d, 0x8e, 0x8f, 0x9a, 0x9c, 0x9d, 0x9e, 0x9f, 0xa3, 0xa5, 0xaa, 0xaf, 0xb3, 0xb9, 0xba, 0xbc, 0xbe, 0xbf]); // letters of 1250 (some of 1252) below 0xC0
-const letterByte = (c) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
-const digitByte = (c) => c >= 48 && c <= 57;
-// one byte past ASCII with ASCII on both sides, as a sign of Windows-1252 where such a sign stands: 1 yes, 0 it may be
-function signAt(c, p, i) {
-  const at = (k) => (k >= 0 && k < p.length ? p[k] : 32), prev = at(i - 1), next = at(i + 1);
-  const before = digitByte(prev) || (prev === 32 && digitByte(at(i - 2))), after = digitByte(next) || (next === 32 && digitByte(at(i + 2)));
-  const m = prev === 109 && (!letterByte(at(i - 2)) || ([99, 100, 107, 109].includes(at(i - 2)) && !letterByte(at(i - 3)))); // m, cm, dm, km, mm
-  if (c === 0x80 || c === 0xa3 || c === 0xa5) return (before || after) && !letterByte(prev) && !letterByte(next) ? 1 : 0; // euro, pound, yen
-  if (c === 0xb0) return before && (next < 0x40 || next === 0x43 || next === 0x46) ? 1 : 0;                       // degree
-  if (c >= 0xbc && c <= 0xbe) return before || after || (prev < 0x40 && next === 32 && letterByte(at(i + 2))) ? 1 : 0; // a fraction
-  if (c === 0xb1 || c === 0xd7 || c === 0xf7) return before || after ? 1 : 0;                                       // plus-minus, times, divided by
-  if (c === 0xb2 || c === 0xb3) return m && next < 0x40 ? 1 : 0;                                                   // square and cubic metres
-  if (c === 0xaa || c === 0xba) return (digitByte(prev) || prev === 46 || prev === 78 || prev === 110) && next < 0x40 ? 1 : 0; // 1.a, N.o
-  if (c === 0xa7) return after ? 1 : 0;                                                                            // section
-  if (c === 0xb5) return before && letterByte(next) ? 1 : 0;                                                       // micro
-  if (c === 0xa1 || c === 0xbf) return prev < 0x40 && letterByte(next) && p.subarray(i, i + 300).includes(c === 0xa1 ? 33 : 63) ? 1 : 0; // Spanish marks, with ! or ? after
-  if (c === 0x92) return letterByte(prev) && (letterByte(next) || next < 0x40) ? 1 : 0;                            // apostrophe
-  if (c === 0x91 || c === 0x93) return prev < 0x40 && letterByte(next) ? 1 : 0;                                    // opening quotes
-  if (c === 0x85 || (c >= 0x94 && c <= 0x97) || c === 0x99 || c === 0xa9 || c === 0xae) return next < 0x40 ? 1 : 0; // dots, quotes, dashes, marks
-  return 0;
-}
-// the bytes past ASCII of the text between the tags: at most 64 KiB of text from the first MiB
-async function shapeOf(src) {
-  const b = await src.read(0, Math.min(src.size, 1 << 20)), samples = [];
-  const h = { letters: 0, lone: 0, twos: 0, signs: 0, east: 0, other: 0, beside: 0, runs: 0, bytes: 0, top: 0, seen: new Set(), russian: 0, slavic: 0, small: 0, turned: 0, half: 0, pairs: [] };
-  let total = 0;
-  for (let i = 0; i < b.length && total < 65536;) {
+// A page that names no encoding: src/text-encoding.js detect on the text between the tags. (The page's name for the
+// Chinese one is gbk.)
+function* betweenTags(b, whole) {
+  for (let i = 0; i < b.length;) {
     let j = b.indexOf(0x3c, i);
-    if (j < 0) { if (src.size > b.length) break; j = b.length; } // (cut by the MiB: a character may be cut too)
-    // (one long text is cut after a byte of ASCII, so that no character is cut in two)
-    let q = j;
-    if (j - i > 65536 - total) { q = i + 65536 - total; while (q > i && b[q - 1] > 0x7f) q--; if (q === i) q = i + ((65536 - total) & ~1); }
-    const p = b.subarray(i, q);
-    let high = false;
-    for (let k = 0; k < p.length;) {
-      if (p[k] < 0x80) { k++; continue; }
-      let e = k;
-      while (e < p.length && p[e] > 0x7f) e++;
-      high = true; h.runs++; h.bytes += e - k;
-      const prev = k ? p[k - 1] : 32, next = e < p.length ? p[e] : 32, beside = letterByte(prev) || letterByte(next), c = p[k], d = p[k + 1];
-      if (e - k > 1 && beside) h.beside++;
-      if (e - k === 1) {
-        if (HIGH_LETTER(c)) { if (beside) h.letters++; else h.lone++; }
-        else if (signAt(c, p, k)) h.signs++;
-        else if (EAST.has(c) && beside) { if ((c !== 0x9c && c !== 0x8c) || (next | 32) !== 117) h.east++; } // (oeuvre, soeur in 1252)
-        else h.other++;
-      } else if (e - k === 2 && ((c === 0x92 && letterByte(prev)) || ((c === 0x91 || c === 0x93) && !letterByte(prev))) && HIGH_LETTER(d) && letterByte(next)) h.letters++; // an apostrophe or a quote, then a letter
-      else if (e - k <= 4 && (beside || e - k > 2) && p.subarray(k, e).every((x) => HIGH_LETTER(x) || EAST.has(x))) h.twos++;
-      else h.other++;
-      for (let q = k; q < e; q++) {
-        const x = p[q];
-        h.seen.add(x);
-        if (x >= 0xe0) h.top++;
-        if (x >= 0xa1 && x <= 0xdf) h.half++;
-        if (x >= 0xc0 || x === 0xa8 || x === 0xb8) h.russian++; else if (x === 0xaa || x === 0xaf || x === 0xb2 || x === 0xb3 || x === 0xba || x === 0xbf) h.slavic++;
-        if (x >= 0xe0) h.small++;
-        if (q > k && p[q - 1] >= 0xe0 && x >= 0xc0 && x < 0xe0) h.turned++;
-      }
-      k = e;
-    }
-    // the same bytes as pairs (a second byte may be in ASCII)
-    if (high) {
-      for (let k = 0; k < p.length; k++) if (p[k] > 0x7f) { h.pairs.push([p[k], k + 1 < p.length ? p[k + 1] : 0]); k++; }
-      samples.push(p); total += p.length;
-    }
+    if (j < 0) { if (!whole) return; j = b.length; } // (cut by the MiB: a character may be cut too)
+    if (j > i) yield b.subarray(i, j);
     const end = b.indexOf(0x3e, j);
-    if (end < 0) break;
+    if (end < 0) return;
     i = end + 1;
   }
-  return { h, samples };
 }
-const share = (l, f) => (l.length ? l.filter(f).length / l.length : 0);
-// { encoding, how, other: another encoding the same bytes fit, when it was close }
-async function guessPage(src, first) {
-  const { h, samples } = await shapeOf(src);
-  if (!samples.length) return first;
-  const legacy = CANDIDATES.filter((e) => e !== 'utf-8'), all = rank(samples, legacy), valid = (e) => all.some((x) => x.encoding === e && x.valid), broken = first.how === 'unreadable';
-  const text = (e) => samples.map((b) => decodeAs(b, e)).join('\n');
-  // the best other encoding that reads the bytes as other text
-  const rival = (enc, among = legacy) => { const own = text(enc), x = all.find((r) => r.valid && r.encoding !== enc && among.includes(r.encoding) && text(r.encoding) !== own); return x ? x.encoding : null; };
-  const as = (encoding, sure, among) => { const other = sure ? null : rival(encoding, among); return { encoding, how: 'guess', ...(other ? { other } : {}) }; };
-  const good = h.letters + h.signs + (h.letters || broken ? h.east : 0) + (broken ? h.lone : 0), seen = (...l) => l.filter((c) => h.seen.has(c)).length;
-  if (good && h.other <= 0.1 * h.runs && h.twos <= good) {
-    // Windows-1250 or 1252: bytes that are letters only in 1250, else letters that go together in one language
-    const czech = (seen(0xf8) && seen(0xec, 0xe1, 0xed, 0xe8, 0xfd, 0xf9, 0x9a, 0x9e) && !seen(0xe5, 0xe6)) || (seen(0x8a, 0x8e, 0x9a, 0x9e) && seen(0xe8, 0xf8, 0xec, 0xf2, 0xc8, 0xe1, 0xed));
-    const magyar = seen(0xf5, 0xfb) && seen(0xe1, 0xe9, 0xed, 0xf3, 0xfa) > 1 && !seen(0xe0, 0xe3, 0xe4, 0xe7, 0xe8, 0xea);
-    const enc = valid('windows-1250') && (h.east || czech || magyar) ? 'windows-1250' : 'windows-1252';
-    return as(enc, good >= 12, broken || good > 2 ? ['windows-1250', 'windows-1252'] : legacy);
-  }
-  const n = h.pairs.length, cyr = h.russian + h.slavic;
-  if (valid('windows-1251') && h.bytes >= (broken ? 3 : 8) && h.bytes >= (broken ? 2 : 3) * h.runs && h.beside <= 0.2 * h.runs && cyr >= 0.95 * h.bytes && h.russian >= 0.7 * h.bytes && h.small >= 0.3 * h.bytes && h.turned <= 0.03 * h.bytes) return as('windows-1251', broken || h.bytes > 20);
-  const row = (lo, hi) => share(h.pairs, ([c]) => c >= lo && c <= hi), twoHigh = share(h.pairs, ([, d]) => d >= 0xa1), korean = first.encoding === 'euc-kr' && !broken;
-  if (h.top && valid('gbk') && n >= (broken ? 3 : 6) && twoHigh >= 0.95 && row(0xb0, 0xd7) >= 0.75 && row(0x81, 0xa0) < 0.05 && (!korean || (row(0xc9, 0xd7) >= 0.25 && row(0xd8, 0xfe) <= 0.15))) return as('gbk', n > 12);
-  if (h.top && valid('big5') && n >= (broken ? 3 : 6) && row(0xa4, 0xc6) >= 0.8 && twoHigh <= 0.85 && !korean) return as('big5', n > 12); // (CP949 has no such second bytes but for rare syllables)
-  // the first guess: close when few characters speak for it (Hangul or the rows of signs; kana, kanji or katakana in half width)
-  const own = first.encoding === 'euc-kr' ? share(h.pairs, ([c, d]) => ((c >= 0xb0 && c <= 0xc8) || (c >= 0xa1 && c <= 0xac)) && d >= 0xa1) : Math.max(h.half >= 0.95 * h.bytes ? 1 : 0, share(h.pairs, ([c]) => (c >= 0x81 && c <= 0x9f) || (c >= 0xe0 && c <= 0xea)));
-  const other = n >= 6 && own >= (n > 30 ? 0.5 : 0.9) ? null : rival(first.encoding);
-  return other ? { ...first, other } : first;
-}
+const nameOf = (e) => (e === 'gb18030' ? 'gbk' : e);
 const defaultGuess = async (src) => {
   let g;
-  try { g = await detect(src.blob()); } catch { return { encoding: 'utf-8', how: 'unreadable' }; }
-  return ['bom', 'zeros', 'ascii', 'utf-8'].includes(g.how) ? g : guessPage(src, g);
+  try { g = await detect(src.blob(), { pieces: betweenTags, lean: LEAN.page }); } catch { return { encoding: 'utf-8', how: 'unreadable' }; }
+  const other = g.other || g.doubt; // (doubt: it is valid UTF-8, but may be the other one)
+  return { ...g, encoding: nameOf(g.encoding), ...(other ? { other: nameOf(other) } : {}) };
 };
 
 // ---------- a cell's text as a value ----------
@@ -949,7 +851,7 @@ export async function readFake(input, sniffed, { piece = 1 << 20, onProgress = n
     const sink = kind === 'xml2003' ? xmlSink(counts, budget, sheets, (n) => { tables = n; }) : htmlSink(counts, budget, sheets, (n) => { tables = n; });
     const tokens = new Tokens(kind === 'xml2003' ? 'xml' : 'html', sink);
     // (Windows-1252 through a table of our own: Chromium 128's TextDecoder read some of its bytes wrong, see decode1252)
-    const dec = enc.enc === 'windows-1252' ? { decode: (b) => (b ? decode1252(b) : '') } : decoder(enc.enc);
+    const dec = enc.enc === 'windows-1252' ? decoderFor(enc.enc) : decoder(enc.enc);
     const skip = sniffed.bom === 'utf-8' ? 3 : sniffed.bom ? 2 : 0;
     let first = true, cr = false;
     const xml = kind === 'xml2003';

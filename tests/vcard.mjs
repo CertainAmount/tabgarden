@@ -7,7 +7,7 @@ import './tmp-root.cjs'; // this run's temporary folders: one root, taken away a
 import fs from 'fs'; import path from 'path'; import os from 'os'; import assert from 'assert'; import { execFileSync } from 'child_process';
 import { fileURLToPath, pathToFileURL } from 'url';
 import * as fflate from 'fflate';
-import { setDecoderFactory as setCsvDecoder } from '../src/csv-excel.js';
+import { setDecoderFactory as setCsvDecoder } from '../src/text-encoding.js';
 import { open, readContacts, tableFor, xlsxBlob, csvBlob, csvText, formulaCells, setDecoderFactory, scan, qpDecode, parseHead, VcfError, OUTLOOK, looksWestern, MAX_FIELDS } from '../src/vcard.js';
 import * as NOW from '../src/vcard.js';
 
@@ -183,10 +183,14 @@ if (fs.existsSync(PUBLIC)) {
   if (!oldSrc) results.push(`old and new reader: commit ${OLD_COMMIT} not in this checkout, not compared`);
   else {
     const dir = path.join(TMP, 'old', 'src'); fs.mkdirSync(dir, { recursive: true });
-    // the old reader with today's csv-excel.js (one module, so one decoder factory)
-    fs.writeFileSync(path.join(dir, 'csv-excel.js'), `export * from ${JSON.stringify(pathToFileURL(path.join(HERE, '../src/csv-excel.js')).href)};\n`);
+    // the old reader with today's CSV parts and encoding guess (one module each, so one decoder factory)
+    const today = (f) => JSON.stringify(pathToFileURL(path.join(HERE, '../src', f)).href);
+    for (const f of ['csv-read.js', 'text-encoding.js']) fs.writeFileSync(path.join(dir, f), `export * from ${today(f)};\n`);
+    fs.writeFileSync(path.join(dir, 'csv-excel.js'), `export { CsvError, formulaLike } from ${today('csv-excel.js')};\nexport { convert } from ${today('csv-read.js')};\nexport { detect } from ${today('text-encoding.js')};\n`);
     const load = async (name, text) => { fs.writeFileSync(path.join(dir, name), text); const m = await import(pathToFileURL(path.join(dir, name)).href); m.setDecoderFactory(decoderFactory); return m; };
-    const OLD = await load('vcard-old.js', oldSrc);
+    // the guess names another encoding too since December 23, 2026 (src/text-encoding.js other): the old reader is given that one word more, so the whole guess is compared
+    const said = 'how: d.how, doubt:'; ok(oldSrc.split(said).length === 2, 'the old reader: its line that hands on the guess');
+    const OLD = await load('vcard-old.js', oldSrc.replace(said, 'how: d.how, other: d.other || null, doubt:'));
     const nowSrc = fs.readFileSync(path.join(HERE, '../src/vcard.js'), 'utf8'), wrong = 'to = block; at = used; used += len;';
     ok(nowSrc.includes(wrong), 'the broken copy: its line is in src/vcard.js');
     const BROKEN = await load('vcard-broken.js', nowSrc.replace(wrong, 'to = block; at = used;'));

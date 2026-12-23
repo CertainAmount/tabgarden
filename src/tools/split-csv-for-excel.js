@@ -1,5 +1,6 @@
 import { T, el, fmt, pickOne, picked, filePicker, run, addDownload, zipAndDownload, baseName, progress, preloadZip, importAgain, UserError, explain } from '../common.js';
-import { detect, preview, CsvError, ENCODINGS, MORE_ENCODINGS, DELIMITERS, LIMITS } from '../csv-excel.js';
+import { preview, csvSays, CsvError, DELIMITERS, NO_SPLIT, LIMITS } from '../csv-read.js';
+import { detect, ENCODINGS, MORE_ENCODINGS } from '../text-encoding.js';
 import { split, plan, maxPart, MAX_PARTS } from '../csv-split.js';
 
 // One CSV, TSV or TXT file. Choosing it reads its first 1 MiB to guess the encoding and the separator (Fix CSV for
@@ -9,9 +10,9 @@ preloadZip(); // fflate: the ZIP of the parts and the .xlsx writer, fetched when
 let zipTries = 0;
 const loadFflate = () => importAgain('../../vendor/fflate.mjs', import.meta, zipTries++);
 
-const ENC_KEY = { 'utf-8': 'cxEncUtf8', 'euc-kr': 'cxEncKo', shift_jis: 'cxEncJa', 'utf-16le': 'cxEncU16le', 'utf-16be': 'cxEncU16be', gb18030: 'cxEncZh', big5: 'cxEncTw', 'euc-jp': 'cxEncEucJp', 'windows-1252': 'cxEncWestern' };
-const HOW_KEY = { bom: 'cxHowBom', zeros: 'cxHowZeros', ascii: 'cxHowAscii', 'utf-8': 'cxHowUtf8', only: 'cxHowOnly', guess: 'cxHowGuess', unreadable: 'cxHowNone' };
-const SEP_KEY = { ',': 'cxComma', '\t': 'cxTab', ';': 'cxSemicolon' };
+const ENC_KEY = { 'utf-8': 'cxEncUtf8', 'euc-kr': 'cxEncKo', shift_jis: 'cxEncJa', 'utf-16le': 'cxEncU16le', 'utf-16be': 'cxEncU16be', gb18030: 'cxEncZh', big5: 'cxEncTw', 'euc-jp': 'cxEncEucJp', 'windows-1252': 'cxEncWestern', 'windows-1250': 'csEnc1250', 'windows-1251': 'csEnc1251' };
+const HOW_KEY = { bom: 'cxHowBom', zeros: 'cxHowZeros', ascii: 'cxHowAscii', 'utf-8': 'cxHowUtf8', guess: 'csHowGuess', unreadable: 'csHowNone' };
+const SEP_KEY = { ',': 'cxComma', '\t': 'cxTab', ';': 'cxSemicolon', '|': 'csBar', [NO_SPLIT]: 'csNoSplit' };
 const SHOWN = 12; // parts listed in the table; the rest are counted below it
 const num = (n) => Number(n).toLocaleString('en-US');
 const encName = (e) => T[ENC_KEY[e]] || e;
@@ -24,7 +25,7 @@ function sentence(e, f) {
   const v = { file: f.name, ...e.info, limit: e.info.limit != null ? num(e.info.limit) : '', n: e.info.n != null ? num(e.info.n) : '', row: e.info.row != null ? num(e.info.row) : '' };
   if (e.code === 'cell' && e.info.quote) return fmt(T.cxCellQuote, { ...v, quote: num(e.info.quote) });
   if (e.code === 'unclosed') return fmt(T.cxUnclosed, v) + ' ' + T.scNothing;
-  return fmt({ empty: T.errEmpty, zip: T.cxZip, xls: T.cxXls, binary: T.cxBinary, cols: T.cxCols, cell: T.cxCell, engine: T.cxNoEngine, size: T.scBadSize, parts: T.scTooMany, head: T.scHead }[e.code] || T.errUnknownFile, v);
+  return fmt({ empty: T.errEmpty, zip: T.cxZip, xls: T.cxXls, binary: T.cxBinary, cols: T.cxCols, cell: T.cxCell, engine: T.cxNoEngine, markup: T.csMarkup, size: T.scBadSize, parts: T.scTooMany, head: T.scHead }[e.code] || T.errUnknownFile, v);
 }
 const header = () => document.getElementById('sc-header')?.checked !== false;
 // the number typed in the box, or null when it is not a whole number in range
@@ -89,7 +90,7 @@ async function count() {
       if (now - last > 250) { last = now; say(el('p', { class: 'hint' }, fmt(T.scCounting, { file: c.file.name, pct: Math.floor((i / total) * 100) }))); await new Promise((go) => setTimeout(go)); }
     } });
     if (n !== counting || current !== c) return;
-    c.counted = { key, records: res.records, unreadable: res.unreadable, replacement: res.replacement, encoding: r.encoding };
+    c.counted = { key, records: res.records, notes: res.notes, sep: res.sep, unreadable: res.unreadable, replacement: res.replacement, encoding: r.encoding };
     table();
   } catch (e) {
     if (n !== counting || current !== c) return;
@@ -108,6 +109,9 @@ function table() {
   const kids = [el('p', {}, fmt(h ? T.scCount : T.scCountNone, { file: c.file.name, rows: num(k.records), data: num(Math.max(0, k.records - 1)) }))];
   if (k.unreadable) kids.push(el('p', { class: 'cx-err' }, fmt(T.cxBad, { n: num(k.unreadable), enc: encName(k.encoding) })));
   if (k.replacement) kids.push(el('p', { class: 'cx-err' }, fmt(T.cxAlready, { file: c.file.name, n: num(k.replacement) })));
+  const other = c.found.other || c.found.doubt; // (doubt: valid UTF-8 that may be the other one)
+  if (settings().encoding === 'auto' && other) kids.push(el('p', { class: 'hint warn' }, fmt(T.csOther, { enc: encName(other) })));
+  for (const x of csvSays(T, fmt, k)) kids.push(el('p', { class: x.warn ? 'hint warn' : 'hint' }, x.text));
   const fixLink = () => el('a', { href: `/${lang}/fix-csv-for-excel/` }, T.scFixName);
   if (k.records <= LIMITS.rows) kids.push(el('p', { class: 'hint' }, fmt(T.scFits, { file: c.file.name, limit: num(LIMITS.rows) }), ' ', fixLink(), T.scFitsAfter));
   const per = perPart();
@@ -142,7 +146,7 @@ async function choose(files) {
   const c = { file: f, reading: true, counted: null };
   current = c; draw();
   c.ready = (async () => {
-    try { c.found = await detect(f); } catch (e) {
+    try { c.found = await detect(f); await preview(f, { encoding: c.found.encoding, name: f.name, rows: 1 }); } catch (e) {
       c.error = sentence(e, f) || explain(e, f, 'csv').message;
       if (!(e instanceof CsvError)) console.warn(e);
     }
@@ -174,7 +178,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
     throw explain(e, f, 'csv');
   }
   // the count the run made shows the parts' table again (a count stopped by Start left it unfinished)
-  if (current === c) { c.counted = { key: r.encoding + ' ' + r.delimiter, records: res.records, unreadable: res.unreadable, replacement: res.replacement, encoding: r.encoding }; table(); }
+  if (current === c) { c.counted = { key: r.encoding + ' ' + r.delimiter, records: res.records, notes: res.notes, sep: res.sep, unreadable: res.unreadable, replacement: res.replacement, encoding: r.encoding }; table(); }
   if (res.parts.length <= 1) return { say: fmt(T.scNoSplit, { file: f.name, data: num(res.data), per: num(per) }), kind: 'ok' };
   const files = res.parts.map((p, i) => ({ blob: p.blob, name: partName(f, i + 1, res.parts.length, r.to) }));
   for (const x of files) addDownload(x.blob, x.name);
@@ -184,4 +188,5 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   (zip || document.querySelector('#output a.dl')).parentElement.append(el('p', { class: 'sl-result' }, line));
   if (res.unreadable) note(fmt(T.cxLossy, { n: num(res.unreadable), enc: encName(r.encoding) }));
   if (res.replacement) note(fmt(T.cxAlready, { file: f.name, n: num(res.replacement) }));
+  for (const x of csvSays(T, fmt, res, { sepAs: r.to === 'xlsx' ? T.csSepXlsx : T.csSepParts })) note(x.text);
 }));

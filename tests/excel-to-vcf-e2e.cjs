@@ -76,6 +76,13 @@ async function excelVcfChecks({ browser, base, results, external, errors, axeJs 
     await ctx.close();
     out.push(`${copies} tables with the defaults: ${contacts} contacts, the same as check.py, columns as intended, cards drawn; ${refused} refused in words (0 bytes, text named .xlsx, password, ZIP that is no workbook, binary CSV, 1,000,000 rows); 0 requests`);
   }
+  { // a CSV that says little about itself (2026-12-23): a first line sep= is no contact, text after a closing quote is counted, a guessed encoding is named
+    const [ctx, pg] = await open();
+    await pg.setInputFiles('#file', { name: 'list.csv', mimeType: 'text/csv', buffer: Buffer.concat([Buffer.from('sep=;\nName;Phone\n'), Buffer.from([0xb1, 0xe8, 0xb9, 0xce, 0xbc, 0xf6]), Buffer.from(';"010-0000-0000" home\n')]) }); await ready(pg);
+    const said = await pg.$eval('#options', (e) => e.textContent);
+    assert.ok(said.includes('The first line, sep=;, only names the separator') && said.includes('Cells that go on after their closing quotation mark: 1, the first in row 2.') && said.includes('it was read as Korean (CP949, EUC-KR), guessed from its bytes'), 'what the CSV holds is said: ' + said);
+    await ctx.close(); out.push('a CSV with a first line sep=, text after a closing quote and no named encoding: each said');
+  }
   { // other choices: vCard 4.0, the 0 put back, 1.01E+10 kept, 5/1/1990 read, repeats left out, merged cells filled,
     // another sheet, one file per contact, a column changed by hand
     const [ctx, pg] = await open(); let n = 0;

@@ -145,8 +145,21 @@ function parseEntity(ctx, b, start, end, defaultType, depth, msgDepth, id) {
     node.message = parseMessageTree(ctx, inner, 0, inner.length, depth + 1, msgDepth + 1, id ? id + '.m' : 'm');
     return node;
   }
-  return leaf(ctx, b, node);
+  leaf(ctx, b, node);
+  // S/MIME data inside the message (a list or a gateway put its own part next to it, or an attached email is signed):
+  // signed content is read as the entity it is. At the top of the message finish() does it, with the header kept.
+  if (P7M.test(type)) {
+    const cms = cmsContent(node.bytes);
+    node.cms = cms ? cms.kind : 'unreadable';
+    const name = filenameOf(node);
+    if (id !== '' && cms && cms.kind === 'signed' && cms.content && (!name || /^smime\.p7m$/i.test(name))) {
+      const inner = parseEntity(ctx, cms.content, 0, cms.content.length, 'text/plain', depth + 1, msgDepth, id + '.s');
+      if (inner.headers.has('content-type')) node.signedContent = inner; // (else a signed file, not a signed message)
+    }
+  }
+  return node;
 }
+const P7M = /^application\/(x-)?pkcs7-mime$/;
 
 function leaf(ctx, b, node) {
   const body = decodeBody(b, node.bodyStart, node.end, node.cte);
@@ -155,9 +168,13 @@ function leaf(ctx, b, node) {
   return node;
 }
 
+// "This email is signed" is true only when the signature is over the whole message; next to other parts (the footer a list
+// adds) it is a part of it that is signed. protocol: what the signature is.
+const signedNotice = (ctx, node, protocol) => ctx.notice({ code: node.isMessage ? 'signature-not-verified' : 'signed-part', part: node.id, protocol });
+
 /** A message: header + one entity tree. */
 function parseMessageTree(ctx, b, start, end, depth, msgDepth, id) {
-  const root = parseEntity(ctx, b, start, end, 'text/plain', depth, msgDepth, id === 'm' ? '' : id);
+  const root = parseEntity(ctx, b, start, end, 'text/plain', depth, msgDepth, id);
   root.isMessage = true;
   return root;
 }
@@ -301,7 +318,8 @@ function collect(ctx, node, segs, atts, opts) {
       } else segs.push(seg);
       for (const k of kids) {
         if (k === html || k === text) continue;
-        if (!isMultipart(k) && k.type.startsWith('text/') && k.type !== 'text/calendar') continue; // another rendering of the same body
+        // another rendering of the same body (an AMP version, a second plain text): not shown, and said
+        if (!isMultipart(k) && k.type.startsWith('text/') && k.type !== 'text/calendar' && k.disposition !== 'attachment' && !filenameOf(k)) { ctx.notice({ code: 'other-version', part: k.id, type: k.type }); continue; }
         addAttachment(ctx, k, atts, { alternative: true });
       }
       return;
@@ -313,7 +331,7 @@ function collect(ctx, node, segs, atts, opts) {
       return;
     }
     if (s === 'signed') {
-      ctx.notice({ code: 'signature-not-verified', part: node.id, protocol: node.params.protocol || null });
+      signedNotice(ctx, node, node.params.protocol || null);
       if (kids[0]) collect(ctx, kids[0], segs, atts, opts);
       for (const k of kids.slice(1)) addAttachment(ctx, k, atts, { signature: true });
       return;
@@ -326,7 +344,7 @@ function collect(ctx, node, segs, atts, opts) {
     // mixed, digest, parallel, report and unknown subtypes: in order
     let first = true;
     for (const k of kids) {
-      if (isMultipart(k) && k.disposition !== 'attachment' && s !== 'digest') collect(ctx, k, segs, atts, opts);
+      if ((isMultipart(k) || k.signedContent) && (k.disposition !== 'attachment' || k.signedContent) && s !== 'digest') collect(ctx, k, segs, atts, opts);
       else if (!isMultipart(k) && isBodyText(k, first) && s !== 'digest') collect(ctx, k, segs, atts, opts);
       else if (s === 'report' && (k.type === 'message/delivery-status' || k.type === 'message/disposition-notification' || k.type === 'message/global-delivery-status')) {
         segs.push({ text: textOf(ctx, k).text });
@@ -337,6 +355,12 @@ function collect(ctx, node, segs, atts, opts) {
     return;
   }
   // a single part
+  if (node.signedContent) {
+    signedNotice(ctx, node, 'application/pkcs7-mime');
+    collect(ctx, node.signedContent, segs, atts, opts);
+    if (!node.isMessage) addAttachment(ctx, node, atts, { opened: true }); // the signed file itself, which the sender put beside the text
+    return;
+  }
   if (node.type === 'text/html') { segs.push({ html: textOf(ctx, node).text }); return; }
   if (node.type === 'text/plain') {
     const t = textOf(ctx, node).text;
@@ -384,7 +408,10 @@ function addAttachment(ctx, node, atts, flags) {
   if (flags.signature) a.signature = true;
   if (flags.alternative) a.alternative = true;
   if (node.message) {
-    a.message = present(ctx, node.message, node.bytes);
+    a.message = { format: 'eml', ...present(ctx, node.message, node.bytes) };
+    // its own notices (its parts are numbered after it), without those of the emails attached to it
+    const at = node.message.id;
+    a.message.notices = ctx.notices.filter((n) => typeof n.part === 'string' && (n.part === at || n.part.startsWith(at + '.')) && !ofAttached(n, at));
     if (!a.filename) a.filename = cleanFilename((a.message.subject || 'message').slice(0, 100) + '.eml');
   }
   if (node.type === 'message/rfc822' && !node.message) a.notOpened = 'too-deep';
@@ -395,32 +422,40 @@ function addAttachment(ctx, node, atts, flags) {
   if (node.type === 'text/calendar' || node.type === 'application/ics') {
     ctx.notice({ code: 'calendar', part: node.id, method: node.params.method || null });
   }
-  if (/^application\/(x-)?pkcs7-mime$/.test(node.type)) ctx.notice({ code: 'smime-part', part: node.id, smimeType: node.params['smime-type'] || null });
+  if (P7M.test(node.type)) {
+    a.sealed = node.cms; // 'enveloped' (encrypted), 'signed', 'other' or 'unreadable'
+    if (flags.opened) a.opened = true; // what is in it is in the message's text and attachments
+    else ctx.notice({ code: 'smime-part', part: node.id, smimeType: node.params['smime-type'] || null });
+  }
   if (!a.filename) a.filename = null;
   a.risky = isRisky(a.filename, a.rawName, a.mimeType);
   atts.push(a);
 }
 
-function addresses(h, name) {
-  const v = h.get(name);
-  return v == null ? [] : parseAddressList(v);
+/** Whether a notice is about an email attached to the message (its id is `at`; '' for the message of the file). */
+export const ofAttached = (n, at = '') => typeof n.part === 'string' && /(^|\.)m(\.|$)/.test(n.part.slice(at.length));
+// at most 500 notices are kept, but at least the first of each code
+function noticeTo(list) {
+  const codes = new Set();
+  return (n) => { if (list.length < 500 || !codes.has(n.code)) { codes.add(n.code); list.push(n); } };
 }
 
 /** What the reader shows for one message node. */
 function present(ctx, root, rawBytes) {
-  const h = root.headers;
+  const h = root.headers, about = (field) => (n) => ctx.notice({ ...n, field, part: root.id });
+  const addresses = (name) => parseAddressList(h.get(name), about(name));
   const segs = [];
   const atts = [];
   collect(ctx, root, segs, atts, {});
   const dateRaw = h.get('date');
   const out = {
-    subject: decodeUnstructured(h.get('subject'), (n) => ctx.notice({ ...n, field: 'subject' })),
-    from: addresses(h, 'from'),
-    sender: addresses(h, 'sender'),
-    replyTo: addresses(h, 'reply-to'),
-    to: addresses(h, 'to'),
-    cc: addresses(h, 'cc'),
-    bcc: addresses(h, 'bcc'),
+    subject: decodeUnstructured(h.get('subject'), about('subject')),
+    from: addresses('from'),
+    sender: addresses('sender'),
+    replyTo: addresses('reply-to'),
+    to: addresses('to'),
+    cc: addresses('cc'),
+    bcc: addresses('bcc'),
     date: dateRaw == null ? null : { text: dateRaw, ...(parseDate(dateRaw) || { iso: null, offset: null }) },
     messageId: parseIdList(h.get('message-id'))[0] || null,
     inReplyTo: parseIdList(h.get('in-reply-to')),
@@ -431,9 +466,16 @@ function present(ctx, root, rawBytes) {
     attachments: atts,
   };
   out.textFromHtml = out.text != null && !segs.some((s) => s.text != null);
+  if (hasPgpBlock(out.text)) ctx.notice({ code: 'pgp-in-text', part: root.id });
+  if (hasPgpSigned(out.text)) ctx.notice({ code: 'pgp-signed-text', part: root.id });
   if (rawBytes) out.size = rawBytes.length;
   return out;
 }
+
+/** Whether a text holds a PGP message (signed, encrypted or compressed) written into it (RFC 9580 section 6.2.1, the armor header line). */
+export const hasPgpBlock = (text) => text != null && /^-----BEGIN PGP MESSAGE-----/m.test(text);
+/** Whether a text holds a signed text with its signature written under it (RFC 9580 section 7, the cleartext signature framework). */
+export const hasPgpSigned = (text) => text != null && /^-----BEGIN PGP SIGNED MESSAGE-----/m.test(text);
 
 function looksBinary(b) {
   const n = Math.min(b.length, 2048);
@@ -459,7 +501,7 @@ export function detectFormat(input) {
 
 const NOT_READ = {
   pst: 'Outlook data file (PST/OST): not read by this engine',
-  zip: 'ZIP archive (an Outlook for Mac OLM export is a ZIP): not read by this engine',
+  zip: 'ZIP archive: not read by this engine',
   cfb: 'Outlook item (MSG): open it with openMsg',
 };
 
@@ -475,7 +517,7 @@ export function openEml(input, options = {}) {
     if (b.length > limits.size) return { error: { code: 'limit', limit: 'size', max: limits.size, size: b.length } };
     if (b.length === 0) return { error: { code: 'empty' } };
     const notices = [];
-    ctx = { limits, count: 0, notices, notice: (n) => { if (notices.length < 500) notices.push(n); }, encryptedAsFile: !!options.encryptedAsFile };
+    ctx = { limits, count: 0, notices, notice: noticeTo(notices), encryptedAsFile: !!options.encryptedAsFile };
     const fmt = detectFormat(b);
     if (NOT_READ[fmt]) return { error: { code: 'not-read', format: fmt, why: NOT_READ[fmt] } };
     if (fmt === 'emlx') {
@@ -501,21 +543,25 @@ export function errorOf(e) {
 }
 
 function finish(ctx, b) {
-  let root = parseMessageTree(ctx, b, 0, b.length, 0, 0, 'm');
+  let root = parseMessageTree(ctx, b, 0, b.length, 0, 0, '');
   if (!root.headers.fields.length) return { error: { code: 'not-email', why: 'no header fields' } };
   let encrypted = null;
   // S/MIME at the top: encrypted is refused, opaque-signed is unwrapped
-  const smime = /^application\/(x-)?pkcs7-mime$/.test(root.type);
+  const smime = P7M.test(root.type);
   if (smime) {
     const st = (root.params['smime-type'] || '').toLowerCase();
     const cms = cmsContent(root.bytes);
-    if (st === 'signed-data' || (cms && cms.kind === 'signed')) {
-      const inner = cms && cms.content;
-      if (!inner) return { error: { code: 'damaged', why: 'S/MIME signed data could not be read' } };
+    const signed = cms ? cms.kind === 'signed' : st === 'signed-data';
+    const inner = signed && cms ? cms.content : null;
+    if (signed && !inner && !ctx.encryptedAsFile) return { error: { code: 'damaged', why: 'S/MIME signed data could not be read' } };
+    if ((signed && !inner) || (ctx.encryptedAsFile && (cms ? cms.kind === 'other' : !/^(auth)?enveloped-data$/.test(st)))) {
+      ctx.notice({ code: 'smime-unreadable', part: '' }); // the header fields are shown, the part is listed as a file
+    } else if (signed) {
       ctx.notice({ code: 'signature-not-verified', part: '', protocol: 'application/pkcs7-mime' });
       const innerRoot = parseEntity(ctx, inner, 0, inner.length, 'text/plain', 1, 0, '1');
       // keep the outer header fields for display, the inner entity for content
       innerRoot.headers = new Headers([...root.headers.fields.filter((f) => !/^content-/i.test(f.name)), ...innerRoot.headers.fields.filter((f) => /^content-/i.test(f.name))]);
+      innerRoot.isMessage = true;
       root = innerRoot;
     } else if (ctx.encryptedAsFile) {
       encrypted = 'smime';
@@ -535,6 +581,19 @@ function finish(ctx, b) {
   return { format: 'eml', ...out, ...(encrypted ? { encrypted } : {}), notices: ctx.notices, tree: treeOf(root) };
 }
 
+/**
+ * Read a MIME entity that stands on its own (the signed content an Outlook item keeps as one attachment). Returns what
+ * the reader shows for a message, with `notices`, or null when the bytes do not start with a Content-Type field.
+ */
+export function openEntity(bytes, options = {}) {
+  const notices = [];
+  const ctx = { limits: { ...EML_LIMITS, ...(options.limits || {}) }, count: 0, notices, notice: noticeTo(notices), encryptedAsFile: true };
+  const head = latin1(bytes, 0, Math.min(bytes.length, 4096));
+  if (!/^(?:[\x21-\x39\x3b-\x7e]+:[^\r\n]*\r?\n(?:[ \t][^\r\n]*\r?\n)*)*content-type[ \t]*:/i.test(head)) return null;
+  const root = parseMessageTree(ctx, bytes, 0, bytes.length, 0, 0, 's');
+  return { ...present(ctx, root, null), notices };
+}
+
 /** A small tree of the MIME structure, for display and checking. */
 function treeOf(n) {
   const t = { id: n.id, type: n.type };
@@ -552,7 +611,7 @@ export function parseTree(input, options = {}) {
   const limits = { ...EML_LIMITS, ...(options.limits || {}) };
   const notices = [];
   const ctx = { limits, count: 0, notices, notice: (n) => notices.push(n) };
-  return { root: parseMessageTree(ctx, b, 0, b.length, 0, 0, 'm'), notices };
+  return { root: parseMessageTree(ctx, b, 0, b.length, 0, 0, ''), notices };
 }
 
 export { textOf as _textOf };

@@ -53,6 +53,7 @@ const RISKY_TYPES = new Set(['text/html', 'application/xhtml+xml', 'image/svg+xm
   'application/x-mimearchive', 'text/x-component']);
 const RISKY_EXT = new Set(('htm html shtml xht xhtml svg svgz xml xsl xslt mht mhtml hta js jse mjs vbs vbe wsf wsh wsc ws ps1 psm1 psd1 ps1xml ' +
   'exe com scr pif bat cmd msi msp mst cpl dll ocx sys drv jar jnlp lnk url website inf reg scf msc gadget appref-ms application vb ' +
+  'py pyw rb pl php ahk xll one ' + // scripts of other languages, an Excel add-in, a OneNote section (it can hold any file)
   'sh bash zsh csh ksh command app dmg pkg desktop run bin elf apk iso img vhd vhdx chm hlp library-ms settingcontent-ms ' +
   // Office files that may carry macros
   'docm dotm xlsm xltm xlsb xlam pptm potm ppam ppsm sldm').split(' '));

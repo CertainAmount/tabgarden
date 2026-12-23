@@ -48,7 +48,7 @@ export function pageNotes(page, archiveNotices, S, fmt, forCopy = false) {
   const overlap = of(['overlap-data']);
   if (overlap) add(first, 'waNoteOverlap', { n: num(overlap) });
   if (b.scripts + b.handlers) add(after, 'waNoteScripts', { n: num(b.scripts + b.handlers) });
-  if (b.external + b.cssImports) add(after, 'waNoteOutside', { n: num(b.external + b.cssImports) });
+  if (b.external) add(after, 'waNoteOutside', { n: num(b.external) }); // (an @import is in external too)
   if (b.refresh) add(after, 'waNoteRefresh', { n: num(b.refresh) });
   if (b.links) add(after, 'waNoteLinks', { n: num(b.links) });
   if (page.guessed) add(after, 'waNoteCharset', { charset: page.charset || '?' });

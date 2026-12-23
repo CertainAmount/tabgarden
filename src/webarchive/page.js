@@ -241,8 +241,10 @@ function rewriteCss(css, base, st, depth) {
         last = semi + 1;
         re.lastIndex = semi + 1;
         st.imports++;
-      } else if (r) st.counts.importsNotUsed++;
-      else { st.counts.stylesMissing++; out.push(css.slice(last, at)); last = semi + 1; re.lastIndex = semi + 1; } // not in the archive: said as a style sheet that is missing
+      } else { // taken out here, or safeHtml counts it once more, as an address on the web
+        if (r) st.counts.importsNotUsed++; else st.counts.stylesMissing++; // (not in the archive: said as a style sheet that is missing)
+        out.push(css.slice(last, at)); last = semi + 1; re.lastIndex = semi + 1;
+      }
       continue;
     }
     if (what !== 'url(') {

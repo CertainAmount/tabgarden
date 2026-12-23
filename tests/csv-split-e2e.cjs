@@ -70,6 +70,15 @@ async function splitCsvChecks({ browser, base, results, external, errors, axeJs 
     await ctx.close();
     out.push(`${judged} sets of parts (CSV and .xlsx, 2 rows of data a part) judged by check.py: rows and cells, text, header on every part, BOM, line breaks in cells kept; .xlsx over Excel's column and cell limits refused at the row of the file; 0 requests`);
   }
+  { // a first line sep= and a cell outside the standard (2026-12-23): said with the count and after Start, the line on top of every part
+    const [ctx, pg] = await open();
+    await choose(pg, { name: 'sep.csv', mimeType: 'text/csv', buffer: Buffer.from('sep=;\na;b\n1;"5" wide\n2;x\n') });
+    const said = await listText(pg);
+    assert.ok(said.includes('sep.csv has 3 rows') && said.includes('The first line, sep=;, only names the separator') && said.includes('Cells that go on after their closing quotation mark: 1, the first in row 2.'), 'sep= and a quote said with the count: ' + said);
+    await pg.fill('#sc-per', '1'); const [cls, st] = await start(pg); assert.ok(/\bok\b/.test(cls) && st.includes('is the first line of every part.'), 'sep=: ' + st);
+    assert.deepEqual((await saveParts(pg)).map((f) => fs.readFileSync(f, 'utf8')), ['\ufeffsep=;\na;b\n1;"5" wide\n', '\ufeffsep=;\na;b\n2;x\n'], 'the line, then the header, on every part');
+    await ctx.close(); out.push('a first line sep= on top of every part; a cell outside the standard counted');
+  }
   { // the choices and the sentences
     const [ctx, pg] = await open();
     await choose(pg, path.join(DEV, 's07-small.csv'));

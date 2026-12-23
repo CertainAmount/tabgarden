@@ -94,7 +94,9 @@ async function xsltChecks({ browser, base, results, external, errors, axeJs }) {
     await choose(pg, att('a01-scripts-in-result')); reqs.length = 0;
     const navs = []; pg.on('framenavigated', (f) => navs.push(f.url()));
     const [cls, st] = await show(pg);
-    assert.ok(/\bok\b/.test(cls) && /not loaded: \d+/.test(st) && /not run and left out of the saved HTML: \d+/.test(st) && /forms in the result, left out: \d+/.test(st), 'a01 notes: ' + st);
+    assert.ok(/\bok\b/.test(cls) && /not loaded: \d+/.test(st) && /not run and left out of the saved HTML: \d+/.test(st), 'a01 notes: ' + st);
+    // (the status line gives the first notes and says how many more stand in the list below it: the forms are there since 2026-12-23)
+    assert.ok(/\(\+\d+ more, listed below\)/.test(st) && /forms in the result, left out: \d+/.test(await pg.evaluate(() => document.querySelector('main').innerText)), 'a01: the forms are in the list of notes');
     const fr = await (await frameOf(pg), shownFrame(pg));
     const inside = await fr.evaluate(() => ({ scripts: document.querySelectorAll('script').length, handlers: [...document.querySelectorAll('*')].filter((e) => [...e.attributes].some((a) => /^on/i.test(a.name))).length, frames: document.querySelectorAll('iframe, object, embed, form, svg, base, meta[http-equiv], link').length, js: document.querySelectorAll('[href^="javascript:" i]').length, h1: document.querySelector('h1')?.textContent }));
     assert.deepEqual(inside, { scripts: 0, handlers: 0, frames: 0, js: 0, h1: 'Attack page' }, 'a01 frame: no script element (the frame script was replaced with the result) ' + JSON.stringify(inside));
@@ -119,6 +121,20 @@ async function xsltChecks({ browser, base, results, external, errors, axeJs }) {
     assert.equal(fr.url(), 'about:srcdoc', 'print kept the frame');
     await ctx.close();
     out.push('a result with scripts, handlers, javascript: links, refresh, base, frames, forms, SVG and outside pictures, CSS and fonts: 0 scripts of it ran, 0 requests, frame and page did not move, a link click names the address; the saved copy has none of them; the copy as made is a separate button with a warning');
+  }
+  { // 2026-12-23: every kind of thing left out of a result is counted in a note; a link with no full address is plain text
+    const [ctx, pg] = await open();
+    const body = '<html><head><meta http-equiv="refresh" content="60;url=x.html"/><style>div &gt; p{color:rgb(1, 2, 3)} *::after{content:"x"}</style></head><body><div><p id="p">AA <a id="w" href="https://example.com/x?a=1&amp;b=2">web</a> <a id="r" href="page2.xml">two</a> <a id="t" href="tel:1">call</a></p></div><svg><text>S</text></svg><math><mi>x</mi></math><form><b>IN THE FORM</b></form><div hidden="hidden">GONE</div><p>END</p></body></html>';
+    await choose(pg, [file('d.xml', '<?xml version="1.0"?><a/>'), file('s.xsl', S(`<xsl:template match="/">${body}</xsl:template>`))]);
+    const [cls, st] = await show(pg);
+    const all = await pg.evaluate(() => document.querySelector('main').innerText);
+    assert.ok(/\bok\b/.test(cls), 'left out: ' + st);
+    for (const re of [/drawings \(SVG\): 1/, /formulas \(MathML\): 1/, /go to another page, not followed: 1/, /Links shown as plain text[^\n]*: 2/, /Style rules not used: 1/, /forms in the result, left out: \d/]) assert.ok(re.test(all), `left out: ${re} not said: ${st}`);
+    const fr = await (await frameOf(pg), shownFrame(pg));
+    assert.deepEqual(await fr.evaluate(() => [getComputedStyle(document.getElementById('mail-p')).color, document.getElementById('mail-w').getAttribute('href'), document.getElementById('mail-r').hasAttribute('href'), document.getElementById('mail-t').hasAttribute('href'), /IN THE FORM/.test(document.body.innerText), /GONE/.test(document.body.innerText), /END/.test(document.body.innerText)]),
+      ['rgb(1, 2, 3)', 'https://example.com/x?a=1&b=2', false, false, true, false, true], 'left out: the rest of the result as made');
+    await ctx.close();
+    out.push('a drawing, a formula, a refresh, two links without a full address, a style rule and a form in a result: each counted in a note; the rule, the web link, the words in the form and the hidden part as the result has them');
   }
   { // XXE, remote DTD, entity bomb, deep nesting, endless recursion, endless work, remote and local files
     const [ctx, pg, reqs] = await open();

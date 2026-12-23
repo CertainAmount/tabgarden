@@ -62,7 +62,7 @@ const HASH_LEN = 10;
 const HASH_MARK = '.h'; // between the hash and the extension of hashed file names (not folder names): see cacheRules
 const pkgVer = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', name, 'package.json'), 'utf8')).version;
 const ASSET_FILES = [ // [file in this folder, published plain path, how the manifest names the source]
-  ['src/common.js', '/assets/common.js'], ['src/nav.js', '/assets/nav.js'], ['src/zip-names.js', '/assets/zip-names.js'], ['src/csv-excel.js', '/assets/csv-excel.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/pdf-preview.js', '/assets/pdf-preview.js'], ['src/reorder.js', '/assets/reorder.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/long-page.js', '/assets/long-page.js'], ['src/pdf-stamp.js', '/assets/pdf-stamp.js'], ['src/page-numbers.js', '/assets/page-numbers.js'], ['src/pdf-crop.js', '/assets/pdf-crop.js'], ['src/compress-core.js', '/assets/compress-core.js'], ['src/location-meta.js', '/assets/location-meta.js'], ['src/photo-dates.js', '/assets/photo-dates.js'], ['src/heic-decode.js', '/assets/heic-decode.js'], ['src/wav-repair.js', '/assets/wav-repair.js'], ['src/ssim.js', '/assets/ssim.js'], ['src/style.css', '/assets/style.css'],
+  ['src/common.js', '/assets/common.js'], ['src/nav.js', '/assets/nav.js'], ['src/zip-names.js', '/assets/zip-names.js'], ['src/csv-excel.js', '/assets/csv-excel.js'], ['src/pdf-pages.js', '/assets/pdf-pages.js'], ['src/pdf-preview.js', '/assets/pdf-preview.js'], ['src/reorder.js', '/assets/reorder.js'], ['src/page-size.js', '/assets/page-size.js'], ['src/long-page.js', '/assets/long-page.js'], ['src/long-page-worker.js', '/assets/long-page-worker.js'], ['src/pdf-stamp.js', '/assets/pdf-stamp.js'], ['src/page-numbers.js', '/assets/page-numbers.js'], ['src/pdf-crop.js', '/assets/pdf-crop.js'], ['src/compress-core.js', '/assets/compress-core.js'], ['src/location-meta.js', '/assets/location-meta.js'], ['src/photo-dates.js', '/assets/photo-dates.js'], ['src/heic-decode.js', '/assets/heic-decode.js'], ['src/wav-repair.js', '/assets/wav-repair.js'], ['src/ssim.js', '/assets/ssim.js'], ['src/style.css', '/assets/style.css'],
   ['src/hwp-read.js', '/assets/hwp-read.js'], // HWP Viewer's reader of HWP 5 and HWPX files
   ['src/heavy.js', '/assets/heavy.js'], ['src/safe-out.js', '/assets/safe-out.js'], // shared by tools: heavy work (worker jobs, progress, Stop, totals) and what may be written into a result file
   ['src/vcard.js', '/assets/vcard.js'], // VCF to Excel's reader of vCard files
@@ -129,7 +129,8 @@ const ASSET_FILES = [ // [file in this folder, published plain path, how the man
   ['src/pdf-password.js', '/assets/pdf-password.js'], // Unlock PDF and Protect PDF: reading a PDF's encryption, the owner-password check, one file's unlock or protect
   ['src/tiff-read.js', '/assets/tiff-read.js'], // TIFF to PDF: reading TIFF files (fields, strips and tiles, unpacking, fax codes)
   ['src/tiff-pdf.js', '/assets/tiff-pdf.js'], // TIFF to PDF: writing the PDF and the pictures for PNG and JPG
-  ['src/csv-split.js', '/assets/csv-split.js'], // Split CSV for Excel: where rows end and how parts are made (reads with src/csv-excel.js)
+  ['src/csv-read.js', '/assets/csv-read.js'], ['src/text-encoding.js', '/assets/text-encoding.js'], // Fix CSV, Split CSV, Excel to VCF, VCF to Excel: reading and writing a CSV; the guess of an encoding (also XLS to XLSX)
+  ['src/csv-split.js', '/assets/csv-split.js'], // Split CSV for Excel: where rows end and how parts are made (reads with src/csv-read.js)
   ['src/xls-xlsx-write.js', '/assets/xls-xlsx-write.js'], ['src/xls-xlsx-worker.js', '/assets/xls-xlsx-worker.js'], // XLS to XLSX: writing the .xlsx, and the worker that reads and writes (the reader is the sheet-read copy above)
   ['src/fake-xls-read.js', '/assets/fake-xls-read.js'], // XLS to XLSX: web pages (HTML tables) and Excel 2003 XML files with an .xls name, read in pieces in the same worker
   ['src/result-preview.js', '/assets/result-preview.js'], // the result preview under the download links (pictures, PDF pages, sound), loaded when a file is chosen
@@ -581,8 +582,15 @@ ${slug === '' && !noindex ? '' : toolIndex(lang, noindex ? null : slug) + '\n'}<
 }
 // Cloudflare's Email Address Obfuscation (on for the zone) rewrites addresses into "[email protected]" plus a
 // decoding script, so without JavaScript the contact address is invisible. email_off comments turn it off
-// for these links only (developers.cloudflare.com/waf/tools/scrape-shield/email-address-obfuscation/).
-const emailOff = (html) => html.replace(/<a href="mailto:[^"]+">[^<]*<\/a>/g, (m) => `<!--email_off-->${m}<!--/email_off-->`);
+// for these links and for code blocks that show an address (the sample email of Email File Viewer); an address anywhere
+// else stops the build here, not half an hour into the release checks (developers.cloudflare.com/waf/tools/scrape-shield/email-address-obfuscation/).
+const ADDRESS = /[a-z0-9._-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/i;
+function emailOff(html) {
+  const out = html.replace(/<a href="mailto:[^"]+">[^<]*<\/a>|<pre\b[^>]*>[\s\S]*?<\/pre>/g, (m) => (m.startsWith('<a') || ADDRESS.test(m) ? `<!--email_off-->${m}<!--/email_off-->` : m));
+  const left = out.replace(/<!--email_off-->[\s\S]*?<!--\/email_off-->/g, '').replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g, '').match(ADDRESS);
+  if (left) { console.error(`email address outside email_off: ${left[0]} on ${(html.match(/<title>([^<]*)/) || [])[1]}`); process.exit(1); }
+  return out;
+}
 
 // sitemap.xml entries by language and slug; written at the end in SITEMAP_ORDER (see there)
 const sitemapDates = {}; // lang -> slug -> lastmod

@@ -1,5 +1,6 @@
 import { T, el, fmt, pickOne, picked, filePicker, run, addDownload, baseName, preloadZip, importAgain, UserError, explain } from '../common.js';
-import { ENCODINGS, MORE_ENCODINGS, CsvError } from '../csv-excel.js';
+import { CsvError } from '../csv-excel.js';
+import { ENCODINGS, MORE_ENCODINGS } from '../text-encoding.js';
 import { open, readContacts, tableFor, xlsxBlob, csvBlob, formulaCells, VcfError } from '../vcard.js';
 
 // One .vcf file. Choosing it reads the whole file into cards (photos are measured, not kept), guesses the encoding of
@@ -9,8 +10,8 @@ preloadZip(); // fflate, which writes the .xlsx: fetched when idle after load, s
 let zipTries = 0, zipLoad = null;
 const loadFflate = () => (zipLoad ||= importAgain('../../vendor/fflate.mjs', import.meta, zipTries++).catch((e) => { zipLoad = null; throw e; }));
 
-const ENC_KEY = { 'utf-8': 'cxEncUtf8', 'euc-kr': 'cxEncKo', shift_jis: 'cxEncJa', 'utf-16le': 'cxEncU16le', 'utf-16be': 'cxEncU16be', gb18030: 'cxEncZh', big5: 'cxEncTw', 'euc-jp': 'cxEncEucJp', 'windows-1252': 'cxEncWestern' };
-const HOW_KEY = { bom: 'cxHowBom', ascii: 'vcHowAscii', 'utf-8': 'cxHowUtf8', only: 'cxHowOnly', guess: 'cxHowGuess', western: 'vcHowWestern', unreadable: 'cxHowNone', zeros: 'cxHowZeros' };
+const ENC_KEY = { 'utf-8': 'cxEncUtf8', 'euc-kr': 'cxEncKo', shift_jis: 'cxEncJa', 'utf-16le': 'cxEncU16le', 'utf-16be': 'cxEncU16be', gb18030: 'cxEncZh', big5: 'cxEncTw', 'euc-jp': 'cxEncEucJp', 'windows-1252': 'cxEncWestern', 'windows-1250': 'csEnc1250', 'windows-1251': 'csEnc1251' };
+const HOW_KEY = { bom: 'cxHowBom', ascii: 'vcHowAscii', 'utf-8': 'cxHowUtf8', guess: 'csHowGuess', western: 'vcHowWestern', unreadable: 'csHowNone', zeros: 'cxHowZeros' };
 const OUT = [['xlsx', 'vcOutXlsx'], ['csv', 'vcOutCsv'], ['outlook', 'vcOutOutlook']];
 const ROWS = 20, COLS = 30, CELL = 120; // the preview: first 20 contacts, up to 30 columns, 120 characters of a cell
 const num = (n) => Number(n).toLocaleString('en-US');
@@ -67,7 +68,9 @@ function list() {
   const t = tableFor(read, { layout: s.to === 'outlook' ? 'outlook' : 'standard', other: s.other });
   const st = c.found.scanned;
   const kids = [el('p', { class: 'hint' }, fmt(T.vcSummary, { file: c.file.name, cards: fmt(st.cards.length === 1 ? T.vcCard : T.vcCards, { n: num(st.cards.length) }), contacts: fmt(t.kept.length === 1 ? T.vcContact : T.vcContacts, { n: num(t.kept.length) }), versions: Object.entries(read.notes.versions).map(([v, k]) => `${v === 'none' ? T.vcNoVersion : 'vCard ' + v}: ${num(k)}`).join(', ') }))];
-  if (s.encoding !== 'auto' || ['guess', 'only', 'unreadable', 'western'].includes(c.found.guess.how) || c.found.guess.doubt) kids.push(el('p', { class: 'hint' }, T.vcGuessNote));
+  if (s.encoding !== 'auto' || ['guess', 'unreadable', 'western'].includes(c.found.guess.how) || c.found.guess.doubt) kids.push(el('p', { class: 'hint' }, T.vcGuessNote));
+  const second = c.found.guess.other || c.found.guess.doubt;
+  if (s.encoding === 'auto' && second) kids.push(el('p', { class: 'hint warn' }, fmt(T.csOther, { enc: encName(second) })));
   for (const x of notesFor(c, read, t, s)) kids.push(el('p', { class: 'hint' }, x));
   // the table: column names as the first row, then the first contacts
   const width = Math.min(COLS, t.header.length);

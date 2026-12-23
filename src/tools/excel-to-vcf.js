@@ -1,5 +1,6 @@
 import { T, el, fmt, pickOne, picked, filePicker, run, addDownload, baseName, preloadZip, importAgain, afterLoad, UserError, zipBlob } from '../common.js';
 import { openTable, headerRow, guess, build, width, cellText, SheetError, FIELDS, MAX_BYTES, MAX_ROWS, MAX_COLS } from '../contacts-sheet.js';
+import { csvSays } from '../csv-read.js';
 import { card, vcfBlob, fileNames, displayName } from '../vcard-write.js';
 import { sheetLimit, overLimit } from '../sheet-limits.js';
 
@@ -126,6 +127,8 @@ function drawFix(b) {
 // what reading the file and the sheet left out or stopped at (c.table, c.data): the cells cut, counted; a sheet read
 // only in part, with the limit it reached in the page's words and its value
 const OUTSIDE = [['rows', 'evOutsideRowOne', 'evOutsideRows'], ['rowsBadNumber', 'evBadRowNumberOne', 'evBadRowNumbers'], ['cellsPastRow', 'evOutsideRowCellOne', 'evOutsideRowCells'], ['cellsPastCol', 'evOutsideColOne', 'evOutsideCols']];
+const ENC_KEY = { 'utf-8': 'cxEncUtf8', 'euc-kr': 'cxEncKo', shift_jis: 'cxEncJa', gb18030: 'cxEncZh', big5: 'cxEncTw', 'windows-1252': 'cxEncWestern', 'windows-1250': 'csEnc1250', 'windows-1251': 'csEnc1251' };
+const encName = (e) => T[ENC_KEY[e]] || e;
 function readNotes(c) {
   const left = [], info = [];
   let textCut = 0;
@@ -138,6 +141,9 @@ function readNotes(c) {
     if (x.code === 'csv-quote') left.push(fmt(T.evCsvQuote, { row: num(x.row) }));
     if (x.code === 'macros') info.push(T.evMacros);
   }
+  // a CSV: its quotes, a first line sep=;, and an encoding that is only a guess (an unclosed quote is said above)
+  if (c.table.quotes) for (const x of csvSays(T, fmt, { notes: { ...c.table.quotes, unclosed: 0 }, sep: c.table.sep })) (x.warn ? left : info).push(x.text);
+  if (c.table.how === 'guess' || c.table.how === 'unreadable' || c.table.other) info.push(fmt(T.evGuess, { enc: encName(c.table.encoding), other: c.table.other ? fmt(T.evGuessOther, { enc: encName(c.table.other) }) : '' }));
   if (textCut) left.unshift(fmt(textCut === 1 ? T.evTextCutOne : T.evTextCut, { n: num(textCut) }));
   const e = c.data.error;
   if (e) left.push(fmt(T.evStopped, { why: overLimit(e.error, e.detail) ? limitWords(e.detail).replace(/\.$/, '') : e.detail || e.error }));

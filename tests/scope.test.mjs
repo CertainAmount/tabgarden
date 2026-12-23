@@ -28,9 +28,9 @@ const S = (p) => `${site}/${p}`;
 const T = (...ids) => 'tools:' + TOOLS.map((t) => t.id).filter((id) => ids.includes(id)).join(',');
 // TIFF to PDF stands for "a new tool" below (the base without its entry and lines): its FILE_TYPES line (.tif, .tiff as
 // image/tiff) then reaches the old tools whose script or entry takes image/tiff (Rename Photos by Date Taken, 2026-12-04),
-// found here as scope.mjs finds them, so the cases follow the tools of this checkout
+// found here as scope.mjs finds them (its script, its entry, the shared scripts it uses: src/mail-view.js, 2026-12-23), so the cases follow the tools of this checkout
 const entryOf = (id) => toolBlocksOf(TM).filter((b) => b.id === id).map((b) => TM.split('\n').slice(b.start - 1, b.end).join('\n')).join('');
-const TIFF_TAKERS = TOOLS.filter((t) => t.id !== 'tiff-to-pdf' && /(^|[^A-Za-z0-9.+\/_-])image\/tiff($|[^A-Za-z0-9.+\/_-])/.test((read(`src/tools/${t.id}.js`) || '') + entryOf(t.id))).map((t) => t.id);
+const TIFF_TAKERS = TOOLS.filter((t) => t.id !== 'tiff-to-pdf' && /(^|[^A-Za-z0-9.+\/_-])image\/tiff($|[^A-Za-z0-9.+\/_-])/.test([`src/tools/${t.id}.js`, ...(t.uses || []).filter((f) => /^src\/.*\.(m?js|cjs)$/.test(f))].map((f) => read(f) || '').join('\n') + entryOf(t.id))).map((t) => t.id);
 const TIFF_NEW = T('tiff-to-pdf', ...TIFF_TAKERS) + ';sections:errors-and-lists';
 const zipFn = functionsOf(E2E).find((f) => f.name === 'zipNameChecks');
 const toolFn = functionsOf(E2E).find((f) => f.name === 'tool');
@@ -174,8 +174,8 @@ for (const [what, list, want] of cases) {
     // 2026-12-13: tests/export-excel-comments.mjs too, and tests/xlsx-break.mjs; 2026-12-17: tests/bibtex.mjs,
     // tests/pdf-comments.mjs, for the sentences of the notes, and tests/json-to-excel.mjs; 2026-12-19: tests/xlsx-date-system.mjs;
     // 2026-12-20: tests/xlsx-hyperstrip.mjs; 2026-12-21: tests/xlsx-markdown.mjs; 2026-12-22: tests/xlsx-compare.mjs, tests/mkv-page.mjs;
-    // 2026-12-23: tests/webarchive.mjs)
-    const outsideUsers = ['email-file-viewer', 'zpl-viewer', 'pdf-comments-to-excel', 'export-excel-comments', 'break-links-in-excel', 'bibtex-to-csv', 'json-to-excel', 'convert-excel-1904-date-system-to-1900', 'remove-hyperlinks-from-excel', 'excel-to-markdown', 'compare-excel-files', 'mkv-default-track', 'webarchive-viewer'];
+    // 2026-12-23: tests/webarchive.mjs, and tests/counts-said.test.mjs, which the section of XML + XSLT Viewer runs)
+    const outsideUsers = ['email-file-viewer', 'xml-xslt-viewer', 'zpl-viewer', 'pdf-comments-to-excel', 'export-excel-comments', 'break-links-in-excel', 'bibtex-to-csv', 'json-to-excel', 'convert-excel-1904-date-system-to-1900', 'remove-hyperlinks-from-excel', 'excel-to-markdown', 'compare-excel-files', 'mkv-default-track', 'webarchive-viewer'];
     assert.equal(scx(withRead()), T(...outsideUsers), 'a folder a seed helper reads: the seeds run in every scope, and the tests outside the folder that import the helper'); n++;
     assert.equal(scx(withRead({ 'tests/crop.mjs': read('tests/crop.mjs') + "\nimport './hostile-seeds/crop-image.mjs';\n" })), T('crop-image', ...outsideUsers), 'and a test outside the folder imports a seed that imports the helper: that test\'s scope'); n++;
     assert.equal(scx(withRead({ 'build.mjs': read('build.mjs') + "\nimport './tests/hostile-seeds/crop-image.mjs';\n" })), 'full', 'a seed reaching the helper named by build.mjs: full'); n++;

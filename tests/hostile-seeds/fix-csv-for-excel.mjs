@@ -2,7 +2,7 @@
 // 1 MiB only; the limits are Excel's, held when the whole file is converted to .xlsx (convert), so each case puts the
 // file through that step.
 import { pageCode } from './limits.mjs';
-import { LIMITS, CsvError, convert } from '../../src/csv-excel.js';
+import { LIMITS, CsvError, convert } from '../../src/csv-read.js';
 const te = new TextEncoder();
 const fflate = await import(new URL('../../node_modules/fflate/esm/index.mjs', import.meta.url).href);
 const toXlsx = (v, blob) => convert(blob, { encoding: 'utf-8', delimiter: ',', to: 'xlsx', fflate });

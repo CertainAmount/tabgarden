@@ -156,11 +156,11 @@ const LATIN1 = 'nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo
 export const NAMED = Object.create(null);
 LATIN1.forEach((name, k) => { NAMED[name] = String.fromCharCode(160 + k); });
 Object.assign(NAMED, {
-  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", AMP: '&', LT: '<', GT: '>', QUOT: '"',
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", AMP: '&', LT: '<', GT: '>', QUOT: '"', COPY: '\u00a9', REG: '\u00ae',
   ensp: '\u2002', emsp: '\u2003', thinsp: '\u2009', zwnj: '\u200c', zwj: '\u200d', lrm: '\u200e', rlm: '\u200f',
   ndash: '\u2013', mdash: '\u2014', lsquo: '\u2018', rsquo: '\u2019', sbquo: '\u201a', ldquo: '\u201c', rdquo: '\u201d', bdquo: '\u201e',
   dagger: '\u2020', Dagger: '\u2021', bull: '\u2022', hellip: '\u2026', permil: '\u2030', prime: '\u2032', Prime: '\u2033',
-  lsaquo: '\u2039', rsaquo: '\u203a', oline: '\u203e', euro: '\u20ac', trade: '\u2122', larr: '\u2190', uarr: '\u2191', rarr: '->', darr: '\u2193', harr: '\u2194',
+  lsaquo: '\u2039', rsaquo: '\u203a', oline: '\u203e', euro: '\u20ac', trade: '\u2122', larr: '\u2190', uarr: '\u2191', rarr: '\u2192', darr: '\u2193', harr: '\u2194',
   OElig: '\u0152', oelig: '\u0153', Scaron: '\u0160', scaron: '\u0161', Yuml: '\u0178', fnof: '\u0192', circ: '\u02c6', tilde: '\u02dc',
   minus: '\u2212', infin: '\u221e', ne: '\u2260', le: '\u2264', ge: '\u2265', asymp: '\u2248', loz: '\u25ca', spades: '\u2660', clubs: '\u2663', hearts: '\u2665', diams: '\u2666',
   Tab: '\t', NewLine: '\n', excl: '!', num: '#', dollar: '$', percnt: '%', lpar: '(', rpar: ')', ast: '*', plus: '+', comma: ',', period: '.', sol: '/',
@@ -168,23 +168,40 @@ Object.assign(NAMED, {
   lcub: '{', lbrace: '{', verbar: '|', vert: '|', rcub: '}', rbrace: '}', nbsp: '\u00a0', NonBreakingSpace: '\u00a0',
 });
 
+// the names a browser also reads without the closing ';' (WHATWG HTML 13.5: those listed there without one)
+const NO_SEMICOLON = new Set([...LATIN1, 'amp', 'lt', 'gt', 'quot', 'AMP', 'LT', 'GT', 'QUOT', 'COPY', 'REG']);
+// what the numbers 128 to 159 stand for in a browser (WHATWG HTML, "numeric character reference end state"): the windows-1252 characters
+const C1 = '\u20ac\u0081\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\u008d\u017d\u008f\u0090\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\u009d\u017e\u0178';
+
 /**
- * Decode character references. Returns { text, unknown } where `unknown` counts named references
- * this table does not hold (they are left as written).
+ * Decode character references as a browser does (WHATWG HTML, "character reference state" and after). attribute: the text is an
+ * attribute value, where a name without its ';' in front of '=' or a letter or digit is left as written, so that
+ * "?a=1&copy=2" keeps its address. Returns { text, unknown } where `unknown` counts names closed with ';' that this
+ * table does not hold (they are left as written).
  */
-export function decodeEntities(s) {
+export function decodeEntities(s, attribute = false) {
   let unknown = 0;
   if (s.indexOf('&') === -1) return { text: s, unknown };
-  const text = s.replace(/&(#[xX][0-9a-fA-F]+;?|#[0-9]+;?|[A-Za-z][A-Za-z0-9]*;?)/g, (m, body) => {
+  const text = s.replace(/&(#[xX][0-9a-fA-F]+;?|#[0-9]+;?|[A-Za-z][A-Za-z0-9]*;?)/g, (m, body, at) => {
     if (body[0] === '#') {
       const hex = body[1] === 'x' || body[1] === 'X';
       const num = parseInt(body.slice(hex ? 2 : 1), hex ? 16 : 10);
       if (!Number.isFinite(num) || num === 0 || num > 0x10ffff || (num >= 0xd800 && num <= 0xdfff)) return '\ufffd';
-      return String.fromCodePoint(num);
+      return num >= 128 && num <= 159 ? C1[num - 128] : String.fromCodePoint(num);
     }
-    const name = body.replace(/;$/, '');
-    if (NAMED[name] !== undefined) return NAMED[name];
-    unknown++;
+    const closed = body[body.length - 1] === ';';
+    const name = closed ? body.slice(0, -1) : body;
+    if (closed && NAMED[name] !== undefined) return NAMED[name];
+    if (attribute) {
+      if (!closed && NO_SEMICOLON.has(name) && s[at + m.length] !== '=') return NAMED[name];
+    } else {
+      // in text the longest name at the start counts: "&copy2026" is (c)2026
+      for (let k = Math.min(6, name.length); k > 1; k--) {
+        const head = name.slice(0, k);
+        if (NO_SEMICOLON.has(head)) return NAMED[head] + body.slice(k);
+      }
+    }
+    if (closed) unknown++;
     return m;
   });
   return { text, unknown };
@@ -194,23 +211,144 @@ export function escapeHtml(s) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+// ---------- elements left out with what is in them ----------
+
+const VOID = new Set('area base basefont bgsound br col embed frame hr image img input keygen link meta param source track wbr'.split(' '));
+// the start tags after which a browser is out of an <svg> or <math> again (WHATWG HTML 13.2.6.5), so that a drawing
+// that is never closed does not take the rest of the message with it
+const BREAKS_OUT = new Set(('b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6 head hr i img li listing menu meta nobr ol p pre ruby s small span strong strike ' +
+  'sub sup table tt u ul var').split(' '));
+const breaksOut = (t) => BREAKS_OUT.has(t.name) || (t.name === 'font' && t.attrs.some(([n]) => n === 'color' || n === 'face' || n === 'size'));
+// parts of a drawing or a formula that hold HTML again
+const ISLANDS = new Set(['foreignobject', 'desc', 'title', 'annotation-xml', 'mi', 'mo', 'mn', 'ms', 'mtext']);
+// what a <select> holds; the start tags in ENDS_SELECT end it (WHATWG HTML, "in select")
+const IN_SELECT = new Set(['option', 'optgroup', 'hr', 'script', 'template', 'style']);
+const ENDS_SELECT = new Set(['input', 'keygen', 'textarea', 'select']);
+// inside these an end tag of an element around them closes nothing (WHATWG HTML 13.2.4.2, "in scope")
+const CLOSED_IN = new Set(['object', 'applet', 'template', 'frameset']);
+
+/** The end tag of each start tag of one of `names` that has one: index in `toks` -> index of its end tag. One pass. */
+export function endTags(toks, names) {
+  const open = new Map(), ends = new Map();
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i];
+    if (t.type === 'start') {
+      if (!names.has(t.name) || t.selfClosing) continue;
+      const l = open.get(t.name);
+      if (l) l.push(i); else open.set(t.name, [i]);
+    } else if (t.type === 'end') {
+      const l = open.get(t.name);
+      if (l && l.length) ends.set(l.pop(), i);
+    }
+  }
+  return ends;
+}
+
+/**
+ * The place in `toks` where reading goes on after the element that starts at toks[i] is left out with its content.
+ * ends: endTags() of the same tokens; isOpen(name): whether an element of that name is open around it. An <svg> or
+ * <math> ends where a browser ends it, a <select> too, and a <template> that is never closed at the end of the text; of any
+ * other element that is never closed only the tag is left out, so nothing after it is lost. Every token looked at is passed over, so many calls are one pass.
+ */
+export function afterElement(toks, i, ends, isOpen = () => false) {
+  const { name, selfClosing } = toks[i];
+  if (selfClosing || VOID.has(name)) return i + 1;
+  const end = ends.get(i);
+  if (end === undefined && name === 'template') return toks.length; // to a browser the rest is in it, and not shown
+  const foreign = name === 'svg' || name === 'math';
+  if (end === undefined && !foreign && name !== 'select') return i + 1;
+  const inner = new Map(); // open inside it: name -> how many
+  let islands = 0;
+  for (let k = i + 1, stop = end === undefined ? toks.length : end; k < stop; k++) {
+    const t = toks[k];
+    if (t.type === 'start') {
+      if (foreign && (!islands || end === undefined) && breaksOut(t)) return k;
+      if (name === 'select' && (ENDS_SELECT.has(t.name) || (end === undefined && !IN_SELECT.has(t.name)))) return k;
+      if (t.selfClosing || VOID.has(t.name)) continue;
+      inner.set(t.name, (inner.get(t.name) || 0) + 1);
+      if (foreign && ISLANDS.has(t.name)) islands++;
+    } else if (t.type === 'end') {
+      const c = inner.get(t.name);
+      if (c) { inner.set(t.name, c - 1); if (foreign && ISLANDS.has(t.name)) islands--; } else if (!CLOSED_IN.has(name) && isOpen(t.name)) return k;
+    }
+  }
+  return end === undefined ? toks.length : end + 1;
+}
+
+// ---------- what the fields of a form show before anyone fills them in ----------
+
+const attrOf = (t, name) => { const a = t.attrs.find((x) => x[0] === name); return a ? decodeEntities(a[1], true).text.replace(/\s+/g, ' ').trim() : ''; };
+const has = (t, name) => t.attrs.some((x) => x[0] === name);
+/**
+ * The choices of the <select> at toks[from], up to toks[to]: "\u25cf Medium \u25cb Large", the chosen ones marked \u25cf as a
+ * browser chooses them (those marked selected; in a drop-down the last of them, or the first choice that can be taken).
+ * hidden: with the choices the sender hid (a drop-down shows the chosen one also when it is hidden in the list).
+ */
+export function selectWords(toks, from, to, hidden = false) {
+  const list = [];
+  let cur = null, group = '', off = false;
+  for (let k = from + 1; k < to; k++) {
+    const t = toks[k];
+    if (t.type === 'text') { if (cur && !t.raw) cur.text += decodeEntities(t.data).text; } else if (t.type === 'start' && t.name === 'option') {
+      cur = { text: '', label: attrOf(t, 'label'), group, on: has(t, 'selected'), off: off || has(t, 'disabled'), hidden: has(t, 'hidden') || /display\s*:\s*none/i.test(attrOf(t, 'style')) };
+      group = '';
+      list.push(cur);
+    } else if (t.type === 'start' && t.name === 'optgroup') { cur = null; group = attrOf(t, 'label'); off = has(t, 'disabled'); } else if (t.type === 'end' && t.name === 'optgroup') { cur = null; off = false; } else if (t.type === 'end' && t.name === 'option') cur = null;
+  }
+  const many = has(toks[from], 'multiple'), box = many || parseInt(attrOf(toks[from], 'size'), 10) > 1; // box: a list, not a drop-down
+  if (!many) {
+    const on = list.filter((o) => o.on), pick = on.length ? on[on.length - 1] : box ? null : list.find((o) => !o.off);
+    for (const o of list) o.on = o === pick;
+  }
+  const words = [];
+  for (const o of list) {
+    const text = o.text.replace(/\s+/g, ' ').trim(), shown = o.label && o.label !== text ? (o.label + ' ' + text).trim() : text;
+    if (o.group) words.push(o.group + ':');
+    if (shown && (hidden || !o.hidden || (o.on && !box))) words.push((o.on ? '\u25cf ' : '\u25cb ') + shown);
+  }
+  return words.join(' ');
+}
+/** The words on an <input>: the label of a button, the text or the hint standing in a field, a box for a checkbox or a radio button. */
+export function inputWords(t) {
+  const type = attrOf(t, 'type').toLowerCase(), on = has(t, 'checked');
+  if (type === 'checkbox') return on ? '\u2611' : '\u2610';
+  if (type === 'radio') return on ? '\u25cf' : '\u25cb';
+  if (type === 'image') return attrOf(t, 'alt');
+  if (['hidden', 'password', 'file', 'color', 'range'].includes(type)) return '';
+  return attrOf(t, 'value') || (['submit', 'reset', 'button'].includes(type) ? '' : attrOf(t, 'placeholder'));
+}
+/** The hint of an empty <textarea> (its text, when it has one, is the token after it). */
+export const textareaHint = (toks, i) => (toks[i + 1] && toks[i + 1].raw === 'textarea' && toks[i + 1].data.trim() ? '' : attrOf(toks[i], 'placeholder'));
+
 // ---------- HTML to plain text (for the text view of HTML-only mail) ----------
 
 const BLOCK = new Set(['p', 'div', 'table', 'tr', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre', 'hr', 'section', 'article', 'header', 'footer', 'address', 'dl', 'dt', 'dd', 'center', 'form', 'fieldset', 'figure', 'figcaption', 'main', 'nav', 'aside', 'caption', 'tbody', 'thead', 'tfoot']);
-const SKIP = new Set(['script', 'style', 'head', 'title', 'noscript', 'template', 'iframe', 'object', 'svg', 'math', 'xmp', 'noembed', 'noframes']);
+const SKIP = new Set(['script', 'style', 'head', 'title', 'noscript', 'template', 'iframe', 'object', 'svg', 'math', 'noembed', 'noframes', 'select']);
 
 export function htmlToText(html) {
   const toks = tokenize(html);
+  const ends = endTags(toks, SKIP);
+  const open = new Map(); // elements open around the one read: name -> how many (only for what is left out inside them)
   // pieces in an array and the last character in a variable: no test on the growing string
   // (testing the end of a string built with += makes the engine flatten it each time)
   const parts = [];
   let last = ''; // last character written ('' at the start)
-  const put = (s) => { if (s) { parts.push(s); last = s[s.length - 1]; } };
-  let skip = 0, pre = 0;
+  let gap = false; // after the words of a field: what follows stands apart from them
+  const put = (s) => { if (!s) return; if (gap && !/\s/.test(s[0])) parts.push(' '); gap = false; parts.push(s); last = s[s.length - 1]; };
+  const field = (w) => { if (w) { put((last && !/\s/.test(last) ? ' ' : '') + w); gap = true; } };
+  let pre = 0;
   const nl = () => { if (last && last !== '\n') put('\n'); };
-  for (const t of toks) {
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i];
     if (t.type === 'start') {
-      if (SKIP.has(t.name)) { if (!t.selfClosing) skip++; continue; }
+      if (SKIP.has(t.name)) {
+        const next = afterElement(toks, i, ends, (name) => open.get(name) > 0);
+        if (t.name === 'select') field(selectWords(toks, i, next, true));
+        i = next - 1;
+        continue;
+      }
+      field(t.name === 'input' ? inputWords(t) : t.name === 'textarea' ? textareaHint(toks, i) : '');
+      if (!VOID.has(t.name)) open.set(t.name, (open.get(t.name) || 0) + 1);
       if (t.name === 'br') put('\n');
       else if (t.name === 'li') { nl(); put('- '); }
       else if (t.name === 'td' || t.name === 'th') { if (last && last !== '\n' && last !== '\t') put('\t'); }
@@ -218,14 +356,14 @@ export function htmlToText(html) {
       else if (BLOCK.has(t.name)) nl();
       else if (t.name === 'img') {
         const alt = t.attrs.find((a) => a[0] === 'alt');
-        if (alt && alt[1].trim()) put(decodeEntities(alt[1]).text);
+        if (alt && alt[1].trim()) put(decodeEntities(alt[1], true).text);
       }
     } else if (t.type === 'end') {
-      if (SKIP.has(t.name)) { if (skip) skip--; continue; }
+      if (open.get(t.name)) open.set(t.name, open.get(t.name) - 1);
       if (t.name === 'pre') { if (pre) pre--; nl(); }
       else if (BLOCK.has(t.name)) nl();
-    } else if (t.type === 'text' && !skip && !t.raw) {
-      let v = decodeEntities(t.data).text;
+    } else if (t.type === 'text' && (!t.raw || t.raw === 'textarea' || t.raw === 'xmp')) {
+      let v = t.raw === 'xmp' ? t.data : decodeEntities(t.data).text;
       if (!pre) v = v.replace(/[\t\n\f\r ]+/g, ' ');
       if (!pre && (last === '' || last === '\n') && v[0] === ' ') v = v.slice(1);
       put(v.replace(/\u00a0/g, ' '));

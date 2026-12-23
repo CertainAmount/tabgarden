@@ -14,14 +14,16 @@
 //    in two by a fold is whole again before it is decoded. BEGIN:VCARD and END:VCARD mark the cards; a card inside a
 //    card (vCard 2.1 AGENT) is counted and left out. Binary values (photos, sounds, keys) are measured, not kept.
 // 2. The text encoding: a CHARSET parameter decides for its own value; text without one is read in one encoding for
-//    the whole file, which Automatic guesses with Fix CSV for Excel's rules (src/csv-excel.js detect) from the bytes
+//    the whole file, which Automatic guesses with Fix CSV for Excel's rules (src/text-encoding.js detect) from the bytes
 //    that need it (the values outside ASCII, quoted-printable ones after decoding); a file in UTF-16 is turned into
 //    UTF-8 first.
 // 3. Each value is decoded, unescaped (3.0 and 4.0: \n or \N is a line break, \, \; \\ and a backslash before another
 //    ASCII sign give the sign; 2.1: only \;) and, for the compound properties N, ADR and ORG, split at the semicolons that are not
 //    escaped. Commas are kept as written: the parts of a value are not split at commas.
 
-import { detect, CsvError, convert, formulaLike } from './csv-excel.js';
+import { CsvError, formulaLike } from './csv-excel.js';
+import { convert } from './csv-read.js';
+import { decoderFor as readerFor, detect, readBytes, setDecoderFactory as setReaders } from './text-encoding.js';
 
 export class VcfError extends Error {
   constructor(code, info = {}) { super(code); this.code = code; this.info = info; }
@@ -41,10 +43,8 @@ const SAMPLE_CAP = 4 << 20; // bytes collected to guess the encoding of text wit
 
 // Node's ICU decoder for euc-kr does not know the CP949 extension that browsers decode, so the Node tests put in
 // their own decoders; the page uses the browser's.
-let makeDecoder = (label, fatal) => new TextDecoder(label, { fatal });
-export const setDecoderFactory = (f) => { makeDecoder = f; decoders.clear(); };
+export const setDecoderFactory = (f) => { setReaders(f); decoders.clear(); };
 
-const readBytes = async (blob, from, to) => new Uint8Array(await blob.slice(from, Math.min(to, blob.size)).arrayBuffer());
 const latin1 = (b) => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return s; };
 // The bytes the cards keep are copied into shared blocks of BLOCK bytes: a property's head and then its value, one
 // after the other, and the property holds only where they are (block, h, m, e: the head is h to m, the value m to e,
@@ -217,7 +217,7 @@ const decoders = new Map();
 function decoderFor(label) {
   const k = String(label).trim().toLowerCase();
   if (decoders.has(k)) return decoders.get(k);
-  let d = null; try { d = makeDecoder(k, false); } catch { d = null; }
+  let d = null; try { d = readerFor(k); } catch { d = null; }
   decoders.set(k, d);
   return d;
 }
@@ -250,7 +250,7 @@ export async function guessEncoding(scanned) {
   if (looksWestern(parts)) return { encoding: 'windows-1252', how: 'western' };
   // one buffer for the Blob: a Blob of 100,000s of small parts held memory for each part
   const one = new Uint8Array(len); let o = 0; for (const b of parts) { one.set(b, o); o += b.length; }
-  try { const d = await detect(new Blob([one])); return { encoding: d.encoding, how: d.how, doubt: d.doubt || null }; } catch { return { encoding: 'utf-8', how: 'unreadable' }; }
+  try { const d = await detect(new Blob([one])); return { encoding: d.encoding, how: d.how, other: d.other || null, doubt: d.doubt || null }; } catch { return { encoding: 'utf-8', how: 'unreadable' }; }
 }
 
 // true when the bytes are not valid UTF-8 and at least 9 in 10 of their high bytes are a lone Latin-1 letter (0xC0-0xFF)
@@ -461,7 +461,7 @@ export const formulaCells = (rows) => { let n = 0; for (const r of rows) for (co
 // .xlsx: the table as UTF-8 CSV text, written by Fix CSV for Excel's converter with every cell as text. A cell over
 // Excel's 32,767 characters stops it (CsvError 'cell', with the row of the sheet).
 export async function xlsxBlob(header, rows, { fflate, name }) {
-  const r = await convert(new Blob([csvText(header, rows)]), { encoding: 'utf-8', delimiter: ',', to: 'xlsx', fflate, name });
+  const r = await convert(new Blob([csvText(header, rows)]), { encoding: 'utf-8', delimiter: ',', to: 'xlsx', sep: false, fflate, name });
   return r.blob;
 }
 
@@ -475,7 +475,7 @@ export async function open(blob, { onProgress, maxFields } = {}) {
   let utf16 = null;
   if (found.encoding === 'utf-16le' || found.encoding === 'utf-16be') { // read as text first, then as UTF-8 bytes
     utf16 = found.encoding;
-    const s = makeDecoder(found.encoding, false).decode(await readBytes(blob, 0, blob.size));
+    const s = readerFor(found.encoding).decode(await readBytes(blob, 0, blob.size));
     file = new Blob([new TextEncoder().encode(s.replace(/^﻿/, ''))]);
   } else if (found.how === 'bom' && found.encoding === 'utf-8') file = blob.slice(3);
   const scanned = await scan(file, { onProgress, maxFields });

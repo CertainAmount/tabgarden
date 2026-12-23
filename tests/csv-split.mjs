@@ -8,7 +8,8 @@ import './tmp-root.cjs'; // this run's temporary folders: one root, taken away a
 import fs from 'fs'; import path from 'path'; import os from 'os'; import assert from 'assert'; import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import * as fflate from 'fflate';
-import { detect, preview, CsvError, setDecoderFactory as setEngineDecoder, LIMITS } from '../src/csv-excel.js';
+import { preview, CsvError, LIMITS } from '../src/csv-read.js';
+import { detect, setDecoderFactory as setEngineDecoder } from '../src/text-encoding.js';
 import { split, plan, maxPart, checkPerPart, setDecoderFactory, MAX_PARTS } from '../src/csv-split.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));

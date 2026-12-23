@@ -16,8 +16,7 @@
    "compress-image": "its reader keeps no count of what it left out (search of 2026-12-02)",
    "resize-image": "its reader keeps no count of what it left out (search of 2026-12-02)",
    "crop-image": "its reader keeps no count of what it left out (search of 2026-12-02)",
-   "xml-xslt-viewer": "its reader keeps no count of what it left out (search of 2026-12-02)",
-   "split-csv-for-excel": "its reader keeps no count of what it left out (search of 2026-12-02)"
+   "xml-xslt-viewer": "its reader keeps no count of what it left out (search of 2026-12-02)"
   },
   "hostile": {
    "images-to-pdf": "no reader of its own (the browser decodes the image)",

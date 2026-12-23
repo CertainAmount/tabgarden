@@ -68,6 +68,25 @@ function tooMany(files) {
   if (total > MAX_TOTAL) return fmt(T.xvTooMuch, { size: num(Math.ceil((total / 1048576) * 100) / 100) + ' MiB', mib: num(MAX_TOTAL / 1048576) });
   return null;
 }
+// "drawings (SVG): 2, video: 1" from safeHtml's counts by kind; T.xvOther names each kind
+const leftList = (left) => T.xvOther.split('|').map((x) => x.split('=')).filter(([k]) => left[k]).map(([k, name]) => `${name}: ${num(left[k])}`).join(', ');
+// what the result had that is not shown: each count of safeHtml is said here or is part of one that is
+// (tests/counts-said.test.mjs lists every one of them)
+function leftNotes(view) {
+  const b = view.blocked, out = [], say = (n, text) => { if (n) out.push(fmt(text, { n: num(n) })); };
+  const undrawn = b.undrawn + b.cidMissing + b.cidNotDrawn; // written into the result, or an address of a mail
+  say(b.external - b.undrawn, T.xvOutside); // external counts every address nothing is loaded from
+  say(undrawn, T.xvUndrawn);
+  if (b.other) out.push(fmt(T.xvLeft, { list: leftList(view.leftOut) }));
+  say(b.scripts + b.handlers, T.xvScripts);
+  say(b.frames + b.forms, T.xvFramesForms + (b.forms ? ' ' + T.xvFormWords : ''));
+  say(b.refresh, T.xvRefresh);
+  say(b.links, T.xvLinks);
+  say(b.styleRules + b.positions, T.xvStyles);
+  for (const n of view.notices) if (n.code === 'nesting-flattened') out.push(fmt(T.xvFlattened, { max: num(n.max) }));
+  if (view.truncated) out.push(T.xvTruncated);
+  return out;
+}
 async function choose(files) {
   if (!files.length) { current = null; draw(); return; }
   const c = { files: files.slice(), reading: true, skipped: [] };
@@ -333,12 +352,7 @@ document.getElementById('run').addEventListener('click', () => run(async (note) 
   const view = safeHtml(r.content, { showLinkUrls: false, linkTarget: null });
   if (view.error) throw new UserError(fmt(T.xvTooBigToShow, { file: doc.name }), JSON.stringify(view.error));
   const doctype = kind === 'xhtml' ? '<!DOCTYPE html>' : leadingDoctype(r.content);
-  const b = view.blocked;
-  const outside = b.external + b.cssImports + b.base, scripts = b.scripts + b.handlers, frames = b.frames, forms = b.forms;
-  if (outside) note(fmt(T.xvOutside, { n: num(outside) }));
-  if (scripts) note(fmt(T.xvScripts, { n: num(scripts) }));
-  if (frames || forms) note(fmt(T.xvFramesForms, { n: num(frames + forms) }));
-  if (view.truncated) note(T.xvTruncated);
+  for (const s of leftNotes(view)) note(s);
   const title = titleOf(r.content);
   const safeDoc = `${doctype || ''}\n<html><head><meta charset="utf-8"><title>${title.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</title></head><body>\n${view.html}\n</body></html>\n`;
   addDownload(new Blob([safeDoc], { type: 'text/html;charset=utf-8' }), `${stem}.html`, T.xvSaveSafe);

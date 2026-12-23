@@ -24,7 +24,7 @@ const eq = (a, b, what) => { if (JSON.stringify(a) === JSON.stringify(b)) pass++
 const ok = (c, what) => eq(!!c, true, what);
 
 const { sniff, readFake, cellOf, numberOf, serialOf, trimWs, newCounts, LIMITS } = await import(path.join(ROOT, 'src/fake-xls-read.js'));
-const { setDecoderFactory } = await import(path.join(ROOT, 'src/csv-excel.js'));
+const { setDecoderFactory } = await import(path.join(ROOT, 'src/text-encoding.js'));
 const { xlsxOf } = await import(path.join(ROOT, 'src/xls-xlsx-write.js'));
 const fflate = await import(path.join(ROOT, 'node_modules/fflate/esm/index.mjs'));
 const TOOLS = (await import(path.join(ROOT, 'tools.mjs'))).TOOLS;
@@ -277,6 +277,15 @@ console.log(JSON.stringify([...book.sheets[0].rows.get(1).cells].map((c) => c &&
     if (mine.length !== all || right < before || right < now || (size === 'long' && right !== all)) worse.push(`${kind}, ${size}: ${right} of ${all} (${before} before, ${now} in encodings.csv)`);
   }
   eq(worse, [], 'encodings: no kind read right less often, and every page of 120 cells right');
+  // Korean tables that were read in another encoding for some hours on December 23, 2026 (Node's decoder of Korean lacks
+  // CP949's extension, which none of these needs): a byte of no character, a character cut in two, a column of circled
+  // digits, a column of two Han characters. tests/csv-read.test.mjs runs 8,368 such tables, as web pages too
+  const korean = (cells, end = '') => `<table>${cells.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>${end}`;
+  const names = [['이름', '주소'], ['홍길동', '서울특별시'], ['김영희', '부산광역시']], rest = (v) => Array.from({ length: 10 }, (_, i) => [i + 1, v(i)]);
+  const shapes = [korean([...names, ['x', '\\x80']]), korean([...names, ['\\xbc_1', '']]), korean([['번호', '선택'], ...rest(() => '①②③④⑤')]), korean([['번호', '성별'], ...rest((i) => '男女'[i % 2])]), korean([['id', 'v'], ...rest(() => '①②③④⑤')]), korean([['id', 'v'], ...rest((i) => '男女'[i % 2])])];
+  const made = JSON.parse(run('python3', ['-I', '-c', "import json,re,sys\nprint(json.dumps([re.sub(rb'\\\\x(..)',lambda m:bytes([int(m.group(1),16)]),t.encode('cp949')).hex() for t in json.loads(sys.argv[1])]))", JSON.stringify(shapes)], { encoding: 'utf8' }));
+  const koreanRead = []; for (const b of made) koreanRead.push((await read(new Uint8Array(Buffer.from(b, 'hex')), 1 << 16)).encoding.enc);
+  eq(koreanRead, made.map(() => 'euc-kr'), 'encodings: Korean with a broken byte, circled digits or Han characters stays Korean');
   // a wrong guess on a short page is said to be close, all but a few, and another encoding is named that reads other text
   eq(pages.filter((p) => !got[p.name][0] && !got[p.name][2]).length <= 13, true, 'encodings: a wrong guess is nearly always said to be close');
   eq(pages.filter((p) => p.encoding === 'utf-8' && got[p.name][2]).length, 0, 'encodings: UTF-8 is never said to be close');

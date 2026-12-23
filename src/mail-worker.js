@@ -14,17 +14,20 @@
 //   show   { index, labels } -> { message }                                    (one message of the mbox)
 //   nested { path, labels }  -> { message }   (a message attached to the one shown: path of attachment numbers)
 //   raw    { index }         -> { blob }      (the bytes of one mbox message, quoting undone, for saving as .eml)
-import { openEml, openMsg, detectFormat, indexMbox, readMboxBytes, blobSource, safeHtml, pictureDataUrl } from './mail/index.js';
-import { LIMITS, SIZE, cleanLine, addressText, forFrame, headBlock, HEAD_CSS, textDocument, savedHtml, savedText, safeName } from './mail-view.js';
+import { openEml, openMsg, ofAttached, detectFormat, indexMbox, readMboxBytes, blobSource, safeHtml, pictureDataUrl } from './mail/index.js';
+import { LIMITS, SIZE, cleanLine, people, addNotice, savedAddresses, attachmentName, forFrame, headBlock, HEAD_CSS, textDocument, savedHtml, savedText, safeName } from './mail-view.js';
 
 let mbox = null; // { source, index } of the chosen mbox
 let top = null; // the engine's result for the message shown (nested messages are found from it)
 
 const err = (code, extra = {}) => ({ error: { code, ...extra } });
 
+// the date as written in the header; an Outlook item keeps only the moment (in UTC), so it is written as that
 function dateText(d) {
   if (!d) return '';
-  return cleanLine(d.text || '', 200);
+  if (d.text) return cleanLine(d.text, 200);
+  const t = d.iso ? new Date(d.iso) : null;
+  return t && !Number.isNaN(t.getTime()) ? t.toUTCString() : '';
 }
 
 // what the page needs of one engine result
@@ -32,8 +35,8 @@ function present(r, labels, where) {
   const m = {
     format: r.format, // 'eml' | 'msg'
     subject: cleanLine(r.subject || '', LIMITS.line),
-    from: addressText(r.from), sender: addressText(r.sender), replyTo: addressText(r.replyTo),
-    to: addressText(r.to), cc: addressText(r.cc), bcc: addressText(r.bcc),
+    from: people(r.from), sender: people(r.sender), replyTo: people(r.replyTo),
+    to: people(r.to), cc: people(r.cc), bcc: people(r.bcc),
     date: r.date ? { iso: r.date.iso || null, offset: r.date.offset ?? null, text: dateText(r.date) } : null,
     messageClass: r.messageClass ? cleanLine(r.messageClass, 100) : null,
     encrypted: r.encrypted || null,
@@ -42,46 +45,61 @@ function present(r, labels, where) {
     notices: [],
     where, // path of attachment numbers from the top message (nested messages)
   };
-  m.fromText = m.from.text; m.toText = m.to.text; m.ccText = m.cc.text; m.dateText = m.date ? m.date.text : '';
-  const codes = new Map();
-  for (const n of r.notices || []) codes.set(n.code, (codes.get(n.code) || 0) + 1);
-  for (const n of r.notices || []) if (n.code === 'charset-guessed' && !m.guessed) m.guessed = cleanLine(n.charset || '', 40);
-  m.notices = [...codes].map(([code, count]) => ({ code, count }));
+  // for the saved and printed copies: every address, not only those the page has room for
+  const whole = (list) => savedAddresses(list, labels);
+  m.fromText = whole(r.from); m.toText = whole(r.to); m.ccText = whole(r.cc); m.bccText = whole(r.bcc); m.replyToText = whole(r.replyTo);
+  m.senderText = m.sender.text !== m.from.text ? whole(r.sender) : '';
+  m.dateText = m.date ? m.date.text : '';
+  const notice = (n) => addNotice(m.notices, n);
+  // (those about an attached email are said when it is shown)
+  for (const n of r.notices || []) if (where.length || !ofAttached(n)) notice(n);
+  const guess = m.notices.find((n) => n.code === 'charset-guessed') || m.notices.find((n) => n.code === 'encoded-word-guessed' || n.code === 'header-charset-guessed');
+  if (guess) m.guessed = cleanLine(guess.charset || '', 40);
   // attachments: bytes as Blobs (saved as application/octet-stream by the page, never opened)
   const atts = r.attachments || [];
-  const cidMap = {};
-  for (const a of atts) if (a.cid && a.bytes && a.bytes.length) { const u = pictureDataUrl(a.bytes, a.mimeType); if (u) cidMap[a.cid] = u; }
+  // pictures by Content-ID and by Content-Location; false: in the email, of a kind that is not drawn
+  const cidMap = new Map(), locationMap = new Map();
+  const byCid = new Map(), byLocation = new Map(); // the attachment each of them is (two parts may have the same Content-ID)
+  atts.forEach((a, k) => {
+    if (!(a.cid || a.location) || !a.bytes || !a.bytes.length) return;
+    const u = pictureDataUrl(a.bytes, a.mimeType) || false;
+    if (a.cid && !cidMap.get(a.cid)) { cidMap.set(a.cid, u); byCid.set(a.cid, k); }
+    if (a.location && !locationMap.get(a.location)) { locationMap.set(a.location, u); byLocation.set(a.location, k); }
+  });
   // the body: HTML through safeHtml, or the text
   m.text = r.text || '';
   m.textFromHtml = !!r.textFromHtml;
   let view = null;
   if (r.html != null) {
-    view = safeHtml(r.html, { cidMap, linkTarget: null });
-    if (view.error) { m.notices.push({ code: 'html-not-shown', count: 1 }); view = null; }
+    view = safeHtml(r.html, { cidMap, locationMap, linkTarget: null });
+    if (view.error) { notice({ code: 'html-not-shown' }); view = null; } else view.notices.forEach(notice);
   }
-  const used = new Set(view ? view.cids : []);
+  // the pictures that are in the message as shown (not all it refers to): the rest stay among the attachments
+  const drawn = new Set(view ? [...view.drawn.map((c) => byCid.get(c)), ...view.drawnLocations.map((l) => byLocation.get(l))] : []);
   m.attachments = atts.map((a, k) => ({
     n: k,
-    name: safeName(a.filename || '', a.message ? (a.message.subject ? safeName(a.message.subject.slice(0, 100), 'message') + (r.format === 'msg' ? '.msg' : '.eml') : 'message.eml') : `attachment-${k + 1}`),
+    name: a.filename || !a.message ? attachmentName(a.filename || '', a.mimeType, k) : safeName((a.message.subject || '').slice(0, 100), 'message') + (r.format === 'msg' ? '.msg' : '.eml'),
     rawName: a.rawName && a.rawName !== a.filename ? cleanLine(a.rawName, LIMITS.name) : null,
     type: cleanLine(a.mimeType || 'application/octet-stream', 120),
     size: a.size || 0,
     blob: new Blob([a.bytes || new Uint8Array(0)], { type: 'application/octet-stream' }),
     risky: !!a.risky,
-    inBody: !!(a.cid && used.has(a.cid)),
+    inBody: drawn.has(k),
     hidden: !!a.hidden,
     tnef: !!a.tnef,
     message: !!a.message,
     notOpened: a.notOpened || null,
-    signature: !!a.signature,
-    smime: /^application\/(x-)?pkcs7-(mime|signature)$/.test(a.mimeType || ''),
+    item: !!a.message && a.message.format === 'msg' && !a.size, // an Outlook item stored inside this one: there is no file to save
+    signature: !!a.signature || /^application\/((x-)?pkcs7|pgp)-signature$/.test(a.mimeType || ''),
+    sealed: a.sealed || null,
+    opened: !!a.opened,
+    smime: /^application\/(x-)?pkcs7-(mime|signature)$/.test(a.mimeType || '') || !!a.sealed,
     pgp: a.mimeType === 'application/pgp-encrypted' || a.mimeType === 'application/pgp-signature' || (a.mimeType === 'application/octet-stream' && !!r.encrypted),
   }));
-  if (view && view.blocked.deep) m.notices.push({ code: 'nesting-flattened', count: view.blocked.deep });
   if (view) {
-    m.html = { ...forFrame(view.pictureStyle + view.html), blocked: view.blocked, truncated: !!view.truncated, pictures: view.pictures.length, links: view.links.length };
-    m.html.css.push(HEAD_CSS);
-    m.html.html = headBlock(m, labels, false) + m.html.html;
+    m.html = { ...forFrame(view.pictureStyle + view.html), blocked: view.blocked, leftOut: view.leftOut, truncated: !!view.truncated, pictures: view.pictures.length, links: view.links.length };
+    m.html.css.unshift(HEAD_CSS); // first: its layer then stands above every rule of the mail
+    m.html.html = headBlock(m, labels, false) + m.html.html + view.closing;
   }
   m.textDoc = textDocument(m.text, headBlock(m, labels, false));
   m.savedHtml = savedHtml(m, labels, view);
@@ -104,6 +122,8 @@ async function open(file, labels) {
     if (index.count === 1) { const one = await show(0, labels); if (one.error) return one; return { kind: 'message', message: one.message, single: true }; }
     return { kind: 'mbox', count: index.count, size: index.size };
   }
+  // a file of another kind is said to be one, whatever its size (an Outlook data file is often larger than an email may be)
+  if (kind === 'pst' || kind === 'zip') return err('not-read', { format: kind });
   if (file.size > SIZE.message) return err('big', { max: SIZE.message });
   const bytes = new Uint8Array(await file.arrayBuffer());
   const r = kind === 'cfb' ? openMsg(bytes) : openEml(bytes, { encryptedAsFile: true });

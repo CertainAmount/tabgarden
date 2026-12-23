@@ -17,7 +17,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ENGINE = path.join(ROOT, '../engines/sheet-read');
 const RES = path.join(ROOT, 'research/excel-to-vcf');
 const R = await import(path.join(ROOT, 'src/sheet-read/index.js'));
-const CSV = await import(path.join(ROOT, 'src/csv-excel.js'));
+const CSV = await import(path.join(ROOT, 'src/text-encoding.js'));
 const VC = await import(path.join(ROOT, 'src/vcard.js'));
 const fflate = await import(path.join(ROOT, 'node_modules/fflate/esm/index.mjs'));
 let n = 0;
@@ -57,7 +57,7 @@ CSV.setDecoderFactory(factory);
 async function modules(dir) {
   const S = await import(pathToFileURL(path.join(dir, 'contacts-sheet.js')).href + `?v=${Math.random()}`);
   const W = await import(pathToFileURL(path.join(dir, 'vcard-write.js')).href + `?v=${Math.random()}`);
-  S.setDecoderFactory((label) => factory(label, false));
+  S.setDecoderFactory(factory);
   return { S, W };
 }
 const real = await modules(path.join(ROOT, 'src'));
@@ -231,7 +231,6 @@ console.log('refusals and limits: as expected');
     ['contacts-sheet.js', "if (!c.z) return { value: cellText(c), number: true, exp: true };", "if (!c.z) return { value: cellText(c), number: true };", 'a number past 15 digits written as 1.01235E+18'],
     ['vcard-write.js', 'lines.push(`URL:${uriValue(String(u), stats)}`);', 'lines.push(`URL:${t(u)}`);', 'URL escaped as text'],
   ].filter((m) => m[3] !== 'unused');
-  const csvSrc = path.join(ROOT, 'src/csv-excel.js');
   let failed = 0;
   for (const [file, from, to, what] of MUT) {
     const dir = fs.mkdtempSync(path.join(tmp, 'mut-'));
@@ -240,7 +239,7 @@ console.log('refusals and limits: as expected');
       if (f === file) { ok(s.includes(from), `mutant "${what}": text not found`); s = s.replace(from, to); }
       fs.writeFileSync(path.join(dir, f), s);
     }
-    fs.copyFileSync(csvSrc, path.join(dir, 'csv-excel.js'));
+    for (const f of ['csv-excel.js', 'csv-read.js', 'text-encoding.js', 'bookmarks/guess.js']) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.copyFileSync(path.join(ROOT, 'src', f), path.join(dir, f)); }
     const M = await modules(dir);
     let caught = false;
     for (const f of ['x01-korean.xlsx', 'c03-cp949.csv', 'c05-hostile.csv', 'x04-multi.xlsx']) {

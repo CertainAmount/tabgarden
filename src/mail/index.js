@@ -4,7 +4,7 @@
 import { openEml, detectFormat, toBytes } from './mime.js';
 import { openMsg } from './msg.js';
 
-export { openEml, detectFormat, unflow, EML_LIMITS } from './mime.js';
+export { openEml, openEntity, ofAttached, detectFormat, unflow, EML_LIMITS } from './mime.js';
 export { openMsg, MSG_LIMITS } from './msg.js';
 export { indexMbox, readMboxMessage, readMboxBytes, bytesSource, blobSource, fileHandleSource, MBOX_LIMITS } from './mbox.js';
 export { safeHtml, safeCss, referencedCids, pictureDataUrl } from './safe-html.js';

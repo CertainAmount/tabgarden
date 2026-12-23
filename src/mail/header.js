@@ -127,7 +127,8 @@ export function decodeWords(s, report) {
     const raw = pend.raw.join(' ');
     if (!pend.label && ascii) out += String.fromCharCode(...all); // an unknown label does not matter for plain ASCII
     else {
-      const d = pend.label ? decodeText(all, pend.label) : null;
+      // (the label as written when it says US-ASCII: 8-bit bytes under that name are read by guess, and said)
+      const d = pend.label ? decodeText(all, /^(us-)?ascii$/i.test(pend.name) ? pend.name : pend.label) : null;
       if (!d || d.text.includes('\ufffd')) {
         // unknown charset or bytes that do not decode: left as written
         out += raw;
@@ -234,7 +235,7 @@ export function tokenize(s) {
 }
 
 /** Words of a phrase (display name) joined for display, with encoded words decoded. */
-function phrase(tokens) {
+function phrase(tokens, report) {
   // keep the original spacing between words; encoded words drop the space between them
   let s = '';
   let pendingSpace = false;
@@ -248,7 +249,7 @@ function phrase(tokens) {
     s += v;
   }
   s = s.replace(/\u0000Q([^\u0000]*)\u0000/g, (_, q) => q);
-  return decodeWords(s).trim();
+  return decodeWords(s, report).trim();
 }
 
 function addrSpec(tokens) {
@@ -264,13 +265,13 @@ function addrSpec(tokens) {
   return s;
 }
 
-function lastComment(tokens) {
-  for (let i = tokens.length - 1; i >= 0; i--) if (tokens[i].t === 'comment') return decodeWords(tokens[i].v).trim();
+function lastComment(tokens, report) {
+  for (let i = tokens.length - 1; i >= 0; i--) if (tokens[i].t === 'comment') return decodeWords(tokens[i].v, report).trim();
   return '';
 }
 
 /** One mailbox from its tokens: "name <addr>", "<addr>", or "addr (comment)". */
-function mailbox(tokens) {
+function mailbox(tokens, report) {
   const lt = tokens.findIndex((t) => t.t === '<');
   if (lt !== -1) {
     let gt = tokens.findIndex((t, i) => i > lt && t.t === '>');
@@ -279,18 +280,18 @@ function mailbox(tokens) {
     // obsolete route: "<@a,@b:user@host>"
     const colon = inner.findIndex((t) => t.t === ':');
     if (colon !== -1 && inner.slice(0, colon).some((t) => t.t === '@') && inner.findIndex((t) => t.t !== 'sp') === inner.findIndex((t) => t.t === '@')) inner = inner.slice(colon + 1);
-    return { name: phrase(tokens.slice(0, lt)), address: addrSpec(inner) };
+    return { name: phrase(tokens.slice(0, lt), report), address: addrSpec(inner) };
   }
   const address = addrSpec(tokens);
   if (!address) return null;
-  return { name: lastComment(tokens), address };
+  return { name: lastComment(tokens, report), address };
 }
 
 /**
  * An address list (From, To, Cc, Reply-To...). Returns an array of
  * { name, address } and { group, members: [{name, address}] }.
  */
-export function parseAddressList(s) {
+export function parseAddressList(s, report) {
   if (s == null) return [];
   const tokens = tokenize(s);
   const out = [];
@@ -299,14 +300,14 @@ export function parseAddressList(s) {
   let openAngle = false; // inside <...>, a comma does not end the address
   const push = (toks) => {
     if (!toks.some((t) => t.t !== 'sp' && t.t !== 'comment')) return;
-    const mb = mailbox(toks);
+    const mb = mailbox(toks, report);
     if (!mb) return;
     if (group) group.members.push(mb); else out.push(mb);
   };
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
     if (t.t === ':' && !group && !cur.some((x) => x.t === '<' || x.t === '@')) {
-      group = { group: phrase(cur), members: [] };
+      group = { group: phrase(cur, report), members: [] };
       cur = [];
       continue;
     }
